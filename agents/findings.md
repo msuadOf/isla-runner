@@ -2240,3 +2240,111 @@ MMU旧预算实验已于2026-11-09停止并只归档Markdown与处理后数据�
 ## 2026-11-09 std-gaps新组合已实测
 
 模型cbb4766f完整合并7d7e76f3并保留34903a1e的x0及分页历史。双模式严格类型检查通过，新v128 IR下的组界、vstart非陷阱及全寄存器早退清零定向22项通过，原生fuzz20/20成员认证与20次变异/判定通过。VVTYPE七处预算1→0沿用源提交，workaround校验为79配置/130区域/22锚点，不代表全覆盖。[证据](isarch_std_gaps_merge_20261109/status.md)。
+
+
+## 2026-11-10：工具路径必须在实际调用时解析
+
+独立集成树 isla-integration-20261110（31a36d2f加未提交改动）已确认：四个外部工具的实际调用集中在 isla-axiomatic/src/litmus.rs。footprint汇编文本和client execute_asm经assemble_instruction仅用assembler；axiomatic与litmus-dump的含汇编litmus经assemble(reloc=true)再用linker／objdump／nm；isarch各子命令没有这些调用。原config.rs在加载时一次性查四个工具，使无工具需求的solve-state依赖节点binutils。
+
+现行候选的Tool保存未解析程序名／参数和明确的未配置状态，resolve／command在实际调用点才查PATH；SandboxedCommand::from_tool传调用用途并传播错误，client不再把工具错误改写成opcode解析错误。未使用工具可省略；空字符串／错误类型仍拒绝。没有模型或clause特例。5项配置TDD及实际调用测试、854项库单元／集成／文档、顶层同基线7失败、axiomatic与sandbox编译通过；4090系统PATH无汇编器且不传工具链的C_ADD真实完成。详见[调用表与文件](pathmerge_remote_20261110/tool-paths.md)。
+
+scheduler通用入口只同步输入与isarch ELF运行库；直接运行的path-cache-write目录必须由isarch新建，适配器只创建其父目录。快照从完整节点日志增量抽取，持续回传最后MERGE／FORK／ARM_UNSUPPORTED，短任务无快照时留空。结果摘要不能代替样本语义检查；旧IR缺失有限整数域时，生成数量会包含非法宽度代表，须结合Sail类型与成员检查修订基线，不按文件哈希处理。详见[实测状态](pathmerge_remote_20261110/status.md)。
+
+
+## 2026-11-11 原生位计数与整数窄化的求解瓶颈
+
+当前独立集成树和round2 IR中，Sail count_ones在__isla_use_extra_ops=true时调用isla_count_ones，CPOP/CPOPW随后把%i(128)转%i64。preston真实调用栈和临时查询诊断均确认卡在check_integer_conversion的溢出证明；并非count_ones_default循环。旧primop按128位逐bit累加；只含BV的小夹具很快，但加入无关枚举状态约束即在1秒测试预算返回Z3Unknown。候选按可达计数0..len的最小位宽精确累加，再零扩展；每个前缀和不超过len，故无截断或模运算丢失，不改窄化检查。具体实机／全测试结论见[三节点状态](pathmerge_remote_20261110/status.md)，不得把小测试性能外推为整条clause通过。
+
+## 2026-11-11 汇合后继续读取的向量被整体拒绝
+
+独立集成树中primop_util::merge_val原先只允许完全相等的Val::Vector，虽然build_ite_with已支持相同长度逐元素合并。第28轮MASKTYPEI的结果向量两侧内容不同，触发主要incompatible_state；真实执行差分夹具region_m2_vector_update_live_after_join也从2条路径无法合并复现。候选仅复用build_ite_with并以严格merge_val递归合并元素，保留长度、位宽和具体整数等不兼容限制，不能直接换成允许任意数值符号化的build_ite递归。完整库858单元及集成／文档通过，顶层仅原7项缺IR失败；第29轮7项／29旧行为回归通过，整条MASKTYPEI实机结论待第30轮。
+
+## 2026-11-11 du与原子JSON更新的目录扫描竞争
+
+项目atomic_json用唯一.tmp文件写入后rename；du枚举目录后，该文件可能已经消失而lstat报ENOENT，返回1且stdout仍有部分计数。实际256文件持续更新中第2次扫描即复现。此前worker.check=True把CalledProcessError直接str化，丢失stderr并使全节点停止。当前只对所有诊断均为ENOENT的退出1进行最多3次整棵重扫，失败输出不累加；其他错误／持续竞争抛出含stderr的错误，保护继续生效。证据见scheduler/evidence/storage-race-*与实测storage-atomic-race-reproduction.json；101项及三节点usage通过。
+
+## 2026-11-11 断言消息的无用格式化导致额外枚举
+
+solve-state/fuzz默认在加载时调用assertions_to_jumps，现有转换只读条件，不再读取消息。之前消息的dec_str／concat_str调用仍执行，dec_str符号输入触发SymbolicLength枚举；MASKTYPEV三个寄存器消息形成组合增长，快照分叉大量落在read_vreg_extra断言格式化。候选在同一转换后消除无消费者且全定义的纯格式化，不改模型或IR文件；只处理同基本块已声明的局部String写入，保留地址逃逸、全局写、跳转入口、未知／抽象／模型函数及实际字符串消费者。复用已有标签转换重定位跳转。端到端red为2位输入4条路径，修后无消费者1条，有消费者仍4条且真假结果和失败断言保留。完整库861单元／集成／3文档通过，顶层仅原7缺IR失败；三节点代表及整项实机仍待完成。来源：独立集成树ir/dead_formatting.rs、ir.rs、executor.rs，证据见实测dead-formatting-*。
+
+## 原生 Z3 默认构造器与 tactic 包装器（2026-11-11）
+
+Z3_mk_solver_from_tactic("default")与Z3_mk_solver不是同一接口；官方d6c9b4fbb中后者具有solver2_timeout参数描述，前者没有，可用于真实构造器TDD。FWVVTYPE同IR／T32改为原生构造器、Z3_simplify及不注入种子／参数后，本机内核CPU从约79%降至不足1%，三节点maps均仍为官方库；尚未单独区分构造器、种子和化简参数的各自贡献，也尚未完成整项。临时诊断版忽略Config设置仅用于对照，生产实现必须保留显式调用者设置及new_seeded语义。见[三节点实测](pathmerge_remote_20261110/status.md)。
+
+## 嵌套合并保留未读寄存器初值（2026-11-11）
+
+区域内仅一臂写未初始化寄存器时，另一臂保留的符号初值必须沿既有initial_registers提升机制跨外臂共享。否则同一物理入口状态会创建两个独立变量；TDD明确复现两不同符号。该保留初值也是样本输入依赖，应以AssumeReg元数据发布并纳入写前样本pre，不能伪造ReadReg。旧CSRReg全样本复验同时揭示不完整初态与合法非确定输出，旧二进制也同样失败；随机后态不唯一不能直接叫计算错误，也不能放宽全部样本检查。实际缓存的完整输出关系与严格成员结果应分别记录。见[语义证据](pathmerge_remote_20261110/csr-old-samples.md)。
+
+## SMT转储的调用形态与性能解释（2026-11-11）
+
+isla-lib/src/smt/dump.rs用Z3_benchmark_to_smtlib_string把临时假设作为assert输出，随后输出全部持久断言的合取；这保留逻辑公式，但不保留原求解器增量历史，也不保留check_assumptions调用形态。第50轮同一真实F64乘法／FP128异常标志公式，官方库同机单线程首次普通check约6.06秒，临时假设check约57.30秒，push后普通check约54.48秒，均SAT。不能以冷启动重放耗时替代原查询耗时或据此断言机器缺库；当前只证明调用形态对该公式影响显著，未证明整条提速。见[实测状态](pathmerge_remote_20261110/status.md)。
+
+## 普通整数计数与跨循环区域是两种合并障碍（2026-11-11）
+
+独立集成树的merge_val有意保留不同具体整数，帧局部普通I128计数可用既有build_ite精确表示而不改全局严格合并。合成差分0／1计数后驱动动态vector_update，原2路径、候选1路径且返回语义一致；MVVCOMPRESS实机incompatible_state92→0，证明此拒绝源已消除。其尾部从符号计数开始的foreach仍因ir/regions.rs拒绝有环区域而HasBackEdge；已有loop_analysis只支持循环内可在一轮汇合的分叉。这是当前分析范围，不是panic或模型结果算错；拒绝次数不能证明整条外限超时。候选库873及7项903旧行为回归通过，完整MVVCOMPRESS仍未签收，后续范围见[方案](pathmerge_remote_20261110/mvvcompress-loop-proposal.md)。
+
+
+2026-11-11调度停止规则：LogSummary中的普通MERGE拒绝只是合流未成功、普通执行仍继续，不能从拒绝比例推断结果错误。unknown_extern在MERGE failure_reasons及ARM reason_counts均仍为故障。通用入口--continue-on-timeout只放行监督确认且无其他错误／未完成统计的外限124；global problem优先于其触发的143取消。真实串行两任务验证首项高拒绝后timeout，第二项仍finished；驱动保存待修快照／源位置并在重启跳过。见[pathmerge状态](pathmerge_remote_20261110/status.md)。
+
+
+2026-11-11资源查询续修：usage没有sudo／ps，耗时路径为SSH/Python、statvfs与du；旧60秒超时无阶段证据，不能事后断言哪一步慢。资源可读性与执行身份隔离必须分开：resource_paused只禁新预约、保留运行任务和预约，恢复采样不改online。节点独立查询及指数退避避免单节点慢阻塞全批，真实磁盘触线仍全停；首次报告前同样禁该节点派发。见[pathmerge状态](pathmerge_remote_20261110/status.md)。
+
+
+2026-11-11空日志停写误报：run_remote在派发客户端前打开console.log，proxy可能在QoS等待超过30分钟；local.run于Popen后首次progress仍读取此文件旧mtime，导致实际运行0.486秒的VAESKF2_VI触发全停。应以Popen后观察到的字节增长和单调时钟计时，排队龄、空文件mtime不能作为运行期停写；未输出任务由外部墙钟保护。监控elapsed同样不能用submitted。证据与回归见[pathmerge状态](pathmerge_remote_20261110/status.md)。
+
+
+2026-11-11 VMTYPE溢出定位：Overflow枚举自身无SourceLoc，所以日志0:0不能证明原始指令无位置；GDB定位为vext_mem_insts.sail:658的%i→%i64循环入口转换。模型vstart64仅由reset=0及set_vstart取低vlen_exp位写入；本IR vlen_exp=7，初态约束应完整保留0..127（含vstart>=vl）。配置漏此域可让不可写高位触发真实转换错误，三个旧版同样复现，不是新查询策略回归。配置修复后实机finished/645，通用转换溢出检查保持。[证据与范围](pathmerge_remote_20261110/vmtype-overflow.md)。
+
+
+2026-11-11远端动态库核验：scheduler通过_runtime符号链接引用内容缓存对象，Linux /proc/<pid>/maps显示解析后的cache/objects路径（通常不含libz3字样）。仅搜索libz3会误判未加载；应先解析本次attempt中_runtime/libz3.so.5.4的真实目标，再核对该目标实际映射。第75轮三节点证据见[pathmerge状态](pathmerge_remote_20261110/status.md)。
+
+
+2026-11-12第80轮调度入口核对：remote_driver.py已有可重复--node，直接传public-4090server和preston即可让controller只预约两远端，无需修改nodes.conf或调度器；实际两节点各T32、全停后预约归零。probe79.py则每2秒将主STOP、progress.json、atomic-bulk-launch.json与保护副本比较，外部改动会取消探针；并行批次若要改这些主文件，须协调此保护。本轮等待coordinator正常退出后才归档STOP并启动，没有改探针。WMVVTYPE于vext_arith_insts.sail1912行的内部60秒CheckSatAssuming超时是新执行错误，不能当作7200秒外限超时继续；具体版本与证据见[第80轮结果](pathmerge_remote_20261110/round80-int-vector-results.md)。
+
+
+### 通用位反转／商环乘法的模型接线（2026-11-12，独立候选）
+
+候选模型e1e4f089的SYMBOLIC分支直接声明carryless_mul/mulr/count_ones/reverse_bits/brev8/rev8及gf2_poly_mul_mod extern。Isla插件按c目标读取通用绑定，并删除extern函数体；新IR实际保留声明与调用而没有对应实现体。新增gf2_poly_mul_mod语义为GF(2)[X]/(X^W+r)乘法，支持1..128位同宽输入、具体常量r；r不要求不可约。新增两个原语均须登记Effect::Pure，否则推演合并不会按纯计算处理。计数降宽继承round9，不能从根目录旧primop覆盖。
+
+Sail的预处理条件放在顶层；在函数体中放$ifdef产生语法错误。带类型的简写function在互斥两臂中会提前生成重复声明，因此xt2/gfmul采用单独val声明，再对无类型头的function作顶层条件定义。普通与SYMBOLIC严格检查以及新IR已验证；整clause与旧样本的当前范围见[pathmerge原语实施报告](pathmerge_remote_20261110/primitive-impl-results.md)。
+
+
+2026-11-12第81轮单项隔离已验证：现有run_remote.py无continue-on-error，控制器会把本run的执行problem全停；用--node和单元素batch为每clause建立独立run，可保持这一默认行为，同时让外层在收取并确认前项退出、预约归零后接续下一项。实测小夹具第一项error后第二项finished；6项专用测试2.902秒通过，资源／OOM／未知执行身份／异常controller退出仍由外层判全停。第81轮只在此专用驱动启用，不改变通用scheduler、旧remote_driver或其他批次规则；多clause同一新内部错误位置只汇总。方案和边界见[第81轮](pathmerge_remote_20261110/round81-int-vector-plan.md)。
+
+
+2026-11-12第81轮预检证据：Controller.preflight对transport.start(action=owner)的首个stdout响应等待20秒；这不是usage资源查询的60秒重试。VVMTYPE该轮ready报所有节点预检失败，requests/jobs均0；run_remote在ready错误时尚未进入派发循环，故可确认未启动isarch。原始unknown是无clause结果，不应说有未知存活执行。run_remote在此异常路径的finally可写ended.return_code0，同时controller_return_code125且入口日志报失败；不能只按ended.return_code0判成功。停止后owner握手0.249秒恢复，不足以回溯当时卡在SSH或Python哪一步。逐项独立run会为每项重新做owner预检；本轮因此按基础设施规则全停，详细边界见[结果](pathmerge_remote_20261110/round81-int-vector-results.md)。
+
+
+### 冻结round2 IR的模型基线不等于干净cbb4766f（2026-11-12，已实证）
+
+round2的generation.json记录model_commit=cbb4766f但model_dirty=true：sys_regs.sail、riscv.sail_project及6份SYMBOLIC浮点文件在冻结快照中。仅从干净cbb4766f重生会丢失这些已有接线；其中get_16_random_bits只剩无C绑定／无函数体的声明，CSRReg推演遇unknown_extern并触发全停。候选从冻结model-source恢复8文件后，本地模型d91d5ca3，新严格IR下CSRReg完整847条，858旧样本及另外6项共888份全部接纳且后态一致。归因是模型基线遗漏，不是样本因IR或二进制哈希变化失效。新原语代码不受此修订影响；证据见[pathmerge原语实施报告](pathmerge_remote_20261110/primitive-impl-results.md)。
+
+
+2026-11-12第82轮预检重试边界已测试：只有ready报所有节点预检失败、preflight唯一节点报节点预检超时、controller退出125、requests和jobs均存在且为空时，才能证明尚未派发并安全重试。实测专用驱动可选--preflight-retries默认0，第82轮显式2；每次使用新run／cwd／日志，失败证据保留，已有请求／job、架构不匹配、owner冲突和节点失联均不走该重试。10项测试22.906秒通过，含一次模拟超时后实际监督器成功并接续下一项；scheduler默认未改。见[方案](pathmerge_remote_20261110/round82-int-vector-plan.md)。
+
+
+2026-11-12第82轮日志分类核对：VVTYPE运行中出现3条REGION_SMT_REJECT，nested get_fixed_rounding_incr两处及外层execute携带完全相同的CheckSatAssuming超时信息（file88:636:26–636:45，operation wall60.087944758秒）。同轮快照把file88映射extensions/V/vext_utils_insts.sail；原生error_count0、errors空、problem为空，任务继续。该记录不能等同整项执行错误，也不能按3行当成3次独立查询。此日志只含JSON source_loc与file编号，没有格式化Sail路径；汇总慢位置时须结合本轮快照映射，单靠匹配方括号中的.sail路径会漏掉它。证据为实测目录round82-smt-observations.json及第82轮metrics／stream日志。
+
+2026-11-12 scheduler 网络恢复候选：预检重试不能单独保护在途任务，旧 worker 在控制 EOF 时会立即取消原监督器。候选将远端监督器与 SSH 查询分离，用 attempt 控制文件续租；超期重排必须换 attempt_id，并保留旧节点隔离，迟到结果不得调用 job 的 finish／release，否则会覆盖新结果或释放新预约。本地 owner 仍须保留原管道锁，避免主控死亡后长租约挡住下一轮。此结论适用于独立副本、未合入生产；148项限定验证及边界见[报告](pathmerge_remote_20261110/scheduler-resilience-report.md)。
+
+
+2026-11-12本机原生路径已验证：scheduler.native.local.run本身不取得owner锁，只依赖既有监督器、manifest.resource_limits、父进程身份和取消回调，能够在独立controller持锁时执行本机任务并保留真实退出证据。第83轮round83_local.py复用该函数，不创建第二个controller；另一个controller锁被持有时，夹具第一项RSS终止、第二项仍finished的真实验证通过。任务必须限制本批一个本机T32并自行保留60GiB余量／20GiB全局保护；不能把逻辑本机slot冒充native QoS预约。VVMTYPE真实invocation为96GiB／60GiB且atomic maps已核对，详细边界见[第83轮方案](pathmerge_remote_20261110/round83-int-vector-plan.md)。
+
+
+2026-11-12 向量segment／整寄存器访存诊断（冻结round9＋atomic、round2 IR及原riscv64_difftest配置）：satp=0且未被target普通符号寄存器列表或配置覆盖，translateAddr在Bare直接返回；PMP关闭、未对齐访问直接异常，因此不能用逐元素PTW或多字节拆分解释本批工作量。合法非indexed segment在VLEN128下，nf与EMUL受组大小约束，字段槽上界128，不是独立把nf8×EMUL8×128相乘；输入间mask/vstart/异常等路径组合仍可能很大。
+
+历史九项及新四代表的末次完整fork列表中，assert_sew/assert_nfields/assert_vector_num_elem的fork均0，只能排除已观察到的这三处fork，不能推出SMT零成本。当前PMA的mem.sail145打印在get_config_print_pma=false时不可达，但静态函数效应摘要仍传播外部效应；动态拒绝位置吻合，属于通用合并障碍候选，尚未验证优化收益。旧has_back_edge分布只适用于isarch-vstart-domain；round9四代表最后快照均无该拒绝。
+
+VLXSEGTYPE在新诊断中实际记录9条执行SMT错误和1次最终收集超时；最初3份对齐查询约25–27KiB，含128位声明及bvsdiv_i/bvsrem_i/bvshl，且无数组select/store。后续查询可含数组读取，不能据初始3份外推全部查询。未知Sail位置的约30.7秒CheckSat来自既有30秒model_query_deadline，不等同于普通60秒操作期限。多个worker并行，不能将所有SMT秒数相加当整项墙钟；嵌套拒绝次数也不是独立SMT调用数。全部限定数据、版本、曲线和未验证项见[诊断报告](pathmerge_remote_20261110/seg-diagnosis-report.md)。
+
+
+2026-11-12第83轮本机适配器修订：直接复用native.local.run时，还必须复刻run_remote.py逐任务环境：移除继承的ISLA_*，设置ISLA_STATS=1、RUST_BACKTRACE=1和ISLA_SCHEDULER_RUN。统计器在isarch启动时读取ISLA_STATS；漏设会关闭周期快照，即使CPU持续计算也可能被默认1800秒日志停写保护终止。第83轮VVMTYPE1813.512秒退出143，原生solver_errors0／resource_problems1；活动VVTYPE的/proc环境已确认缺ISLA_STATS。不能将此保护归为SMT错误或7200秒外限。适配器已修复，真实子进程环境断言及RSS终止后接续验证通过；先前两项须保留原证据并按修复环境补跑。具体证据见第83轮报告及round83-statistics-environment-audit.json。
+
+## 2026-11-12 修复版 campaign 的 emu／观察器接口
+
+- 现行 randfill `tools/fuzz/paging_worker.py` 经 `paging_replay.run_probe` 启动 `emu -i program.elf --diff nemu_native_observer.so`；`--diff` 指向观察器，并非真实 NEMU 库。观察器由 `XIANGSHAN_DIFF_SO` 加载真实 NEMU，使用 `PAYLOAD_PC`、`EXIT_LOW`、`EXIT_HIGH`，在工作目录生成 `native-nemu-trace.jsonl`，并将 `ECFG3_REF/GUIDE/NATIVE` 写到合并 stdout/stderr 的 `difftest.log`。远端必须同步 ELF 和观察器，改写真实 NEMU 路径，并取回观察器输出。依据：当前 worker、`paging_replay.py:685` 和备份 `replay-p0/output/ecfg4b/nemu_native_observer.c`。本条是接口核对，远端等价性结果另记 campaign 报告。
+
+
+2026-11-12第83轮原生本机进度取证：监督器收到终止信号后仍可能刷新progress，RSS降为残余进程值且problem清空；VXMTYPE收尾progress仅0.023666GiB，但触线problem.json／resource-termination.json及metrics保存32.113022GiB。取峰值不能只读最后progress，须结合触发证据与持续采样。四次单项32GiB触线都成功接续；后续VVMSTYPE仅27.723240GiB时，节点MemAvailable19.922230GiB触用户保留的全局20GiB规则，二者作用域不同。原生连接恢复审计计数也不是任务失败数；本轮实际段65事件、最终基础设施失败0、求解错误0。详见[第83轮报告](pathmerge_remote_20261110/round83-int-vector-results.md)。
+
+2026-11-12 scheduler 热重载候选：运行代码快照须同时固定已导入的 scheduler.native／scripts 等包搜索路径，不能只改顶层路径，否则惰性导入仍可能混入新源码。动态CPU准入先从总占用扣本轮进程树，再减max(预约,本轮实测)，避免重复扣除；原始/proc/stat及回退／迟滞单测已覆盖。候选未合入根仓；适用版本、并行通用命令合流及限制见[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。

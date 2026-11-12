@@ -1,3 +1,25 @@
+**第83轮整数向量（2026-11-12，资源全停，已收尾）**：第83轮因4090可用内存19.922230GiB触20GiB底线全停，已收尾。VVCMPTYPE完成204条，累计286/347；4项RSS资源终止均独立接续，随后1项节点资源终止、1项取消、2项适配器提前终止、7项未派发。两项补跑尚未执行；新STOP保留。17项测试通过，50次terra完成；本批三节点isarch0、预约0、未确认旧attempt0。[报告](../agents/pathmerge_remote_20261110/round83-int-vector-results.md)。
+
+**修复版 emu campaign（2026-11-12，进行中）**：3f20ac89e、randfill release、E2 配置、随机初值 42、class_cap=1；本机双场景各 50 例冒烟已启动，计划远端 20 例等价性后四场景各 1000 例。Rust 负责 A/B 变异与认证，按任务书沿用原 worker；不改 Isla 源码、不做 Git 写操作。进度见 [campaign-progress.md](../agents/rust_testcase_20261112/campaign-progress.md)，方案见 [plan.md](../agents/rust_testcase_20261112/campaign-20261112/plan.md)。
+
+**Verilator 翻译并行测速（2026-11-12，进行中）**：默认／16／32 单组串行测速，输出隔离于 `difftest-xiangshan/work/vtest/`；主构建保留，不运行 make。选择实测更快的 16／32 并保存本地补丁。[计划](../agents/verilate_jobs_20261112/plan.md)、[状态](../agents/verilate_jobs_20261112/status.md)。
+
+**通用原语步骤3–4（2026-11-12，最终验收待远端空槽）**：数学原语／严格r3 IR完成；lookup候选EF／SM4R／VIOTA完整，KF1仍32GiB。新通用重放优化921库／241顶层通过，BIN已生成；中断退出已核对，后续isarch仅远端4090优先，独立守护等待主队列释放节点，不合入。MVVCOMPRESS不做。[计划](../agents/pathmerge_remote_20261110/primitive-step34-plan.md)／[证据](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+
+**scheduler 网络恢复（2026-11-12，Claude已应用根仓）**：用户确认已应用抗波动补丁并148项测试通过；本轮核对根代码与nodes.conf已包含resilience默认机制。旧交付报告“未替换”适用于交付时；第83轮直接使用根实现及默认参数，不叠加旧外层重试，不宣称本会话重新跑过148项。[交付报告](../agents/pathmerge_remote_20261110/scheduler-resilience-report.md)。
+
+**seg／整寄存器超时诊断（2026-11-12，诊断完成）**：九项历史最后为第75轮1145秒；冻结round9＋atomic／同IR配置，四代表各1800秒，均外限退出。VLX已定位实际SMT错误及失败查询，其他代表定位PMA合并障碍与部分推演慢SMT；无内存触线，不作2h通过。27次terra调用、26完成、1次基础设施超时，最终复核成功，后台退出。五项未独立测round9。未改生产或主队列。[报告](../agents/pathmerge_remote_20261110/seg-diagnosis-report.md)。
+
+**第82轮整数向量（2026-11-12，资源全停）**：VVMTYPE运行3470.241秒、采样RSS32.023502GiB越过32GiB保护；VVTYPE运行3472.923秒后随全停取消、峰值13.499413GiB，14未派发。0完成、0外限超时，累计仍285/347。两项执行error_count0，VVTYPE在vext_utils_insts.sail636行有60.087945秒REGION_SMT_REJECT，不是整项错误或停止原因；3条嵌套拒绝不按3次查询计数。预检重试可选默认0，本轮显式2，10项测试通过，实际预检失败／重试0；另2项慢位置汇总测试通过。13次terra完成，driver／守护退出、本轮三节点isarch0、预约0，新STOP保留。冻结round9＋atomic／同IR配置／default／path-merging／T32／外限7200均不变。[结果及证据](../agents/pathmerge_remote_20261110/round82-int-vector-results.md)。
+
+**第81轮整数向量（2026-11-12，基础设施全停）**：VXTYPE完整finished／680条、1495.547秒、采样峰值13.857GiB，确认增至285/347。随后VVMTYPE在preston的owner预检20秒未回应，controller125、requests/jobs均0，已确认未启动；按基础设施故障全停，VVTYPE运行1526.021秒后取消、峰值11.802GiB，14未派发。0外限超时，两个已求解项无SMT超时位置。单项执行隔离用现有单元素batch／独立run，scheduler默认不改，6项测试含运行中错误后接续通过；7次terra完成、driver／守护退出、本轮三节点isarch0、预约0，新STOP保留。停止后握手0.249秒成功，不掩盖当时故障，也未自动重跑。[逐项结果与未启动审计](../agents/pathmerge_remote_20261110/round81-int-vector-results.md)。
+
+**通用原语步骤0–2（2026-11-12，限定验收完成／待Claude合入）**：模型e1e4f089＋d91d5ca3，新严格IR；四目标完整完成（4／34／6／7条），888旧样本全接纳且后态一致，库914／顶层补IR后241、MRET4通过。主22项完成，额外VAESKF1新旧round9同机均触32GiB取消，不计确认；未全量回归、未推送或切换主基线。[结果与等价范围](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+
+**第80轮整数向量（2026-11-12，已全停）**：18项精确白名单、冻结round9＋atomic／同IR配置／default／T32／外限7200，仅4090与preston。WMVVTYPE在4090运行76.165秒，vext_arith_insts.sail1912:51–1912:90的CheckSatAssuming报6条内部60秒超时，最长61.155秒；按新真实错误全停。VXMTYPE运行79.473秒后取消，14等待取消、2未派发；0完成、0外限超时，确认仍284/347。driver／守护退出、预约0、本轮三节点isarch0，新STOP保留。第79轮正常退出后才归档旧STOP，未改其目录／监控。两次terra与采样见monitor-20261112b.log；未取得活动maps，退出后loader与缓存依赖已核对。[逐项结果](../agents/pathmerge_remote_20261110/round80-int-vector-results.md)；[方案](../agents/pathmerge_remote_20261110/round80-int-vector-plan.md)。
+
+**三节点 path merge 实测（2026-11-12，第79轮探针收尾）**：主确认284/347不变；冻结round9＋atomic、单次600秒／外限7200秒，两项均未完成。RFWVVTYPE本机纯外限124、总7216.554秒、RSS107.07GiB、无600秒记录；VFUNARY1在4090运行1909.141秒后600秒SMT错误，6条记录最长601.807秒，全在fdext_regs.sail523，RSS15.52GiB。21周期常驻监控完成，无内存／OOM触线，主文件保护期内未动；之后第80轮由另一会话接续。参数不推广到主队列。[完整结果](../agents/pathmerge_remote_20261110/round79-smt-timeout-probe.md)。
+
 # TODOs — 当前协作状态
 
 **isarch 方案 B 整合（2026-11-09，候选已实施／限定实测通过，原分支收尾阻塞）**：Python 153/210、path_merging 6、executor 396/5 ignored、原生 fuzz 20/20 认证及 20 次变异均退出 0。原 Git 元数据只读，候选已保存，原分支未清理。[状态](../agents/isarch_integration/status.md)。
@@ -457,3 +479,6 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 
 
 **std-gaps合入isarch（2026-11-09，候选实施与限定实测通过）**：模型cbb4766f；双模式严格类型、v128 IR重生、path merge6、executor396/5忽略、Python153/210子测试、向量22、原生fuzz20认证/20变异均exit0。原仓库导入待沙箱外执行。[状态](../agents/isarch_std_gaps_merge_20261109/status.md)。
+
+
+**2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。

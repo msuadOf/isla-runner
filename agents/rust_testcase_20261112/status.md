@@ -1,0 +1,26 @@
+# T3 testcase 生成与差分执行迁到 Rust：状态摘要
+
+2026-11-12：用户决定把"样本 → 汇编 → 编译 → 跑 emu → 三方判定"整条链从 Python worker 迁到 Rust isarch；方案见 [plan.md](plan.md)；只做了调研，没有改实现，没有提交。
+
+- 已查清：现在 Rust 经 `difftest.rs` 拉起 `paging_worker.py`，值通过 `certified.jsonl`（`pre_registers.xN.bits` 为 64 位二进制串）传过去。
+- 已查清：isla-testgen 不用模板文件，而是 Rust 逐行输出汇编加生成的链接脚本，内存和寄存器初值放数据段，不用 `li`/`sd`。
+- 未做：步骤 0（emu 能否从 ELF 数据段装载样本地址）及其后全部步骤。
+
+## 本地 XiangShan 更新（2026-11-12）
+
+- 源码从 a13efc877 快进到上游 `kunminghu-v3` 的 511ca530d（137 个新提交），子模块已更新（`ready-to-run`/NEMU 动态库不变，仍为 4cf9983；新增 `OpenIOMMU`）。
+- 旧 emu 与 NEMU 动态库备份在 `difftest-xiangshan/emu-baseline-a13efc877-20261112/`（本地数据，不入 Git）。
+- 新 emu（MinimalConfig，EMU_THREADS=4）构建成功；构建过程的两处环境修正：① 旧 mill 缓存 `out/` 与新 `build.mill` 不匹配，已改名为 `xiangshan/out.stale-20261112`；② 新 `difftest/verilator.mk` 默认带 clang 专用选项 `-fno-slp-vectorize`，gcc 不认，命令行传 `OPT_FAST="-O3"` 覆盖。构建命令：`NOOP_HOME=$(pwd) make emu CONFIG=MinimalConfig EMU_THREADS=4 OPT_FAST="-O3" -j16`。日志 `difftest-xiangshan/work/xs-build-20261112-{,2-,3-}.log`。
+- 冒烟：3 个 L1 GOOD 样本新旧 emu 均 GOOD TRAP（退休指令数略有差异，如 36→38，疑为新版复位代码）；3 个历史 R-XS-001 样本新旧 emu 均仍是 cause 7 对 15，即该问题在 511ca530d 上仍复现。样本数少，只作冒烟。
+- 此前所有 emu 数据适用于 a13efc877，不自动适用于新版。
+
+## 修复版 emu（2026-11-12）
+
+- 主 XiangShan 目录为游离 HEAD 3f20ac89e（用户 fork `msuadOf/XiangShan` 的分支 `fix-tlb-pf-over-ppn-af`，PR #6903 对 511ca530d 的移植）；clang 构建 `EMU_THREADS=4`，emu 在 `difftest-xiangshan/xiangshan/build/emu`。
+- 有 bug 的基线版 emu 备份：`difftest-xiangshan/emu-built-a-511ca530d-clang-unpatched-20261112/`；a13efc877 旧版备份：`emu-baseline-a13efc877-20261112/`。
+- 验证（备份里 step7 样本，并发 4）：已知问题样本 12 个，修复版 12/12 GOOD TRAP，基线版 12/12 ABORT（cause 15/7 九个、13/5 三个）；正常样本 8 个新旧都是 GOOD。样本数少，作冒烟。
+- 本地 `verilator.mk` 加了 `VERILATE_JOBS ?= 16`（补丁 `difftest-xiangshan/work/verilate-jobs.patch`），下次重建生效。
+
+## 修复版大规模 campaign（2026-11-12）
+
+明确 U/S 配置的 Sv39 LOAD/STORE 冒烟各 50/50 agree，public-4090server 单节点等价性 20/20 一致。Sv39 LOAD 正式 1000 例运行中；流断开后接管原进程并恢复十分钟监控，随后顺序运行 STORE 与 Sv48。执行计划见 [campaign-20261112/plan.md](campaign-20261112/plan.md)，实时进展见 [campaign-progress.md](campaign-progress.md)。只读使用 randfill 工作树，不改迁移中的 L1/L2/L3。

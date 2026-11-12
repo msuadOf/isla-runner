@@ -141,3 +141,11 @@ agents/**/*.cpp
 agents/**/.gitattributes
 
 .worktree/
+# agents/ 默认只保留 markdown；其它文件（日志、数据、脚本、补丁等）默认忽略，确需提交时用 git add -f 单独强制添加。
+# 已经被跟踪的非 markdown 文件不受影响。
+/agents/**/*
+!/agents/**/
+!/agents/**/*.md
+
+# Isla 误落在仓库根的 SMT 缓存路径占位文件
+/sail_smt_cache

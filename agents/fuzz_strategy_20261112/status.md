@@ -1,0 +1,31 @@
+# T2 fuzzing 策略：状态摘要
+
+2026-11-12：文献调研、多 agent 点子发散和 4 个小实验完成；方案为草案，待用户确认；没有改任何实现、没有提交 Git。
+
+## 已完成
+
+- 读论文：Drive 概览（81 篇）与 69 篇 PDF 副本（`papers/`，不入 Git）；两篇 SoK、Encarsia、CPCRFuzz、FCovFuzz、DRVFuzz 等做了关键章节核对。
+- 评审与点子（`review/`、`ideas/`）：agy carbon（带 argon 子 agent）与 codex gpt-6-astra（带 gpt-6.1-sol 子 agent）各给出 11 和 10 个点子；另有两轮评审意见。
+- 小实验（`exp/`，每个实验的 `result.md` 为准）：X4 离线审计完成；X1 批跑完成；X3 DUT 信号探针部分完成；X2 动态部分三轮因 Codex 连接中断未完成。
+
+## 实验要点（限所测样本与版本）
+
+- STORE 数据严重偏零，Sv48 LOAD corpus 取值集中；形态 A 很少改数据（X4）。
+- 批跑约 3×（k=16），每槽边际约 0.86 s，不支持 ≥15×（X1）。
+- HPM 可读且可复现，但类内无区分（样本每类最多 3 个）（X3）。
+- 刀锋对 20/20 可解、几十毫秒，未验证价值（X4）。
+- 分页回放已检 cause/tval/内存，通用 fault 入口只验 mepc（X2 静态）。
+
+## 文件导航
+
+- 方案草案：[plan.md](plan.md)
+- 论文索引：[papers/README.md](papers/README.md)
+- 评审：`review/out-astra.md`、`review/out-sol-verify.md`、`review/out-carbon.md`、`review/out-argon-table.md`
+- 点子：`ideas/out-carbon-ideas.md`、`ideas/out-astra-ideas.md`
+- 实验：`exp/common.md`（规则）、`exp/x1`–`exp/x4/result.md`
+
+## 待用户决定
+
+1. 第一阶段做什么：A 取值质量与刀锋对（便宜）、B 输入域与序列、还是并行。
+2. X2 动态部分是否值得重跑（连接问题未解决）。
+3. 是否把 Codex 允许开子 agent 这一做法写进 `AGENTS.md`（本次任务的临时放开，未改规则文件）。

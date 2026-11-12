@@ -1,5 +1,54 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-12：第78轮用户授权2h批量提前停止
+
+冻结round9＋atomic／原IR及vstart配置／default／T32／外部7200秒，62项初始范围在实际收取16项后全停：VFUNARY1本机288.065秒后在fdext_regs.sail523:6–523:23报CheckSatAssuming内部60秒超时（operation wall60.809秒），error_count1，143为错误后监督取消。其余15取消（12未启动、3无独立错误），46未派发，新增确认0，仍284/347。没有clause跑满7200秒，不是“2h仍超时”的验证结论。
+
+开跑前7项数量／状态及53旧行为回归通过。两周期常驻terra只读检查随本轮停止收尾；采样RSS最高11.46GiB、资源未触线，冻结输入及调度规则保持。当前63未确认：36历史timeout＋25取消＋2error；known-slow一致，STOP保留，修复与接续交Claude。[错误、适用版本、名单与证据](../agents/pathmerge_remote_20261110/round78-monitor-results.md)。
+
+
+## 2026-11-12：第78轮2h批量开跑前语义回归与启动
+
+冻结round9＋atomic／同IR与vstart配置／default／T32，ADDIW、C_LD、JALR、FLI_S、VSETVLI、F_BIN_RM_TYPE_S、CSRReg的数量／状态与第77轮一致，53旧具体行为全接纳且后态一致；入口和controller均exit0。本轮只读监控30分钟门槛／CPU差分／RSS及身份保护五项测试真实red后green通过，无Rust源码变更。
+
+用户明确授权当前47超时＋15取消共62项各7200秒，排除RFWVVTYPE，不重跑284确认；原1699秒依据已备份。本机2＋4090为1＋preston1已开跑，driver PPID1、独立SID及三节点atomic maps通过；主会话常驻，不在启动后退出。整批结果尚未完成。[范围、授权、排序、证书和监控](../agents/pathmerge_remote_20261110/round78-deployment.md)。
+
+
+## 2026-11-12：第77轮常驻监控收尾（未通过全量目标）
+
+round9＋atomic／default／T32／原IR及vstart配置／1699秒外限：VCPOP_V在preston finished/34、520.583秒，NVTYPE在preston finished/40、647.610秒，MVXTYPE在本机finished/476、1477.794秒，确认281→284/347。RFWVVTYPE本机91.520秒后在fdext_regs.sail523:2–527:3报CheckSatAssuming内部60秒超时（operation wall62.667秒），触发全停；143为监督取消码。本轮另2纯墙钟超时、15取消，45未派发，不能算全量PASS。
+
+4周期只读terra检查完成，driver已退出、三节点isarch0；未改运行输入、未重跑。采样RSS最高10.15GiB，无资源触线记录。剩余63项，known-slow的deferred一致；保留STOP交Claude。两个本轮纯超时的拒绝合计retry_operand27、state_effect24、step_budget18，has_back_edge和incompatible_state均0；不把45项旧版超时证据当作round9结论。[错误、分组、逐周期日志与适用版本](../agents/pathmerge_remote_20261110/round77-monitor-results.md)。
+
+
+## 2026-11-12：round9＋atomic七项回归与第77轮启动验收
+
+round9（round7源码＋通用除法降宽，不含第八轮General入口）／原IR与vstart配置／冻结atomic／default／T32：本轮7项用例数及状态与round7一致，53个旧具体行为全接纳且后态一致（CSR代表8、F32全24），scheduler与controller均exit0。本轮不改Rust，完整源码测试及独审由循环专题交付。专题同节点T32 MVXTYPE在1132.582269秒完整476条，按授权仅作外限校准，derive得1699秒；不增加主确认数，MVXTYPE仍重跑。
+
+第76轮新增NITYPE后281/347，其余50超时、15取消、1已修错误；第77轮66项已在本机2＋4090为1＋preston1启动。三节点maps均加载候选atomic，driver PPID1、独立SID及调度进程脱离通过，目前无新problem／STOP。32GiB每任务RSS及磁盘保护保持，General候选因约208.2GiB峰值不采用。整批结果尚未收尾。[采用、清单、证书和重启](../agents/pathmerge_remote_20261110/round77-deployment.md)。
+
+
+## 2026-11-12：round7＋atomic七项回归与第76轮启动验收
+
+采用独审isarch-integration-round7，原round2 IR、vstart修正配置和冻结atomic库不变。ADDIW、C_LD、JALR、FLI_S、VSETVLI、F_BIN_RM_TYPE_S、CSRReg的用例数／状态与第74轮一致，53旧行为全接纳且后态一致（CSR代表8、F32全24），入口及controller退出0。本机T32、无额外样本检查的VCTZ_V完整finished/34、399.115445秒；既有derive按同节点历史最长保留762.883646秒，外限重算仍1145秒。
+
+第75轮仅F_MADD_TYPE_D新增确认到280/347，67项纯超时；第76轮已采用round7重跑这67项。三节点2＋1＋1、实际maps均加载候选库；driver PPID1及三层独立SID通过，未见problem／STOP。仅开跑前与启动验收通过，整批结果待收尾。本轮未改Rust／IR／配置，不重复编译或完整测试。[采用、证书与启动证据](../agents/pathmerge_remote_20261110/round76-deployment.md)。
+
+
+## 2026-11-11：atomic Z3 隔离部署与七项语义回归
+
+冻结isarch-vstart-domain／round2 IR／vstart域修正配置／default／T32，仅换已独审的z3-lock-20261111候选库。第74轮ADDIW、C_LD、JALR、FLI_S、VSETVLI、F_BIN_RM_TYPE_S、CSRReg用例数和状态与官方库一致，53个旧具体行为均接纳且后态一致（CSR代表8项）；调度器和主控均退出0。驱动显式重跑待修项TDD真实失败后14项测试通过，无Rust源码变更。
+
+第73轮45项全部收尾，279/347；剩余53超时待修＋15原已知慢，第75轮已全部入队。三节点2＋1＋1实际maps确认候选库，主控与调度独立会话；外限以本机T32最长762.883646秒×1.5重算1145秒。仅启动验收通过，未宣称68项整批通过。[证书与运行记录](../agents/pathmerge_remote_20261110/status.md)。
+
+
+## 2026-11-10：三节点直接求解与工具路径惰性解析
+
+独立集成树31a36d2f加未提交修复，官方Z3 5.4.0 d6c9b4fbb，IR为pathmerge-ir-20261110-round2（Sail 0.20.1、模型cbb4766f加来源快照）。新isarch-lazy-tools在4090系统PATH无汇编器、仅缓存二进制／loader／Z3／IR／配置时，C_ADD退出0、finished/1。三节点7项代表回归状态和用例数一致，29旧样本全接纳且后态一致；AMO另18旧合法样本全接纳。未回传大产物。
+
+scheduler97项通过；cargo fmt、isla-lib854单元／集成／3文档、axiomatic14项及sandbox编译通过；顶层233通过／仍仅原7个缺IR失败，无新增失败。全347项未通过：共享实测当前94项确认，FCVT_S_BF16数量变化待语义复验，STOP保留。命令、版本边界和证据见[专题状态](../agents/pathmerge_remote_20261110/status.md)、[调用点](../agents/pathmerge_remote_20261110/tool-paths.md)及[scheduler结果](../scheduler/RESULTS.md)。
+
+
 ## 2026-11-10 第二轮补跑规则验证（准备验证）
 
 按用户追加授权，主轮保持运行，新增独立等待脚本。环境错误按原 tactic 补跑一次，主轮 error 且含 `zext_decode 译码回环返回非具体值: Poison` 改 default 补跑一次，其他错误、partial、两小时超时不补跑。`/usr/bin/python3 -B -m unittest -v test_second_round.py` 在实验目录运行，5/5 通过，验证名单选择、双原因时 default 优先、第二轮结果优先、待补跑标注及主轮收尾门槛。没有额外启动 isarch，未获得第二轮功能或性能结论。
@@ -611,3 +660,104 @@ MMU本轮仅归档和关停，无新增动态PASS。旧运行44393文件/1696586
 ## 2026-11-09 std-gaps正式合并候选验证
 
 模型cbb4766f（父34903a1e、7d7e76f3），Isla基线87895be0。普通/SYMBOLIC严格类型检查190.15s/194.02s均exit0；严格v128 IR重生460.23s、exit0，更新rv64d.ir和ir/rv64d_v128_e64.ir。path merge6通过；executor396通过/5忽略；Python153通过/210子测试；新IR向量边界22项通过；原生fuzz20/20认证、20次变异/判定，全部exit0。workaround79配置/130区域/22锚点校验通过。原生探索有预算及excluded memory修剪，不宣称全路径；未测硬件或其他IR配置。中间探针初值类型和返回格式问题保留原日志，修正测试入口后通过。[命令与证据](../agents/isarch_std_gaps_merge_20261109/status.md)。
+
+
+## 2026-11-11 三节点path merge接续与整数位计数候选
+
+独立Isla集成树31a36d2f加未提交整合修改，round2精确浮点IR，官方Z3 5.4.0。第20–25轮及语义复验后当前IR确认213/347，旧IR历史121分列。MUL嵌套部分mapping拒绝修复通过7项／29旧样本回归，真实MUL finished/4；LOAD_FP finished/23。第25轮CPOP卡在整数窄化的SMT检查，已停止全节点，取消项不记超时。
+
+候选isarch-count-bounds仅将原生位计数累加缩到表示0..len的最小位宽再零扩展，保留原溢出检查。枚举状态上下文测试原实现1秒返回Z3Unknown，修后两定向测试0.05秒。cargo fmt通过；cargo test -p isla-lib：856单元通过、7忽略、全部集成及3文档通过；顶层cargo test：234通过、原7项缺IR失败，无新增失败。release成功，整条CPOP及代表回归仍待实机结论。命令、源码快照、日志及逐clause结果在.worktree/integration-run-20261110，摘要见[三节点状态](../agents/pathmerge_remote_20261110/status.md)。
+
+后续实机结论：第26轮7项状态／用例数与基线一致，29旧样本全接纳且后态一致。第27轮CPOP在preston 2.46秒、CPOPW在4090 7.54秒，均finished/1、退出0、无错误或未完成路径。当前IR确认215/347，第28轮已用三节点推进剩余132项；尚未完成全量验收。
+
+2026-11-11向量候选补充：primop_util::merge_val复用build_ite_with逐元素严格合并，保持长度、位宽与具体整数限制。真实执行差分夹具先2条无法合并，修后1条且语义等价；完整库858单元、全部集成与3文档通过、7忽略；顶层234通过及原7缺IR失败；release成功。第29轮7项状态／完整用例数一致、29旧行为全接纳且后态一致。MASKTYPEI第30轮约7分钟原主要incompatible_state变0，整条未结束，主动结束单项后在第31轮三节点继续；不记为整条PASS或2h超时。二进制isarch-live-vector，IR未变。
+
+2026-11-11资源扫描竞争：第31轮du返回1自动全停，确认数215不变；历史stderr被旧异常格式丢弃。项目atomic_json并发更新复现ENOENT，新增3项测试red→green；修复后全scheduler101项通过（75.64秒），三节点usage真实查询正常。仅明确临时文件消失最多整棵重扫3次，不采用部分计数；其他资源错误仍停止。第32轮沿用isarch-live-vector／round2 IR恢复三节点132项，不重复Rust回归；整条全量仍未完成。
+
+2026-11-11无用格式化候选：第32轮MASKTYPEV分叉大量位于断言消息dec_str，加载时已有assertions_to_jumps不读取消息却仍执行格式化。候选只消除已无消费者、同基本块已声明局部String、合法类型上总能得到结果的纯格式化；不改Sail与IR文件，不跳过断言。端到端red 4路径，修后无消费者1路径，有消费者仍4路径及真假结果，失败断言保留；引用／全局写／跳转入口／未知／抽象／模型函数负控通过。库861单元／全部集成／3文档通过、7忽略；顶层234通过及原7缺IR失败，无新增失败；release成功。第33轮三节点7项完整用例数一致、29旧行为全接纳后态一致。isarch-dead-formatting来源patch已包含新模块；第34轮继续132项，当前215/347，整项性能结论待实测。
+
+2026-11-11 原生default生产集成：库862单元、全部集成／3文档通过；顶层234通过、仅原7缺IR失败；release成功。三节点FWVVTYPE依赖／maps核对均为官方d6c9b4fbb，内核态CPU已低于1%；整项尚未结束，不能记完整PASS。见[实测状态](../agents/pathmerge_remote_20261110/status.md)。
+
+2026-11-11 原生default＋共享初值候选：库865单元／全部集成与文档通过，顶层234通过／原7缺IR失败；7项代表语义回归通过。CSR859旧行为以858严格成员＋1实际缓存完整随机关系证明签收，847条；三节点C_ADD均finished/1（4.410／2.258／7.190秒）。外限同机T32最长291.856×1.5取438秒，第42轮132未确认项恢复；整批尚未验收。见[状态](../agents/pathmerge_remote_20261110/status.md)。
+
+2026-11-11 第45—49轮：NaN(div)通用分类候选库867单元／7忽略、全部集成及3文档通过；顶层234通过及原7缺IR失败，无新增失败；release成功。6项21旧行为及F32全24旧行为严格回归通过。MASKTYPEV第46轮完整finished/19、75.44秒，无中断／未完成路径，当前216/347；F64与FWVV仍438秒外限超时，不能记2h超时或整项PASS。第49轮F64采样内核0.107%，官方Z3原生default保留；普通队列停止。详见[状态](../agents/pathmerge_remote_20261110/status.md)与实测rounds。
+
+2026-11-11 第50轮只读取证：原生default／官方库／T32，首条60秒SMT超时后自动取消，76.15秒结束、退出143、预约归零，不计完整确认。转储为RMM F64乘法异常标志；同机单线程首次普通check SAT/6.064秒、check_assumptions SAT/57.296秒、push SAT/54.477秒。未改生产代码；这只证明该查询调用形态影响显著，不证明整条提速。[候选方案](../agents/pathmerge_remote_20261110/query-call-proposal.md)。
+
+2026-11-11 第58—66轮：单次查询浮点分流候选库872／顶层同原7缺IR失败、7项45旧行为回归通过；同preston T32，CSRReg24.73→26.34秒，F32104.42→57.84秒，MASK130.14→126.12秒。第64轮官方Z3三节点批量MOVETYPEV finished/25，确认217；MVVCOMPRESS主要incompatible_state拒绝全停。后续帧内128位普通整数合并候选库873／全部集成文档、顶层234通过／原7失败、7项903旧行为回归通过。第66轮incompatible_state消失，但尾部循环has_back_edge56/56在80.53秒触发保护取消，非外限超时、无完整clause签收。atomic独审仅发现单线程.load不兼容，已同轮最小修复／语法与重建、分配器及并发读通过，尚未部署。见[状态](../agents/pathmerge_remote_20261110/status.md)与[独审](../agents/pathmerge_remote_20261110/z3-atomic-review.md)。
+
+
+## 2026-11-11 第67轮批量结果与第68轮外限校准
+
+第67轮官方Z3／原生default／isarch-single-query-fp／T32三节点实测：MMTYPE finished/24（preston23.078秒）、NISTYPE finished/40（preston90.784秒）、MVXMATYPE finished/136（本机433.072698秒），新增3确认至220/347。MASKTYPEX本机438.940秒外限timeout/124，全停后预约0；未报告错误／panic／未完成路径，合并成功持续增长至1669、仅2回边拒绝。非2h超时，不计确认。新最长完整执行使同节点分组derive外限更新650秒；第68轮按此接续112普通项，15已批准单列项不变。完整证据见[专题状态](../agents/pathmerge_remote_20261110/status.md)及实测rounds.md、wall-timeout.json。
+
+
+2026-11-11第69轮停止规则验证：普通合并拒绝仅观察；通用入口新增--continue-on-timeout，纯外部124继续而执行／资源错误全停。全scheduler107项通过（87.846秒）；补全局problem保护后最终定向16项通过，驱动／外限／旧行为20项通过。真实串行批次首项高拒绝＋timeout，第二项finished；global problem不会被143取消掩盖。待修清单known-slow.json记录最后原因／源位置，重启跳过deferred；无Rust／IR／Z3改动。详细日志位于实测stop-policy-*.log。
+
+
+第69轮启动验收：第69轮启动验收通过：round69-official-bulk-20261111-115417，driver PID/SID4060986、PPID1，stdin=/dev/null，stdout/stderr写独立日志；run_remote/controller各自独立会话，实际命令已核对--continue-on-timeout。三节点实际RUNNING本机2＋preston1＋4090为1，预约64／32／32，等待请求自动补位，无problem／STOP。当前223/347，官方Z3／default／T32／650秒；证据round69-launch-verification.json。
+
+
+2026-11-11第70轮资源查询续修：单节点查询失败改为resource_paused＋5/10/20/40/60秒退避，保留已有任务，其他节点独立采样；连续5次失败只告警，成功恢复准入，不解除执行身份隔离。实际磁盘／缓存触线仍全停。查询60秒、du45秒有界，带阶段和timings诊断。113项全套112通过／旧模拟SSH项35秒超时，该项原命令复测16.770秒通过；最终资源／storage／QoS定向及驱动20项通过，未放宽测试门槛。实测证据resource-retry-*.log／resource-retry-node-samples.json；第70轮225确认、105普通待跑、17单列，derive外限909秒。
+
+
+2026-11-11运行中节点偏好调整：preston priority降10，4090为50、本机100不变；权重均为正，preston保持最小1。QoS9项通过，实际配置模拟T32顺序为本机3→4090为1→preston为1，同时释放远端后优先4090。现有主控不热加载，因此当前批次不中断、下次启动生效；非新的clause求解验收。证据实测node-preference-change.json及rounds.md。
+
+
+2026-11-11第71轮停写误报修复：VAESKF2_VI空日志创建于排队前，实际Popen后0.486秒误触发旧mtime>30分钟。新判据仅已启动且曾有字节输出后1800秒无增长，全程单调时钟；监控运行龄不再包含排队。TDD red2失败3错误，定向18、全scheduler118（45.108秒）、驱动20项全部通过。恢复前228/347，119未确认按8超时＋15原已知慢＋5启动取消＋91无启动记录互斥分组，恢复96项，910秒外限，新优先级本机→4090→preston。证据实测round70-log-stall-timeline.json、round71-unconfirmed-status.json与log-liveness-*.log。
+
+
+## 2026-11-11 第72轮：VMTYPE合法初态域与旧行为回归
+
+第71轮唯一真错误VMTYPE在三个旧版均复现；GDB定位到process_vm的%i→%i64、vext_mem_insts.sail:658。模型vstart全部写入口只保留低7位，配置漏配初态域。三份ISA配置补完整0..127，不限制vstart<vl、不改Isla生产逻辑或模型／IR。TDD真实red，全部128合法值测试green；cargo fmt，库874单元及全部集成／3文档通过；顶层234通过／原7缺IR失败，无新增失败。
+
+冻结single-query-fp源码独立重编isarch-vstart-domain，VMTYPE在preston/default/T32完整finished/645、103.107秒；8项53旧行为全部接纳且后态一致。第73轮官方Z3/default/T32/910秒恢复45普通项，三节点实际2＋1＋1及脱离会话通过；不更换Z3或引入循环候选。修改文件、来源、失败与最终日志见[诊断](../agents/pathmerge_remote_20261110/vmtype-overflow.md)及实测vmtype-overflow/、round73-launch-verification.json。
+
+
+2026-11-12第80轮整数向量：精确18项未确认白名单，仅4090／preston，冻结round9＋atomic／同IR配置／default／path-merging／T32，每项外限7200秒、不乘系数。WMVVTYPE运行76.165秒，vext_arith_insts.sail1912:51–1912:90出现6条内部60秒CheckSatAssuming超时，最长61.154873秒，按新真实错误全停；VXMTYPE运行79.473秒后取消，14等待取消、2未派发。0完成、0外限超时，新增0，仍284/347，不构成2h预算PASS。任务采样RSS最高5.141GiB，无资源触线；driver／守护退出、本轮三节点isarch0、预约0，新STOP保留。第79轮正常结束后才归档旧浮点STOP，未改其目录／监控。两次terra追加monitor-20261112b.log；活动maps未取得，退出后loader依赖已核对。详见[逐项结果](../agents/pathmerge_remote_20261110/round80-int-vector-results.md)。
+
+
+## 2026-11-12：第79轮单次SMT 10m探针（两项均未完成）
+
+冻结round9＋atomic／原IR配置／default／T32，RFWVVTYPE本机在7200秒外限后退出124，监督总耗时7216.554秒，采样峰值107.07GiB；无已记录600秒超时，但持续计算至外限。VFUNARY1在4090运行1909.141秒后于fdext_regs.sail523:6–523:23发生600秒CheckSatAssuming超时，错误后监督取消143，采样峰值15.52GiB。其6条600秒operation记录（Assuming4／CheckSat2）全在523，最长601.806589秒，无其他已记录超时位置；成功调用无逐次计时。两项完成用例数未报告，不能签为PASS或写0条。
+
+21周期常驻terra监控完成，最低可用内存108.73／32.75GiB，无OOM或资源触线；RSS32例外只用于探针，普通默认保持。为该例外新增通用调度资源配置，TDD及全123项测试通过，未改Isla/Z3源码或默认参数。主文件在探针结束时校验不变，后续round80另会话接续；本探针未导入主结果，仍284确认。[结果、统计、资源与退出交接证据](../agents/pathmerge_remote_20261110/round79-smt-timeout-probe.md)。
+
+
+## 2026-11-12 通用原语步骤0–2：阶段验证
+
+独立round9复制候选、模型本地提交e1e4f089、新严格RV64D/V128 IR：普通／SYMBOLIC严格检查通过，库914项／原语9项及小IR8项通过，顶层234项通过且仅原缺IR七项失败，release与make MRET4通过。候选本机default/T32、默认SMT超时及7200秒外限完整完成VCPOP_M7.909秒／4条、VBREV_V60.537秒／34条、VGMUL_VV1709.536秒／6条；本阶段VGHSH及旧样本尚待验收，不作整体PASS或集成部署结论。数学等价的分步组合条件、失败证明的修订依据及原始证据见[实施报告](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+
+
+2026-11-12第81轮整数向量：用户授权17项单项错误不连带取消，排除WMVVTYPE；冻结round9＋atomic／同IR配置／default／path-merging／T32／每项外限7200，无新增单次SMT设置。现有单元素batch／独立run隔离，不改scheduler默认，6项测试含运行中错误→成功接续通过。VXTYPE在preston完整finished／680条、1495.547秒、采样峰值13.857GiB，新增1至285/347。后续VVMTYPE在preston的owner预检20秒超时、controller125，requests/jobs均0，已确认未启动；基础设施故障全停，VVTYPE运行1526.021秒后取消、峰值11.802GiB，14未派发。0外限超时，已运行2项均无SMT超时位置；未跑齐17项，不作全批PASS。7次terra完成，driver／守护退出、本轮三节点isarch0、预约0，新STOP保留；停止后owner握手0.249秒恢复，未自动重跑。原始unknown保留并有未启动审计。[逐项结果](../agents/pathmerge_remote_20261110/round81-int-vector-results.md)。
+
+
+## 2026-11-12 通用原语步骤0–2：最终修订IR限定验收
+
+修订模型d91d5ca3保留原语e1e4f089及冻结round2已有8份SYMBOLIC覆盖；严格生成481.680秒。default/T32、默认SMT／7200秒外限：VCPOP_M7.938秒／4、VBREV_V127.394秒／34、VGMUL_VV1377.116秒／6、VGHSH_VV1475.690秒／7，均完整且错误／超时／未完成／遗漏为0。主22项按预期完成，888旧样本全接纳且后态一致；库914通过／7忽略、顶层补IR后241全通过、MRET4通过。
+
+首版遗漏get_16_random_bits等已有模型覆盖导致CSR unknown_extern，已按冻结源码修订；历史结论仍只适用其受测版本。额外VAESKF1在修订候选300.865秒／32.046GiB和旧round9＋旧IR同机对照327.430秒／32.436GiB均资源取消，无OOM，不记PASS或2h超时。仅本次原语范围可接纳；未全347验证、未部署／推送／更新gitlink。[完整证据、等价条件与风险](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+
+
+2026-11-12第82轮：冻结round9＋atomic／原IR配置／default／path-merging／T32／每项外限7200，16项排除VXTYPE和WMVVTYPE。VVMTYPE运行3470.241秒，采样RSS32.023502GiB触发32GiB资源全停；VVTYPE运行3472.923秒后取消、峰值13.499413GiB，14未派发。0完成、0外限超时，累计仍285/347；16项未跑齐，不作全批PASS。执行error_count均0；VVTYPE在vext_utils_insts.sail636行记录60.087944758秒REGION_SMT_REJECT，3条嵌套拒绝携带相同错误，不按3次独立查询计数，不是全停原因。专用驱动预检重试默认0、本轮显式2，10项测试22.906秒通过，另2项慢位置汇总测试通过；实际预检失败／重试0。scheduler及冻结输入不改。13次terra后driver／守护退出、本轮三节点isarch0、预约0，新STOP保留。[逐项结果](../agents/pathmerge_remote_20261110/round82-int-vector-results.md)。
+
+## 2026-11-12 scheduler 网络恢复独立候选
+
+复制当前 dirty scheduler 于 `.worktree/scheduler-resilience-20261112/`；基线123项99.799秒通过，最终 `python3 -m unittest discover -s scheduler/tests -v` 148/148 PASS、126.613秒，py_compile及根仓 `git apply --check`通过。新增25项覆盖握手重试、失联恢复、超期重排、全节点不可用、迟到错误、审计及真实短进程。未替换根 scheduler／第82轮，未进行生产节点或真实 isarch 验证；日志为副本 `final-validation.log`，适用候选及补丁，不外推生产。见[报告](../agents/pathmerge_remote_20261110/scheduler-resilience-report.md)。
+
+
+## 2026-11-12 向量segment／整寄存器超时诊断
+
+只诊断，未改生产、集成树、冻结输入或主队列。九项历史最后实际尝试均为第75轮isarch-vstart-domain＋atomic／default／path-merging／T32／1145秒外限；不能称2h结果。独立冻结round9＋atomic／同round2 IR与原配置／default／path-merging／T32，四正式代表外限1800秒：VLSEGTYPE1807.181秒／572完成路径／采样峰值10.879GiB，VSSEGTYPE1805.744秒／2991／12.881GiB，VLRETYPE1807.435秒／2741／15.299GiB，VLXSEGTYPE1807.747秒／122／20.798GiB，均外限124、无完整通过。精确时长以各result.json为准；路径标记不是完整JSON用例数。
+
+VLSEG3次、VSSEG1次独立推演SMT超时后回退；VLRE未记录到超时；VLX14次独立超时＝4推演＋9实际执行＋1最终收集，实际9条错误及1收集超时保存10份查询。首次3个实际错误在sys/mem.sail45对齐检查，含128位幂／移位、除法和余数，无数组select/store；不表示所有后续查询无数组操作。PMA的不可达打印使静态效应摘要保守拒绝；本次只定位，未验证优化收益。satp=0、Bare、PMP关闭，不能归为PTW；完整fork列表中的三项assert函数均0。
+
+无内存保护触发；indexed初版短运行283.657秒主动取消，正式重跑按用户MemAvailable<20GiB保护，未套用32GiB单项上限。共享节点竞争限制耗时比较，其他五项未独立测round9，2h完整完成均未验证。27次terra调用26完成，1次模型列表刷新超时；最终复核成功，后台与转接退出，诊断模型进程0。证据、曲线、参数、停止原因与建议见[报告](../agents/pathmerge_remote_20261110/seg-diagnosis-report.md)。
+
+
+## 2026-11-12 第83轮整数向量：部分完成，节点资源保护全停
+
+冻结round9＋atomic／原round2 IR和配置／原生default／path-merging／T32／每项外限7200，无新增SMT设置。16项中VVCMPTYPE完整204条、1505.564秒、峰值13.109GiB，确认285→286/347；4项RSS终止已逐项接续。随后4090可用内存19.922230GiB触20GiB底线，VVMSTYPE节点资源终止、VXCMPTYPE取消，7项未派；VVTYPE／VVMTYPE因适配器漏统计环境提前结束，修复后补跑被新资源全停阻止。0纯墙钟超时、0求解错误；9项完整日志无SMT超时记录，成功query无逐次计时。17项专用测试4.116秒通过；50次terra完成，本批模型进程与预约0、未确认旧attempt0、STOP保留。原始证据未删，默认scheduler停止规则未改。见[逐项结果与证据](../agents/pathmerge_remote_20261110/round83-int-vector-results.md)。
+
+
+**2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。

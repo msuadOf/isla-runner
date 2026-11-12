@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件面向在 isla-runner 中工作的 agent 和协作者。项目目标见 [specs/GOAL.md](specs/GOAL.md)，目录和版本边界见 [specs/project-structure.md](specs/project-structure.md)，当前任务与验证状态见 [specs/TODOs.md](specs/TODOs.md)。先读这些入口，再按任务阅读专题文件；不要仅凭历史记录推断当前实现。
+本文件面向在 isla-runner 中工作的 agent 和协作者。项目目标见 [specs/GOAL.md](specs/GOAL.md)，目录和版本边界见 [specs/project-structure.md](specs/project-structure.md)，当前待办与各话题实时状态见 [STATUS.md](STATUS.md)，验证细节与证据见 [specs/TODOs.md](specs/TODOs.md)。先读这些入口，再按任务阅读专题文件；不要仅凭历史记录推断当前实现。
 
 涉及 IR 生成或严格 workaround 时，还需阅读 [specs/ir-workflow.md](specs/ir-workflow.md)。
 涉及源码版本、子模块或提交边界时，阅读 [GIT.md](GIT.md)。
@@ -15,12 +15,17 @@ CODEX / GPT 的回答、解释、问题说明、方案讨论和进展汇报统�
 
 进入子目录前先检查其 `AGENTS.md`。例如 `isla/AGENTS.md` 有中文、TDD、格式化和编码要求；子目录规则在其范围内补充根规则。若与用户指令或根规则出现无法同时满足的实质冲突，说明具体条款后请求澄清。遵循既有代码风格和变量命名习惯。
 
+### fuzz 主线只在 Rust isarch 内（2026-11-12 用户再次确认）
+
+CPU fuzzing 的全流程（探索、corpus、变异、judge、testcase 生成、差分测试的调度）都在 Rust 的 `isarch` 里做，`isla/src/isarch/fuzz/` 是唯一的开发面。`tools/fuzz/*.py`、`difftest-xiangshan/` 下的 `paging_replay.py`、`paging_fuzz.py`、`pipeline.py` 等 Python 脚本是以前的实现，只作备份保留，不开发、不扩展，设计和评估也不以它们为前提。读到它们的行为（例如 testcase 汇编怎么拼）只能当历史参考，要说当前行为必须看 Rust 实现。方案讨论、派给 Codex 的任务和实验设计，默认指 Rust isarch 路径。
+
 ## 文档权威关系
 
 | 内容 | 权威位置 | 更新条件 |
 | --- | --- | --- |
 | 长期目标、范围和验收口径 | `specs/GOAL.md` | 目标或验收定义变化 |
 | 目录职责、依赖与版本边界 | `specs/project-structure.md` | 结构或版本管理方式变化 |
+| 现在要做什么、做到哪、谁在做（按话题分段，只留最新） | `STATUS.md` | 待办新增、完成（立即删除）、阻塞或会话变化 |
 | 当前任务的实施、验证、证据和下一步 | `specs/TODOs.md` | 进度、结果或阻塞变化 |
 | 逐次测试结果和适用版本 | `docs/RESULTS.md` | 完成一次有结论的验证 |
 | 议题计划、状态摘要、调查与协作记录 | `agents/<topic>/` | 对应议题变化 |
@@ -41,6 +46,8 @@ CODEX / GPT 的回答、解释、问题说明、方案讨论和进展汇报统�
 6. 导出数据（种子、样本等）是否有效，靠语义重新确认，不靠哈希或二进制身份当门槛。有效性取决于 IR、配置、指令、前态和模型语义，检验方式是用 Isla 的 `--check-samples` / judge 重新确认；二进制、文件的哈希只作来源记录，不能因为它们变化就判定已有结果失效，也不要为“核对”到处重算哈希。遇到“一变就整体失效”的锁或约束，先质疑它是否在保护真实的有效性，再决定是否保留（2026-11-07 用户确认；起因是 isarch 哈希曾被算进平台锁）。
 
 既有未提交内容属于当前工作区状态，处理文档或代码前先检查并保留。仓库内路径在说明文字中以根目录为基准，Markdown 链接按文件相对位置书写；不要把本机绝对路径写入可提交文档。
+
+不要过度测试了，review一下没有致命的问题就行了，后续有小问题可以再fix
 
 ## 名词解释（必须使用的称呼）
 

@@ -14,13 +14,13 @@ Claude 管方案、取舍、与用户沟通和监控；Codex（gpt-6.1-sol high�
 
 ```
 Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报告，不做判断）
-                           │  node codex-companion.mjs task --resume-last --write
+                           │  node codex-companion.mjs task --resume-thread <会话 id> --write
                            │       --model gpt-6.1-sol --effort high "<指令>"
                            ▼
                         Codex（同一线程，保留上下文）
 ```
 
-- 用 `--resume-last` 续同一条 Codex 线程，多轮任务共用上下文，不必每次重讲背景。
+- **续同一条 Codex 线程必须明确指定会话**：`task --resume-thread <Codex 会话 id> [--write] "<指令>"`，或 `task --resume-job <任务 id>`（从本工作区任务记录里查会话 id）。会话 id 在 `status` 的 “Codex Session ID” 一列，也在任务日志的 `Thread ready (...)` 行。**不要用 `--resume-last`**：它续的是整个工作区里最近的一条线程，并行任务多时会续到别的任务上（2026-11-12 实际发生过：续 campaign 却续到 E2 被拒绝）。多轮任务共用上下文，不必每次重讲背景。
 - 中转子代理不能轮询输出，也不能发中途消息；想追加指令，要等任务结束或先取消。
 - 查看状态、取消任务使用 `codex-companion.mjs`（脚本位于 Codex 插件目录的 `scripts/`）：
   - `status`：看当前任务及阶段。
@@ -32,7 +32,7 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 
 | 用法 | 命令要点 | 状态 |
 | --- | --- | --- |
-| 续接主线（写代码） | `task --resume-last --write` | 已验证。它只续“最近一条”线程，而且该线程的任务还在运行时会被拒绝 |
+| 续接指定会话（写代码） | `task --resume-thread <会话 id> --write` 或 `--resume-job <任务 id>` | 2026-11-12 已验证：续一个已结束的会话成功回复；续仍在运行的会话会被明确拒绝（“still running as job …”）。偶见 “already has an active writer”：说明别的 Codex 进程还占着该会话，换个已结束的会话或等待 |
 | 另开独立会话做只读咨询 | `task --fresh`，不加 `--write` | 已验证：与一个正在写代码的主线任务同时运行，互不影响 |
 | 另开独立会话做写代码 | `task --fresh --write`，必须用独立的 `.worktree/` | 未验证，首次使用时先小范围试 |
 
@@ -69,7 +69,7 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 | --- | --- | --- |
 | 指令里写了工作目录，Codex 却报“目录不可写 / Read-only file system” | Codex 的可写范围跟的是**启动它时 Claude 会话的当前工作目录**，不是指令里写的目录；换 worktree 时指令里写目标目录没用 | 派发前先用 Bash `cd` 到目标 worktree（让当前工作目录变成它），再启动 Codex；多个 worktree 并行写时，各自先 `cd` 再派发 |
 | 通知写 “completed / waiting on background work” | 只是转入后台，不是做完 | 看任务状态和结果内容，不以通知字样判断完成 |
-| 用 `TaskStop` 停任务 | 只停了本侧包装命令，Codex 侧任务仍在跑，后续 `--resume-last` 会被拒绝 | 用 `codex-companion.mjs cancel <job-id>` |
+| 用 `TaskStop` 停任务 | 只停了本侧包装命令，Codex 侧任务仍在跑，后续续接该会话会被拒绝 | 用 `codex-companion.mjs cancel <job-id>` |
 | 同一工作树同时派两份会写文件的 Codex | 互相覆盖文件 | 同一工作树同一时间只允许一个写会话；只读咨询可以并行，见 2.1 |
 | 用输出文件行数当进度 | 样本按批落盘，行数不反映进度 | 看程序自己打印的进度行或进度 JSON |
 | 中途被打断留下半成品 | 未提交改动留在工作树 | 下一条指令让 Codex 先看 `git diff`，保留可用部分，撤回无关部分 |
@@ -79,3 +79,33 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 ## 6. 修订
 
 首版根据 isla-runner 中 F8 到 F11 的实际协作整理。发现新的坑或做法变化时在此更新。
+
+## 断流自动续跑（2026-11-12）
+
+现象：Codex 偶尔报 `Reconnecting... 5/5` 后以 `stream disconnected before completion: stream closed before response.completed` 失败，多发生在读完材料后的第一轮长时间推理（长时间无输出）。排查结果：本机到中转（CPA，`us.02f.cc:8317`）的网络正常（往返约160ms、无丢包），不是本机网络问题；更可能是中转或其前面的链路在长时间无输出时关掉流，未做逐包证实。
+
+两项措施：
+1. `~/.codex/config.toml` 的 `[model_providers.cpa]` 加了 `stream_max_retries = 15`、`stream_idle_timeout_ms = 900000`、`request_max_retries = 8`（原文件备份为 `config.toml.before-stream-retry-20261112`）。
+2. `scripts/codex_resilient.py`：包装 `codex exec`。若因流断开退出且已拿到 thread_id，自动用 `codex exec resume <thread> ... "继续"` 续跑，最多 8 次、每次递增等待；其他失败（沙箱、参数、认证）不重试。用法：`python3 scripts/codex_resilient.py -- codex exec <参数> - < msg.md`（resume 形式同理）。必须在受信任目录下运行。
+
+**Codex hook 方案的实测结论（2026-11-12）**：用本地假服务器（返回一半就关流）复现了同样的 `stream disconnected before completion` 错误，然后测 hook。
+- hook 需要信任；`codex exec` 要加 `--dangerously-bypass-hook-trust` 才执行（否则 hooks.json 不生效）。
+- `Stop` hook **不会**在断流失败时触发（这时回合是失败，不是正常停止），所以“Stop hook 发继续”接不住这个故障。
+- `SessionEnd` hook 会触发，载荷带 `session_id` 和 `transcript_path`；失败可从 transcript 末尾的 `task_complete` 里 `last_agent_message` 为空来判断。但 Codex 退出时不会等 hook 跑完（睡 6 秒的 hook 没写出结果，超时被截到 3 秒），hook 里只能起一个脱离的 `codex exec resume`，这样 Claude 的后台任务通知会在第一次退出时就响，结果也不会写进原来的 `-o` 文件。
+- 因此长任务仍用 `scripts/codex_resilient.py`（父进程一直在，通知时机和退出码准确）。包装脚本已用假服务器对真实 `codex exec` 验证：断流后自动 resume 并成功返回。验证中发现并修掉一处 bug：`codex exec resume` 不接受 `-C`、`-s`，包装脚本现在把它们改成工作目录和 `-c sandbox_mode`。
+
+**规则（2026-11-12 用户确认）：断流后原样重新发起，不降推理强度、不换模型档位、不加退避。** 断流多半只是正常网络波动：成功率九成多的 API，一个会话请求多了断开率自然升高，重发即可。
+- 包装脚本 `scripts/codex_resilient.py` 已改成固定 3 秒间隔、最多 50 次、续跑参数与原命令一致。
+- 曾做过 SessionEnd hook 版（`codex_resume_hook.py`）并验证可用，但 Codex 把 SessionEnd hook 超时压到 3 秒、退出时不等 hook，且没有“回合失败”事件可挂，hook 只能起脱离进程，调用方通知会早于真正做完；2026-11-12 用户决定去掉，现已删除，只保留包装脚本。
+
+## 续接会话用会话 id（2026-11-12 用户要求，已实现）
+
+`codex-companion.mjs task` 新增两个选项（改的是 `~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs`，原文件备份为同目录 `.orig2-20261112`；插件更新会覆盖，覆盖后需重打）：
+
+- `--resume-thread <Codex 会话 id>`：直接续指定会话。
+- `--resume-job <任务 id>`：从本工作区任务记录里查出该任务的会话 id 再续。
+- 目标会话仍在运行时直接报错“still running as job …”，不会误续；与 `--fresh`、`--resume-last` 互斥；`--resume-last` 仍可用，但会向标准错误打印警告。
+- 同时已把插件自带的 `skills/codex-cli-runtime/SKILL.md`、`agents/codex-rescue.md`、`skills/gpt-5-4-prompting/SKILL.md` 里的 `--resume-last` 指引改为优先使用显式会话。
+- 查会话 id：`node codex-companion.mjs status` 的 “Codex Session ID” 列；任务日志里的 `Thread ready (...)`；断流失败的任务也有。
+- 注意：同一个仓库下的 `status`/任务记录是按工作区（git 仓库根）共用的，E1、E2、campaign 这类并行任务都在同一个列表里，所以必须用 id 区分。
+- 与 `scripts/codex_resilient.py`（`codex exec resume <thread>`，本来就是显式会话 id）并存：直接用 `codex exec` 时用后者；用 companion 的 `task` 时用上面两个选项。

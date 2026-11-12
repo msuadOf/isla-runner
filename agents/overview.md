@@ -1,3 +1,7 @@
+- 2026-11-12 [Verilator 翻译并行测速](verilate_jobs_20261112/status.md)：独立目录依次比较默认／16／32，保留主构建，仅作本地配置修改。
+
+- 2026-11-10 [三节点 path merge 实测](pathmerge_remote_20261110/status.md)：第83轮节点20GiB保护全停，已收尾，确认286/347；未派发及补跑项待资源安排。通用scheduler入口和逐项证据见专题。
+
 # Agents Overview
 - 2026-11-10 [Isla 两分支合并前审查与当轮修复](isla_premerge_review_20261110/status.md)：限相对 `daf61c04` 审查并完成修复；无新增失败，缺 IR 七项原失败保留，合并树待验证。
 
@@ -191,3 +195,10 @@
 - 2026-11-09 [执行帧 CoW 合入与回调隔离](cow_local_frame_20261109/status.md)：候选7885b24d及限定验证完成；原.git只读，实际主线待快进。
 
 - 2026-11-09 [MMU 实验最终结论与关停归档](mmu_symbolic_experiment/final-report.md)：停止旧预算调优，保留Markdown和处理后数据，旧运行中间产物已清理。
+
+- 2026-11-12 scheduler 网络恢复独立候选：148项通过、补丁 --check 通过，生产未替换，待第82轮后合入。见[报告](pathmerge_remote_20261110/scheduler-resilience-report.md)与[设计清单](pathmerge_remote_20261110/scheduler-resilience-plan.md)。
+
+- 2026-11-12 [修复版 emu 大规模 campaign](rust_testcase_20261112/campaign-20261112/plan.md)：随机 corpus、Rust A/B 变异、本机冒烟与远端分发，进度在 [campaign-progress.md](rust_testcase_20261112/campaign-progress.md)。
+
+
+**2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。
