@@ -24,6 +24,7 @@ from scheduler.native.qos import QoS
 from scheduler.native import transport
 from scheduler.native.local import recover
 from scheduler.native.live import LiveController
+from scheduler.native.worker import rss_termination
 from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
 
 
@@ -113,6 +114,7 @@ class Controller(LiveController):
     def execution_problem(result):
         counts = ('errors', 'unfinished-paths', 'execution-timeouts', 'smt-timeouts',
                   'omitted-cases', 'model-query-timeouts', 'pending-batches')
+        if rss_termination(result):return False
         return bool(result.get('problem') or result.get('error_count') or
                     any((result.get('summary') or {}).get(k, 0) for k in counts))
 
@@ -121,7 +123,7 @@ class Controller(LiveController):
         if 'progress' in message:
             self.ack_policy(job,message['progress'])
             atomic_json(directory / 'progress.json', message['progress'])
-            if message['progress'].get('problem'):
+            if message['progress'].get('problem') and not rss_termination(message['progress']):
                 atomic_json(self.run / 'problem.json', dict(job_id=job['job_id'], **message['progress']))
                 (self.run / 'stop').touch()
 
@@ -170,7 +172,7 @@ class Controller(LiveController):
                         continue
                     self.infrastructure_event('attempt_recovered', node=job['node'], job_id=job['job_id'],
                                               attempt_id=job['attempt_id'])
-                    if result.get('infrastructure_lost') and not self.execution_problem(result) and not self.cancelled(job):
+                    if result.get('infrastructure_lost') and not rss_termination(result) and not self.execution_problem(result) and not self.cancelled(job):
                         self.requeue_lost(job, 'worker lease expired')
                     else:
                         self.collect_result(job, result)
@@ -220,7 +222,7 @@ class Controller(LiveController):
             directory = self.run / 'jobs' / old['job_id'] / 'attempts' / old['attempt_id']
             if reply.get('progress'):
                 atomic_json(directory / 'progress.json', reply['progress'])
-                if reply['progress'].get('problem'):
+                if reply['progress'].get('problem') and not rss_termination(reply['progress']):
                     atomic_json(self.run / 'problem.json', dict(job_id=old['job_id'],
                         attempt_id=old['attempt_id'], **reply['progress']))
                     (self.run / 'stop').touch()
@@ -234,7 +236,7 @@ class Controller(LiveController):
             late_error = self.execution_problem(result) or (not uncertain_infrastructure and code != 0 and not (
                 code == 143 and result.get('cancelled') or
                 code == 124 and self.config.get('native', {}).get('direct_continue_on_timeout')))
-            if late_error and not (result.get('infrastructure_lost') and not self.execution_problem(result)):
+            if late_error and not rss_termination(result) and not (result.get('infrastructure_lost') and not self.execution_problem(result)):
                 atomic_json(self.run / 'problem.json', dict(job_id=old['job_id'],
                             attempt_id=old['attempt_id'], problem='迟到 attempt 存在执行错误', result=result))
                 (self.run / 'stop').touch()
@@ -563,7 +565,7 @@ class Controller(LiveController):
                 if 'progress' in message:
                     self.ack_policy(job,message['progress'])
                     atomic_json(directory / 'progress.json', message['progress'])
-                    if message['progress'].get('problem'):
+                    if message['progress'].get('problem') and not rss_termination(message['progress']):
                         atomic_json(self.run / 'problem.json', dict(job_id=job['job_id'], **message['progress']))
                         (self.run / 'stop').touch()
                 if 'log' in message:
@@ -580,7 +582,7 @@ class Controller(LiveController):
                 if not result.get('execution_confirmed') and not self.execution_problem(result):
                     self.recover_remote(job, result.get('infrastructure_error', '远端退出证据未确认'))
                     return
-                if result.get('infrastructure_lost') and not self.execution_problem(result) and not self.cancelled(job):
+                if result.get('infrastructure_lost') and not rss_termination(result) and not self.execution_problem(result) and not self.cancelled(job):
                     self.requeue_lost(job, 'worker lease expired')
                     return
             else:

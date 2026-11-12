@@ -12,7 +12,7 @@ from scheduler.native.cpu import CPUWindow
 from scheduler.native.hotreload import EventLog, FilePoller, limits_for, validate_policy, fields_changed
 from scheduler.native.resilience import settings
 
-HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs'}
+HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs','memory_guard','rss_limit_bytes'}
 HOT_NATIVE={'resilience','direct_resource_limits','task_resource_limits','dispatch_paused'}
 RUNTIME_NATIVE={'direct_storage_guard','direct_continue_on_timeout'}
 
@@ -48,22 +48,30 @@ class LiveController:
 
     def effective_limits(self,job,config=None,overrides=None):
         manifest=job['manifest']
-        base=limits_for(self.config_policy(config),manifest['clause'],job['job_id'])
+        current=config or self.config
+        node=next((n for n in current['nodes'] if n['name']==job.get('node')),self.qos.nodes.get(job.get('node'),{}))
+        configured=self.config_policy(current)
+        configured['default']=dict(configured['default'])
+        if 'rss_limit_bytes' in node:configured['default']['rss_limit_bytes']=node['rss_limit_bytes']
+        base=limits_for(configured,manifest['clause'],job['job_id'])
         policy=self.resource_overrides if overrides is None else overrides
         entry_id=manifest.get('entry_id') or job['job_id']
         value=limits_for(policy,manifest['clause'],entry_id,base)
         if entry_id!=job['job_id'] and job['job_id'] in policy.get('jobs',{}):
             from scheduler.native.hotreload import validate_limits
             value=validate_limits(dict(value,**policy['jobs'][job['job_id']]))
+        if (manifest.get('memory_guard',node.get('memory_guard'))=='systemd-run' and not manifest.get('command_task')
+            and value.get('rss_limit_bytes',32*1024**3)<=0):
+            raise ValueError('systemd-run 需要正的单任务 RSS 上限')
         return value
 
     def publish_policy(self,job):
-        if not job.get('manifest',{}).get('direct'):return
+        if not (job.get('manifest',{}).get('direct') or job.get('manifest',{}).get('memory_guard')=='systemd-run'):return
         policy=dict(revision=self.policy_revision,resource_limits=self.effective_limits(job))
         atomic_json(self.run/'jobs'/job['job_id']/'control-policy.json',policy)
 
     def policy_for(self,job):
-        if not job.get('manifest',{}).get('direct'):return None
+        if not (job.get('manifest',{}).get('direct') or job.get('manifest',{}).get('memory_guard')=='systemd-run'):return None
         with self.lock:return dict(revision=self.policy_revision,resource_limits=self.effective_limits(job))
 
     def ack_policy(self,job,report):
@@ -77,16 +85,17 @@ class LiveController:
         base=self.config_policy(config)
         clauses={'__default__',*base.get('clauses',{}),*overrides.get('clauses',{})}
         jobs={'__default__',*overrides.get('jobs',{})}
-        for clause in clauses:
-            for job_id in jobs:
-                self.effective_limits(dict(job_id=job_id,manifest=dict(clause=clause)),config=config,overrides=overrides)
+        for node in [None,*[n['name'] for n in config['nodes']]]:
+            for clause in clauses:
+                for job_id in jobs:
+                    self.effective_limits(dict(job_id=job_id,node=node,manifest=dict(clause=clause)),config=config,overrides=overrides)
 
     def apply_resource_policy(self,value):
         value=validate_policy(value)
         with self.lock:
             self.validate_policy_combination(self.config,value)
             for job in self.jobs.values():
-                if job.get('manifest',{}).get('direct'):self.effective_limits(job,overrides=value)
+                if job.get('manifest',{}).get('direct') or job.get('manifest',{}).get('memory_guard')=='systemd-run':self.effective_limits(job,overrides=value)
             self.resource_overrides=value;self.policy_revision+=1
             for job in self.jobs.values():self.publish_policy(job)
 
@@ -115,12 +124,14 @@ class LiveController:
         with self.lock:
             if job.get('policy_frozen') or job.get('state')=='RUNNING':return
             manifest=job['manifest']
-            if manifest.get('direct'):
+            manifest['memory_guard']='none' if manifest.get('command_task') else self.qos.nodes.get(job.get('node'),{}).get('memory_guard','none')
+            if remote_manifest is not None:remote_manifest['memory_guard']=manifest['memory_guard']
+            if manifest.get('direct') or manifest['memory_guard']=='systemd-run':
                 limits=self.effective_limits(job)
                 manifest['resource_limits']=limits
                 self.publish_policy(job)
                 if remote_manifest is not None:remote_manifest['resource_limits']=dict(limits)
-                if self.wall_timeout_seconds is not None:
+                if manifest.get('direct') and self.wall_timeout_seconds is not None:
                     duration=f'{self.wall_timeout_seconds:g}s'
                     manifest['original_argv'][manifest['binary_index']-1]=duration
                     if remote_manifest is not None:
@@ -147,7 +158,7 @@ class LiveController:
             if new_resilience['enabled']!=self.resilience['enabled']:raise ValueError('resilience.enabled 不可热更')
             self.validate_policy_combination(value,self.resource_overrides)
             for job in self.jobs.values():
-                if job.get('manifest',{}).get('direct'):self.effective_limits(job,config=value)
+                if job.get('manifest',{}).get('direct') or job.get('manifest',{}).get('memory_guard')=='systemd-run':self.effective_limits(job,config=value)
             # 与 reserve 共用 lock；验证结束前不修改任何节点／预约。
             for name,current in self.qos.nodes.items():current['draining']=name not in new_nodes
             added=[]

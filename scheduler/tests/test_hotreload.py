@@ -114,5 +114,5 @@ class HotReloadTests(unittest.TestCase):
     def test_bad_policy_is_rejected_even_before_first_job(self):
         self.c.config['native']['direct_resource_limits']=dict(rss_limit_bytes=0,min_available_memory_bytes=20)
         previous=dict(self.c.resource_overrides)
-        with self.assertRaises(ValueError):self.c.apply_resource_policy(dict(default=dict(min_available_memory_bytes=0)))
+        with self.assertRaises(ValueError):self.c.apply_resource_policy(dict(default=dict(rss_limit_bytes=-1)))
         self.assertEqual(self.c.resource_overrides,previous)

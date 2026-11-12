@@ -18,8 +18,6 @@ def validate_limits(limits):
         if key=='stop_on_oom':
             if type(value) is not bool:raise ValueError('stop_on_oom 必须为布尔值')
         elif type(value) is not int or value<0:raise ValueError(f'{key} 必须为非负整数')
-    if limits.get('rss_limit_bytes')==0 and limits.get('min_available_memory_bytes',0)<=0:
-        raise ValueError('取消RSS限额必须设置正的可用内存底线')
     return copy.deepcopy(limits)
 
 

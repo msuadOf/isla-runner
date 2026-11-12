@@ -1,4 +1,4 @@
-"""单轮资源例外保留普通32GiB门槛，且必须受节点内存和OOM保护。"""
+"""保留普通32GiB门槛；节点可用内存和全机OOM仅作诊断。"""
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -33,12 +33,12 @@ class ResourcePolicyTests(unittest.TestCase):
         policy=dict(rss_limit_bytes=0, min_available_memory_bytes=20*1024**3, stop_on_oom=True)
         self.assertIsNone(self.report(LogSummary(self.log), policy)['problem'])
 
-    def test_low_available_memory_and_oom_increment_remain_fatal(self):
+    def test_low_available_memory_and_host_oom_remain_diagnostic(self):
         policy=dict(rss_limit_bytes=0, min_available_memory_bytes=20*1024**3, stop_on_oom=True)
-        self.assertIn('可用内存', self.report(LogSummary(self.log), policy, available=19)['problem'])
+        self.assertIsNone(self.report(LogSummary(self.log), policy, available=19)['problem'])
         summary=LogSummary(self.log)
         self.assertIsNone(self.report(summary, policy, oom=8)['problem'])
-        self.assertIn('OOM', self.report(summary, policy, oom=9)['problem'])
+        self.assertIsNone(self.report(summary, policy, oom=9)['problem'])
 
     def test_policy_is_attached_to_the_manifest_without_mutating_config(self):
         policy=dict(rss_limit_bytes=0, min_available_memory_bytes=20*1024**3, stop_on_oom=True)
@@ -52,11 +52,10 @@ class ResourcePolicyTests(unittest.TestCase):
         manifest['resource_limits']['rss_limit_bytes']=1
         self.assertEqual(policy['rss_limit_bytes'],0)
 
-    def test_unbounded_rss_requires_a_positive_memory_floor(self):
+    def test_unbounded_rss_is_explicit_and_does_not_require_a_global_floor(self):
         config=self.cwd/'nodes.conf'
         config.write_text('[native]\ndirect_resource_limits={rss_limit_bytes=0}\n[[nodes]]\nname="test"\nlocal=true\naddress="localhost"\nssh_user="baiyifan"\ncpus=32\npriority=1\nweight=1\nwork_dir="'+str(self.cwd/'node')+'"\n')
-        with self.assertRaisesRegex(ValueError,'内存'):
-            load_config(config)
+        self.assertEqual(load_config(config)['native']['direct_resource_limits']['rss_limit_bytes'],0)
 
 
 if __name__ == '__main__':

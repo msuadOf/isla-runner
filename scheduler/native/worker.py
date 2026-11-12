@@ -147,23 +147,104 @@ def progress(cwd, pid, summary, resource_limits=None):
     rss_limit = limits.get('rss_limit_bytes', 32 * 1024**3)
     memory_floor = limits.get('min_available_memory_bytes', 0)
     if rss_limit and result['rss_bytes'] > rss_limit:
-        result['problem'] = f'本任务 RSS 超过 {rss_limit / 1024**3:g}GiB'
+        result['rss_resource_terminated'] = True
+        result['problem'] = result.get('problem') or f'本任务 RSS 超过 {rss_limit / 1024**3:g}GiB'
     if memory_floor or limits.get('stop_on_oom'):
         available, oom_count = memory_state()
         result.update(memory_available_bytes=available, oom_kill_count=oom_count)
-        if memory_floor and available < memory_floor:
-            result['problem'] = f'节点可用内存低于 {memory_floor / 1024**3:g}GiB'
-        if limits.get('stop_on_oom'):
-            if not hasattr(summary, 'oom_kill_baseline'):
-                summary.oom_kill_baseline = oom_count
-            if oom_count > summary.oom_kill_baseline:
-                result['problem'] = '检测到节点OOM计数增加'
+        # 节点内存与全机OOM仅作诊断，不据此取消本任务或其他任务。
     if result['free_bytes'] < 80 * 1024**3:
         result['problem'] = '节点可用空间低于 80GiB'
     stall = limits.get('log_stall_seconds', 1800)
     if stall and running is not None and idle is not None and idle > stall:
         result['problem'] = f'日志超过 {stall / 60:g} 分钟未更新'
     return result
+
+
+
+def rss_termination(report):
+    """只有已标记的纯任务内存终止可隔离，真实错误始终优先。"""
+    counts=('errors','unfinished-paths','execution-timeouts','smt-timeouts',
+            'omitted-cases','model-query-timeouts','pending-batches')
+    sample=report.get('sample_report') or {}
+    return bool(report.get('rss_resource_terminated') and
+                str(report.get('problem','')).startswith('本任务 RSS') and
+                not report.get('error_count') and not report.get('errors') and
+                not any((report.get('summary') or {}).get(k,0) for k in counts) and
+                not sample.get('unaccepted_sample_ids') and not sample.get('inconsistent'))
+
+
+class MemoryGuard:
+    """只把payload放入用户scope，监督器留在外面记录可信退出证据。"""
+    def __init__(self,manifest):
+        self.enabled=manifest.get('memory_guard','none')=='systemd-run' and not manifest.get('command_task')
+        self.index=manifest.get('binary_index',0)
+        self.unit='isla-isarch-'+uuid.uuid4().hex+'.scope'
+        self.limit=(manifest.get('resource_limits') or {}).get('rss_limit_bytes',32*1024**3)
+        if self.enabled and self.limit<=0:raise ValueError('systemd-run 需要正的单任务 RSS 上限')
+        self.path=None;self.oom=False;self.error=None;self.last_query=0;self.evidence={}
+        self.env=dict(os.environ)
+        if self.enabled:
+            runtime='/run/user/'+str(os.getuid())
+            self.env.setdefault('XDG_RUNTIME_DIR',runtime)
+            self.env.setdefault('DBUS_SESSION_BUS_ADDRESS','unix:path='+runtime+'/bus')
+
+    def wrap(self,command):
+        if not self.enabled:return list(command)
+        prefix=['systemd-run','--user','--scope','--quiet','--unit='+self.unit,
+                '-p','MemoryMax='+str(self.limit),'-p','MemorySwapMax=0','--']
+        return [*command[:self.index],*prefix,*command[self.index:]]
+
+    def run(self,args):
+        return subprocess.run(['systemctl','--user',*args],env=self.env,
+                              capture_output=True,text=True,timeout=3)
+
+    def poll(self,final=False):
+        if not self.enabled:return False
+        try:
+            if final or self.path is None and time.monotonic()-self.last_query>=1:
+                self.last_query=time.monotonic()
+                report=self.run(['show',self.unit,'--property=ControlGroup','--property=Result'])
+                if report.returncode==0:
+                    fields=dict(line.split('=',1) for line in report.stdout.splitlines() if '=' in line)
+                    self.evidence['systemd_result']=fields.get('Result')
+                    self.oom=self.oom or fields.get('Result')=='oom-kill'
+                    if fields.get('ControlGroup'):
+                        path=Path('/sys/fs/cgroup')/fields['ControlGroup'].lstrip('/')
+                        if path.resolve().is_relative_to(Path('/sys/fs/cgroup')):self.path=path
+            if self.path is not None:
+                events=self.path/'memory.events'
+                if events.exists():
+                    counters=dict(line.split() for line in events.read_text().splitlines())
+                    self.evidence['memory_events']=counters
+                    self.oom=self.oom or int(counters.get('oom_kill',0))>0 or int(counters.get('oom_group_kill',0))>0
+        except (OSError,ValueError,subprocess.TimeoutExpired) as error:self.error=str(error)
+        return self.oom
+
+    def update_limit(self,limits):
+        limit=(limits or {}).get('rss_limit_bytes',32*1024**3)
+        if not self.enabled or limit==self.limit:return
+        if limit<=0:raise ValueError('systemd-run 不能改为无界内存')
+        try:
+            report=self.run(['set-property','--runtime',self.unit,'MemoryMax='+str(limit),'MemorySwapMax=0'])
+            if report.returncode==0:self.limit=limit;self.error=None
+            else:self.error=report.stderr.strip()
+        except (OSError,subprocess.TimeoutExpired) as error:self.error=str(error)
+
+    def kill(self):
+        if self.enabled:
+            try:self.run(['kill','--kill-who=all','--signal=KILL',self.unit])
+            except (OSError,subprocess.TimeoutExpired) as error:self.error=str(error)
+
+    def finish(self,result,hit=False,problem=None):
+        self.poll(final=True)
+        if self.oom or hit or result.get('cancelled'):self.kill()
+        if hit or self.oom:
+            result['rss_resource_terminated']=True
+            result['problem']=result.get('problem') or problem or ('本任务 RSS scope OOM' if self.oom else '本任务 RSS 轮询上限触发')
+        if self.enabled:
+            result['memory_guard']=dict(mode='systemd-run',unit=self.unit,memory_max=self.limit,oom_killed=self.oom,error=self.error,evidence=self.evidence)
+        return result
 
 
 DISCONNECTED = False
@@ -520,6 +601,8 @@ def execute(base, request):
                          '--argv0', command[i]]
     # 使用远端已预检的 timeout/Python，保留全部业务参数。
     command[0] = sys.executable
+    guard=MemoryGuard(manifest)
+    command=guard.wrap(command)
     (work / 'tmp').mkdir()
     control = {'last': time.monotonic(), 'cancel': False}
     signal.signal(signal.SIGTERM, lambda number, frame: control.update(cancel=True))
@@ -528,7 +611,7 @@ def execute(base, request):
     try:
         with (work / 'stdout.log').open('wb') as log:
             child = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                     env=dict(os.environ, **manifest['environment'], TMPDIR=str(work / 'tmp')))
+                                     env=dict(guard.env, **manifest['environment'], TMPDIR=str(work / 'tmp')))
     except OSError as error:
         result = dict(job_id=request['job_id'], attempt_id=request['attempt_id'], node=request['node'],
                       attempt=str(attempt), return_code=125, execution_confirmed=True,
@@ -551,10 +634,16 @@ def execute(base, request):
     offset = 0
     next_log = 0
     started = time.monotonic()
-    summary = LogSummary(work / 'stdout.log', started=started) if manifest.get('direct') else None
+    summary = LogSummary(work / 'stdout.log', started=started) if manifest.get('direct') or guard.enabled else None
     next_progress = 0
     last_problem = None
+    rss_hit=False
     while child.poll() is None:
+        if guard.poll():
+            rss_hit=True
+            last_problem=last_problem or '本任务 RSS scope OOM'
+            guard.kill()
+            control['cancel']=True
         if request.get('detached'):
             renewal = json.loads((attempt / 'control.json').read_text())
             control['last'] = renewal['last']
@@ -591,12 +680,18 @@ def execute(base, request):
         if summary and time.monotonic() >= next_progress:
             policy=control.get('resource_policy')
             limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
+            guard.update_limit(limits)
             report = progress(cwd, child.pid, summary, limits)
+            rss_hit=rss_hit or report.get('rss_resource_terminated',False)
+            if guard.oom:
+                report['rss_resource_terminated']=True
+                report['problem']=report.get('problem') or '本任务 RSS scope OOM'
             if policy:report.update(resource_policy_revision=policy['revision'],resource_limits=limits)
             if request.get('detached'):
                 save(attempt / 'progress.json', report)
             emit({'progress': report})
             if report.get('problem'):
+                if report.get('rss_resource_terminated'):guard.kill()
                 last_problem = report['problem']
                 control['cancel'] = True
             next_progress = time.monotonic() + 5
@@ -655,7 +750,8 @@ def execute(base, request):
         summary.update()
         result.update(summary.result() if manifest.get('command_task') else direct_result(cwd, clause, summary, command))
     if last_problem:
-        result['problem'] = last_problem
+        result['problem'] = result.get('problem') or last_problem
+    guard.finish(result,rss_hit,last_problem)
     save(attempt / 'result.json', result)
     emit({'result': result})
 

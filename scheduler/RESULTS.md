@@ -215,3 +215,8 @@ libz3与glibc采用随二进制缓存同套loader／共享库的路线，远端�
 ## 2026-11-12 热重载及动态 CPU 独立候选
 
 隔离复制基线148项152.083秒通过；候选全套178项230.603秒通过（final-validation-2.log）。随后仅做致命问题收尾：增加CPU非有限采样拒绝；核心26项25.084秒通过（core-final.log），不再全量重跑。核对到根仓5个文件新增通用命令接口，在副本保留并作定向兼容验证，适用版本与结果见[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。未改根 scheduler 或第83轮工作区，未运行真实 isarch 大任务或生产节点故障注入。
+
+
+## 2026-11-13 单任务内存保护
+
+两节点64MiB无害scope探针均退出0，实际memory.max=67108864、memory.swap.max=0，memory.events计数全0；未制造OOM。两节点user session active、Linger=no；不支持MemoryOOMGroup属性，本实现不使用它。新增5项必要单测，更新旧内存底线／RSS预期；根仓 `python3 -m pytest -q scheduler/tests` 193 passed、138 subtests passed，128.01秒，日志runtime/memguard-pytest.log。收尾将同一保护接至启用scope的Make入口后，核心5项再次通过（runtime/memguard-final-unit.log），编译和diff检查通过，未重复全量。范围、节点限制和提交见[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。

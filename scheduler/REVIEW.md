@@ -62,3 +62,8 @@ git diff --check -- scheduler
 ## 2026-11-12 热重载增量致命问题审查
 
 只检查会崩溃、误杀、重复派发／丢结果、弱化真实错误停止及错误计算CPU容量的问题。配置验证先于发布、reserve与配置共锁；drain保留预约至确认结束；queue完成ID不再提交，在途argv保持；真实错误判定先于队列取消特例。CPU差分扣除本轮进程树，准入取max(预约,实测本轮用量)，余量钳为非负。收尾补充拒绝非有限采样及差分结果；保留根仓并行通用命令接口，未覆盖其功能。小问题仅列在[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)，不扩展修复。未实施在途接管，handover明确拒绝且不停止任务。
+
+
+## 2026-11-13 内存保护改动检查
+
+scope仅包裹timeout内的payload／loader，原监督器在scope外留退出证据；按唯一scope的memory.events或Result=oom-kill识别，不用全机OOM增量或裸137退出冒充RSS。纯RSS不写controller全局problem／stop；最终结果、恢复取证和迟到结果均保留真正执行错误优先。配置验证保持原子性，scope要求正上限，不可用不静默降级；当前运行的mode不被热迁移。真实节点仅运行短scope并读取64MiB／swap0，不做真实OOM压测。已核对master及只提交scheduler范围；报告保留于agents。

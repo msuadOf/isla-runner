@@ -30,7 +30,7 @@ python3 scheduler/scripts/run_remote.py --cwd <已存在的任务目录> --threa
 
 复用 Make 后端的主控、缓存、监督器和取消。local 原地运行；远端缓存二进制与其 ELF 依赖，通过同套 loader 执行。isarch 的 solve-state 不使用汇编工具，所用二进制须支持工具路径惰性解析；调度器不缓存工具链。只回传 summary、用例数、退出码、超时、错误行、持续日志尾部和最后 MERGE/FORK/ARM_UNSUPPORTED 快照；不 fetch JSON、样本或路径缓存，不逐文件回传大产物索引。快任务可能没有周期快照，保留空集合。`results.jsonl` 记录完成项，`progress.json`／`status.json`／`storage.json` 记录进行中状态。
 
-入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 80GiB、三节点缓存／输出合计超过 150GiB、RSS 超 32GiB、日志 30 分钟不更新或发现执行错误时全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
+入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 80GiB、三节点缓存／输出合计超过 150GiB、日志 30 分钟不更新或发现执行错误时全停；RSS 超限／本任务 scope OOM 只终止该项并继续队列，节点低可用内存不再全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
 
 ```bash
 python3 scheduler/scripts/manage_data.py --node preston --job-id <job-id> delete
@@ -56,7 +56,7 @@ rpc_timeout = 15
 
 一轮预检最多3次，超时依次20／40／60秒，失败间隔2／4秒；仍失败后每10秒再做一轮。`rpc_timeout` 限制单次 attempt 查询及请求写入。远端 owner 按 controller 随机身份续租，其他主控仍不能共享节点；本地保留原管道持锁和原地执行方式。
 
-远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误仍触发原停止规则。显式取消、RSS、磁盘、OOM 和真实求解错误保持原有保护。
+远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误仍触发原停止规则。显式取消、磁盘和真实求解错误保持原有保护；RSS／scope OOM 仅结束本任务，节点内存指标仅诊断。
 
 连续所有执行节点不可用超过180秒才基础设施全停。资源查询失败仍沿用原来单节点暂停与退避规则，完整报告确认的资源门槛仍全停。超时任务是否继续仍由 `--continue-on-timeout` 决定，不因网络恢复放宽。
 
@@ -94,7 +94,7 @@ python3 scheduler/scripts/reload.py --run RUN --job <job-id或队列id> cancel
 }
 ```
 
-也可在 nodes.conf 中使用 `[native.direct_resource_limits]` 和 `[native.task_resource_limits.VVMTYPE]`。run 文件覆盖 nodes.conf，jobs 可按稳定队列 id 或内部 job_id 覆盖，内部 job_id 最具体；job 覆盖 clause，clause 覆盖 default；未指定的旧保护继续保留。RSS、min_available_memory_bytes、log_stall_seconds、stop_on_oom 通过本地控制文件或远端续租查询送达 worker，通常在下一个5秒资源检查周期生效。主控接受和 worker 已观察分别记事件；真正触线仍按原规则停止，不提供本次第83轮专用的“RSS仅停止本项”例外。资源热更面向直接入口；非 direct Make recipe 保持原执行／监控方式。
+也可在 nodes.conf 中使用 `[native.direct_resource_limits]` 和 `[native.task_resource_limits.VVMTYPE]`。run 文件覆盖 nodes.conf，jobs 可按稳定队列 id 或内部 job_id 覆盖，内部 job_id 最具体；job 覆盖 clause，clause 覆盖 default；未指定的旧保护继续保留。RSS、min_available_memory_bytes、log_stall_seconds、stop_on_oom 通过本地控制文件或远端续租查询送达 worker，通常在下一个5秒资源检查周期生效。主控接受和 worker 已观察分别记事件；按2026-11-13新规则，纯RSS／scope OOM仅结束本项，节点可用内存／全机OOM指标不再触发全局停止；真实执行错误及磁盘保护不放宽。资源热更面向直接入口；启用scope的Make/isarch任务使用同一内存保护，未启用scope的非direct Make recipe保持原监控方式。
 
 `RUN/wall-timeout.json` 使用现有 `wall_timeout_seconds`／可选 `cap_seconds` 字段，只影响还未发起监督器启动请求的任务。STAGING 中仍可更新，STARTING 请求发出后冻结；已运行 timeout 和 isarch argv 内部预算不改。线程数、IR、二进制、配置、策略等 argv 对在途任务固定；改队列中的在途 argv 会记录提示，不能借重载重启任务。重试次数／退避在下一次操作生效；新的失联取证窗口与新 attempt 使用新宽限值，已启动 worker 的租约保持启动值，不改变在途进程的保护预算。
 
@@ -225,7 +225,7 @@ python3 -m unittest discover -s scheduler/tests -v
 
 ### 独立运行的资源例外
 
-默认RSS32GiB、停写30分钟的规则不变。确有授权的独立探针可通过单独的`--config`文件设置`[native].direct_resource_limits`，由本地及远端manifest共同执行：`rss_limit_bytes=0`表示取消RSS门槛，但必须设置正的`min_available_memory_bytes`；`stop_on_oom=true`监测Linux全机OOM计数增加；`log_stall_seconds=0`关闭单纯停写判据，须由外部监控结合CPU及外限管理。未设置时普通任务不受影响，不改共享nodes.conf。
+默认RSS32GiB、停写30分钟的规则不变。确有授权的独立探针可通过单独的`--config`文件设置`[native].direct_resource_limits`，由本地及远端manifest共同执行：`rss_limit_bytes=0`在memory_guard=none时表示显式取消RSS轮询门槛；`min_available_memory_bytes`与`stop_on_oom`现仅保留诊断，不作为内存保护；`log_stall_seconds=0`关闭单纯停写判据，须由外部监控结合CPU及外限管理。未设置时普通任务不受影响，不改共享nodes.conf。
 
 第79轮专用配置以可用内存20GiB底线和OOM全停替代32GiB RSS门槛，两个节点独立执行；该资源例外不代表主队列默认值变化。范围、授权与测试见[探针记录](../agents/pathmerge_remote_20261110/round79-smt-timeout-probe.md)。
 
@@ -260,3 +260,27 @@ python3 scheduler/scripts/run_remote.py --config scheduler/nodes.conf \
 通用任务继续由原 solve_process 监督器和 timeout 运行，完整日志保存在 attempt/work/stdout.log，业务产物保存在 attempt/work/root/<cwd>/。返回码 0、执行证据确认且无日志/资源错误时 outcome 为 finished；不要求 isarch summary。原有快速错误、RSS、磁盘、OOM、日志停写和网络恢复保护保留。stop 文件或 TERM 仍取消本轮，不能把入口退出本身当作远端退出证据。
 
 默认仍不自动 fetch。需要完整日志和产物时，使用既有 manage_data.py 的 fetch 与 --destination；取数不会重跑，也不删除节点任务。显式业务客户端可按需调用 fetch，例如 Rust 差分执行器必须取得完整日志与 NEMU 追踪才能判定。清理仍由用户通过已确认 job 的 delete/prune-cache 完成。
+
+
+## 单任务内存保护（2026-11-13）
+
+不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、unknown_extern、未完成路径或其他真实错误，仍按原规则停止。磁盘、缓存和停写保护不改。
+
+节点可配置并热重载：
+
+```toml
+memory_guard = "systemd-run"   # 缺省 "none"，沿用RSS轮询
+rss_limit_bytes = 34359738368  # 每任务32GiB，systemd-run模式必须为正数
+```
+
+节点RSS值覆盖native默认值，native.task_resource_limits和run/resource-limits.json的clause／job覆盖仍更具体。memory_guard切换对后续attempt生效；已有scope的正RSS阈值会在资源检查周期通过systemctl --user set-property更新。没有scope的旧任务不会被迁移或重启，继续RSS轮询。none模式的0表示明确放弃RSS轮询，不再用节点底线替代它。
+
+启用时在原timeout内部以 `systemd-run --user --scope -p MemoryMax=<字节> -p MemorySwapMax=0` 包裹isarch／loader；原solve_process监督器留在scope外，保留退出证据。每个attempt独立scope，只根据其memory.events中的oom_kill／oom_group_kill或systemd Result=oom-kill确认scope OOM，并定向清理该scope，不把任意137退出或全机OOM增量冒充RSS。通用command_task保留其原启动方式和RSS轮询。Make客户端仍可按recipe失败停止后续目标，批次级资源接续应使用run_remote；不会因为RSS向调度器写全局stop。
+
+4090、preston已用64MiB短Python scope确认memory.max=67108864、memory.swap.max=0，当前均有有效user session，nodes.conf已启用。两节点Linger=no：须保留用户登录会话；无人登录的长期任务应由管理员先执行 `loginctl enable-linger <用户名>`，本次未修改linger。旧systemd不支持MemoryOOMGroup属性，本实现不传该属性，发现本scope OOM后定向kill其剩余进程。新节点应先做同样的小检查；user bus／memory委派不可用时保持none，不能静默降级为无界执行。运行证据和限制见[内存保护报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
+
+### earlyoom（可选，调度器不依赖）
+
+共享服务器须先与管理员和其他使用者协商。Debian／Ubuntu可由管理员安装earlyoom，审核 `/etc/default/earlyoom` 的阈值／偏好规则后用 `sudo systemctl enable --now earlyoom` 启动，并查看 `journalctl -u earlyoom`；调度器不运行安装或服务管理命令。earlyoom可能杀机器上内存大／oom_score高的进程，包括他人的，不提供单任务隔离，也不等同于scope MemoryMax。它造成的外部SIGKILL没有本scope OOM证据时不会被伪报为RSS终止；按既有未知／执行错误规则处理。
+
+MemoryMax是单任务上限，不预留整机内存；多任务／多人用量合计仍可能超过物理内存，应结合合适的RSS上限、max_jobs及管理员策略使用。

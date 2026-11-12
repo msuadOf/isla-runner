@@ -1,3 +1,7 @@
+# 2026-11-13 单任务内存保护
+
+取消节点可用内存底线／全机OOM计数导致的全局内存停止；纯RSS及本scope OOM只终止该job，结果rss_resource_terminated，其他任务继续。节点可热更memory_guard（none／systemd-run）与rss_limit_bytes，scope模式对新attempt生效，上限可更新已有scope。真实执行错误及磁盘／缓存／停写保护不变。4090／preston已验证并启用用户scope，Linger=no的生命周期限制见[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。历史内存全停描述只适用于各自旧版本。
+
 # 2026-11-12 热重载与动态 CPU 候选（未应用根仓）
 
 新增配置／队列热更新、节点 drain、每任务资源覆盖及运行代码快照；动态 CPU 扣除他人占用，reserved_cores 表示静态预留。178项全套在最终致命问题修补及并行接口合并前通过；最终核心26项通过，保留根仓通用命令接口并仅做定向兼容验证，不重复重型测试。详细受测版本、限制及补丁清单见[交付报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。

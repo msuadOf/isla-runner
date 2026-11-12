@@ -8,13 +8,14 @@ import time
 
 from scheduler.native.common import atomic_json, process_identity
 from scheduler.native.hotreload import EventLog, fields_changed
-from scheduler.native.worker import LogSummary, direct_result, progress
+from scheduler.native.worker import LogSummary, direct_result, progress, MemoryGuard, rss_termination
 
 
 def run(task, directory, cancelled, controller_alive):
     manifest = task['manifest']
     cwd = Path(manifest['cwd'])
-    command = [sys.executable, *manifest['original_argv'][1:]]
+    guard=MemoryGuard(manifest)
+    command = guard.wrap([sys.executable, *manifest['original_argv'][1:]])
     result = dict(job_id=task['job_id'], attempt_id=task['attempt_id'], node=task['node'],
                   local=True, cwd=str(cwd), effective_argv=command, outputs_in_place=True,
                   retrieval='in_place', cancelled=False)
@@ -23,8 +24,9 @@ def run(task, directory, cancelled, controller_alive):
         atomic_json(directory / 'local-result.json', result)
         return result
     try:
-        # 不指定 env/stdout/stderr/TMPDIR，完整继承 proxy 的原生环境和 recipe 重定向。
-        child = subprocess.Popen(command, cwd=cwd, start_new_session=True)
+        # 未启用scope时保持原环境继承；启用时只补用户bus环境，保留日志重定向。
+        child = subprocess.Popen(command, cwd=cwd, start_new_session=True,
+                                 **({'env':guard.env} if guard.enabled else {}))
     except OSError as error:
         result.update(return_code=125, execution_confirmed=True, infrastructure_error=str(error))
         atomic_json(directory / 'local-result.json', result)
@@ -32,14 +34,19 @@ def run(task, directory, cancelled, controller_alive):
     started = time.monotonic()
     identity = process_identity(child.pid)
     stopping = False
-    summary = LogSummary(Path('/proc/self/fd/1').resolve(), started=started) if manifest.get('direct') else None
+    summary = LogSummary(Path('/proc/self/fd/1').resolve(), started=started) if manifest.get('direct') or guard.enabled else None
     next_progress = 0
     problem = None
+    rss_hit=False
     policy=None
     policy_path=directory/'control-policy.json'
     try:
         atomic_json(directory / 'local-running.json', {'supervisor_pid': child.pid, 'supervisor_start': identity, 'started': time.time(), 'cwd': str(cwd)})
         while child.poll() is None:
+            if guard.poll():
+                rss_hit=True
+                problem=problem or '本任务 RSS scope OOM'
+                guard.kill()
             if summary and time.monotonic() >= next_progress:
                 try:
                     revised=json.loads(policy_path.read_text()) if policy_path.exists() else None
@@ -48,15 +55,21 @@ def run(task, directory, cancelled, controller_alive):
                         policy=revised
                 except (OSError,ValueError):pass
                 limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
+                guard.update_limit(limits)
                 report = progress(cwd, child.pid, summary, limits)
+                rss_hit=rss_hit or report.get('rss_resource_terminated',False)
+                if guard.oom:
+                    report['rss_resource_terminated']=True
+                    report['problem']=report.get('problem') or '本任务 RSS scope OOM'
                 if policy:report.update(resource_policy_revision=policy['revision'],resource_limits=limits)
                 atomic_json(directory / 'progress.json', report)
                 problem = report.get('problem')
-                if problem:
+                if problem and not rss_termination(report):
                     atomic_json(directory.parents[1] / 'problem.json', dict(job_id=task['job_id'], **report))
                     (directory.parents[1] / 'stop').touch()
                 next_progress = time.monotonic() + 5
             if cancelled() or not controller_alive() or problem:
+                if rss_hit:guard.kill()
                 try:
                     ready = bool(Path(f'/proc/{child.pid}/task/{child.pid}/children').read_text().strip())
                 except FileNotFoundError:
@@ -95,7 +108,8 @@ def run(task, directory, cancelled, controller_alive):
     if summary:
         summary.update()
         result.update(summary.result() if manifest.get('command_task') else direct_result(cwd, manifest['clause'], summary, manifest['original_argv']))
-    if problem:result['problem']=problem
+    if problem:result['problem']=result.get('problem') or problem
+    guard.finish(result,rss_hit,problem)
     atomic_json(directory / 'local-result.json', result)
     return result
 

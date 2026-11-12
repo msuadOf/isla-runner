@@ -17,6 +17,7 @@ from scheduler.native.resilience import shutdown_timeout, write_summary
 from scheduler.native.hotreload import EventLog, FilePoller
 from scheduler.native.queue import QueueState
 from scheduler.native.snapshot import freeze_code, snapshot_environment
+from scheduler.native.worker import rss_termination
 
 
 def prepare_command(entry, cwd, timeout, supervisor, threads=None):
@@ -48,9 +49,11 @@ def wall_timeout(result):
 
 
 def stops_batch(result, continue_on_timeout=False):
-    if (not result.get('execution_confirmed') or result.get('problem') or result.get('error_count')
+    if (not result.get('execution_confirmed') or result.get('error_count')
             or any((result.get('summary') or {}).get(k, 0) for k in INCOMPLETE_COUNTS)):
         return True
+    if rss_termination(result):return False
+    if result.get('problem'):return True
     if result.get('queue_cancelled') and result.get('cancelled') and result['return_code']==130:
         return False
     if result.get('outcome') in ('finished', 'not-applicable') and result['return_code'] == 0:
@@ -65,6 +68,7 @@ def outcome(result):
     code = result['return_code']
     if not result.get('execution_confirmed'):
         return 'unknown'
+    if rss_termination(result):return 'rss_resource_terminated'
     if result.get('problem') or result.get('error_count'):
         return 'error'
     summary = result.get('summary') or {}

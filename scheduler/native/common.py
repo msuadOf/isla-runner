@@ -54,8 +54,6 @@ def load_config(path=None, allow_empty=False, text=None):
             raise ValueError(f'direct_resource_limits.{key} 必须为非负整数')
     if 'stop_on_oom' in limits and type(limits['stop_on_oom']) is not bool:
         raise ValueError('stop_on_oom 必须为布尔值')
-    if limits.get('rss_limit_bytes') == 0 and limits.get('min_available_memory_bytes', 0) <= 0:
-        raise ValueError('取消RSS限额必须同时设置正的可用内存底线')
     from scheduler.native.hotreload import validate_policy
     validate_policy(dict(default=limits,clauses=native.get('task_resource_limits',{})))
     if type(native.get('dispatch_paused',False)) is not bool:
@@ -72,6 +70,15 @@ def load_config(path=None, allow_empty=False, text=None):
                 raise ValueError(f'{name}.{key} 必须为正整数')
         if type(node.get('priority')) is not int:
             raise ValueError('priority 必须为整数')
+        guard = node.get('memory_guard', 'none')
+        if guard not in ('none', 'systemd-run'):
+            raise ValueError('memory_guard 必须为 none 或 systemd-run')
+        rss_limit = node.get('rss_limit_bytes', limits.get('rss_limit_bytes', 32 * 1024**3))
+        if type(rss_limit) is not int or rss_limit < 0 or guard == 'systemd-run' and rss_limit == 0:
+            raise ValueError('节点 rss_limit_bytes 必须非负；systemd-run 需要正的单任务上限')
+        if guard == 'systemd-run' and any(policy.get('rss_limit_bytes', rss_limit) <= 0
+                                         for policy in native.get('task_resource_limits', {}).values()):
+            raise ValueError('systemd-run 的每任务 RSS 覆盖必须为正数')
         max_jobs = node.get('max_jobs', 0)
         if type(max_jobs) is not int or max_jobs < 0:
             raise ValueError('max_jobs 必须为非负整数（0 表示不限）')
