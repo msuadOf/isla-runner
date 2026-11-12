@@ -1,4 +1,5 @@
 """静态优先级、平滑加权轮询与任务半数线程门槛。调用者持有事务锁。"""
+from collections import Counter
 
 class QoS:
     def __init__(self, nodes):
@@ -10,7 +11,9 @@ class QoS:
         if cores <= 0 or lease in self.leases:
             raise ValueError('非法需求或重复预约')
         threshold = max(1, cores // 2)
+        job_counts = Counter(name for name, _ in self.leases.values())
         eligible = [n for n in self.nodes.values() if n['online'] and not n.get('draining',False) and not n.get('drained',False) and not n.get('drain_releasing',False) and not n.get('resource_paused', False) and cores <= n['cpus']
+                    and (not n.get('max_jobs', 0) or job_counts[n['name']] < n['max_jobs'])
                     and self.free_cores(n) >= threshold]
         if not eligible:
             return None

@@ -72,6 +72,9 @@ def load_config(path=None, allow_empty=False, text=None):
                 raise ValueError(f'{name}.{key} 必须为正整数')
         if type(node.get('priority')) is not int:
             raise ValueError('priority 必须为整数')
+        max_jobs = node.get('max_jobs', 0)
+        if type(max_jobs) is not int or max_jobs < 0:
+            raise ValueError('max_jobs 必须为非负整数（0 表示不限）')
         reserved = node.get('reserved_cores',0)
         if type(reserved) is not int or not 0 <= reserved <= node['cpus']:
             raise ValueError('reserved_cores 必须是节点容量范围内的整数')

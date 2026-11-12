@@ -81,6 +81,7 @@ python3 scheduler/scripts/reload.py --run RUN --job <job-id或队列id> cancel
 队列兼容原 `{id,cwd,argv}` 数组，也接受 `{clauses:[...]}`。已知模板允许只写 `{clause:"VVMTYPE",priority:10}`，新 clause 会替换模板的 clause 和按 clause 分目录的 path-cache-write；配置和策略可用原 `config`／`tastic` 字段。首次启动必须有完整 argv 模板，含 check-samples 的模板不能跨 clause 复用。`priority` 越高越先派；给条目固定 `id`，重排时保留它。删除未派发项会取消等待请求，已运行项继续；停止在途项必须写该项 `cancel:true` 或使用 cancel 命令。完成的 id 本轮不再提交，重跑须使用新的明确 id。不同 id 可以表示同 clause 的不同独立实验。
 
 节点 `priority`、`weight`、`external_cores`、`reserved_cores`、`enable_gpus` 可热改。新增节点先预检、采样，移除节点先 drain，已有任务及预约保留，确认全部结束后释放本轮 owner。配置更新和资源预约共用锁。地址、SSH用户、work_dir、local、cpus、backend、resilience.enabled、lease_seconds 等执行接口本轮固定；冷字段变动拒绝整个修订并给出字段名。enable_gpus 仍仅是 native 节点元数据，本版本没有 GPU 任务预约接口。
+节点可热改 `max_jobs`（正整数；缺省或0表示不限），同时限制运行中及已预约未启动的任务数；调低只限制后续派发、不取消在途任务，并继续遵守现有核数准入和资源保护。
 
 资源覆盖写入 `RUN/resource-limits.json`，单位为字节／秒，例如：
 

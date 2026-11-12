@@ -12,7 +12,7 @@ from scheduler.native.cpu import CPUWindow
 from scheduler.native.hotreload import EventLog, FilePoller, limits_for, validate_policy, fields_changed
 from scheduler.native.resilience import settings
 
-HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus'}
+HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs'}
 HOT_NATIVE={'resilience','direct_resource_limits','task_resource_limits','dispatch_paused'}
 RUNTIME_NATIVE={'direct_storage_guard','direct_continue_on_timeout'}
 
