@@ -36,7 +36,7 @@ def close(child):
             stream.close()
 
 
-def start(node, request):
+def start(node, request, timeout=None):
     # SSH 诊断不占有限容量的 pipe；错误再从临时文件有界读取。
     stderr = tempfile.TemporaryFile()
     try:
@@ -46,14 +46,27 @@ def start(node, request):
         stderr.close()
         raise
     child.stderr = stderr
+    expired = threading.Event()
+    def expire():
+        expired.set()
+        child.kill()
+    timer = threading.Timer(timeout, expire) if timeout is not None else None
+    if timer:
+        timer.start()
     try:
         data = (json.dumps(dict(request, work_dir=node['work_dir'])) + '\n').encode()
         while data:
             data = data[child.stdin.write(data):]
         return child
-    except Exception:
+    except Exception as error:
         close(child)
+        if expired.is_set():
+            raise TimeoutError(f"{request['action']} 请求写入超时") from error
         raise
+    finally:
+        if timer:
+            timer.cancel()
+            timer.join()
 
 
 def response(child):
@@ -102,7 +115,7 @@ def stage(node, workspace, generation, entries, cancelled=lambda: False):
         close(child)
 
 
-def execute(node, request, cancelled, event):
+def execute(node, request, cancelled, event, policy=None):
     child = start(node, dict(request, action='execute'))
     # 单一 IO 循环：心跳写入不能把退出线程卡在 Python pipe 锁上。
     os.set_blocking(child.stdin.fileno(), False)
@@ -113,7 +126,7 @@ def execute(node, request, cancelled, event):
     try:
         while True:
             if time.monotonic() >= next_heartbeat:
-                message = (json.dumps({'cancel': cancelled()}) + '\n').encode()
+                message = (json.dumps({'cancel': cancelled(), 'resource_policy':policy() if policy else None}) + '\n').encode()
                 try:
                     written = os.write(child.stdin.fileno(), message)
                     if written != len(message):
@@ -162,3 +175,96 @@ def inspect(node, job_id, attempt_id):
         timer.cancel()
         timer.join()
         close(child)
+
+
+def usage(node, extra_paths=()):
+    started = time.monotonic()
+    phase = 'SSH／Python启动或读取请求'
+    child = start(node, dict(action='usage', extra_paths=list(extra_paths), progress=True))
+    expired = threading.Event()
+    def expire():
+        expired.set()
+        child.kill()
+    # 单次查询仍有界；失败由controller按节点暂停并退避，不能伪造完整资源值。
+    timer = threading.Timer(60, expire)
+    timer.start()
+    try:
+        while True:
+            report = response(child)
+            if 'usage_phase' not in report:
+                break
+            phase = report['usage_phase']
+        child.stdin.close()
+        if child.wait(timeout=5) != 0:
+            raise RuntimeError(errors(child))
+        return report
+    except Exception as error:
+        if expired.is_set():
+            raise TimeoutError(f"{node.get('name', 'node')} 资源查询在60秒内未返回，已结束查询worker；最后阶段={phase}，耗时{time.monotonic() - started:.2f}秒") from error
+        raise
+    finally:
+        timer.cancel()
+        timer.join()
+        close(child)
+
+
+def rpc(node, request, timeout=15):
+    """截止时间覆盖启动、完整 JSON 行及退出；半条响应也不能无限等待。"""
+    started = time.monotonic()
+    child = start(node, request, timeout=timeout)
+    remaining = max(.001, timeout - (time.monotonic() - started))
+    expired = threading.Event()
+    def expire():
+        expired.set()
+        child.kill()
+    timer = threading.Timer(remaining, expire)
+    timer.start()
+    try:
+        reply = response(child)
+        child.stdin.close()
+        if child.wait(timeout=timeout) != 0:
+            raise RuntimeError(errors(child))
+        return reply
+    except Exception as error:
+        if expired.is_set():
+            raise TimeoutError(f"{request['action']} 在 {timeout} 秒内未完成") from error
+        raise
+    finally:
+        timer.cancel()
+        timer.join()
+        close(child)
+
+
+def owner(node, session, grace_seconds, timeout=20):
+    return rpc(node, dict(action='resilient-owner', session=session,
+                         grace_seconds=grace_seconds), timeout)
+
+
+def observe(node, job_id, attempt_id, cancelled=False, timeout=15, log_offset=None, resource_policy=None):
+    return rpc(node, dict(action='observe', job_id=job_id, attempt_id=attempt_id,
+                         cancel=cancelled, log_offset=log_offset, resource_policy=resource_policy), timeout)
+
+
+def execute_resilient(node, request, cancelled, event, timeout=15, interval=2, policy=None):
+    rpc(node, dict(request, action='launch'), timeout)
+    offset = 0
+    sent = 0
+    while True:
+        reply = observe(node, request['job_id'], request['attempt_id'], cancelled(), timeout,
+                        log_offset=offset if request['manifest'].get('direct') or sent < 1024 * 1024 else None,
+                        resource_policy=policy() if policy else None)
+        if 'progress' in reply:
+            event({'progress': reply['progress']})
+        if reply.get('attempt'):
+            event(dict(state='RUNNING', attempt=reply['attempt']))
+        if 'log' in reply:
+            event({'log': reply['log']})
+            offset = reply['log_offset']
+            sent += 4096
+        if 'result' in reply:
+            return reply['result']
+        if reply.get('worker-error'):
+            raise RuntimeError(reply['worker-error']['error'])
+        if reply.get('unknown'):
+            raise RuntimeError('attempt 尚未确认启动')
+        time.sleep(interval)

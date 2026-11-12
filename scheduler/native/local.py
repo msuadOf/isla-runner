@@ -7,6 +7,8 @@ import sys
 import time
 
 from scheduler.native.common import atomic_json, process_identity
+from scheduler.native.hotreload import EventLog, fields_changed
+from scheduler.native.worker import LogSummary, direct_result, progress
 
 
 def run(task, directory, cancelled, controller_alive):
@@ -30,10 +32,31 @@ def run(task, directory, cancelled, controller_alive):
     started = time.monotonic()
     identity = process_identity(child.pid)
     stopping = False
+    summary = LogSummary(Path('/proc/self/fd/1').resolve(), started=started) if manifest.get('direct') else None
+    next_progress = 0
+    problem = None
+    policy=None
+    policy_path=directory/'control-policy.json'
     try:
-        atomic_json(directory / 'local-running.json', {'supervisor_pid': child.pid, 'supervisor_start': identity, 'cwd': str(cwd)})
+        atomic_json(directory / 'local-running.json', {'supervisor_pid': child.pid, 'supervisor_start': identity, 'started': time.time(), 'cwd': str(cwd)})
         while child.poll() is None:
-            if cancelled() or not controller_alive():
+            if summary and time.monotonic() >= next_progress:
+                try:
+                    revised=json.loads(policy_path.read_text()) if policy_path.exists() else None
+                    if revised!=policy and revised is not None:
+                        EventLog(directory.parents[1],'local').write('worker_applied',policy_path,fields_changed(policy or {},revised),job_id=task['job_id'])
+                        policy=revised
+                except (OSError,ValueError):pass
+                limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
+                report = progress(cwd, child.pid, summary, limits)
+                if policy:report.update(resource_policy_revision=policy['revision'],resource_limits=limits)
+                atomic_json(directory / 'progress.json', report)
+                problem = report.get('problem')
+                if problem:
+                    atomic_json(directory.parents[1] / 'problem.json', dict(job_id=task['job_id'], **report))
+                    (directory.parents[1] / 'stop').touch()
+                next_progress = time.monotonic() + 5
+            if cancelled() or not controller_alive() or problem:
                 try:
                     ready = bool(Path(f'/proc/{child.pid}/task/{child.pid}/children').read_text().strip())
                 except FileNotFoundError:
@@ -69,6 +92,10 @@ def run(task, directory, cancelled, controller_alive):
                   statuses={f'status.{category}.log': status} if confirmed else {})
     if not confirmed:
         result['infrastructure_error'] = '本地监督器退出证据缺失或不一致，不能确认后代结束'
+    if summary:
+        summary.update()
+        result.update(summary.result() if manifest.get('command_task') else direct_result(cwd, manifest['clause'], summary, manifest['original_argv']))
+    if problem:result['problem']=problem
     atomic_json(directory / 'local-result.json', result)
     return result
 

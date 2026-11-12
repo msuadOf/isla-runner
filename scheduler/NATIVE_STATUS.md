@@ -1,3 +1,25 @@
+# 2026-11-12 热重载与动态 CPU 候选（未应用根仓）
+
+新增配置／队列热更新、节点 drain、每任务资源覆盖及运行代码快照；动态 CPU 扣除他人占用，reserved_cores 表示静态预留。178项全套在最终致命问题修补及并行接口合并前通过；最终核心26项通过，保留根仓通用命令接口并仅做定向兼容验证，不重复重型测试。详细受测版本、限制及补丁清单见[交付报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+# 2026-11-12 网络恢复候选
+
+节点预检后台重试、暂不可用／恢复、远端独立监督器与续租、失联宽限、LOST attempt 重排和迟到结果隔离已实施。基础设施事件与最终 clause 结果分开记录；真实执行错误、资源保护和本地原地执行保持原规则。配置与使用见 [README](README.md#网络恢复2026-11-12)。
+
+候选只在独立副本开发；生产根 scheduler 和第82轮未替换。测试命令、实际结论及合并边界见 [交付报告](../agents/pathmerge_remote_20261110/scheduler-resilience-report.md)。下列结论保留其原适用版本，网络故障行为以本节及 README 新节为准。
+
+2026-11-11资源扫描修复：最新101项通过（evidence/storage-race-all.log），三节点真实usage正常。atomic_json临时文件在du扫描时消失可使du返回1，现仅对此类明确ENOENT最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O及其他错误仍停止并保留stderr。第32轮三节点接续，当前215/347；详细见[任务状态](../agents/pathmerge_remote_20261110/status.md)。下面98／97／86项均为此前版本记录。
+
+2026-11-11接续：取消收尾补充测试后现为98项通过（evidence/direct-cancellation-tests.log）。通用入口已实际分发三节点第20–26轮，结果与取消证据保存于实测目录；下面97项／86项为此前版本记录。当前clause进度见[任务状态](../agents/pathmerge_remote_20261110/status.md)。
+
+# 三节点实测补充（2026-11-10）
+
+通用直接 isarch／批次入口已实现。原86项加新增11项共97/97通过；本机、preston、public-4090server真实C_ADD均finished/1、退出0、无错误或未完成路径。4090已用惰性工具解析的新二进制重验，系统PATH没有汇编器，manifest无工具链。preston同输入再跑传输0字节。新二进制7项三节点代表回归状态／用例数一致，29旧样本全部接纳且后态一致。原Make入口与本地零复制契约保持。
+
+两次真实故障保留：首次 preston 因调度器预建路径缓存目录而 panic，已按“只建父目录”修复并通过真实 worker 回归；首次 4090 因旧 isarch 读取配置时无条件查找 binutils 而失败。曾用工具链缓存完成一次短测试，2026-11-10 用户纠正后已撤销该实现，现已改 Isla 惰性解析并完成新二进制重验；那次测试不能作为无工具链验收。loader／libz3 仍随二进制缓存，无需远端重编。长期求解继续推进，短 clause 不代表 347 项通过。
+
+详细证据见 [RESULTS.md](RESULTS.md)，操作见 [README.md](README.md) 和 [项目 skill](../.claude/skills/remote-run/SKILL.md)。以下为原实现阶段历史记录，沙箱结论只适用于当时。
+
 # 原生 Make / SSH 调度状态
 
 2026-11-10：用户要求的 Make 接点、自动输入、文件版本缓存、静态 QoS、SSH worker、阻塞 proxy、日志尾部、完成证据及取数工具已实现。本地与模拟测试 **86/86 PASS**；真实三节点 Isla 求解尚未验收。逐次结果见 [RESULTS.md](RESULTS.md)。
@@ -59,3 +81,14 @@
 ## 下一步
 
 在可使用 SSH 的宿主机终端准备有效 IR，确认旧后端无活动任务，再按 [README.md](README.md) 先运行单个 clause、核对退出证据和实际 JSON，最后扩大到多机全组。当前两个远端的 SSH 均被会话网络沙箱阻断；不将模拟结果记为真实集群 PASS。
+
+2026-11-11满载资源查询：transport.usage的15秒看门狗曾在preston真实F64验收时触发，导致全停；旧日志无法细分SSH启动／du等待原因。现最多等待60秒取得完整资源报告，deadline触发明确说明原因，仍全停、不复用旧值或部分计数、不自动重试。新增2项TDD，全套103项通过；后续真实满载复验见实测第62—63轮。
+
+
+2026-11-11第69轮停止规则验证：普通合并拒绝仅观察；通用入口新增--continue-on-timeout，纯外部124继续而执行／资源错误全停。全scheduler107项通过（87.846秒）；补全局problem保护后最终定向16项通过，驱动／外限／旧行为20项通过。真实串行批次首项高拒绝＋timeout，第二项finished；global problem不会被143取消掩盖。待修清单known-slow.json记录最后原因／源位置，重启跳过deferred；无Rust／IR／Z3改动。详细日志位于实测stop-policy-*.log。
+
+
+2026-11-11第70轮资源查询续修：单节点查询失败改为resource_paused＋5/10/20/40/60秒退避，保留已有任务，其他节点独立采样；连续5次失败只告警，成功恢复准入，不解除执行身份隔离。实际磁盘／缓存触线仍全停。查询60秒、du45秒有界，带阶段和timings诊断。113项全套112通过／旧模拟SSH项35秒超时，该项原命令复测16.770秒通过；最终资源／storage／QoS定向及驱动20项通过，未放宽测试门槛。实测证据resource-retry-*.log／resource-retry-node-samples.json；第70轮225确认、105普通待跑、17单列，derive外限909秒。
+
+
+2026-11-11第71轮停写误报修复：VAESKF2_VI空日志创建于排队前，实际Popen后0.486秒误触发旧mtime>30分钟。新判据仅已启动且曾有字节输出后1800秒无增长，全程单调时钟；监控运行龄不再包含排队。TDD red2失败3错误，定向18、全scheduler118（45.108秒）、驱动20项全部通过。恢复前228/347，119未确认按8超时＋15原已知慢＋5启动取消＋91无启动记录互斥分组，恢复96项，910秒外限，新优先级本机→4090→preston。证据实测round70-log-stall-timeline.json、round71-unconfirmed-status.json与log-liveness-*.log。

@@ -19,6 +19,153 @@ import time
 import uuid
 
 
+class LogSummary:
+    """增量读取节点日志，只保存最后快照和有界错误；不传输产物。"""
+    def __init__(self, path, started=None):
+        self.path = Path(path)
+        self.started = started
+        self.last_activity = None
+        self.offset = 0
+        self.pending = b''
+        self.snapshots = {}
+        self.errors = []
+        self.error_count = 0
+        self.problem = None
+
+    def update(self):
+        if not self.path.exists():
+            return
+        with self.path.open('rb') as stream:
+            stream.seek(self.offset)
+            while True:
+                chunk = stream.read(65536)
+                if not chunk:
+                    break
+                self.offset += len(chunk)
+                if self.started is not None:
+                    self.last_activity = time.monotonic()
+                lines = (self.pending + chunk).split(b'\n')
+                self.pending = lines.pop()[-65536:]
+                for raw in lines:
+                    line = raw.decode(errors='replace')
+                    if line.startswith(('错误', 'error:')) or any(word in line for word in (
+                            'panicked', 'does not exist', 'Poison', '执行错误:')):
+                        self.error_count += 1
+                        self.errors = (self.errors + [line[:1000]])[-20:]
+                        self.problem = line[:1000]
+                    for name in ('MERGE_STATS_SNAPSHOT', 'FORK_STATS_SNAPSHOT', 'ARM_UNSUPPORTED_SNAPSHOT'):
+                        if line.startswith('[' + name + ']'):
+                            try:
+                                stats = json.loads(line.split(']', 1)[1])
+                            except ValueError:
+                                continue
+                            self.snapshots[name] = stats
+                            reasons = stats.get('failure_reasons', stats.get('reason_counts', {}))
+                            # 普通合并拒绝只记录，是否完成由外限及最终执行结果判断。
+                            if reasons.get('unknown_extern', 0):
+                                self.problem = '合并遇到 unknown_extern'
+
+    def result(self):
+        return dict(snapshots=self.snapshots, errors=self.errors, error_count=self.error_count,
+                    problem=self.problem, log_bytes=self.offset)
+
+
+def output_summary(cwd, clause):
+    """summary 位于 isarch JSON 首部，不把可能很大的 gen 数组载入内存。"""
+    path = Path(cwd) / 'output' / f'rv64_z{clause}.json'
+    if not path.exists():
+        return None
+    with path.open('rb') as stream:
+        header = stream.read(65536).decode(errors='replace')
+    import re
+    match = re.match(r'\s*\{\s*"summary"\s*:\s*', header)
+    if not match:
+        return None
+    try:
+        value, end = json.JSONDecoder().raw_decode(header[match.end():])
+        return value
+    except ValueError:
+        return None
+
+
+def direct_result(cwd, clause, log_summary, argv=()):
+    log_summary.update()
+    result = log_summary.result()
+    result['summary'] = output_summary(cwd, clause)
+    for index, token in enumerate(argv):
+        if token == '--check-samples-report' or token.startswith('--check-samples-report='):
+            name = token.split('=', 1)[1] if '=' in token else argv[index + 1]
+            path = Path(cwd) / name
+            if path.exists():
+                report = json.loads(path.read_text())
+                result['sample_report'] = {key: report[key] for key in
+                    ('completed', 'sample_total', 'unaccepted_sample_ids', 'inconsistent') if key in report}
+    path = Path(cwd) / 'output' / f'rv64_z{clause}.json'
+    result['cases'] = None
+    if path.exists():
+        with path.open('rb') as stream:
+            result['cases'] = sum(line.startswith(b'      "path-signature":') for line in stream)
+    return result
+
+
+def process_rss(pid):
+    """只统计本任务的后代，不读取其他用户目录。"""
+    pending, seen, total = [pid], set(), 0
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        try:
+            for line in Path(f'/proc/{current}/status').read_text().splitlines():
+                if line.startswith('VmRSS:'):
+                    total += int(line.split()[1]) * 1024
+            pending.extend(map(int, Path(f'/proc/{current}/task/{current}/children').read_text().split()))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return total
+
+
+def memory_state():
+    """Linux节点的可用内存及全机OOM计数；不把空闲页误当可用内存。"""
+    fields = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
+    counters = dict(line.split() for line in Path('/proc/vmstat').read_text().splitlines())
+    return int(fields['MemAvailable'].split()[0]) * 1024, int(counters['oom_kill'])
+
+
+def progress(cwd, pid, summary, resource_limits=None):
+    summary.update()
+    now = time.monotonic()
+    # 排队时已创建的空文件没有运行期写入；mtime只作诊断，不参与停写判定。
+    running = None if summary.started is None else max(0, now - summary.started)
+    idle = None if summary.last_activity is None else max(0, now - summary.last_activity)
+    result = dict(summary.result(), running_seconds=running, log_idle_seconds=idle,
+                  rss_bytes=process_rss(pid), updated=time.time(),
+                  log_mtime=summary.path.stat().st_mtime if summary.path.exists() else None,
+                  free_bytes=shutil.disk_usage(cwd).free)
+    limits = resource_limits or {}
+    rss_limit = limits.get('rss_limit_bytes', 32 * 1024**3)
+    memory_floor = limits.get('min_available_memory_bytes', 0)
+    if rss_limit and result['rss_bytes'] > rss_limit:
+        result['problem'] = f'本任务 RSS 超过 {rss_limit / 1024**3:g}GiB'
+    if memory_floor or limits.get('stop_on_oom'):
+        available, oom_count = memory_state()
+        result.update(memory_available_bytes=available, oom_kill_count=oom_count)
+        if memory_floor and available < memory_floor:
+            result['problem'] = f'节点可用内存低于 {memory_floor / 1024**3:g}GiB'
+        if limits.get('stop_on_oom'):
+            if not hasattr(summary, 'oom_kill_baseline'):
+                summary.oom_kill_baseline = oom_count
+            if oom_count > summary.oom_kill_baseline:
+                result['problem'] = '检测到节点OOM计数增加'
+    if result['free_bytes'] < 80 * 1024**3:
+        result['problem'] = '节点可用空间低于 80GiB'
+    stall = limits.get('log_stall_seconds', 1800)
+    if stall and running is not None and idle is not None and idle > stall:
+        result['problem'] = f'日志超过 {stall / 60:g} 分钟未更新'
+    return result
+
+
 DISCONNECTED = False
 ACTIVE_CHILD = None
 PENDING = b''
@@ -151,9 +298,7 @@ def stage(base, request):
 def owner(base, request):
     with (base / 'owner.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        unfinished = [str(p.parent) for p in (base / 'jobs').glob('*/attempt-*/task.json')
-                      if not (p.parent / 'result.json').is_file()
-                      or not json.loads((p.parent / 'result.json').read_text()).get('execution_confirmed', False)]
+        unfinished = [str(p.parent) for p in pending_attempts(base)]
         unfinished += [str(p) for p in (base / 'local-unknown').glob('*.json')]
         if unfinished:
             raise RuntimeError('存在未确认的旧 attempt，须先取回证据：' + ', '.join(unfinished[:5]))
@@ -177,6 +322,159 @@ def owner(base, request):
             time.sleep(.2)
 
 
+
+def detach(session_lock=None):
+    """只分离本次 worker；任务仍由原监督器清理其后代。"""
+    pid = os.fork()
+    if pid:
+        return pid
+    if session_lock is not None:
+        session_lock.close()
+    os.setsid()
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    if null > 2:
+        os.close(null)
+    return 0
+
+
+def pending_attempts(base):
+    paths = list((base / 'jobs').glob('*/attempt-*/task.json'))
+    paths += list((base / 'jobs').glob('*/attempt-*/accepted.json'))
+    return [p for p in paths if not (p.parent / 'result.json').is_file()
+            or not json.loads((p.parent / 'result.json').read_text()).get('execution_confirmed', False)]
+
+
+
+def session_action(function):
+    def locked(base, request):
+        with (base / 'owner-session.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return function(base, request, lock)
+    return locked
+
+
+@session_action
+def resilient_owner(base, request, session_lock):
+    session_path = base / 'owner-session.json'
+    with (base / 'owner.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            session = json.loads(session_path.read_text()) if session_path.exists() else {}
+            if session.get('session') != request['session']:
+                raise RuntimeError('节点被其他 controller 占用')
+            # 只有同一 controller 身份可延长已有 owner 的租约。
+            session['last'] = time.monotonic()
+            session['grace_seconds']=request['grace_seconds']
+            save(session_path, session)
+        else:
+            if pending_attempts(base) or list((base / 'local-unknown').glob('*.json')):
+                raise RuntimeError('存在未确认的旧 attempt，须先取回证据')
+            for tool in ('bash', 'timeout', 'python3'):
+                if not shutil.which(tool):
+                    raise RuntimeError('缺少原生工具：' + tool)
+            session = dict(session=request['session'], last=time.monotonic(),
+                           grace_seconds=request['grace_seconds'])
+            save(session_path, session)
+            pid = detach(session_lock)
+            if not pid:
+                try:
+                    while True:
+                        current = json.loads(session_path.read_text())
+                        if time.monotonic() - current['last'] > current['grace_seconds']:
+                            break
+                        time.sleep(min(.2, current['grace_seconds'] / 3))
+                finally:
+                    os._exit(0)
+        emit(dict(ready=True, cpus=min(os.cpu_count() or 1, len(os.sched_getaffinity(0))),
+                  machine=platform.machine(), base=str(base)))
+
+
+@session_action
+def launch(base, request, session_lock):
+    session = json.loads((base / 'owner-session.json').read_text())
+    if (session['session'] != request['session'] or
+            time.monotonic() - session['last'] > session['grace_seconds']):
+        raise RuntimeError('owner 租约失效，拒绝启动')
+    job = safe(base / 'jobs', request['job_id'])
+    job.mkdir(parents=True, exist_ok=True)
+    attempt = safe(job, 'attempt-' + request['attempt_id'])
+    with (job / 'launch.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not attempt.exists():
+            attempt.mkdir()
+            save(attempt / 'accepted.json', request)
+            save(attempt / 'control.json', dict(last=time.monotonic(), cancel=False))
+            pid = detach(session_lock)
+            if not pid:
+                lock.close()
+                try:
+                    execute(base, dict(request, detached=True))
+                except Exception as error:
+                    # 不伪造监督器已结束；保留异常供主控隔离与重排。
+                    save(attempt / 'worker-error.json', dict(error=str(error)))
+                finally:
+                    if ACTIVE_CHILD is not None and ACTIVE_CHILD.poll() is None:
+                        ACTIVE_CHILD.terminate()
+                        ACTIVE_CHILD.wait(timeout=35)
+                    os._exit(0)
+        emit(dict(accepted=True, attempt=str(attempt)))
+
+
+
+@session_action
+def release_owner(base, request, session_lock):
+    path = base / 'owner-session.json'
+    session = json.loads(path.read_text()) if path.exists() else {}
+    if session.get('session') == request['session']:
+        session['last'] = 0
+        save(path, session)
+        session_lock.close()
+        with (base / 'owner.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+    emit(dict(released=True))
+
+
+def observe(base, request):
+    attempt = safe(safe(base / 'jobs', request['job_id']), 'attempt-' + request['attempt_id'])
+    if not attempt.is_dir():
+        return dict(unknown=True)
+    control = attempt / 'control.json'
+    old = json.loads(control.read_text()) if control.exists() else {}
+    renewal=dict(old,last=time.monotonic(),cancel=old.get('cancel', False) or request.get('cancel', False))
+    if request.get('resource_policy') is not None:renewal['resource_policy']=request['resource_policy']
+    save(control,renewal)
+    if (attempt / 'result.json').is_file():
+        return dict(result=json.loads((attempt / 'result.json').read_text()))
+    reply = dict(pending=True)
+    running = attempt / 'running.json'
+    if running.exists():
+        info = json.loads(running.read_text())
+        try:
+            stat = Path(f"/proc/{info['worker_pid']}/stat").read_text().rsplit(') ', 1)[1].split()
+            alive = stat[0] not in ('Z', 'X') and stat[19] == info['worker_start']
+        except (FileNotFoundError, ProcessLookupError):
+            alive = False
+        if alive:
+            reply['attempt'] = str(attempt)
+        else:
+            reply['worker-error'] = dict(error='worker 已退出但最终证据缺失')
+    log = attempt / 'work/stdout.log'
+    if request.get('log_offset') is not None and log.exists():
+        with log.open('rb') as stream:
+            stream.seek(max(request['log_offset'], log.stat().st_size - 4096))
+            chunk = stream.read(4096)
+            if chunk:
+                reply.update(log=base64.b64encode(chunk).decode(), log_offset=stream.tell())
+    for name in ('progress', 'worker-error'):
+        path = attempt / (name + '.json')
+        if path.exists():
+            reply[name] = json.loads(path.read_text())
+    return reply
+
 def execute(base, request):
     global ACTIVE_CHILD
     job = safe(base / 'jobs', request['job_id'])
@@ -185,12 +483,12 @@ def execute(base, request):
     with safe(base / 'jobs', request['job_id'] + '.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job.mkdir(exist_ok=True)
-        if attempt.exists():
+        if attempt.exists() and not request.get('detached'):
             if (attempt / 'result.json').exists():
                 emit({'result': json.loads((attempt / 'result.json').read_text())})
                 return
             raise RuntimeError('相同 lease 已启动，拒绝重复运行')
-        attempt.mkdir()
+        attempt.mkdir(exist_ok=request.get('detached', False))
     work = attempt / 'work'
     root = work / 'root'
     root.mkdir(parents=True)
@@ -240,6 +538,7 @@ def execute(base, request):
         return
     ACTIVE_CHILD = child
     save(attempt / 'running.json', {'supervisor_pid': child.pid, 'worker_pid': os.getpid(),
+                                   'worker_start': Path('/proc/self/stat').read_text().rsplit(') ', 1)[1].split()[19],
                                    'started': time.time(), 'effective_argv': command})
     emit({'state': 'RUNNING', 'attempt': str(attempt), 'pid': child.pid})
     # 同一事件循环读取控制通道，避免守护线程在 Python 退出时持有 stdin 锁。
@@ -247,12 +546,22 @@ def execute(base, request):
     controls, PENDING = PENDING, b''
     control_closed = False
     stopping = False
+    lease_expired = False
     sent = 0
     offset = 0
     next_log = 0
     started = time.monotonic()
+    summary = LogSummary(work / 'stdout.log', started=started) if manifest.get('direct') else None
+    next_progress = 0
+    last_problem = None
     while child.poll() is None:
-        if not control_closed and select.select([0], [], [], 0)[0]:
+        if request.get('detached'):
+            renewal = json.loads((attempt / 'control.json').read_text())
+            control['last'] = renewal['last']
+            control['cancel'] = control['cancel'] or renewal.get('cancel', False)
+            if renewal.get('resource_policy') is not None:
+                control['resource_policy']=renewal['resource_policy']
+        if not request.get('detached') and not control_closed and select.select([0], [], [], 0)[0]:
             chunk = os.read(0, 65536)
             if chunk:
                 controls += chunk
@@ -263,9 +572,12 @@ def execute(base, request):
             line, controls = controls.split(b'\n', 1)
             message = json.loads(line)
             control['last'] = time.monotonic()
+            if message.get('resource_policy') is not None:
+                control['resource_policy']=message['resource_policy']
             if message.get('cancel'):
                 control['cancel'] = True
-        if DISCONNECTED or control['cancel'] or time.monotonic() - control['last'] > request.get('lease_seconds', 60):
+        lease_expired = lease_expired or time.monotonic() - control['last'] > request.get('lease_seconds', 60)
+        if (DISCONNECTED and not request.get('detached')) or control['cancel'] or lease_expired:
             try:
                 supervisor_ready = bool(Path(f'/proc/{child.pid}/task/{child.pid}/children').read_text().strip())
             except FileNotFoundError:
@@ -276,10 +588,26 @@ def execute(base, request):
                 except ProcessLookupError:
                     pass
                 stopping = True
-        if time.monotonic() >= next_log and sent < 1024 * 1024:
+        if summary and time.monotonic() >= next_progress:
+            policy=control.get('resource_policy')
+            limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
+            report = progress(cwd, child.pid, summary, limits)
+            if policy:report.update(resource_policy_revision=policy['revision'],resource_limits=limits)
+            if request.get('detached'):
+                save(attempt / 'progress.json', report)
+            emit({'progress': report})
+            if report.get('problem'):
+                last_problem = report['problem']
+                control['cancel'] = True
+            next_progress = time.monotonic() + 5
+        if time.monotonic() >= next_log and (summary or sent < 1024 * 1024):
             with (work / 'stdout.log').open('rb') as stream:
-                stream.seek(offset)
-                chunk = stream.read(min(4096, 1024 * 1024 - sent))
+                if summary:
+                    stream.seek(max(offset, (work / 'stdout.log').stat().st_size - 4096))
+                else:
+                    stream.seek(offset)
+                chunk = stream.read(4096 if summary else min(4096, 1024 * 1024 - sent))
+                offset = stream.tell() - len(chunk)
             if chunk:
                 emit({'log': base64.b64encode(chunk).decode(), 'offset': offset})
                 offset += len(chunk)
@@ -304,7 +632,7 @@ def execute(base, request):
             evidence[path.name] = json.loads(path.read_text())
     statuses = {p.name: p.read_text()[:65536] for p in (cwd / 'output').glob('status.*.log')}
     artifacts = []
-    for path in work.rglob('*'):
+    for path in (() if manifest.get('direct') else work.rglob('*')):
         if path.is_file() and not path.is_symlink():
             artifacts.append({'path': path.relative_to(attempt).as_posix(), 'size': path.stat().st_size,
                               'partial': code != 0})
@@ -321,6 +649,13 @@ def execute(base, request):
         result['infrastructure_error'] = '监督器退出证据缺失或不一致，不能确认后代结束'
         result['remote_state'] = 'unknown'
         result['return_code'] = 125
+    if request.get('detached') and lease_expired:
+        result['infrastructure_lost'] = True
+    if summary:
+        summary.update()
+        result.update(summary.result() if manifest.get('command_task') else direct_result(cwd, clause, summary, command))
+    if last_problem:
+        result['problem'] = last_problem
     save(attempt / 'result.json', result)
     emit({'result': result})
 
@@ -355,6 +690,110 @@ def data(base, request):
             raise ValueError('未知数据操作')
 
 
+def disk_usage(paths):
+    """du 不跟随输入链接，按实际分配块计数，并消除父子路径重复。"""
+    roots = []
+    for path in sorted({Path(p).resolve() for p in paths}, key=lambda p: len(p.parts)):
+        if path.exists() and not any(path.is_relative_to(parent) for parent in roots):
+            roots.append(path)
+    total = 0
+    deadline = time.monotonic() + 45
+    for path in roots:
+        for attempt in range(3):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('du资源扫描在45秒内未完成')
+            try:
+                result = subprocess.run(['du', '-s', '-B1', '--', str(path)], capture_output=True, text=True,
+                                        env=dict(os.environ, LC_ALL='C'), timeout=remaining)
+            except subprocess.TimeoutExpired as error:
+                raise TimeoutError('du资源扫描在45秒内未完成，扫描子进程已清理') from error
+            if result.returncode == 0:
+                total += int(result.stdout.split()[0])
+                break
+            # 原子写入会删除临时文件；部分扫描结果不能计入总量，须重新完整扫描。
+            errors = result.stderr.strip().splitlines()
+            vanished = result.returncode == 1 and errors and all(
+                line.startswith('du: ') and line.endswith(': No such file or directory') for line in errors)
+            if not vanished or attempt == 2:
+                raise RuntimeError(f'du 资源扫描失败 {path} ({result.returncode})：{result.stderr.strip()}')
+    return total
+
+
+def usage(base, request):
+    paths = [base, *request.get('extra_paths', [])]
+    started = time.monotonic()
+    if request.get('progress'):
+        emit({'usage_phase': '读取可用空间'})
+    free = shutil.disk_usage(base).free
+    free_done = time.monotonic()
+    if request.get('progress'):
+        emit({'usage_phase': 'du完整缓存扫描'})
+    cache = disk_usage(paths)
+    return dict(free_bytes=free, cache_bytes=cache,
+                timings=dict(free_seconds=free_done-started, du_seconds=time.monotonic()-free_done))
+
+
+def prune_cache(base):
+    """只有无主控且全部退出已确认时，回收没有 attempt 引用的缓存对象。"""
+    with (base / 'owner.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if pending_attempts(base):
+            raise RuntimeError('存在未确认 attempt，拒绝清理缓存')
+        used = {}
+        generations = {}
+        for task in (base / 'jobs').glob('*/attempt-*/task.json'):
+            result = task.parent / 'result.json'
+            if not result.exists() or not json.loads(result.read_text()).get('execution_confirmed'):
+                raise RuntimeError('存在未确认 attempt，拒绝清理缓存')
+            record = json.loads(task.read_text())
+            used.setdefault(record['workspace'], set()).update(
+                entry['digest'] for entry in record['manifest']['entries'].values())
+            generations.setdefault(record['workspace'], set()).add(record['generation'])
+        freed = 0
+        for cache in (base / 'cache').iterdir() if (base / 'cache').exists() else []:
+            for path in (cache / 'objects').iterdir() if (cache / 'objects').exists() else []:
+                if path.name not in used.get(cache.name, set()):
+                    freed += path.stat().st_blocks * 512
+                    path.unlink()
+            for path in (cache / 'generations').iterdir() if (cache / 'generations').exists() else []:
+                if path.name not in generations.get(cache.name, set()):
+                    shutil.rmtree(path)
+        return dict(freed_bytes=freed)
+
+
+
+def cpu_usage(base, request, proc_root=Path('/proc')):
+    fields=list(map(int,(proc_root/'stat').read_text().splitlines()[0].split()[1:9]))
+    hz=os.sysconf('SC_CLK_TCK')
+    roots=list(request.get('roots',[]))
+    for path in (base/'jobs').glob('*/attempt-*/running.json'):
+        accepted=path.parent/'accepted.json'
+        if (path.parent/'result.json').exists() or not accepted.exists():continue
+        task=json.loads(accepted.read_text())
+        if task.get('session')!=request.get('session'):continue
+        record=json.loads(path.read_text())
+        # worker 与监督器树均为本轮开销，PID 身份不能只按数字匹配。
+        roots.append(dict(pid=record['worker_pid'],start=record.get('worker_start')))
+    processes={}
+    for path in proc_root.glob('[0-9]*/stat'):
+        try:
+            values=path.read_text().rsplit(') ',1)[1].split()
+            processes[int(path.parent.name)]=dict(parent=int(values[1]),start=values[19],ticks=int(values[11])+int(values[12]))
+        except (FileNotFoundError,ProcessLookupError,PermissionError):continue
+    children={}
+    for pid,record in processes.items():children.setdefault(record['parent'],[]).append(pid)
+    stack=[r['pid'] for r in roots if r['pid'] in processes and str(r['start'])==processes[r['pid']]['start']]
+    seen=set();own={}
+    while stack:
+        pid=stack.pop()
+        if pid in seen:continue
+        seen.add(pid);record=processes[pid]
+        own[f"{pid}:{record['start']}"]=record['ticks'];stack.extend(children.get(pid,[]))
+    return dict(monotonic=time.monotonic(),hz=hz,busy_ticks=sum(fields)-fields[3]-fields[4],
+                own_ticks=own,uptime_ticks=int(float((proc_root/'uptime').read_text().split()[0])*hz))
+
+
 def main():
     os.set_blocking(1, False)
     request = json.loads(read_line())
@@ -365,8 +804,22 @@ def main():
         stage(base, request)
     elif action == 'owner':
         owner(base, request)
+    elif action == 'resilient-owner':
+        resilient_owner(base, request)
+    elif action == 'release-owner':
+        release_owner(base, request)
+    elif action == 'launch':
+        launch(base, request)
+    elif action == 'observe':
+        emit(observe(base, request))
     elif action == 'execute':
         execute(base, request)
+    elif action == 'cpu':
+        emit(cpu_usage(base,request))
+    elif action == 'usage':
+        emit(usage(base, request))
+    elif action == 'prune-cache':
+        emit(prune_cache(base))
     elif action == 'inspect':
         path = safe(safe(base / 'jobs', request['job_id']), 'attempt-' + request['attempt_id'])
         if (path / 'result.json').is_file():

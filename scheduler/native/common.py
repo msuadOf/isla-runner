@@ -8,9 +8,9 @@ import tomllib
 import uuid
 
 SCHEDULER = Path(__file__).resolve().parents[1]
-ROOT = SCHEDULER.parent
+ROOT = Path(os.environ.get('ISLA_SCHEDULER_SOURCE_ROOT',SCHEDULER.parent)).resolve()
 ENVIRONMENT = ('RUST_BACKTRACE', 'RUST_LOG', 'OMP_NUM_THREADS', 'LC_ALL', 'LANG', 'TZ',
-               'ISLA_RISCV_ALLOW_RESERVED_ENCODINGS', 'ISLA_RISCV_MODEL_TIMEOUT_MS')
+               'ISLA_STATS', 'ISLA_EXPORT_SAMPLES', 'ISLA_RISCV_ALLOW_RESERVED_ENCODINGS', 'ISLA_RISCV_MODEL_TIMEOUT_MS')
 
 
 def atomic_json(path, value):
@@ -33,15 +33,33 @@ def process_identity(pid):
         return None
 
 
-def load_config(path=None):
+def load_config(path=None, allow_empty=False, text=None):
     from scheduler.scripts.common import validate_work_dir
-    with Path(path or SCHEDULER / 'nodes.conf').open('rb') as stream:
-        config = tomllib.load(stream)
+    if text is None:
+        with Path(path or SCHEDULER / 'nodes.conf').open('rb') as stream:config=tomllib.load(stream)
+    else:config=tomllib.loads(text)
     native = config.get('native', {})
+    from scheduler.native.resilience import settings
+    settings(native)
     lease = native.get('lease_seconds', 60)
     if (native.get('backend', 'ssh') != 'ssh' or type(lease) not in (int, float)
             or not math.isfinite(lease) or lease <= 0):
         raise ValueError('native 后端必须为 ssh，租约必须为正数')
+    limits = native.get('direct_resource_limits', {})
+    allowed = {'rss_limit_bytes', 'min_available_memory_bytes', 'log_stall_seconds', 'stop_on_oom'}
+    if not isinstance(limits, dict) or set(limits) - allowed:
+        raise ValueError('direct_resource_limits 字段非法')
+    for key in allowed - {'stop_on_oom'}:
+        if key in limits and (type(limits[key]) is not int or limits[key] < 0):
+            raise ValueError(f'direct_resource_limits.{key} 必须为非负整数')
+    if 'stop_on_oom' in limits and type(limits['stop_on_oom']) is not bool:
+        raise ValueError('stop_on_oom 必须为布尔值')
+    if limits.get('rss_limit_bytes') == 0 and limits.get('min_available_memory_bytes', 0) <= 0:
+        raise ValueError('取消RSS限额必须同时设置正的可用内存底线')
+    from scheduler.native.hotreload import validate_policy
+    validate_policy(dict(default=limits,clauses=native.get('task_resource_limits',{})))
+    if type(native.get('dispatch_paused',False)) is not bool:
+        raise ValueError('dispatch_paused 必须为布尔值')
     nodes = config['nodes']
     names = set()
     for node in nodes:
@@ -54,6 +72,11 @@ def load_config(path=None):
                 raise ValueError(f'{name}.{key} 必须为正整数')
         if type(node.get('priority')) is not int:
             raise ValueError('priority 必须为整数')
+        reserved = node.get('reserved_cores',0)
+        if type(reserved) is not int or not 0 <= reserved <= node['cpus']:
+            raise ValueError('reserved_cores 必须是节点容量范围内的整数')
+        if 'enable_gpus' in node and type(node['enable_gpus']) is not bool:
+            raise ValueError('enable_gpus 必须为布尔值')
         external = node.get('external_cores', 0)
         if type(external) is not int or not 0 <= external <= node['cpus']:
             raise ValueError('external_cores 必须是节点容量范围内的整数')
@@ -68,6 +91,6 @@ def load_config(path=None):
             if resolved in (ROOT, SCHEDULER, Path.home().resolve()):
                 raise ValueError('work_dir 必须使用独立的数据目录')
             node['work_dir'] = str(resolved)
-    if not nodes:
+    if not nodes and not allow_empty:
         raise ValueError('节点列表为空')
     return config

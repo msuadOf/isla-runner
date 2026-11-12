@@ -176,3 +176,42 @@ bash scheduler/scripts/test_cluster.sh
 ```
 
 只有部署成功、两节点资源广告正确、六个策略任务全部通过后，才能记录该版本的集群 PASS。之后仍须单独验证安全负例、实际 Isla 二进制、节点退役和异常恢复。新增验证记录保留命令、实际版本与结果；实现或配置改变后，不沿用旧结果冒充新版本通过。
+
+
+## 2026-11-10：直接 isarch、无工具链节点与三节点实际求解
+
+版本：Isla 独立集成树31a36d2f加既有修复及工具惰性解析；新二进制isarch-lazy-tools，官方Z3 5.4.0 d6c9b4fbb；IR使用pathmerge-ir-20261110-round2（Sail0.20.1／cbb4766f加模型快照）。本轮没有修改主子模块、提交或移动gitlink。
+
+| 验证 | 结果 | 证据 |
+| --- | --- | --- |
+| 原86项加11项新测试 | 97/97通过，38.91秒 | [日志](evidence/direct-final-tests.log) |
+| 本机 C_ADD | 退出0，finished/1 | real-nodes数据中remote-local-smoke |
+| preston C_ADD | 退出0，finished/1；同文件版本再运行传输0字节 | remote-preston-2-smoke／remote-preston-cache2-smoke |
+| 4090 无汇编器 C_ADD | 新二进制退出0，finished/1，PATH缺riscv64-linux-gnu-as，manifest无工具链 | remote-4090-lazy-smoke |
+| 三节点7项样本回归 | ADDIW1／C_LD8／CSRReg859／JALR1／C_FLW不适用0／FLI_S16／VSETVLI3；29旧样本全接纳且后态一致 | remote-round13-lazy-tools-regression |
+| AMO旧合法行为 | 18旧样本全部接纳、无不一致，新IR再次finished/1336 | 实测remote-amo-semantic-check/result.json |
+| 清理 | prune-cache真实命令通过；撤销方案残留工具文件在两远端各清理8,442,976字节 | 实测remove_abandoned_tool_cache.py输出 |
+
+处理后的逐项数据见 [real-nodes-20261110.json](evidence/real-nodes-20261110.json)。完整JSON、样本、路径缓存均保留在节点；没有调用fetch。
+
+真实故障没有改写成PASS：首次preston因预建path-cache-write目录panic，修复为只建父目录并通过真实worker回归；首次4090因旧isarch读配置时无条件找汇编器而退出1。曾尝试工具链缓存，随后按用户纠正全部撤销，最终在isla-lib实际调用点惰性解析工具。临时方案通过的4090测试不算无工具链验收，表中仅列新二进制的重验。
+
+libz3与glibc采用随二进制缓存同套loader／共享库的路线，远端无需重新编译。实际preston／4090的glibc2.35均能执行本机产出的ELF。短C_ADD可能没有周期快照，保留空集合；长AMO已持续收取MERGE／FORK／ARM_UNSUPPORTED快照。全347项与长时间多机吞吐仍未验收，共享队列由另一会话持续推进数量变化的语义复验；不能把本节短测试扩展为全量PASS。
+
+
+2026-11-11第69轮停止规则验证：普通合并拒绝仅观察；通用入口新增--continue-on-timeout，纯外部124继续而执行／资源错误全停。全scheduler107项通过（87.846秒）；补全局problem保护后最终定向16项通过，驱动／外限／旧行为20项通过。真实串行批次首项高拒绝＋timeout，第二项finished；global problem不会被143取消掩盖。待修清单known-slow.json记录最后原因／源位置，重启跳过deferred；无Rust／IR／Z3改动。详细日志位于实测stop-policy-*.log。
+
+
+2026-11-11第70轮资源查询续修：单节点查询失败改为resource_paused＋5/10/20/40/60秒退避，保留已有任务，其他节点独立采样；连续5次失败只告警，成功恢复准入，不解除执行身份隔离。实际磁盘／缓存触线仍全停。查询60秒、du45秒有界，带阶段和timings诊断。113项全套112通过／旧模拟SSH项35秒超时，该项原命令复测16.770秒通过；最终资源／storage／QoS定向及驱动20项通过，未放宽测试门槛。实测证据resource-retry-*.log／resource-retry-node-samples.json；第70轮225确认、105普通待跑、17单列，derive外限909秒。
+
+
+2026-11-11第71轮停写误报修复：VAESKF2_VI空日志创建于排队前，实际Popen后0.486秒误触发旧mtime>30分钟。新判据仅已启动且曾有字节输出后1800秒无增长，全程单调时钟；监控运行龄不再包含排队。TDD red2失败3错误，定向18、全scheduler118（45.108秒）、驱动20项全部通过。恢复前228/347，119未确认按8超时＋15原已知慢＋5启动取消＋91无启动记录互斥分组，恢复96项，910秒外限，新优先级本机→4090→preston。证据实测round70-log-stall-timeline.json、round71-unconfirmed-status.json与log-liveness-*.log。
+
+## 2026-11-12 网络恢复独立候选
+
+相对复制时完整 dirty scheduler 基线新增节点预检退避／隔离／恢复、远端独立监督器及续租、失联宽限、LOST attempt 重排、迟到结果隔离与基础设施审计。基线123项99.799秒通过；最终 `python3 -m unittest discover -s scheduler/tests -v` 148项126.613秒全部通过，其中新增25项，包括真实短监督器与完整双节点故障注入。源码编译检查通过。日志为根仓 `.worktree/scheduler-resilience-20261112/final-validation.log`，受测版本为该副本及相对 baseline-scheduler 的交付补丁；未替换根 scheduler、未做生产节点／真实 isarch 验证。具体边界、初期失败和合并步骤见[报告](../agents/pathmerge_remote_20261110/scheduler-resilience-report.md)。
+
+
+## 2026-11-12 热重载及动态 CPU 独立候选
+
+隔离复制基线148项152.083秒通过；候选全套178项230.603秒通过（final-validation-2.log）。随后仅做致命问题收尾：增加CPU非有限采样拒绝；核心26项25.084秒通过（core-final.log），不再全量重跑。核对到根仓5个文件新增通用命令接口，在副本保留并作定向兼容验证，适用版本与结果见[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。未改根 scheduler 或第83轮工作区，未运行真实 isarch 大任务或生产节点故障注入。

@@ -9,11 +9,12 @@ import tomllib
 INPUTS = {'-A', '--arch', '-C', '--config', '--execution-limits-config',
           '--encoding-slices-config', '--check-samples'}
 OUTPUTS = {'--itrace', '--trace-output', '--timeout-smt-dir', '--check-samples-report',
-           '--check-samples-judge'}
+           '--check-samples-judge', '--path-cache-write'}
 
 
 NONFILES = {'--timeout', '--smt-timeout', '--tastic', '--clause', '--debug',
-            '--timeout-smt-output', '--instruction-bits', '--witness-randomization'}
+            '--timeout-smt-output', '--instruction-bits', '--witness-randomization',
+            '--path-cache-format', '-D'}
 VALUES = INPUTS | OUTPUTS | (NONFILES - {'--witness-randomization'}) | {'-T', '--threads'}
 
 
@@ -46,19 +47,24 @@ def rewritten(key, value, sep):
     return key + ('=' if sep == '=' else '') + value if sep else value
 
 
-def describe(argv, cwd):
+def describe(argv, cwd, direct=False):
     """仅识别监督器、CPU 与原 cwd；不读输入内容，也不重定位路径。"""
     cwd = Path(cwd).resolve()
     if len(argv) < 5 or Path(argv[0]).name not in ('python3', 'python') or argv[2] != 'run':
         raise ValueError('只接受 python3 solve_process.py run')
     supervisor = (cwd / argv[1]).resolve(strict=True)
-    if supervisor != (cwd / 'scripts/solve_process.py').resolve(strict=True):
+    if (supervisor.name != 'solve_process.py' if direct else
+            supervisor != (cwd / 'scripts/solve_process.py').resolve(strict=True)):
         raise ValueError('监督器身份不匹配')
     divider = argv.index('--', 3)
     if Path(argv[divider + 1]).name != 'timeout':
         raise ValueError('监督器后必须是原 timeout 命令')
     # timeout 的 flags / duration 保留；程序必须具有 Make 的 isarch 身份。
-    candidates = [i for i in range(divider + 2, len(argv)) if Path(argv[i]).name == 'isarch']
+    if direct:
+        duration = next(i for i in range(divider + 2, len(argv)) if not argv[i].startswith('-'))
+        candidates = [duration + 1]
+    else:
+        candidates = [i for i in range(divider + 2, len(argv)) if Path(argv[i]).name == 'isarch']
     if len(candidates) != 1:
         raise ValueError('无法唯一识别 isarch 可执行文件')
     binary_index = candidates[0]
@@ -74,13 +80,13 @@ def describe(argv, cwd):
             cores = int(value)
     if cores is None or cores <= 0:
         raise ValueError('缺少有效的 -T/--threads；无法预约 CPU')
-    return dict(original_argv=list(argv), cwd=str(cwd), cores=cores, clause=clause, binary_index=binary_index)
+    return dict(original_argv=list(argv), cwd=str(cwd), cores=cores, clause=clause, binary_index=binary_index, direct=direct)
 
 
-def sniff(argv, cwd, workspace, log_path=None):
+def sniff(argv, cwd, workspace, log_path=None, direct=False):
     cwd, workspace = Path(cwd).resolve(), Path(workspace).resolve()
     cwd_relative = cwd.relative_to(workspace).as_posix()
-    description = describe(argv, cwd)
+    description = describe(argv, cwd, direct=direct)
     binary_index, clause = description['binary_index'], description['clause']
     effective = list(argv)
     effective[0] = 'python3'
@@ -159,7 +165,7 @@ def sniff(argv, cwd, workspace, log_path=None):
                 raise ValueError(f'输入与可写输出目录冲突：{logical}')
     return dict(original_argv=list(argv), effective_argv=effective, cwd=cwd_relative,
                 files=files, outputs=outputs, output_directories=output_directories, cores=cores, clause=clause,
-                binary_index=binary_index)
+                binary_index=binary_index, direct=direct)
 
 
 def runtime_files(binary):

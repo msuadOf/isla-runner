@@ -10,8 +10,8 @@ class QoS:
         if cores <= 0 or lease in self.leases:
             raise ValueError('非法需求或重复预约')
         threshold = max(1, cores // 2)
-        eligible = [n for n in self.nodes.values() if n['online'] and cores <= n['cpus']
-                    and n['cpus'] - n.get('external', 0) - n['reserved'] >= threshold]
+        eligible = [n for n in self.nodes.values() if n['online'] and not n.get('draining',False) and not n.get('drained',False) and not n.get('drain_releasing',False) and not n.get('resource_paused', False) and cores <= n['cpus']
+                    and self.free_cores(n) >= threshold]
         if not eligible:
             return None
         priority = max(n['priority'] for n in eligible)
@@ -23,6 +23,11 @@ class QoS:
         chosen['reserved'] += cores
         self.leases[lease] = (chosen['name'], cores)
         return chosen['name']
+
+    @staticmethod
+    def free_cores(node):
+        own=max(node.get('reserved',0),node.get('own_cores',0))
+        return max(0,node['cpus']-node.get('external',0)-node.get('reserved_cores',0)-own)
 
     def release(self, lease):
         reservation = self.leases.pop(lease, None)

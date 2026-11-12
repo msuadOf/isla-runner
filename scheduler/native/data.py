@@ -16,9 +16,9 @@ def main(argv=None):
     parser.add_argument('--node', required=True)
     parser.add_argument('--job-id')
     parser.add_argument('--destination')
-    parser.add_argument('action', choices=['list', 'summary', 'fetch', 'delete'])
+    parser.add_argument('action', choices=['list', 'summary', 'fetch', 'delete', 'prune-cache'])
     args = parser.parse_args(argv)
-    if args.action != 'list' and not re.fullmatch(r'[a-f0-9]{32}', args.job_id or ''):
+    if args.action not in ('list', 'prune-cache') and not re.fullmatch(r'[a-f0-9]{32}', args.job_id or ''):
         raise ValueError('summary/fetch/delete 必须提供 32 位 --job-id')
     config = load_config(args.config)
     node = next((n for n in config['nodes'] if n['name'] == args.node), None)

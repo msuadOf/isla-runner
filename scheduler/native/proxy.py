@@ -18,6 +18,13 @@ def main():
     argv = sys.argv[1:]
     if argv[:1] == ['--']:
         argv = argv[1:]
+    direct = argv[:1] == ['--direct']
+    if direct:
+        argv = argv[1:]
+    command_task=None
+    if argv[:1]==['--command-task']:
+        command_task=json.loads(Path(argv[1]).read_text());command_task['spec_path']=str(Path(argv[1]).resolve())
+        argv=argv[2:]
     job_id = uuid.uuid4().hex
     directory = run / 'jobs' / job_id
     directory.mkdir(parents=True)
@@ -27,10 +34,12 @@ def main():
         (run / 'cancel' / job_id).touch()
     signal.signal(signal.SIGINT, cancel)
     signal.signal(signal.SIGTERM, cancel)
-    request = {'argv': argv, 'cwd': str(Path.cwd()), 'proxy_pid': os.getpid(),
+    request = {'entry_id':os.environ.get('ISLA_SCHEDULER_ENTRY_ID'), 'direct': direct, 'argv': argv, 'cwd': str(Path.cwd()), 'proxy_pid': os.getpid(),
                'proxy_start': Path('/proc/self/stat').read_text().rsplit(') ', 1)[1].split()[19],
                'environment': {k: os.environ[k] for k in ENVIRONMENT
                                if k in os.environ}}
+    if command_task is not None:
+        request['command_task']=command_task
     try:
         fd_path = Path('/proc/self/fd/1').resolve()
         if fd_path.is_relative_to(Path.cwd()):

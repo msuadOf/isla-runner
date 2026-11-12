@@ -15,6 +15,8 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scheduler.native.common import ROOT, SCHEDULER, atomic_json, load_config
+from scheduler.native.resilience import shutdown_timeout, write_summary
+from scheduler.native.snapshot import freeze_code, snapshot_environment
 
 
 def make_context(argv, cwd):
@@ -78,15 +80,16 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX)
         run = native / 'runs' / uuid.uuid4().hex
         run.mkdir(parents=True)
+        code_root=freeze_code(run,activate=True)
         attach = run / 'attach.mk'
-        include = str(SCHEDULER / 'integration/solve.mk').replace(' ', '\\ ')
+        include = str(code_root / 'integration/solve.mk').replace(' ', '\\ ')
         attach.write_text('-include ' + include + '\n')
         if not has_file:
             default = next((p for p in ('GNUmakefile', 'makefile', 'Makefile') if (cwd / p).is_file()), None)
             if default is None:
                 raise ValueError('没有找到原生 Makefile')
             argv = [*argv, '-f', default]
-        argv = [*argv, '-f', str(attach), 'SCHEDULER_SHELL=' + str(SCHEDULER / 'integration/make_shell.py')]
+        argv = [*argv, '-f', str(attach), 'SCHEDULER_SHELL=' + str(code_root / 'integration/make_shell.py')]
         atomic_json(run / 'invocation.json', {'argv': argv, 'cwd': str(cwd), 'workspace': args.workspace,
                                               'config': config, 'started': time.time()})
         make = None
@@ -105,10 +108,10 @@ def main():
         try:
             print('scheduler run: ' + str(run), file=sys.stderr, flush=True)
             with (run / 'controller.log').open('wb') as log:
-                controller = subprocess.Popen([sys.executable, str(SCHEDULER / 'native/controller.py'),
+                controller = subprocess.Popen([sys.executable, str(code_root / 'native/controller.py'),
                                 '--run', str(run), '--config', str(Path(args.config).resolve()),
                                 '--workspace', str(Path(args.workspace).resolve())], stdout=log, stderr=log,
-                                start_new_session=True)
+                                start_new_session=True,env=snapshot_environment())
             deadline = time.monotonic() + 35
             while not (run / 'ready.json').exists():
                 if received:
@@ -124,7 +127,7 @@ def main():
             for name, report in json.loads((run / 'preflight.json').read_text()).items():
                 if 'error' in report:
                     print(f'scheduler：节点 {name} 未接单：{report["error"].strip()}', file=sys.stderr, flush=True)
-            env = dict(os.environ, ISLA_SCHEDULER_RUN=str(run))
+            env = dict(snapshot_environment(), ISLA_SCHEDULER_RUN=str(run))
             make = subprocess.Popen(['make', *argv], env=env, start_new_session=True)
             controller_failed = False
             while make.poll() is None:
@@ -158,7 +161,7 @@ def main():
                     make.wait()
             if controller is not None:
                 try:
-                    controller.wait(timeout=100)
+                    controller.wait(timeout=shutdown_timeout(config.get('native', {})))
                 except subprocess.TimeoutExpired:
                     controller.terminate()
                     try:
@@ -168,6 +171,7 @@ def main():
                         controller.wait()
             atomic_json(run / 'ended.json', {'make_return_code': code,
                                              'controller_return_code': controller.returncode if controller is not None else None})
+            write_summary(run, 128 + received[0] if received else code)
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
         return 128 + received[0] if received else code

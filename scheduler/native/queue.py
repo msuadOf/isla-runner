@@ -1,0 +1,77 @@
+"""可热更新的队列；完成 ID 为本轮不可重用的结果身份。"""
+import copy
+import json
+from pathlib import Path
+import re
+
+
+def clause_of(entry):
+    if entry.get('clause'):return entry['clause']
+    if entry.get('command_task'):return json.loads(Path(entry['command_task']).read_text())['id']
+    argv=entry.get('argv',[])
+    for i,arg in enumerate(argv):
+        if arg.startswith('--clause='):return arg.split('=',1)[1]
+        if arg=='--clause' and i+1<len(argv):return argv[i+1]
+    raise ValueError('队列项缺少 clause')
+
+
+class QueueState:
+    def __init__(self,templates,prepare):
+        self.templates=copy.deepcopy(templates);self.prepare=prepare
+        self.entries={};self.active={};self.done=set();self.identities={}
+        self.apply(templates)
+
+    def normalize(self,value):
+        rows=value.get('clauses') if isinstance(value,dict) else value
+        if not isinstance(rows,list):raise ValueError('队列必须为数组或 {clauses:[...]}')
+        result={}
+        for index,row in enumerate(rows):
+            if isinstance(row,str):row=dict(clause=row)
+            if not isinstance(row,dict):raise ValueError('队列条目必须为对象')
+            entry=copy.deepcopy(row)
+            if 'argv' not in entry and not entry.get('command_task'):
+                clause=clause_of(entry)
+                base=next((e for e in self.templates if clause_of(e)==clause),self.templates[0] if self.templates else None)
+                if base is None or 'argv' not in base:raise ValueError('新增 clause 需要完整 argv 或初始命令模板')
+                original=clause_of(base);entry=dict(copy.deepcopy(base),**entry)
+                entry['id']=row.get('id',clause)
+                argv=entry['argv']
+                if original!=clause and any(a.startswith('--check-samples') for a in argv):
+                    raise ValueError('新 clause 不能继承其他 clause 的 check-samples；请提供完整 argv')
+                for i,arg in enumerate(argv):
+                    if arg.startswith('--clause='):argv[i]='--clause='+clause
+                    elif arg=='--clause':argv[i+1]=clause
+                    elif arg.startswith('--path-cache-write=') and original!=clause:
+                        if not arg.endswith(original):raise ValueError('缓存目录模板无法区分 clause；请提供完整 argv')
+                        argv[i]=arg[:-len(original)]+clause
+                    elif arg=='--path-cache-write' and original!=clause:
+                        if not argv[i+1].endswith(original):raise ValueError('缓存目录模板无法区分 clause；请提供完整 argv')
+                        argv[i+1]=argv[i+1][:-len(original)]+clause
+            if not entry.get('command_task') and (not isinstance(entry.get('argv'),list) or any(not isinstance(x,str) for x in entry['argv'])):
+                raise ValueError('argv 必须为字符串数组')
+            name=str(entry.get('id',index));clause=clause_of(entry)
+            if not re.fullmatch(r'[A-Za-z0-9_.-]+',name) or name in result:raise ValueError('队列 ID 非法或重复')
+            if not re.fullmatch(r'[A-Za-z0-9_]+',clause):raise ValueError('clause 非法')
+            if type(entry.get('priority',0)) is not int or type(entry.get('cancel',False)) is not bool:raise ValueError('priority／cancel 类型非法')
+            if name in self.identities and self.identities[name]!=clause:raise ValueError('已提交 ID 不可换 clause；重排需显式稳定 id')
+            entry.update(id=name,clause=clause,priority=entry.get('priority',0),cancel=entry.get('cancel',False))
+            result[name]=entry
+        return result
+
+    def apply(self,value):
+        candidate=self.normalize(value)
+        # 先验证整个修订；prepare 不能启动任务或写请求。
+        for name,entry in candidate.items():
+            if name not in self.active and name not in self.done:self.prepare(copy.deepcopy(entry))
+        self.entries=candidate
+
+    def pending(self):
+        return sorted([e for name,e in self.entries.items() if name not in self.active and name not in self.done and not e['cancel']],key=lambda e:-e['priority'])
+
+    def started(self,name):
+        self.active[name]=copy.deepcopy(self.entries[name]);self.identities[name]=clause_of(self.entries[name])
+
+    def finished(self,name):
+        self.done.add(name);self.active.pop(name,None)
+
+    def explicit_cancels(self):return [name for name,e in self.entries.items() if e.get('cancel')]
