@@ -30,7 +30,7 @@ python3 scheduler/scripts/run_remote.py --cwd <已存在的任务目录> --threa
 
 复用 Make 后端的主控、缓存、监督器和取消。local 原地运行；远端缓存二进制与其 ELF 依赖，通过同套 loader 执行。isarch 的 solve-state 不使用汇编工具，所用二进制须支持工具路径惰性解析；调度器不缓存工具链。只回传 summary、用例数、退出码、超时、错误行、持续日志尾部和最后 MERGE/FORK/ARM_UNSUPPORTED 快照；不 fetch JSON、样本或路径缓存，不逐文件回传大产物索引。快任务可能没有周期快照，保留空集合。`results.jsonl` 记录完成项，`progress.json`／`status.json`／`storage.json` 记录进行中状态。
 
-入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 80GiB、三节点缓存／输出合计超过 150GiB、日志 30 分钟不更新或发现执行错误时全停；RSS 超限／本任务 scope OOM 只终止该项并继续队列，节点低可用内存不再全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
+入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 10GiB、三节点缓存／输出合计超过 150GiB、日志 30 分钟不更新或发现执行错误时全停；RSS 超限／本任务 scope OOM 只终止该项并继续队列，节点低可用内存不再全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
 
 ```bash
 python3 scheduler/scripts/manage_data.py --node preston --job-id <job-id> delete

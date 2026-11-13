@@ -86,6 +86,6 @@ class ResourceRetryTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
 
     def test_a_complete_report_below_the_floor_still_stops_everything(self):
-        self.probe('preston', dict(free_bytes=79*GIB, cache_bytes=0))
+        self.probe('preston', dict(free_bytes=9*GIB, cache_bytes=0))
         self.assertTrue((self.run/'stop').exists())
-        self.assertIn('80', json.loads((self.run/'problem.json').read_text())['problem'])
+        self.assertIn('10', json.loads((self.run/'problem.json').read_text())['problem'])

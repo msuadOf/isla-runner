@@ -153,8 +153,8 @@ def progress(cwd, pid, summary, resource_limits=None):
         available, oom_count = memory_state()
         result.update(memory_available_bytes=available, oom_kill_count=oom_count)
         # 节点内存与全机OOM仅作诊断，不据此取消本任务或其他任务。
-    if result['free_bytes'] < 80 * 1024**3:
-        result['problem'] = '节点可用空间低于 80GiB'
+    if result['free_bytes'] < 10 * 1024**3:
+        result['problem'] = '节点可用空间低于 10GiB'
     stall = limits.get('log_stall_seconds', 1800)
     if stall and running is not None and idle is not None and idle > stall:
         result['problem'] = f'日志超过 {stall / 60:g} 分钟未更新'

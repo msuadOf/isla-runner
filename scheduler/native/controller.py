@@ -30,8 +30,8 @@ from scheduler.native.resilience import settings, resource_problem as infrastruc
 
 def resource_problem(reports):
     for name, report in reports.items():
-        if report.get('free_bytes', float('inf')) < 80 * 1024**3:
-            return f'{name} 可用空间低于 80GiB'
+        if report.get('free_bytes', float('inf')) < 10 * 1024**3:
+            return f'{name} 可用空间低于 10GiB'
     if sum(report.get('cache_bytes', 0) for report in reports.values()) > 150 * 1024**3:
         return '本实测三节点缓存与输出合计超过 150GiB'
     return None

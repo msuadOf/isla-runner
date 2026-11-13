@@ -211,10 +211,10 @@ class ResourceTests(unittest.TestCase):
     def test_cluster_cache_limit_and_per_node_disk_floor(self):
         from scheduler.native.controller import resource_problem
         gib = 1024**3
-        self.assertIsNone(resource_problem({'a': {'free_bytes': 80*gib, 'cache_bytes': 75*gib},
+        self.assertIsNone(resource_problem({'a': {'free_bytes': 10*gib, 'cache_bytes': 75*gib},
                                             'b': {'free_bytes': 90*gib, 'cache_bytes': 75*gib}}))
         self.assertIn('150', resource_problem({'a': {'free_bytes': 90*gib, 'cache_bytes': 151*gib}}))
-        self.assertIn('80', resource_problem({'a': {'free_bytes': 79*gib, 'cache_bytes': 0}}))
+        self.assertIn('10', resource_problem({'a': {'free_bytes': 9*gib, 'cache_bytes': 0}}))
 
     def test_prune_cache_preserves_referenced_inputs_and_rejects_active_owner(self):
         from scheduler.native import transport
