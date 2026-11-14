@@ -1,3 +1,5 @@
+**通用合并第3步（2026-11-14，已合入本地主线）**：Isla `isarch@4c3557c4`，父gitlink随本轮更新；111项定向测试、fmt、独立target的完整release构建通过。第3d冻结候选LOAD 2759.081秒／45.98分钟、STORE 1028.869秒／17.15分钟均complete，各3/3新代表judge通过；3a LOAD触发32GiB RSS保护、无DAG，基线STORE交叉judge25分钟未完成。不同节点不算纯版本加速比，历史第3b资源失败及第3c短预算未完成不代表当前阻塞。3e抽检与跨版本全域等价仍单列；原worktree及原二进制保留，不push。[合并与验证](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。
+
 **第 2 块语义补验（2026-11-14，按限定判据通过）**：旧582/582份 corpus entry 被新DAG接纳且后态一致，新71/71类代表自认证及baseline反向认证通过。旧代表命中新78类，8类各承载64个具体更新位置；新导出的71类之外7类仍在DAG内并已认证。146条路径口径追加作废；不推广为全输入域／全符号等价。只读程序、全部退出、无Git提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
 
 **未确认项与VISG（2026-11-14，新daemon已提交）**：float18共18项已用append_queue追加常驻daemon，id为float18-CLAUSE-r1，timeout120m／T32／当前基线，初始queued18。标准command_task携带原glibc/atomic Z3，实际summary再验收；不动fflags/seg手工任务和占位。主确认314/347，旧R7不能并入，VISG未测。[证据](../agents/pathmerge_remote_20261110/unconfirmed-list.md)。

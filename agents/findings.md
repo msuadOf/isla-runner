@@ -2348,3 +2348,15 @@ VLXSEGTYPE在新诊断中实际记录9条执行SMT错误和1次最终收集超�
 2026-11-12第83轮原生本机进度取证：监督器收到终止信号后仍可能刷新progress，RSS降为残余进程值且problem清空；VXMTYPE收尾progress仅0.023666GiB，但触线problem.json／resource-termination.json及metrics保存32.113022GiB。取峰值不能只读最后progress，须结合触发证据与持续采样。四次单项32GiB触线都成功接续；后续VVMSTYPE仅27.723240GiB时，节点MemAvailable19.922230GiB触用户保留的全局20GiB规则，二者作用域不同。原生连接恢复审计计数也不是任务失败数；本轮实际段65事件、最终基础设施失败0、求解错误0。详见[第83轮报告](pathmerge_remote_20261110/round83-int-vector-results.md)。
 
 2026-11-12 scheduler 热重载候选：运行代码快照须同时固定已导入的 scheduler.native／scripts 等包搜索路径，不能只改顶层路径，否则惰性导入仍可能混入新源码。动态CPU准入先从总占用扣本轮进程树，再减max(预约,本轮实测)，避免重复扣除；原始/proc/stat及回退／迟滞单测已覆盖。候选未合入根仓；适用版本、并行通用命令合流及限制见[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+
+## 2026-11-14：通用合并已合入isarch，四块实现的现行入口
+
+以下源码事实适用于 `isarch@4c3557c4`，由本轮源码核对和定向回归确认；第3b单块失败、第3c短预算未完成及第3d实验保留各自适用版本。
+
+- `isla/isla-lib/src/ir/regions.rs::FunctionRegions::analysis` 从保留异常边的full_cfg计算常量分支事实，对区域图与full_cfg同步剪边；future_reads和额外出口都消费剪边后的完整图。未知、异常与回边读取继续保守，槽删除条件没有放宽。
+- `isla/isla-lib/src/executor/region_merge.rs::merge_states` 在两种读取记录模式中，用已有 `Solver::define_const(Or(...))` 共享共同读取条件，记录中只留Var。定义跟随现有事务提交／回滚，连续汇合不再深复制两份条件前缀；资源回归同时证明读取守卫、返回关系和输入覆盖。
+- `isla/isla-lib/src/primop_util.rs::vector_ite_compatible` 只读检查完整候选结构及sort；符号下标vector_access／vector_update随后复用既有SymbolicCtor和标签／载荷ITE。不同标签保留独立载荷，共享标签递归选择；不适用时保留原有唯一索引／重试路径，边界与错误标签处理不变。路径数下降不等于输入行为减少。
+- 诊断默认off，关闭时不创建诊断记录、计数或路径；原统计也关闭时不创建报告线程。开启后沿既有拒绝点采样，不增加求解查询。15秒累计快照按snapshot选完整组，不跨组累加；SIGINT／SIGTERM尽力补写后恢复原动作。
+
+第3d冻结候选LOAD／STORE完整且各3/3自检通过；3a LOAD触发RSS保护，STORE交叉judge未完成。跨节点耗时不是纯加速比，也不是全域等价证明。完整命令、合并边界及原二进制保留约定见[本轮报告](fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。

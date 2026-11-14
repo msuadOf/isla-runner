@@ -1,5 +1,8 @@
 # T2 fuzzing 策略：状态摘要
 
+**2026-11-14当前状态：通用合并已合入本地主线 `isarch@4c3557c4`，父gitlink同步；111项定向测试、fmt和release通过。** 第3d冻结候选LOAD45.98分钟／STORE17.15分钟均complete、各3/3 judge通过；3a LOAD触发32GiB RSS保护。跨节点不算纯加速比，基线STORE交叉judge未完成；3e继续使用原二进制，指定worktree保留，未push。此前各块“未提交”及短预算未完成是历史状态，当前以[合并报告](exp/fullsym-diag/impl-merge-3-result.md)为准。
+
+
 2026-11-12：文献调研、多 agent 点子发散和 4 个小实验完成；方案为草案，待用户确认；没有改任何实现、没有提交 Git。
 
 ## 已完成

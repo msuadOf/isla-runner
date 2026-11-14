@@ -1,3 +1,5 @@
+- 2026-11-14 [通用合并审查与合入](fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)：Isla isarch@4c3557c4，父gitlink同步；111项定向测试、fmt和release通过；3d LOAD46分钟／STORE17分钟完整，跨节点不算纯加速比；3e原二进制及worktree保留，未push。
+
 - 2026-11-12 [Verilator 翻译并行测速](verilate_jobs_20261112/status.md)：独立目录依次比较默认／16／32，保留主构建，仅作本地配置修改。
 
 - 2026-11-10 [三节点 path merge 实测](pathmerge_remote_20261110/status.md)：第83轮节点20GiB保护全停，已收尾，确认286/347；未派发及补跑项待资源安排。通用scheduler入口和逐项证据见专题。

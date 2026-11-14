@@ -64,6 +64,7 @@
 **已定（2026-11-12 用户）**：变异的本质是在符号执行解空间里取点，不是“挑字段改”；用 MPRV+MPP／MRET 设置符号特权级是实现手段，不是要放宽的限制；多指令序列支持搁置；ground truth 清单等 campaign 结果出来再议；先解决会阻塞实验的已知问题，汇报从简。
 
 **现状**：
+- 通用合并四块及v13已审查合入Isla `isarch@4c3557c4`，父gitlink随本轮文档更新；111项定向测试、fmt和release通过。第3d冻结候选LOAD45.98分钟／STORE17.15分钟均complete且各3/3 judge通过；3a LOAD触发32GiB RSS保护，跨节点不算纯加速比，基线STORE交叉judge未完成。3e仍用原二进制，工作树保留，不push。此前各块“未提交”及短预算未完成记录只代表当时状态。[合并报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。
 - 第2块E-cfg LOAD语义补验完成：旧582/582份被新DAG接纳且后态一致，新71/71类代表双向judge通过；旧代表命中新78类，8类各承载64个具体更新位置。146条路径口径已作废，有限范围按简报判据通过；程序只读、进程全退、未提交。[报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
 - cache-fuzz E-cfg限定缓存检查完成：LOAD582类／STORE584类现场、缓存和judge身份一致，初始corpus全部认证，各50/50 mutant认证；4090复用corpus加载／认证完成。两缓存保留来源68条排除区错误、均partial，全开方向不再重跑。未Git提交。[报告](agents/fuzz_strategy_20261112/exp/cache-fuzz/result.md)。
 - 原 `cache/` 轮次收尾：两份快照各 148 条路径、errors=68、partial；LOAD 本机／4090 的 12 个检查输入一致，STORE 现场／缓存均因路径身份变化认证失败。全类一致性未验证，未改 Rust，不作为 v2 全符号验收。[报告](agents/fuzz_strategy_20261112/exp/cache/result.md)。

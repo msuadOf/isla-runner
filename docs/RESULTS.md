@@ -1,5 +1,11 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-14：通用合并合流与第3d结果同步
+
+Isla `isarch@4c3557c4`，候选58ba6f97合入原主线c3e5ab71后逐块解决10件文件冲突，保留主线原语优化。独立target中 `cargo fmt --all --check`、测试程序编译、111项不同定向测试及 `cargo build --release --features smt-thread-interrupt -j 8` 通过，测试原有5项忽略；23项global_state_tests包含在94项区域测试内。测试编译98.685秒，区域组106.983秒，release234.431秒，没有重跑长实验。范围、命令、处理方式见[合并报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。
+
+另同步合流前冻结候选的第3d历史实测：3c LOAD2759.081秒（45.98分钟，4090）／STORE1028.869秒（17.15分钟，preston）均complete，错误／超时／未完成0，各3/3新代表judge通过；3a LOAD本机5822.697秒触发32GiB RSS保护、143退出、无DAG，STORE本机5024.726秒complete。不同节点不算纯版本加速比；3a STORE交叉judge1503.198秒外限未完成，不能签跨版本全域等价。本轮没有把该历史实验转署为合流后性能PASS。原工作树与3e使用的二进制保留，未push。
+
 ## 2026-11-12：第78轮用户授权2h批量提前停止
 
 冻结round9＋atomic／原IR及vstart配置／default／T32／外部7200秒，62项初始范围在实际收取16项后全停：VFUNARY1本机288.065秒后在fdext_regs.sail523:6–523:23报CheckSatAssuming内部60秒超时（operation wall60.809秒），error_count1，143为错误后监督取消。其余15取消（12未启动、3无独立错误），46未派发，新增确认0，仍284/347。没有clause跑满7200秒，不是“2h仍超时”的验证结论。
