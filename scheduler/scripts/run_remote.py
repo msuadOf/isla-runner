@@ -104,7 +104,7 @@ def main(argv=None):
     parser.add_argument('--command-task', type=Path, help='显式通用任务 JSON，声明 argv/cores/inputs/outputs/environment/links')
     parser.add_argument('--batch', type=Path, help='JSON 数组，每项为 {argv, cwd?, id?}')
     parser.add_argument('--cache-root', type=Path, action='append', default=[], help='额外统计的本地缓存目录，可重复')
-    parser.add_argument('--queue-depth', type=int, default=16)
+    parser.add_argument('--queue-depth', type=int, default=16, help='同时排队的请求数；负数表示不限')
     parser.add_argument('--continue-on-timeout', action='store_true',
                         help='纯外部墙钟超时记录后继续派发；批次退出0只表示调度完成，逐项状态见results.jsonl')
     parser.add_argument('command', nargs=argparse.REMAINDER)
@@ -112,8 +112,9 @@ def main(argv=None):
     config = load_config(args.config)
     if args.node and not set(args.node) <= {n['name'] for n in config['nodes']}:
         raise ValueError('选择了配置以外的节点')
-    if args.queue_depth < 1:
-        raise ValueError('queue-depth 必须为正整数')
+    if args.queue_depth == 0:
+        raise ValueError('queue-depth 须为正整数，或负数表示不限')
+    queue_limit = args.queue_depth if args.queue_depth > 0 else float('inf')
     workspace, cwd = args.workspace.resolve(), args.cwd.resolve(strict=True)
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
     if sum(map(bool,[args.batch,command,args.command_task]))>1 or not (args.batch or command or args.command_task or args.queue_file):
@@ -210,7 +211,7 @@ def main(argv=None):
                 queue_closed=True
                 pending.clear()
                 (run / 'stop').touch()
-            while pending and len(active) < args.queue_depth and not stopping:
+            while pending and len(active) < queue_limit and not stopping:
                 entry = pending.pop(0)
                 directory = run / 'clients' / uuid.uuid4().hex
                 directory.mkdir(parents=True)

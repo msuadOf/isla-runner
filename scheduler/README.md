@@ -255,7 +255,7 @@ python3 scheduler/scripts/run_remote.py --config scheduler/nodes.conf \
   --threads 4 --timeout 120s --run-dir <新主控目录> --command-task <任务.json>
 ```
 
-改为 `--node preston` 即使用 nodes.conf 中 preston 的地址和资源配置。批量可使用 `--batch`，每项为 `{id,cwd,command_task}`；不能在同一项同时提供 command_task 和 argv。queue-depth 只限排队请求数，实际执行沿用节点 owner、QoS 半数核门槛、reserved_cores、动态他人负载统计、兼容的 external_cores 以及资源保护与取消规则；不另建 SSH 连接层或槽位机制。同一节点仍不能由多个 controller 同时占用，不得删除 owner 锁绕过。
+改为 `--node preston` 即使用 nodes.conf 中 preston 的地址和资源配置。批量可使用 `--batch`，每项为 `{id,cwd,command_task}`；不能在同一项同时提供 command_task 和 argv。queue-depth 只限排队请求数（负数表示不限，0 非法），实际执行沿用节点 owner、QoS 半数核门槛、reserved_cores、动态他人负载统计、兼容的 external_cores 以及资源保护与取消规则；不另建 SSH 连接层或槽位机制。同一节点仍不能由多个 controller 同时占用，不得删除 owner 锁绕过。
 
 通用任务继续由原 solve_process 监督器和 timeout 运行，完整日志保存在 attempt/work/stdout.log，业务产物保存在 attempt/work/root/<cwd>/。返回码 0、执行证据确认且无日志/资源错误时 outcome 为 finished；不要求 isarch summary。原有快速错误、RSS、磁盘、OOM、日志停写和网络恢复保护保留。stop 文件或 TERM 仍取消本轮，不能把入口退出本身当作远端退出证据。
 
