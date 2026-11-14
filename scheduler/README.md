@@ -329,3 +329,64 @@ rss_limit_bytes = 34359738368  # 每任务32GiB，systemd-run模式必须为正�
 共享服务器须先与管理员和其他使用者协商。Debian／Ubuntu可由管理员安装earlyoom，审核 `/etc/default/earlyoom` 的阈值／偏好规则后用 `sudo systemctl enable --now earlyoom` 启动，并查看 `journalctl -u earlyoom`；调度器不运行安装或服务管理命令。earlyoom可能杀机器上内存大／oom_score高的进程，包括他人的，不提供单任务隔离，也不等同于scope MemoryMax。它造成的外部SIGKILL没有本scope OOM证据时不会被伪报为RSS终止；按既有未知／执行错误规则处理。
 
 MemoryMax是单任务上限，不预留整机内存；多任务／多人用量合计仍可能超过物理内存，应结合合适的RSS上限、max_jobs及管理员策略使用。
+
+## 常驻 daemon 与启停（2026-11-14）
+
+从仓库根目录执行。使用者通过 `append_queue.py` 提交任务；它只写共享队列，不新建 controller。
+
+```bash
+# 后台常驻，空队列会继续等待；也可指定 --node、--config、--timeout。
+python3 scheduler/scripts/sched_ctl.py start --backend daemon
+# tasks.json 是完整任务数组，条目格式见下例。
+python3 scheduler/scripts/append_queue.py --batch tasks.json
+python3 scheduler/scripts/sched_ctl.py status
+python3 scheduler/scripts/sched_ctl.py status --json
+# 关闭队列，等已接收任务做完；最多等待 60 秒，超时只报告仍在收尾。
+python3 scheduler/scripts/sched_ctl.py stop --wait 60
+```
+
+`tasks.json` 示例（按实际工作区替换绝对路径，所有任务使用明确且不同的 id）：
+
+```json
+[
+  {
+    "id": "C_ADD-001",
+    "cwd": "/path/to/workspace/isla",
+    "argv": ["/path/to/isarch", "-A", "/path/to/model.ir", "-C", "/path/to/isa.toml", "-T", "32", "solve-state", "--clause=C_ADD"]
+  }
+]
+```
+
+默认目录为 `scheduler/runtime/daemon/`，含共享队列 `queue.json`、当前运行 `run/`、JSON 格式的 `daemon.pid`、追加日志 `daemon.log` 和监督器退出记录 `exit.json`。`start`、`append_queue`、`status`、`stop`、`restart` 都接受 `--home DIR`；使用自定义目录时每次须传入相同值。默认目录已被 `scheduler/.gitignore` 的 `runtime/` 覆盖。不同 home 不改变每节点只能有一个 controller 的限制。
+
+`daemon` 后端通过 setsid 脱离终端，标准输入关闭，日志写入固定文件。pid 文件记录 PID、进程启动时刻和机器启动身份；重复 start 会拒绝并给出现有 PID。进程身份不匹配时拒绝 start／stop，不向该 PID 发信号。包装进程只监督原 `run_remote.py --queue-file ... --watch-queue --queue-depth -1 --run-dir ...`，不改变 owner 锁、派发或失败规则。节点占用造成的实际退出 125 会原样返回，不重试。现有网络恢复模式的 ready 仅表示 controller 已可接收请求；节点是否能派发仍须看 status／preflight，start 不额外等待所有节点空闲。
+
+`start` 默认最多等待就绪 40 秒，可用 `--startup-wait SEC` 修改；超时返回非零并提示查看 status，后台进程可能仍在启动。不要因此重复 start。任何时刻都不会用进程名匹配来停止其他进程。
+
+```bash
+# 立即请求取消本实例全部在途任务；仍须等待调度器清理。
+python3 scheduler/scripts/sched_ctl.py stop --now --wait 60
+# 优雅停止后重启；若 60 秒仍未退出，返回非零，不启动第二个进程。
+python3 scheduler/scripts/sched_ctl.py restart --wait 60 --backend daemon
+```
+
+stop 默认等待 0 秒，只发布请求并报告是否仍在收尾。优雅停止会设置队列 `closed=true`，之后追加会被拒绝；`--now` 只创建本实例 `run/stop`。再次 start／restart 时保留原队列文件：旧 `run/results.jsonl` 中已有最终结果的 ID 从队列移除，其他条目保留原内容和顺序，队列重新开放；旧 run 移至 `history/`，保留结果和日志。失败或取消但已有最终结果的 ID 也不会自动重试；显式重跑请追加新 ID。没有最终结果的条目可能在重启后重新执行，这不提供跨崩溃的恰好一次执行保证。未退出的旧 controller 会阻止重用 run。
+
+status 同时读取 `run/status.json` 和 `run/queue-status.json`，列出进程／unit、每节点预约核数与运行数、队列状态计数和最近错误。退出后保留的数字是最后一次快照；是否活动以进程启动身份和 unit 状态为准。
+
+### systemd user 后端
+
+```bash
+# transient service；不修改用户服务或 linger 配置。
+python3 scheduler/scripts/sched_ctl.py start --backend systemd
+python3 scheduler/scripts/sched_ctl.py status
+python3 scheduler/scripts/sched_ctl.py stop --wait 60
+# 只输出可安装的 unit 文本，不启动服务或写运行目录。
+python3 scheduler/scripts/sched_ctl.py start --print-unit > sched-daemon.service
+```
+
+transient unit 名为 `sched-daemon-<home 摘要>.service`，`Restart=no`，避免自动重启争抢 controller。两种后端的队列、日志、停止方式相同。systemd 后端要求当前用户的 user manager／DBus 可用；本入口不执行 `systemctl stop` 或修改 linger。systemd 直接停止服务时，监督器请求取消在途任务，最多给予 300 秒清理时间。
+
+长期使用者可把打印文本保存到 `~/.config/systemd/user/`，文件名采用输出首行建议的名字；确认路径、节点和 home 后，自行 `systemctl --user daemon-reload` 与 `systemctl --user enable --now <unit 名>.service`。安装的 unit 使用 `_service` 内部入口，每次启动均建立新运行并保留共享队列；不要同时启动另一种后端。unit 中使用生成时的 Python 和脚本绝对路径，移动 checkout 后须重新生成。
+
+已核实的 4090／preston 为 `Linger=no`：无人登录时 user manager 可能被回收，用户服务不能保证持续运行或随机器启动。需要管理员先执行 `loginctl enable-linger <用户名>`。脚本不会修改这些设置。当前仅用 mock 验证 systemd 命令和 unit 文本，未实际启动服务或验证开机自启。

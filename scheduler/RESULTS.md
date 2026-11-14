@@ -232,3 +232,16 @@ libz3与glibc采用随二进制缓存同套loader／共享库的路线，远端�
 ## 2026-11-13 单任务内存保护
 
 两节点64MiB无害scope探针均退出0，实际memory.max=67108864、memory.swap.max=0，memory.events计数全0；未制造OOM。两节点user session active、Linger=no；不支持MemoryOOMGroup属性，本实现不使用它。新增5项必要单测，更新旧内存底线／RSS预期；根仓 `python3 -m pytest -q scheduler/tests` 193 passed、138 subtests passed，128.01秒，日志runtime/memguard-pytest.log。收尾将同一保护接至启用scope的Make入口后，核心5项再次通过（runtime/memguard-final-unit.log），编译和diff检查通过，未重复全量。范围、节点限制和提交见[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
+
+
+## 2026-11-14 常驻 daemon 与启停入口
+
+基于 `sched-daemon-20261114@8aa51af8` 的独立工作树新增 `sched_ctl.py` 和追加入口的默认 home。TDD 首次 red 为缺少新模块（215项、唯一导入错误）；初版226项通过后补持久服务等边界，最终230项187.922秒全部通过，其中既有214项、新增16项。受测版本为该工作树本轮未提交修改，未应用根 scheduler 或提交 Git。
+
+在该工作树根目录执行：
+
+```bash
+LD_PRELOAD=libeatmydata.so.1 ISLA_SCHEDULER_SOURCE_ROOT="$(realpath ../..)" python3 -m unittest discover -s scheduler/tests -v > scheduler/runtime/daemon-final.log 2>&1
+```
+
+实际日志重定向位于 `/data1` 下本工作树的 `scheduler/runtime/daemon-final.log`。新增进程测试全为本机 Python 替身，systemd-run／systemctl 用 mock；未连远端、未起真实 isarch／真实服务。结束后按本任务脚本完整路径扫描进程，包装与替身残留为0；diff空白检查通过。覆盖进程身份、重复 start、两种 stop、status、125返回、重启沿用队列、unit拼接及持久服务自身启动等。Linger=no、机器重启／无人登录常驻、真实节点长期运行未验证；详见[交付报告](../agents/pathmerge_remote_20261110/scheduler-daemon-report.md)。
