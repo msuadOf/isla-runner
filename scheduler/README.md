@@ -26,7 +26,7 @@ python3 scheduler/scripts/run_remote.py --cwd <已存在的任务目录> --threa
   --path-cache-write cache/CLAUSE --path-cache-format both solve-state --clause=CLAUSE
 ```
 
-`--batch <JSON数组>` 接受每项 `{id, cwd, argv}`；默认保留 16 个排队请求，实际并发仍按 QoS。`--node` 可指定验收节点。`--run-dir` 必须是新目录；任务 cwd 在 workspace 内，输出参数使用其内的相对路径。路径缓存目录由 isarch 新建，调度器只创建父目录。默认外限 120m，入口核对线程需求，不改写 isarch 参数。
+`--batch <JSON数组>` 接受每项 `{id, cwd, argv}`；默认保留 16 个未完成请求，`--queue-depth` 负数表示不限，0 非法；设为 1 会把整个批次串行化。实际并发仍按 QoS。`--node` 可指定验收节点。`--run-dir` 必须是新目录；任务 cwd 在 workspace 内，输出参数使用其内的相对路径。路径缓存目录由 isarch 新建，调度器只创建父目录。默认外限 120m，入口核对线程需求，不改写 isarch 参数。
 
 复用 Make 后端的主控、缓存、监督器和取消。local 原地运行；远端缓存二进制与其 ELF 依赖，通过同套 loader 执行。isarch 的 solve-state 不使用汇编工具，所用二进制须支持工具路径惰性解析；调度器不缓存工具链。只回传 summary、用例数、退出码、超时、错误行、持续日志尾部和最后 MERGE/FORK/ARM_UNSUPPORTED 快照；不 fetch JSON、样本或路径缓存，不逐文件回传大产物索引。快任务可能没有周期快照，保留空集合。`results.jsonl` 记录完成项，`progress.json`／`status.json`／`storage.json` 记录进行中状态。
 
@@ -79,6 +79,51 @@ python3 scheduler/scripts/reload.py --run RUN --job <job-id或队列id> cancel
 `--watch-queue` 让空队列继续等待新任务；写 `{ "clauses": [], "closed": true }` 后等在途任务完成退出。默认仍是有限批次，队列和在途任务都完成就退出。`--queue-file FILE` 可直接监视外部队列，`--batch` 或直接命令提供初始 argv 模板；不指定时创建可编辑的 `RUN/queue.json`，后续修改原 batch 文件不影响该副本。
 
 队列兼容原 `{id,cwd,argv}` 数组，也接受 `{clauses:[...]}`。已知模板允许只写 `{clause:"VVMTYPE",priority:10}`，新 clause 会替换模板的 clause 和按 clause 分目录的 path-cache-write；配置和策略可用原 `config`／`tastic` 字段。首次启动必须有完整 argv 模板，含 check-samples 的模板不能跨 clause 复用。`priority` 越高越先派；给条目固定 `id`，重排时保留它。删除未派发项会取消等待请求，已运行项继续；停止在途项必须写该项 `cancel:true` 或使用 cancel 命令。完成的 id 本轮不再提交，重跑须使用新的明确 id。不同 id 可以表示同 clause 的不同独立实验。
+
+每次提交、选下一个预约对象、完成或取消时都重读队列文件。WAITING 任务按当前文件顺序选择，`priority` 降序采用稳定排序；不保存另一套同级行号。例如 A 正在运行，B、C 在等待，把 C 挪到 B 前面后先派 C；删掉 B 就不再派 B；给 B 更高的 priority 则先派 B。已预约或运行的任务保持原执行状态。
+
+队列项可选 `"timeout":"90m"`；省略时使用公共 `--timeout`（缺省 `120m`）。例如 `{"id":"C","clause":"C","timeout":"90m"}` 使用节点命令中的 `timeout --signal=TERM --kill-after=30s 90m isarch ...`。这只选取原有命令的时长，`wall-timeout.json` 的既有热改与冻结规则保持原样。
+
+`RUN/queue-status.json` 随现有队列处理和完成／取消操作原子写回，数组每项包含 `id`、`state`、`node`、`result`。状态为 `queued`、`running`、`finished` 或 `cancelled`；预约和 staging 归入 running，详细阶段仍看原 `jobs/*/state.json`。完成和取消项保留结果，尚无结果时为 null；没有新增线程或轮询。队列文件仍是调整任务的入口，状态文件供观察。
+
+### 队首、冷却与轮询
+
+在 nodes.conf 的 `[native]` 内配置以下热字段；节点可覆盖全局冷却：
+
+```toml
+[native]
+dispatch_cooldown_seconds = 5
+poll_interval_seconds = 10
+skip_blocked_head = false
+
+[[nodes]]
+# 其余节点字段照旧。
+name = "example"
+dispatch_cooldown_seconds = 2
+```
+
+`dispatch_cooldown_seconds` 是同一节点两次成功预约之间的最短秒数，允许 0；省略节点字段时继承全局，省略全局时为 5。预约后立刻记录时间，即使任务仍在 STAGING，也不能在冷却期再次接单。冷却期间试下一个可准入节点，不等待前一个任务展开。冷却不代替完整核数预约，也不保证任务已用满 CPU。
+
+队列先按任务 `priority` 降序，同级按最新文件顺序；controller 只在已收到的 WAITING 请求中选择，不等待尚未到达的 proxy。节点先按节点 `priority` 降序，同级沿用平滑加权轮询。默认队首无节点可接就阻塞后项；`skip_blocked_head=true` 才允许后项先派。此开关只能扫描已经进入 controller 的请求；有限 `--queue-depth` 仍限制可见范围。
+
+`poll_interval_seconds` 是一次资源准入失败后再尝试派发的间隔，须为有限正数，默认 10；全部节点处于冷却时也用此间隔。完成释放容量或节点恢复不会绕过该间隔。配置、队列、取消和结果收集仍沿用约 50ms 控制循环，不因满载暂停；实际重试可能稍晚于设定值。热改间隔从最近失败时刻重新计算，热改冷却从该节点最近成功预约时刻计算，不清空预约、不停止在途任务。两个时长与 `skip_blocked_head` 都可热改；非法修订整体拒绝。
+
+### 多个提交方共用队列
+
+只由一个队列所有者启动 `run_remote.py --queue-file shared-queue.json --watch-queue --queue-depth -1`。T1、T2 只追加该文件，不再各起 controller。现有节点 owner 锁仍排斥第二个 controller；全部候选节点不可用时沿用原宽限规则，最终以基础设施错误 125 结束。
+
+共享文件用数组或 `{ "clauses": [...], "closed": false }`。每项使用全队列唯一的明确字符串 `id`，建议 `T1_001`、`T2_001`；首次模板要求与前文相同。提交方使用：
+
+```bash
+python3 scheduler/scripts/append_queue.py --queue-file shared-queue.json --batch t1-additions.json
+python3 scheduler/scripts/append_queue.py --queue-file shared-queue.json --batch t2-additions.json
+# 所有提交方结束后，队列所有者关闭接收；在途任务完成后退出。
+python3 scheduler/scripts/append_queue.py --queue-file shared-queue.json --close
+```
+
+`t1-additions.json` 是新增条目的数组，例如 `[{"id":"T1_001","clause":"C_ADD"}]`；也可给完整 `{id,cwd,argv}`。Python 提交方调用 `scheduler.native.queue.append_queue(path, entries)`。函数先锁独立的 `<queue-file>.lock`，在锁内读取、合并，再用唯一临时文件和原子 rename 发布。启动时初始化队列也用同一把锁。已有条目和对象元数据会保留；相同 id、相同内容的重试不重复追加，内容冲突或向关闭队列追加会报错。
+
+所有并发写者都必须遵守这把读改写锁。单独调用 `atomic_json` 只能防止读到半个文件，不能防止两个提交方互相覆盖。手工重排、删除或修改已有项时也应先持 `queue_lock(path)` 再读取并发布；不要删除锁文件。`--watch-queue` 在空队列等待后续追加，`closed=true` 且任务排空后退出；不加该开关的有限批次可能在追加前已经退出。此追加入口只写队列，不启动进程或查询节点。
 
 节点 `priority`、`weight`、`external_cores`、`reserved_cores`、`enable_gpus` 可热改。新增节点先预检、采样，移除节点先 drain，已有任务及预约保留，确认全部结束后释放本轮 owner。配置更新和资源预约共用锁。地址、SSH用户、work_dir、local、cpus、backend、resilience.enabled、lease_seconds 等执行接口本轮固定；冷字段变动拒绝整个修订并给出字段名。enable_gpus 仍仅是 native 节点元数据，本版本没有 GPU 任务预约接口。
 节点可热改 `max_jobs`（正整数；缺省或0表示不限），同时限制运行中及已预约未启动的任务数；调低只限制后续派发、不取消在途任务，并继续遵守现有核数准入和资源保护。
@@ -151,7 +196,7 @@ threshold = max(1, cores // 2)
 
 `//` 向下取整，1 线程和 3 线程任务的门槛均为 1。恰好达到门槛就允许派单，接单后仍预约完整 cores，可出现有限超售。例如 48 核节点可以接两个 T32 任务，预约余量显示为 -16。同一节点剩余 16 核时，可以接 T16 或 T32，不能接 T64；T64 还须满足节点总容量至少 64 核。
 
-剩余核心低于本任务门槛时溢出给其他可接单节点；全部无法接单时 `reserve` 返回 None，任务保持 WAITING，任意任务完成释放容量后继续派发。`stop_free_cores` 已从 nodes.conf 移除，不再必填；旧配置中残留的同名字段只作兼容保留，不参与调度。
+剩余核心低于本任务门槛时溢出给其他可接单节点；全部无法接单时 `reserve` 返回 None，任务保持 WAITING，并按 poll_interval_seconds 重试；容量释放后在后续重试中继续派发。`stop_free_cores` 已从 nodes.conf 移除，不再必填；旧配置中残留的同名字段只作兼容保留，不参与调度。
 
 两种后端不能同时把同一组机器当作全部空闲。启用原生入口前应确认旧 HTCondor 无活动任务。
 
@@ -255,7 +300,7 @@ python3 scheduler/scripts/run_remote.py --config scheduler/nodes.conf \
   --threads 4 --timeout 120s --run-dir <新主控目录> --command-task <任务.json>
 ```
 
-改为 `--node preston` 即使用 nodes.conf 中 preston 的地址和资源配置。批量可使用 `--batch`，每项为 `{id,cwd,command_task}`；不能在同一项同时提供 command_task 和 argv。queue-depth 只限排队请求数（负数表示不限，0 非法），实际执行沿用节点 owner、QoS 半数核门槛、reserved_cores、动态他人负载统计、兼容的 external_cores 以及资源保护与取消规则；不另建 SSH 连接层或槽位机制。同一节点仍不能由多个 controller 同时占用，不得删除 owner 锁绕过。
+改为 `--node preston` 即使用 nodes.conf 中 preston 的地址和资源配置。批量可使用 `--batch`，每项为 `{id,cwd,command_task}`；不能在同一项同时提供 command_task 和 argv。queue-depth 限制未完成请求数，包含运行中任务（负数表示不限，0 非法），实际执行沿用节点 owner、QoS 半数核门槛、reserved_cores、动态他人负载统计、兼容的 external_cores 以及资源保护与取消规则；不另建 SSH 连接层或槽位机制。同一节点仍不能由多个 controller 同时占用，不得删除 owner 锁绕过。
 
 通用任务继续由原 solve_process 监督器和 timeout 运行，完整日志保存在 attempt/work/stdout.log，业务产物保存在 attempt/work/root/<cwd>/。返回码 0、执行证据确认且无日志/资源错误时 outcome 为 finished；不要求 isarch summary。原有快速错误、RSS、磁盘、OOM、日志停写和网络恢复保护保留。stop 文件或 TERM 仍取消本轮，不能把入口退出本身当作远端退出证据。
 

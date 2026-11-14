@@ -42,7 +42,10 @@ sys.exit(int(os.environ.get('DIRECT_EXIT', '0')))
                      '-T', '32', '--path-cache-write', 'cache/C_ADD', '--path-cache-format', 'both',
                      'solve-state', '--clause=C_ADD']
         self.config = self.base / 'nodes.conf'
+        # 原入口兼容测试沿用旧时序；默认派发时序由独立测试覆盖。
         self.config.write_text(f'''[native]
+dispatch_cooldown_seconds=0
+poll_interval_seconds=0.05
 backend="ssh"
 [[nodes]]
 name="test"
@@ -125,6 +128,22 @@ work_dir="{self.base / 'node'}"
         rows = [json.loads(line) for line in (self.base / 'control/results.jsonl').read_text().splitlines()]
         self.assertTrue(rows[0]['timed_out'])
         self.assertEqual(rows[0]['outcome'], 'timeout')
+
+    def test_entry_timeout_overrides_cli_default_and_is_reported_in_snapshot(self):
+        self.program.write_text(self.program.read_text().replace("if os.environ.get('DIRECT_SLEEP'):", 'if True:'))
+        batch=self.base/'batch.json'
+        batch.write_text(json.dumps([dict(id='short',cwd=str(self.cwd),argv=self.argv[8:],timeout='0.3s')]))
+        result=subprocess.run([sys.executable,str(SCHEDULER/'scripts/run_remote.py'),
+            '--config',str(self.config),'--workspace',str(self.base),'--cwd',str(self.cwd),
+            '--run-dir',str(self.base/'control'),'--batch',str(batch),'--timeout','60s'],
+            capture_output=True,text=True,timeout=35)
+        self.assertEqual(result.returncode,124,result.stdout+result.stderr)
+        request=json.loads(next((self.base/'control/requests').glob('*.json')).read_text())
+        command=request['argv']
+        self.assertEqual(command[command.index('--kill-after=30s')+1],'0.3s')
+        row=json.loads((self.base/'control/queue-status.json').read_text())[0]
+        self.assertEqual((row['id'],row['state'],row['result']['return_code']),('short','finished',124))
+        self.assertTrue(row['result']['execution_confirmed'])
 
     def test_batch_timeout_and_major_rejections_do_not_prevent_the_next_job(self):
         program = self.program.read_text().replace(

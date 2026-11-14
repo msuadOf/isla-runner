@@ -64,7 +64,10 @@ sys.exit(7 if clause == 'FAIL' else 0)
         (self.base / 'original-tmp').mkdir()
         self.env = dict(os.environ, LOCAL_TEST_ENV='preserve-me', TMPDIR=str(self.base / 'original-tmp'), PATH=str(bindir) + ':' + os.environ['PATH'], PYTHONDONTWRITEBYTECODE='1')
         self.config = self.base / 'nodes.conf'
+        # 这些旧进程测试验证 Make／清理／容量，沿用无冷却、50ms 准入重试。
         self.config.write_text(f'''[native]
+dispatch_cooldown_seconds=0
+poll_interval_seconds=0.05
 backend="ssh"
 [[nodes]]
 name="test-local"

@@ -15,12 +15,13 @@ from scheduler.native.common import ROOT, SCHEDULER, atomic_json, load_config
 from scheduler.native.inputs import describe, options
 from scheduler.native.resilience import shutdown_timeout, write_summary
 from scheduler.native.hotreload import EventLog, FilePoller
-from scheduler.native.queue import QueueState
+from scheduler.native.queue import QueueState, initialize_queue
 from scheduler.native.snapshot import freeze_code, snapshot_environment
 from scheduler.native.worker import rss_termination
 
 
 def prepare_command(entry, cwd, timeout, supervisor, threads=None):
+    timeout = entry.get('timeout', timeout)
     argv = list(entry['argv'])
     if not argv or not Path(argv[0]).name.startswith('isarch'):
         raise ValueError('命令必须直接以 isarch 开头；外限由 --timeout 指定')
@@ -126,11 +127,12 @@ def main(argv=None):
     code_root=None
     def prepare_entry(entry):
         job_cwd=Path(entry.get('cwd',cwd)).resolve(strict=True);job_cwd.relative_to(workspace)
+        timeout=entry.get('timeout',args.timeout)
         task_path=entry.get('command_task')
         if task_path:
             if entry.get('argv'):raise ValueError('同一项不能同时指定 command_task 和 argv')
             from scheduler.native.commands import prepare_task
-            wrapped,task=prepare_task(task_path,job_cwd,args.timeout,args.supervisor.resolve(strict=True),args.threads)
+            wrapped,task=prepare_task(task_path,job_cwd,timeout,args.supervisor.resolve(strict=True),args.threads)
             if code_root is not None:wrapped[11]=str(code_root/'native/commands.py')
             return dict(id=entry.get('id','0'),cwd=str(job_cwd),command=wrapped,clause=wrapped[4],
                         priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=entry.get('environment',{}),
@@ -146,7 +148,7 @@ def main(argv=None):
         for key,value in environment.items():
             if key!='ISLA_EXPORT_SAMPLES' or not isinstance(value,str) or Path(value).is_absolute() or '..' in Path(value).parts:
                 raise ValueError('逐任务环境仅支持 cwd 内相对样本输出')
-        wrapped=prepare_command(dict(entry,argv=argv),job_cwd,args.timeout,args.supervisor.resolve(strict=True),args.threads)
+        wrapped=prepare_command(dict(entry,argv=argv),job_cwd,timeout,args.supervisor.resolve(strict=True),args.threads)
         return dict(id=entry.get('id','0'),cwd=str(job_cwd),command=wrapped,clause=wrapped[4],
                     priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=environment)
     queue=QueueState(entries,prepare_entry)
@@ -155,7 +157,7 @@ def main(argv=None):
     run.mkdir(parents=True, exist_ok=False)
     code_root=freeze_code(run,activate=True)
     queue_path=args.queue_file.resolve() if args.queue_file else run/'queue.json'
-    if not queue_path.exists():atomic_json(queue_path,entries)
+    initialize_queue(queue_path,entries)
     events=EventLog(run,'driver');watcher=FilePoller(events);queue_closed=False
     def accept_queue(value):
         nonlocal queue_closed
@@ -163,8 +165,11 @@ def main(argv=None):
         prepared={name:prepare_entry(entry) for name,entry in candidate.items()}
         if isinstance(value,dict) and type(value.get('closed',False)) is not bool:raise ValueError('closed 必须为布尔值')
         queue.apply(value)
-        atomic_json(run/'queue-policy.json',dict(entries=prepared,updated_by=value.get('updated_by') if isinstance(value,dict) else None))
+        atomic_json(run/'queue-policy.json',dict(entries=prepared,queue_file=str(queue_path),templates=entries,
+                    updated_by=value.get('updated_by') if isinstance(value,dict) else None))
         queue_closed=value.get('closed',False) if isinstance(value,dict) else False
+    def refresh_queue():
+        watcher.poll(queue_path,json.loads,accept_queue)
     watcher.poll(queue_path,json.loads,accept_queue)
     if not watcher.accepted:raise ValueError('初始队列无效，查看 reload-events.jsonl')
     atomic_json(run / 'invocation.json', dict(workspace=str(workspace), config=config, node=args.node,
@@ -201,17 +206,20 @@ def main(argv=None):
             if 'error' in report:
                 print(f'{name} 未接单：{report["error"]}', file=sys.stderr, flush=True)
         next_report = 0
-        while queue.pending() or active or args.watch_queue and not queue_closed:
+        while True:
+            refresh_queue()
+            if not (queue.pending() or active or args.watch_queue and not queue_closed):break
             stopping = received or (run / 'stop').exists() or controller.poll() is not None
-            if not stopping:
-                watcher.poll(queue_path,json.loads,accept_queue)
             pending=[prepare_entry(e) for e in queue.pending()]
             if stopping:
                 for entry in pending:queue.finished(entry['id'])
                 queue_closed=True
                 pending.clear()
                 (run / 'stop').touch()
-            while pending and len(active) < queue_limit and not stopping:
+            while len(active) < queue_limit and not stopping:
+                refresh_queue()
+                pending=[prepare_entry(e) for e in queue.pending()]
+                if not pending:break
                 entry = pending.pop(0)
                 directory = run / 'clients' / uuid.uuid4().hex
                 directory.mkdir(parents=True)
@@ -239,6 +247,7 @@ def main(argv=None):
                     continue
                 log.close()
                 active.remove(item)
+                refresh_queue()
                 queue.finished(entry['id'])
                 # 每个 proxy 独占 PID；按请求里的启动身份关联 job，不能混用并发结果。
                 requests = [p for p in (run / 'requests').glob('*.json')

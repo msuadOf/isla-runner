@@ -7,13 +7,14 @@ import time
 import sys
 
 from scheduler.native import transport
-from scheduler.native.common import atomic_json, load_config
+from scheduler.native.common import atomic_json, load_config, dispatch_settings
 from scheduler.native.cpu import CPUWindow
 from scheduler.native.hotreload import EventLog, FilePoller, limits_for, validate_policy, fields_changed
 from scheduler.native.resilience import settings
+from scheduler.native.queue import QueueState
 
-HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs','memory_guard','rss_limit_bytes'}
-HOT_NATIVE={'resilience','direct_resource_limits','task_resource_limits','dispatch_paused'}
+HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs','dispatch_cooldown_seconds','memory_guard','rss_limit_bytes'}
+HOT_NATIVE={'resilience','direct_resource_limits','task_resource_limits','dispatch_paused','dispatch_cooldown_seconds','poll_interval_seconds','skip_blocked_head'}
 RUNTIME_NATIVE={'direct_storage_guard','direct_continue_on_timeout'}
 
 
@@ -32,6 +33,7 @@ class LiveController:
         self.monitored=set();self.resource_workers={};self.cpu_workers={};self.drain_threads=[]
         self.last_policy_acks={}
         self.queue_policy=None
+        self.queue_history={}
         self.last_reload_token=None
         self.reload_requested=False
         for node in self.qos.nodes.values():self.legacy_cpu_notice(node)
@@ -110,6 +112,7 @@ class LiveController:
                 self.last_reload_token=value.get('reload');self.reload_requested=True
             self.control_override=value.get('paused')
             self.dispatch_paused=value.get('paused',self.config.get('native',{}).get('dispatch_paused',False))
+            if cancel:self.current_queue_entries()
             for name in cancel:(self.run/'cancel'/name).touch()
             self.changed.set()
 
@@ -142,6 +145,7 @@ class LiveController:
 
     def reload_config(self,value):
         value=copy.deepcopy(value)
+        dispatch_policy=dispatch_settings(value)
         with self.lock:
             old_nodes={n['name']:n for n in self.config['nodes']}
             new_nodes={n['name']:n for n in value['nodes'] if self.node_filter is None or n['name'] in self.node_filter}
@@ -178,6 +182,8 @@ class LiveController:
             value['nodes']=list(new_nodes.values())
             value.setdefault('native',{}).update({k:v for k,v in old_native.items() if k in RUNTIME_NATIVE})
             self.config=value;self.resilience=new_resilience
+            self.dispatch_policy=dispatch_policy
+            self.qos.dispatch_cooldown_seconds=dispatch_policy['dispatch_cooldown_seconds']
             self.dispatch_paused=self.control_override if self.control_override is not None else new_native.get('dispatch_paused',False)
             self.policy_revision+=1
             for job in self.jobs.values():self.publish_policy(job)
@@ -198,6 +204,18 @@ class LiveController:
     def poll_queue_policy(self,force=False):
         self.watcher.poll(self.run/'queue-policy.json',json.loads,self.apply_queue_policy,force)
 
+    def current_queue_entries(self):
+        """预约、完成和取消前重读实际队列；非法修订沿用已有拒绝规则。"""
+        policy=self.queue_policy or {}
+        if 'queue_file' not in policy:return policy.get('entries',{})
+        path=Path(policy['queue_file'])
+        normalizer=QueueState(policy.get('templates',[]),lambda entry:None)
+        self.watcher.poll(path,json.loads,normalizer.normalize)
+        value=self.watcher.accepted.get(str(path))
+        entries=normalizer.normalize(value) if value is not None else policy.get('entries',{})
+        self.queue_history.update(copy.deepcopy(entries))
+        return entries
+
     @staticmethod
     def command_task_fields(entry):
         if not entry.get('command_task'):return {}
@@ -214,6 +232,7 @@ class LiveController:
                     request=dict(argv=entry['command'],cwd=entry['cwd'],direct=True,**self.command_task_fields(entry))
                     self.prepare(request)
             self.queue_policy=value
+            self.queue_history.update(copy.deepcopy(value['entries']))
             for job in self.jobs.values():self.sync_queue_job(job)
 
     def sync_queue_job(self,job):

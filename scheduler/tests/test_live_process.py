@@ -23,7 +23,7 @@ class LiveProcessTests(unittest.TestCase):
     def command(self,clause):
         return [str(self.program),'-A','model.ir','-C','isa.toml','-T','1','solve-state','--clause='+clause]
 
-    def launch(self,entries):
+    def launch(self,entries,watch_queue=False):
         self.configure()
         self.program.write_text('''#!/usr/bin/env python3
 import json,pathlib,sys,time
@@ -40,7 +40,7 @@ pathlib.Path('output/rv64_z'+clause+'.json').write_text(json.dumps({'summary':{'
         log=(self.base/'cli.log').open('wb')
         process=subprocess.Popen([sys.executable,str(SCHEDULER/'scripts/run_remote.py'),
             '--config',str(self.config),'--workspace',str(self.base),'--cwd',str(self.cwd),
-            '--run-dir',str(self.run),'--batch',str(queue),'--timeout','60s','--queue-depth','3'],stdout=log,stderr=subprocess.STDOUT)
+            '--run-dir',str(self.run),*(['--queue-file',str(queue),'--watch-queue'] if watch_queue else ['--batch',str(queue)]),'--timeout','60s','--queue-depth','3'],stdout=log,stderr=subprocess.STDOUT)
         return process,log
 
     def wait_for(self,predicate,seconds=35):

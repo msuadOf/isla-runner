@@ -18,7 +18,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scheduler.native.cache import Cache
-from scheduler.native.common import ENVIRONMENT, atomic_json, load_config, process_identity
+from scheduler.native.common import ENVIRONMENT, atomic_json, load_config, process_identity, dispatch_settings
 from scheduler.native.inputs import describe, runtime_files, sniff
 from scheduler.native.qos import QoS
 from scheduler.native import transport
@@ -52,7 +52,9 @@ class Controller(LiveController):
         self.all_unavailable_since = None
         self.infrastructure_counts = {}
         self.cache = None
-        self.qos = QoS(config['nodes'])
+        self.dispatch_policy = dispatch_settings(config)
+        self.dispatch_blocked_since = None
+        self.qos = QoS(config['nodes'], self.dispatch_policy['dispatch_cooldown_seconds'])
         self.lock = threading.RLock()
         self.freeze_lock = threading.Lock()
         self.changed = threading.Event()
@@ -294,6 +296,8 @@ class Controller(LiveController):
             self.infrastructure_event('resource_stop', job_id=job['job_id'], node=job.get('node'),
                                       problem=result['problem'])
         with self.lock:
+            current=self.current_queue_entries()
+            job['result'] = dict(result)
             if release:
                 self.qos.release(job['job_id'])
             if not release:
@@ -308,6 +312,7 @@ class Controller(LiveController):
             atomic_json(self.run / 'jobs' / job['job_id'] / 'result.json', result)
             if job.get('attempt_id'):
                 atomic_json(self.run / 'jobs' / job['job_id'] / 'attempts' / job['attempt_id'] / 'result.json', result)
+            self.write_queue_status(current)
             self.changed.set()
 
     def probe_resources(self, name):
@@ -452,6 +457,23 @@ class Controller(LiveController):
             if key in request:
                 manifest[key] = request[key]
         return manifest
+
+    def write_queue_status(self,current=None):
+        """随队列操作原子发布状态；已完成和已取消项保留结果。"""
+        if current is None:current=self.current_queue_entries()
+        entries=dict(self.queue_history);entries.update(current)
+        jobs={j.get('manifest',{}).get('entry_id') or j.get('entry_id'):j for j in self.jobs.values()}
+        entries.update({name:entries.get(name,{}) for name in jobs if name is not None})
+        rows=[]
+        for name,entry in entries.items():
+            job=jobs.get(name,{})
+            raw=job.get('state')
+            state=('cancelled' if raw=='CANCELLED' or not job and
+                   (entry.get('cancel') or name not in current or self.stopping) else
+                   'finished' if raw in ('SUCCEEDED','FAILED','UNKNOWN') else
+                   'running' if raw and raw not in ('PREPARING','WAITING') else 'queued')
+            rows.append(dict(id=name,state=state,node=job.get('node'),result=job.get('result')))
+        atomic_json(self.run/'queue-status.json',rows)
 
     def prepare_remote(self, description):
         request = dict(argv=description['original_argv'], cwd=description['cwd'],
@@ -651,6 +673,7 @@ class Controller(LiveController):
             self.state(job, 'PREPARING')
             try:
                 request = json.loads(path.read_text())
+                job['entry_id']=request.get('entry_id')
                 manifest = self.prepare(request)
                 job['manifest'] = manifest
                 if not self.qos.possible(manifest['cores']):
@@ -667,14 +690,31 @@ class Controller(LiveController):
             for name, owner in self.owners:
                 if owner.poll() is not None:
                     self.qos.nodes[name]['online'] = False
-            for job in sorted(self.jobs.values(),key=lambda j:-j.get('priority',0)):
-                if job['state'] != 'WAITING':
-                    continue
-                if self.cancelled(job):
-                    self.finish(job, {'return_code': 130, 'cancelled': True, 'job_id': job['job_id']})
-                    continue
-                if self.dispatch_paused:
-                    continue
+            now = time.monotonic()
+            retry_ready = (self.dispatch_blocked_since is None or
+                           now - self.dispatch_blocked_since >= self.dispatch_policy['poll_interval_seconds'])
+            blocked = False
+            head_blocked = False
+            considered=set()
+            while True:
+                entries=self.current_queue_entries()
+                positions={name:index for index,name in enumerate(entries)}
+                waiting=[]
+                for job in list(self.jobs.values()):
+                    if job['state']!='WAITING' or job['job_id'] in considered:continue
+                    entry_id=job.get('manifest',{}).get('entry_id')
+                    entry=entries.get(entry_id)
+                    removed=self.queue_policy is not None and entry_id is not None and entry is None
+                    if removed or entry and entry.get('cancel') or self.cancelled(job):
+                        self.finish(job,dict(return_code=130,cancelled=True,job_id=job['job_id']))
+                        continue
+                    if entry:job['priority']=entry.get('priority',0)
+                    waiting.append(job)
+                if not waiting or self.dispatch_paused or not retry_ready or head_blocked:break
+                waiting.sort(key=lambda job:(-job.get('priority',0),
+                             positions.get(job.get('manifest',{}).get('entry_id'),len(entries))))
+                job=waiting[0]
+                considered.add(job['job_id'])
                 name = self.qos.reserve(job['job_id'], job['manifest']['cores'])
                 if name is not None:
                     self.state(job, 'RESERVED', node=name)
@@ -683,10 +723,17 @@ class Controller(LiveController):
                     thread.start()
                 elif not self.resilience['enabled'] and not any(n['online'] and n['cpus'] >= job['manifest']['cores'] for n in self.qos.nodes.values()):
                     self.finish(job, {'return_code': 125, 'infrastructure_error': '能承接该任务的节点均离线或状态未知'})
+                else:
+                    blocked = True
+                    if not self.dispatch_policy['skip_blocked_head']:
+                        head_blocked = True
+            if retry_ready:
+                self.dispatch_blocked_since = now if blocked else None
             atomic_json(self.run / 'status.json', {
                 'counts': {state: sum(j['state'] == state for j in self.jobs.values())
                            for state in sorted({j['state'] for j in self.jobs.values()})},
                 'nodes': list(self.qos.nodes.values())})
+            self.write_queue_status()
 
     def serve(self):
         if self.resilience['enabled']:

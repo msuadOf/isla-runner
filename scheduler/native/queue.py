@@ -1,8 +1,59 @@
 """可热更新的队列；完成 ID 为本轮不可重用的结果身份。"""
 import copy
+from contextlib import contextmanager
+import fcntl
 import json
 from pathlib import Path
 import re
+
+
+@contextmanager
+def queue_lock(path):
+    """锁独立文件；队列本体经 rename 替换后锁仍有效。"""
+    path = Path(path).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(path.name + '.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield path
+
+
+def initialize_queue(path, entries):
+    from scheduler.native.common import atomic_json
+    with queue_lock(path) as target:
+        if not target.exists():
+            atomic_json(target, entries)
+
+
+def append_queue(path, entries, *, close=False):
+    """多个提交方共用读改写锁和原子发布；相同 ID 的同一内容可重试。"""
+    from scheduler.native.common import atomic_json
+    if not isinstance(entries, list) or type(close) is not bool:
+        raise ValueError('追加内容必须为数组，close 必须为布尔值')
+    with queue_lock(path) as target:
+        value = json.loads(target.read_text()) if target.exists() else []
+        rows = value.get('clauses') if isinstance(value, dict) else value
+        if not isinstance(rows, list):
+            raise ValueError('队列必须为数组或 {clauses:[...]}')
+        if isinstance(value, dict) and value.get('closed', False) and entries:
+            raise ValueError('队列已关闭，不能追加')
+        by_id = {}
+        for index, entry in enumerate([*rows, *entries]):
+            if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', entry['id']):
+                raise ValueError('共享队列的每项必须有明确、合法的字符串 id')
+            name = entry['id']
+            if name in by_id:
+                if index < len(rows) or by_id[name] != entry:
+                    raise ValueError(f'队列 ID 重复或内容冲突：{name}')
+            else:
+                by_id[name] = entry
+        merged = list(by_id.values())
+        if isinstance(value, dict):
+            updated = dict(value, clauses=merged)
+            if close: updated['closed'] = True
+        else:
+            updated = dict(clauses=merged, closed=True) if close else merged
+        atomic_json(target, updated)
+        return updated
 
 
 def clause_of(entry):
@@ -34,6 +85,7 @@ class QueueState:
                 base=next((e for e in self.templates if clause_of(e)==clause),self.templates[0] if self.templates else None)
                 if base is None or 'argv' not in base:raise ValueError('新增 clause 需要完整 argv 或初始命令模板')
                 original=clause_of(base);entry=dict(copy.deepcopy(base),**entry)
+                if 'timeout' not in row:entry.pop('timeout',None)
                 entry['id']=row.get('id',clause)
                 argv=entry['argv']
                 if original!=clause and any(a.startswith('--check-samples') for a in argv):

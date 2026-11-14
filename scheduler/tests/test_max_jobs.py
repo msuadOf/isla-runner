@@ -40,7 +40,7 @@ class MaxJobsTests(unittest.TestCase):
             run = Path(directory)
             config = run / 'nodes.conf'
             def write(limit, priority=1):
-                config.write_text('[[nodes]]\nname="node"\nlocal=true\naddress="localhost"\n'
+                config.write_text('[native]\ndispatch_cooldown_seconds=0\n[[nodes]]\nname="node"\nlocal=true\naddress="localhost"\n'
                                   'ssh_user="test"\ncpus=128\nweight=1\n'
                                   f'work_dir="{run}/node"\npriority={priority}\nmax_jobs={limit}\n')
             write(1)

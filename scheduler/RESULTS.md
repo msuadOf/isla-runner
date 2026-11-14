@@ -1,5 +1,17 @@
 # 实施与验证状态
 
+## 2026-11-14：派发简化版最终验证
+
+候选 `be23ccae` 加当前未提交修改，按队列文件重读选择 WAITING，增加逐项 timeout 和最小 queue-status.json；保留原冷却／轮询／共享追加，撤掉取消会话留下的额外顺序字段和外限热改扩展。**214/214 PASS，退出 0，187.211 秒**。命令：`LD_PRELOAD=libeatmydata.so.1 ISLA_SCHEDULER_SOURCE_ROOT="$(realpath ../..)" python3 -m unittest discover -s scheduler/tests -v > scheduler/runtime/dispatch4-final.log 2>&1`。
+
+首次全套 214 项中 1 项仍检查已移除的监控字段而报错，已改为核对实际命令时长和结果，失败日志保留；最终完整重跑通过。`git diff --check` 通过。测试使用本机夹具和临时 eatmydata，不验证断电持久性或真实远端负载；未改旧 controller、driver.py 或 Git 索引，无残留测试进程。完整实施、历史日志及边界见[派发报告](../agents/pathmerge_remote_20261110/scheduler-dispatch-report.md)。
+
+## 2026-11-14：派发冷却、队首与共享追加
+
+候选 `.worktree/sched-dispatch-20261114`，基线 `be23ccae` 加本轮未提交修改。**205/205 行为单测 PASS，退出 0，173.198 秒；测试进程临时使用 `libeatmydata.so.1` 跳过同步落盘。** 普通环境全套曾因慢盘超时而失败，不能用本结果宣称普通环境全量通过或断电持久性通过。完整命令、失败历史、测试环境和限制见 [派发报告](../agents/pathmerge_remote_20261110/scheduler-dispatch-report.md)；最终日志为 `scheduler/runtime/dispatch-final-verified.log`。
+
+保留半数核准入和完整核数预约，增加默认 5 秒节点冷却、10 秒失败准入重试、严格队首及可选跳过开关；新字段均可热改。多个提交方以锁内合并和原子替换追加同一个队列，由单一 controller 派发。新增 12 项覆盖模拟时钟与两个真实提交进程；原有容量／兼容夹具显式沿用旧 0／50ms 时序，原断言和超时不放宽。未连接真实远端、未运行真实 isarch、未更新在途 controller；没有本轮残留测试进程。
+
 ## 2026-11-10：scheduler 全面评审与当轮修复
 
 **发现真实问题并已修复，全套 86/86 PASS，退出 0，33.013 秒。** 执行命令：`python3 -m unittest discover -s scheduler/tests -v`；完整证据见 [review-tests-final.log](evidence/review-tests-final.log)。`git diff --check -- scheduler` 通过。本轮新增 26 项回归，连同原 60 项全部通过；其中原有 Condor 22 项用于旧入口兼容检查。受测对象为交付基线 a4cbabf6 上的本轮 scheduler 工作区修复，主控 Python 3.13.9。本轮所有写入仅在 scheduler/。

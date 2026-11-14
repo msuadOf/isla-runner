@@ -33,12 +33,33 @@ def process_identity(pid):
         return None
 
 
+def dispatch_settings(config):
+    """节点覆盖全局冷却；拒绝非有限时长，避免派发永久停住。"""
+    native = config.get('native', {})
+    policy = dict(dispatch_cooldown_seconds=native.get('dispatch_cooldown_seconds', 5),
+                  poll_interval_seconds=native.get('poll_interval_seconds', 10),
+                  skip_blocked_head=native.get('skip_blocked_head', False))
+    for label, value, allow_zero in [
+        ('dispatch_cooldown_seconds', policy['dispatch_cooldown_seconds'], True),
+        ('poll_interval_seconds', policy['poll_interval_seconds'], False),
+        *[(n['name'] + '.dispatch_cooldown_seconds', n['dispatch_cooldown_seconds'], True)
+          for n in config['nodes'] if 'dispatch_cooldown_seconds' in n]
+    ]:
+        if (type(value) not in (int, float) or not math.isfinite(value)
+                or value < 0 or not allow_zero and value == 0):
+            raise ValueError(f'{label} 必须为有限的' + ('非负数' if allow_zero else '正数'))
+    if type(policy['skip_blocked_head']) is not bool:
+        raise ValueError('skip_blocked_head 必须为布尔值')
+    return policy
+
+
 def load_config(path=None, allow_empty=False, text=None):
     from scheduler.scripts.common import validate_work_dir
     if text is None:
         with Path(path or SCHEDULER / 'nodes.conf').open('rb') as stream:config=tomllib.load(stream)
     else:config=tomllib.loads(text)
     native = config.get('native', {})
+    dispatch_settings(config)
     from scheduler.native.resilience import settings
     settings(native)
     lease = native.get('lease_seconds', 60)
