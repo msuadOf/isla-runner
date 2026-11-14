@@ -8,6 +8,7 @@ import time
 
 from scheduler.native.common import atomic_json, process_identity
 from scheduler.native.hotreload import EventLog, fields_changed
+from scheduler.native.stop_policy import stop_on_progress
 from scheduler.native.worker import LogSummary, direct_result, progress, MemoryGuard, rss_termination
 
 
@@ -64,7 +65,7 @@ def run(task, directory, cancelled, controller_alive):
                 if policy:report.update(resource_policy_revision=policy['revision'],resource_limits=limits)
                 atomic_json(directory / 'progress.json', report)
                 problem = report.get('problem')
-                if problem and not rss_termination(report):
+                if stop_on_progress(report, task.get('continue_on_error', False)):
                     atomic_json(directory.parents[1] / 'problem.json', dict(job_id=task['job_id'], **report))
                     (directory.parents[1] / 'stop').touch()
                 next_progress = time.monotonic() + 5

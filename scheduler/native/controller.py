@@ -25,6 +25,7 @@ from scheduler.native import transport
 from scheduler.native.local import recover
 from scheduler.native.live import LiveController
 from scheduler.native.worker import rss_termination
+from scheduler.native.stop_policy import task_error, stop_on_progress
 from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
 
 
@@ -120,12 +121,18 @@ class Controller(LiveController):
         return bool(result.get('problem') or result.get('error_count') or
                     any((result.get('summary') or {}).get(k, 0) for k in counts))
 
+    def isolate_task_error(self, result):
+        return bool(self.config.get('native', {}).get('direct_continue_on_error') and task_error(result))
+
+    def progress_stops_batch(self, report):
+        return stop_on_progress(report, self.config.get('native', {}).get('direct_continue_on_error', False))
+
     def remote_event(self, job, message):
         directory = self.run / 'jobs' / job['job_id']
         if 'progress' in message:
             self.ack_policy(job,message['progress'])
             atomic_json(directory / 'progress.json', message['progress'])
-            if message['progress'].get('problem') and not rss_termination(message['progress']):
+            if self.progress_stops_batch(message['progress']):
                 atomic_json(self.run / 'problem.json', dict(job_id=job['job_id'], **message['progress']))
                 (self.run / 'stop').touch()
 
@@ -224,12 +231,14 @@ class Controller(LiveController):
             directory = self.run / 'jobs' / old['job_id'] / 'attempts' / old['attempt_id']
             if reply.get('progress'):
                 atomic_json(directory / 'progress.json', reply['progress'])
-                if reply['progress'].get('problem') and not rss_termination(reply['progress']):
+                if self.progress_stops_batch(reply['progress']):
                     atomic_json(self.run / 'problem.json', dict(job_id=old['job_id'],
                         attempt_id=old['attempt_id'], **reply['progress']))
                     (self.run / 'stop').touch()
             if result is None:
                 return False
+            if self.isolate_task_error(result):
+                result['task_error'] = True
             atomic_json(directory / 'result.json', result)
             self.infrastructure_event('late_attempt_result', node=name, job_id=old['job_id'],
                                       attempt_id=old['attempt_id'], return_code=result['return_code'])
@@ -238,7 +247,7 @@ class Controller(LiveController):
             late_error = self.execution_problem(result) or (not uncertain_infrastructure and code != 0 and not (
                 code == 143 and result.get('cancelled') or
                 code == 124 and self.config.get('native', {}).get('direct_continue_on_timeout')))
-            if late_error and not rss_termination(result) and not (result.get('infrastructure_lost') and not self.execution_problem(result)):
+            if late_error and not self.isolate_task_error(result) and not rss_termination(result) and not (result.get('infrastructure_lost') and not self.execution_problem(result)):
                 atomic_json(self.run / 'problem.json', dict(job_id=old['job_id'],
                             attempt_id=old['attempt_id'], problem='迟到 attempt 存在执行错误', result=result))
                 (self.run / 'stop').touch()
@@ -284,6 +293,8 @@ class Controller(LiveController):
     def finish(self, job, result, release=True):
         # 能释放预约的前置失败／取消已确认没有执行；未知后代的分支显式传release=False。
         result.setdefault('execution_confirmed', release)
+        if self.isolate_task_error(result):
+            result['task_error'] = True
         if (result.get('cancelled') and result.get('return_code')==130 and
             job.get('manifest',{}).get('entry_id') and not self.stopping and not (self.run/'stop').exists()):
             result['queue_cancelled']=True
@@ -522,7 +533,8 @@ class Controller(LiveController):
         self.state(job, 'STARTING', local=True, transferred_bytes=0)
         # proxy 持有原 recipe 的 stdout/stderr 与完整环境；让它直接启动原命令。
         atomic_json(directory / 'local.json', dict(manifest=job['manifest'], node=job['node'],
-                                                  job_id=job['job_id'], attempt_id=job['attempt_id']))
+                                                  job_id=job['job_id'], attempt_id=job['attempt_id'],
+                                                  continue_on_error=self.config.get('native', {}).get('direct_continue_on_error', False)))
         running = False
         while not (directory / 'local-result.json').exists():
             if self.cancelled(job):
@@ -587,7 +599,7 @@ class Controller(LiveController):
                 if 'progress' in message:
                     self.ack_policy(job,message['progress'])
                     atomic_json(directory / 'progress.json', message['progress'])
-                    if message['progress'].get('problem') and not rss_termination(message['progress']):
+                    if self.progress_stops_batch(message['progress']):
                         atomic_json(self.run / 'problem.json', dict(job_id=job['job_id'], **message['progress']))
                         (self.run / 'stop').touch()
                 if 'log' in message:
@@ -817,6 +829,7 @@ def main():
     parser.add_argument('--node', action='append')
     parser.add_argument('--direct-storage-guard', action='store_true')
     parser.add_argument('--continue-on-timeout', action='store_true')
+    parser.add_argument('--continue-on-error', action='store_true')
     parser.add_argument('--cache-root', action='append', default=[])
     args = parser.parse_args()
     config = load_config(args.config)
@@ -826,6 +839,7 @@ def main():
             raise ValueError('选择了配置以外的节点')
     config.setdefault('native', {})['direct_storage_guard'] = args.direct_storage_guard
     config['native']['direct_continue_on_timeout'] = args.continue_on_timeout
+    config['native']['direct_continue_on_error'] = args.continue_on_error
     controller = Controller(args.run, config, args.workspace,config_path=args.config,node_filter=args.node)
     controller.extra_cache_paths = args.cache_root
     def stop(number, frame):

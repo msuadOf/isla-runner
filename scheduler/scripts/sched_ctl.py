@@ -130,7 +130,8 @@ def runner_command(args, runner=None):
             '--run-dir', str(home / 'run'), '--config', str(Path(args.config).resolve()),
             '--timeout', args.timeout,
             *[word for name in args.node or [] for word in ('--node', name)],
-            *(['--continue-on-timeout'] if args.continue_on_timeout else [])]
+            *(['--continue-on-timeout'] if args.continue_on_timeout else []),
+            *(['--continue-on-error'] if args.continue_on_error else [])]
 
 
 def prepare_home(home):
@@ -166,7 +167,8 @@ def service_command(args):
     return [sys.executable, str(Path(__file__).resolve()), '_service', '--home', str(args.home.resolve()),
             '--config', str(Path(args.config).resolve()), '--timeout', args.timeout,
             *[word for name in args.node or [] for word in ('--node', name)],
-            *(['--continue-on-timeout'] if args.continue_on_timeout else [])]
+            *(['--continue-on-timeout'] if args.continue_on_timeout else []),
+            *(['--continue-on-error'] if args.continue_on_error else [])]
 
 
 def systemd_quote(word):
@@ -341,6 +343,8 @@ def parser():
             part.add_argument('--node', action='append')
             part.add_argument('--timeout', default='120m')
             part.add_argument('--continue-on-timeout', action='store_true')
+            part.add_argument('--continue-on-error', action='store_true',
+                              help='已确认的单项执行错误后继续队列；全局保护与UNKNOWN仍全停')
             part.add_argument('--startup-wait', type=duration, default=40)
             part.add_argument('--print-unit', action='store_true')
         if action in ('stop', 'restart'):

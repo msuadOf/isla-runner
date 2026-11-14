@@ -15,7 +15,7 @@ from scheduler.native.queue import QueueState
 
 HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs','dispatch_cooldown_seconds','memory_guard','rss_limit_bytes'}
 HOT_NATIVE={'resilience','direct_resource_limits','task_resource_limits','dispatch_paused','dispatch_cooldown_seconds','poll_interval_seconds','skip_blocked_head'}
-RUNTIME_NATIVE={'direct_storage_guard','direct_continue_on_timeout'}
+RUNTIME_NATIVE={'direct_storage_guard','direct_continue_on_timeout','direct_continue_on_error'}
 
 
 class LiveController:

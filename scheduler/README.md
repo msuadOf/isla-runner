@@ -30,7 +30,7 @@ python3 scheduler/scripts/run_remote.py --cwd <已存在的任务目录> --threa
 
 复用 Make 后端的主控、缓存、监督器和取消。local 原地运行；远端缓存二进制与其 ELF 依赖，通过同套 loader 执行。isarch 的 solve-state 不使用汇编工具，所用二进制须支持工具路径惰性解析；调度器不缓存工具链。只回传 summary、用例数、退出码、超时、错误行、持续日志尾部和最后 MERGE/FORK/ARM_UNSUPPORTED 快照；不 fetch JSON、样本或路径缓存，不逐文件回传大产物索引。快任务可能没有周期快照，保留空集合。`results.jsonl` 记录完成项，`progress.json`／`status.json`／`storage.json` 记录进行中状态。
 
-入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 10GiB、三节点缓存／输出合计超过 150GiB、日志 30 分钟不更新或发现执行错误时全停；RSS 超限／本任务 scope OOM 只终止该项并继续队列，节点低可用内存不再全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
+入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 10GiB、三节点缓存／输出合计超过 150GiB、日志 30 分钟不更新或发现执行错误时默认全停；`--continue-on-error` 可隔离已确认的单项执行错误（见下文），全局保护不变；RSS 超限／本任务 scope OOM 只终止该项并继续队列，节点低可用内存不再全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
 
 ```bash
 python3 scheduler/scripts/manage_data.py --node preston --job-id <job-id> delete
@@ -56,13 +56,13 @@ rpc_timeout = 15
 
 一轮预检最多3次，超时依次20／40／60秒，失败间隔2／4秒；仍失败后每10秒再做一轮。`rpc_timeout` 限制单次 attempt 查询及请求写入。远端 owner 按 controller 随机身份续租，其他主控仍不能共享节点；本地保留原管道持锁和原地执行方式。
 
-远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误仍触发原停止规则。显式取消、磁盘和真实求解错误保持原有保护；RSS／scope OOM 仅结束本任务，节点内存指标仅诊断。
+远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误默认仍全停，开启 `--continue-on-error` 后只隔离已确认的任务错误。显式取消与磁盘保护保持；RSS／scope OOM 仅结束本任务，节点内存指标仅诊断。
 
 失联期间若已显式取消该项，宽限结束仍无可信退出证据时记 UNKNOWN，保留预约并隔离节点，不走 LOST 重排。即使其余节点健康，run_remote 仍按 UNKNOWN 规则停止整批；daemon 随 run_remote 退出。这与已确认结束的逐项取消不同。
 
 连续所有执行节点不可用超过180秒才基础设施全停。资源查询失败仍沿用原来单节点暂停与退避规则，完整报告确认的资源门槛仍全停。超时任务是否继续仍由 `--continue-on-timeout` 决定，不因网络恢复放宽。
 
-`infrastructure-events.jsonl` 逐条记录重试、节点恢复、失联和重排；`infrastructure-summary.json` 汇总事件数。`summary.json` 分开列出最终 job 的 outcomes、solver_errors、resource_problems 与 infrastructure；真实错误按 job 去重，包含迟到错误。LOST attempt 不写入 `results.jsonl`；SQLite 的 attempts 表及 `jobs/<job>/attempts/<id>/` 留存各次状态。结束时仍取不到证据的旧 attempt 列入 `infrastructure.unresolved_attempts`，不能据最终 job 成功推断它已清理。主控崩溃后的自动续跑仍未实现。
+`infrastructure-events.jsonl` 逐条记录重试、节点恢复、失联和重排；`infrastructure-summary.json` 汇总事件数。`summary.json` 分开列出最终 job 的 outcomes、solver_errors、resource_problems 与 infrastructure；真实错误按 job 去重，包含迟到错误。开启 `--continue-on-error` 后，已确认的迟到任务错误也只保留在对应 attempt 结果与 solver_errors 中，不全停；须结合逐项结果和 attempt 证据查看。LOST attempt 不写入 `results.jsonl`；SQLite 的 attempts 表及 `jobs/<job>/attempts/<id>/` 留存各次状态。结束时仍取不到证据的旧 attempt 列入 `infrastructure.unresolved_attempts`，不能据最终 job 成功推断它已清理。主控崩溃后的自动续跑仍未实现。
 
 `enabled=false` 使用原预检／SSH EOF 取消／UNKNOWN 停止路径。此前 README 中“远端控制 EOF 立即取消、有限取证后 UNKNOWN”的描述适用于该旧路径；默认已由本节替代。入口异常退出也会正确记录 ended.return_code=125，避免预检失败留下0。
 
@@ -141,7 +141,7 @@ python3 scheduler/scripts/append_queue.py --queue-file shared-queue.json --close
 }
 ```
 
-也可在 nodes.conf 中使用 `[native.direct_resource_limits]` 和 `[native.task_resource_limits.VVMTYPE]`。run 文件覆盖 nodes.conf，jobs 可按稳定队列 id 或内部 job_id 覆盖，内部 job_id 最具体；job 覆盖 clause，clause 覆盖 default；未指定的旧保护继续保留。RSS、min_available_memory_bytes、log_stall_seconds、stop_on_oom 通过本地控制文件或远端续租查询送达 worker，通常在下一个5秒资源检查周期生效。主控接受和 worker 已观察分别记事件；按2026-11-13新规则，纯RSS／scope OOM仅结束本项，节点可用内存／全机OOM指标不再触发全局停止；真实执行错误及磁盘保护不放宽。资源热更面向直接入口；启用scope的Make/isarch任务使用同一内存保护，未启用scope的非direct Make recipe保持原监控方式。
+也可在 nodes.conf 中使用 `[native.direct_resource_limits]` 和 `[native.task_resource_limits.VVMTYPE]`。run 文件覆盖 nodes.conf，jobs 可按稳定队列 id 或内部 job_id 覆盖，内部 job_id 最具体；job 覆盖 clause，clause 覆盖 default；未指定的旧保护继续保留。RSS、min_available_memory_bytes、log_stall_seconds、stop_on_oom 通过本地控制文件或远端续租查询送达 worker，通常在下一个5秒资源检查周期生效。主控接受和 worker 已观察分别记事件；按2026-11-13新规则，纯RSS／scope OOM仅结束本项，节点可用内存／全机OOM指标不再触发全局停止；真实执行错误默认全停，可用 `--continue-on-error` 隔离；磁盘保护不放宽。资源热更面向直接入口；启用scope的Make/isarch任务使用同一内存保护，未启用scope的非direct Make recipe保持原监控方式。
 
 `RUN/wall-timeout.json` 使用现有 `wall_timeout_seconds`／可选 `cap_seconds` 字段，只影响还未发起监督器启动请求的任务。STAGING 中仍可更新，STARTING 请求发出后冻结；已运行 timeout 和 isarch argv 内部预算不改。线程数、IR、二进制、配置、策略等 argv 对在途任务固定；改队列中的在途 argv 会记录提示，不能借重载重启任务。重试次数／退避在下一次操作生效；新的失联取证窗口与新 attempt 使用新宽限值，已启动 worker 的租约保持启动值，不改变在途进程的保护预算。
 
@@ -258,7 +258,25 @@ python3 -m unittest discover -s scheduler/tests -v
 2026-11-11满载资源查询：transport.usage的15秒看门狗曾在preston真实F64验收时触发，导致全停；旧日志无法细分SSH启动／du等待原因。现最多等待60秒取得完整资源报告，deadline触发明确说明原因，仍全停、不复用旧值或部分计数、不自动重试。新增2项TDD，全套103项通过；后续真实满载复验见实测第62—63轮。
 
 
-2026-11-11停止规则：普通合并拒绝的次数／占比仅作为观察，不自动停止；unknown_extern仍为错误。直接入口加`--continue-on-timeout`时，仅监督器确认的纯外部墙钟timeout/124记录后继续派发，其他执行／资源错误仍全停；不加该参数时保留原超时退出。启用后批次exit0只说明调度完成，必须逐项读取results.jsonl，timeout不等于finished。本项目remote_driver.py启用此参数，将超时待修及最后拒绝原因／源位置写known-slow.json，重启跳过其deferred项。
+2026-11-11停止规则：普通合并拒绝的次数／占比仅作为观察，不自动停止；unknown_extern仍为错误。直接入口加`--continue-on-timeout`时，仅监督器确认的纯外部墙钟timeout/124记录后继续派发，其他执行／资源错误默认仍全停；单项执行错误可另用 `--continue-on-error` 放行，资源保护不变。不加超时参数时保留原超时退出。启用后批次exit0只说明调度完成，必须逐项读取results.jsonl，timeout不等于finished。本项目remote_driver.py启用此参数，将超时待修及最后拒绝原因／源位置写known-slow.json，重启跳过其deferred项。
+
+`run_remote.py --continue-on-error` 默认关闭；开启后只隔离已确认结束的单项求解／执行错误。运行中发现该项错误时仍终止该项并收取退出凭据，保留 `errors`、`error_count`、`problem`、路径统计和原始退出码；其最终 `outcome=error`，后续任务继续。批次退出0表示调度完成，必须逐项查看 `results.jsonl`；有错误不能据批次退出码判为全部成功。
+
+| 情况 | 开启后的处理 |
+| --- | --- |
+| SMT timeout、panic、Poison、unknown_extern；非零未完成路径统计；已确认的普通执行失败 | 该项 error，继续队列 |
+| 外部墙钟 timeout／124 | 仍单独由 `--continue-on-timeout` 控制 |
+| UNKNOWN／缺失退出凭据，或基础设施错误与求解错误同时出现 | 全停，保留未确认状态，不自动当作普通失败重跑 |
+| 磁盘不足、缓存／输出总量、日志停写等全局保护 | 全停 |
+| 纯单任务 RSS／scope OOM | 沿用既有规则，仅停止该项 |
+| 显式整批取消、controller 自身异常 | 全停 |
+
+```bash
+python3 scheduler/scripts/run_remote.py --batch tasks.json --continue-on-error --continue-on-timeout
+```
+
+逐项取消仍沿用原行为，不等于整批取消；`--continue-on-error` 不忽略用户创建的 run/stop 或信号。
+
 
 
 2026-11-11第70轮资源查询修订：资源查询改为每节点独立轮询；首次完整报告前不派新任务。查询异常或单次60秒超时时，仅暂停该节点的新预约，不取消运行任务、不释放其预约、不把节点改成执行身份未知；5／10／20／40／60秒退避，后续封顶60秒，连续5次失败写resource-warnings.json告警，仍不全停。完整报告恢复后清零失败并恢复该节点资源准入，但不会解除执行身份未知等其他隔离。storage.json的checks标记paused／last_error／next_check／last_success，旧资源数值仅作诊断，不能据其向暂停节点派单。各节点并行，单次SSH查询仍60秒有界，du总扫描45秒有界；超时诊断包含最后阶段，完整报告含timings。实际磁盘／总缓存门槛仍全停，其他执行错误规则不变。
@@ -311,7 +329,7 @@ python3 scheduler/scripts/run_remote.py --config scheduler/nodes.conf \
 
 ## 单任务内存保护（2026-11-13）
 
-不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、unknown_extern、未完成路径或其他真实错误，仍按原规则停止。磁盘、缓存和停写保护不改。
+不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、unknown_extern、未完成路径或其他真实错误，默认全停；开启 `--continue-on-error` 后仅确认属于任务自身错误且未命中全局保护时继续。磁盘、缓存和停写保护不改。
 
 节点可配置并热重载：
 
@@ -364,6 +382,15 @@ python3 scheduler/scripts/sched_ctl.py stop --wait 60
   }
 ]
 ```
+
+daemon 的 `start`／`restart` 支持相同的 `--continue-on-error` 选项，默认关闭。两种后端及打印的 systemd unit 均透传；复用现有启动机制，实际选择保存在 `<home>/daemon.pid` 的 `command` 数组中。每次 start／restart 按命令行显式选择，不从上次运行自动继承，不需要新增运行目录配置。
+
+```bash
+python3 scheduler/scripts/sched_ctl.py start --continue-on-error --continue-on-timeout
+python3 scheduler/scripts/sched_ctl.py restart --wait 60 --continue-on-error --continue-on-timeout
+```
+
+选项仅对新启动的运行生效。现有运行使用启动时冻结的代码与选项，不会因源码变化改变行为。
 
 默认目录为 `scheduler/runtime/daemon/`，含共享队列 `queue.json`、当前运行 `run/`、JSON 格式的 `daemon.pid`、追加日志 `daemon.log` 和监督器退出记录 `exit.json`。`start`、`append_queue`、`status`、`stop`、`restart` 都接受 `--home DIR`；使用自定义目录时每次须传入相同值。默认目录已被 `scheduler/.gitignore` 的 `runtime/` 覆盖。不同 home 不改变每节点只能有一个 controller 的限制。
 

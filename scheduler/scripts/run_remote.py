@@ -18,6 +18,7 @@ from scheduler.native.hotreload import EventLog, FilePoller
 from scheduler.native.queue import QueueState, initialize_queue
 from scheduler.native.snapshot import freeze_code, snapshot_environment
 from scheduler.native.worker import rss_termination
+from scheduler.native.stop_policy import INCOMPLETE_COUNTS, task_error
 
 
 def prepare_command(entry, cwd, timeout, supervisor, threads=None):
@@ -36,10 +37,6 @@ def prepare_command(entry, cwd, timeout, supervisor, threads=None):
     return command
 
 
-INCOMPLETE_COUNTS = ('errors', 'unfinished-paths', 'execution-timeouts', 'smt-timeouts',
-                     'omitted-cases', 'model-query-timeouts', 'pending-batches')
-
-
 def wall_timeout(result):
     """只放行监督器已确认的纯外部墙钟超时，不掩盖同时出现的错误。"""
     return (result.get('execution_confirmed') and result.get('outcome') == 'timeout'
@@ -49,7 +46,9 @@ def wall_timeout(result):
             and not any((result.get('summary') or {}).get(k, 0) for k in INCOMPLETE_COUNTS))
 
 
-def stops_batch(result, continue_on_timeout=False):
+def stops_batch(result, continue_on_timeout=False, continue_on_error=False):
+    if continue_on_error and task_error(result):
+        return False
     if (not result.get('execution_confirmed') or result.get('error_count')
             or any((result.get('summary') or {}).get(k, 0) for k in INCOMPLETE_COUNTS)):
         return True
@@ -69,6 +68,7 @@ def outcome(result):
     code = result['return_code']
     if not result.get('execution_confirmed'):
         return 'unknown'
+    if result.get('task_error') and task_error(result):return 'error'
     if rss_termination(result):return 'rss_resource_terminated'
     if result.get('problem') or result.get('error_count'):
         return 'error'
@@ -108,6 +108,8 @@ def main(argv=None):
     parser.add_argument('--queue-depth', type=int, default=16, help='同时排队的请求数；负数表示不限')
     parser.add_argument('--continue-on-timeout', action='store_true',
                         help='纯外部墙钟超时记录后继续派发；批次退出0只表示调度完成，逐项状态见results.jsonl')
+    parser.add_argument('--continue-on-error', action='store_true',
+                        help='已确认的单项执行错误记error并继续；UNKNOWN、全局保护及基础设施错误仍全停')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     config = load_config(args.config)
@@ -173,7 +175,8 @@ def main(argv=None):
     watcher.poll(queue_path,json.loads,accept_queue)
     if not watcher.accepted:raise ValueError('初始队列无效，查看 reload-events.jsonl')
     atomic_json(run / 'invocation.json', dict(workspace=str(workspace), config=config, node=args.node,
-                                              timeout=args.timeout, entries=entries, started=time.time()))
+                                              timeout=args.timeout, continue_on_error=args.continue_on_error,
+                                              continue_on_timeout=args.continue_on_timeout, entries=entries, started=time.time()))
     print('scheduler run: ' + str(run), file=sys.stderr, flush=True)
     received = []
     active = []
@@ -188,6 +191,7 @@ def main(argv=None):
             controller = subprocess.Popen([sys.executable, str(code_root / 'native/controller.py'),
                 '--run', str(run), '--direct-storage-guard',
                 *(['--continue-on-timeout'] if args.continue_on_timeout else []),
+                *(['--continue-on-error'] if args.continue_on_error else []),
                 *[word for path in [run, *args.cache_root, *{entry['cwd'] for entry in pending}]
                   for word in ('--cache-root', str(Path(path).resolve()))], '--config', str(Path(args.config).resolve()), '--workspace', str(workspace),
                 *[word for name in args.node or [] for word in ('--node', name)]],
@@ -255,13 +259,15 @@ def main(argv=None):
                 result_path = run / 'jobs' / requests[0].stem / 'result.json' if len(requests) == 1 else None
                 result = json.loads(result_path.read_text()) if result_path and result_path.exists() else dict(
                     return_code=125, execution_confirmed=False, infrastructure_error='proxy 缺少最终证据')
+                if args.continue_on_error and task_error(result):
+                    result['task_error'] = True
                 result.update(id=entry['id'], clause=entry['clause'], outcome=outcome(result),
                               timed_out=result['return_code'] == 124 and not result.get('cancelled', False),
                               client_log=str(directory / 'console.log'))
                 with (run / 'results.jsonl').open('a') as stream:
                     stream.write(json.dumps(result, ensure_ascii=False) + '\n')
                 print(json.dumps(result, ensure_ascii=False), flush=True)
-                if stops_batch(result, args.continue_on_timeout):
+                if stops_batch(result, args.continue_on_timeout, args.continue_on_error):
                     code = result['return_code'] or 1
                     (run / 'stop').touch()
             if time.monotonic() >= next_report:
