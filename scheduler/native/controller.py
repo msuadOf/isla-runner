@@ -26,6 +26,7 @@ from scheduler.native.local import recover
 from scheduler.native.live import LiveController
 from scheduler.native.worker import rss_termination
 from scheduler.native.stop_policy import task_error, stop_on_progress
+from scheduler.native.queue import queue_outcome
 from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
 
 
@@ -479,11 +480,17 @@ class Controller(LiveController):
         for name,entry in entries.items():
             job=jobs.get(name,{})
             raw=job.get('state')
-            state=('cancelled' if raw=='CANCELLED' or not job and
+            result=job.get('result')
+            outcome=None
+            if raw in ('SUCCEEDED','FAILED','UNKNOWN','CANCELLED'):
+                outcome='error' if raw=='UNKNOWN' else queue_outcome(result or {})
+            state=('cancelled' if outcome=='cancelled' or not job and
                    (entry.get('cancel') or name not in current or self.stopping) else
-                   'finished' if raw in ('SUCCEEDED','FAILED','UNKNOWN') else
+                   'finished' if outcome is not None else
                    'running' if raw and raw not in ('PREPARING','WAITING') else 'queued')
-            rows.append(dict(id=name,state=state,node=job.get('node'),result=job.get('result')))
+            if state=='cancelled':outcome='cancelled'
+            rows.append(dict(id=name,state=state,node=job.get('node'),result=result,
+                             outcome=outcome,return_code=(result or {}).get('return_code')))
         atomic_json(self.run/'queue-status.json',rows)
 
     def prepare_remote(self, description):

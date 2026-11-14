@@ -143,6 +143,7 @@ work_dir="{self.base / 'node'}"
         self.assertEqual(command[command.index('--kill-after=30s')+1],'0.3s')
         row=json.loads((self.base/'control/queue-status.json').read_text())[0]
         self.assertEqual((row['id'],row['state'],row['result']['return_code']),('short','finished',124))
+        self.assertEqual((row['outcome'],row['return_code']),('timeout',124))
         self.assertTrue(row['result']['execution_confirmed'])
 
     def test_batch_timeout_and_major_rejections_do_not_prevent_the_next_job(self):

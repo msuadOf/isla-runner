@@ -245,3 +245,34 @@ LD_PRELOAD=libeatmydata.so.1 ISLA_SCHEDULER_SOURCE_ROOT="$(realpath ../..)" pyth
 ```
 
 实际日志重定向位于 `/data1` 下本工作树的 `scheduler/runtime/daemon-final.log`。新增进程测试全为本机 Python 替身，systemd-run／systemctl 用 mock；未连远端、未起真实 isarch／真实服务。结束后按本任务脚本完整路径扫描进程，包装与替身残留为0；diff空白检查通过。覆盖进程身份、重复 start、两种 stop、status、125返回、重启沿用队列、unit拼接及持久服务自身启动等。Linger=no、机器重启／无人登录常驻、真实节点长期运行未验证；详见[交付报告](../agents/pathmerge_remote_20261110/scheduler-daemon-report.md)。
+
+## 2026-11-15 queue-status 终态标注修复
+
+受测版本：`codex/sched-status-fix`，基于 `cef87a61` 加本轮 scheduler 未提交修改。只改变 `queue-status.json` 的观察视图，保留四种 state；新增顶层 `outcome`、`return_code`。原始 result、内部 job 状态、调度／停止策略及 timeout 语义不变。未提交、未部署、未重启常驻 daemon，也未写入生产或指定工作树的 `scheduler/runtime/`。
+
+只读核对主工作区 `scheduler/runtime/daemon/run/results.jsonl` 与 `queue-status.json` 的现有记录：
+
+| 条目／情况 | 原 queue state | results.jsonl 结果 | 本轮映射 |
+| --- | --- | --- | --- |
+| `n4c-F_BIN_RM_TYPE_D-r1`，SMT 超时后保护终止，143／cancelled=true | cancelled | error | finished／error／143 |
+| `float18-FVVMTYPE-r1`，正常退出 0 | finished | finished | finished／success／0 |
+| `float18-VFNUNARY0-r1`，外层超时 124 | finished | timeout | finished／timeout／124 |
+| `fullsym3e-load-3c-judge-r1`，逐项取消 130／queue_cancelled=true | cancelled | interrupted | cancelled／cancelled／130 |
+| 非零自然退出 1／127／134 的现有条目 | finished | error | finished／error／原退出码 |
+| RSS 保护终止，143／cancelled=true 的现有条目 | cancelled | rss_resource_terminated | finished／error／143 |
+
+读取时未找到任务举例的 `float18-F_BIN_RM_TYPE_D-r1`；上述 n4c 条目复现相同问题。根因是 local／worker 的 `cancelled` 实际记录是否主动终止监督器，保护发现求解错误后也会置位；`Controller.finish` 将其写成内部 CANCELLED，旧视图直接沿用。现由 `queue_outcome` 优先识别错误和外层超时，再判断取消。143 本身不能证明超时；仅明确 `timed_out` 或退出码 124 归 timeout，SMT 超时归 error。UNKNOWN 仍兼容映射为 finished，但 outcome=error，并保留 execution_confirmed=false；不表示已确认进程结束。
+
+TDD：先运行新增 `test_queue_status.py`，8 项出现 1 个断言失败、18 个子测试错误。核心失败为预期 finished、实际 cancelled；其他错误为缺少新增字段。修复后同 8 项全部通过，0.037 秒。
+
+相关测试使用 scheduler 的独立临时副本，复制时排除 runtime 和 __pycache__，只在副本内建立测试 runtime。`SOURCE_ROOT` 指向提供 `isla/scripts/solve_process.py` 的原仓库根目录；在副本根目录执行：
+
+```bash
+LD_PRELOAD=libeatmydata.so.1 PYTHONDONTWRITEBYTECODE=1 \
+ISLA_SCHEDULER_SOURCE_ROOT="$SOURCE_ROOT" PYTHONPATH=scheduler/tests \
+python3 -m unittest test_queue_status test_hotqueue test_queue_extensions \
+  test_continue_error test_stop_policy test_direct test_shared_queue_process \
+  test_dispatch_policy -v
+```
+
+初轮 62 项为 6 失败／4 错误：新增模块级依赖导入使 queue.py 在 controller 启动阶段被当作同名模块加载时找不到 scheduler 包。将依赖移至分类函数内部后，同一命令最终 **62 项全部通过，61.597 秒**；日志名 `validation-final.log`，保存在临时测试副本。覆盖真实本机替身进程的错误隔离／默认全停、超时 124、新状态字段、队列取消／删除、共享队列与现有派发规则；另覆盖 143 有无超时记录、UNKNOWN、RSS、未完成路径、样本检查失败和完成后整批停止。未运行真实 isarch、远端或无关长测试。最终源码审阅及 `git diff --check` 通过。

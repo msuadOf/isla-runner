@@ -86,7 +86,21 @@ python3 scheduler/scripts/reload.py --run RUN --job <job-id或队列id> cancel
 
 队列项可选 `"timeout":"90m"`；省略时使用公共 `--timeout`（缺省 `120m`）。例如 `{"id":"C","clause":"C","timeout":"90m"}` 使用节点命令中的 `timeout --signal=TERM --kill-after=30s 90m isarch ...`。这只选取原有命令的时长，`wall-timeout.json` 的既有热改与冻结规则保持原样。
 
-`RUN/queue-status.json` 随现有队列处理和完成／取消操作原子写回，数组每项包含 `id`、`state`、`node`、`result`。状态为 `queued`、`running`、`finished` 或 `cancelled`；预约和 staging 归入 running，详细阶段仍看原 `jobs/*/state.json`。完成和取消项保留结果，尚无结果时为 null；没有新增线程或轮询。队列文件仍是调整任务的入口，状态文件供观察。
+`RUN/queue-status.json` 随现有队列处理和完成／取消操作原子写回，数组每项包含 `id`、`state`、`node`、`result`、`outcome`、`return_code`。状态仍为 `queued`、`running`、`finished` 或 `cancelled`；预约和 staging 归入 running，详细阶段仍看原 `jobs/*/state.json`。`finished` 表示任务已收尾，不代表成功；求解错误、非零退出和超时均归入 finished。`cancelled` 表示取消命令、队列取消／删除或整批停止导致的取消；任务自身已有错误时优先记 error。
+
+| 任务结果 | state | outcome | return_code |
+| --- | --- | --- | --- |
+| 正常完成 | finished | success | 0 |
+| 执行错误、SMT 超时、未完成路径、样本检查失败 | finished | error | 保留实际退出码（也可能为 0） |
+| RSS／scope OOM、基础设施错误 | finished | error | 保留实际退出码 |
+| 外层墙钟超时 | finished | timeout | 通常为 124；143 需明确的 timed_out 记录 |
+| 真正取消且无任务错误 | cancelled | cancelled | 保留实际退出码，通常为 130／143 |
+| 尚未提交就取消／删除 | cancelled | cancelled | null |
+| 等待／运行中 | queued／running | null | null |
+
+执行器的 `result.cancelled=true` 也可能表示因错误触发保护而终止进程；不能单凭它判断用户取消。143 只表示 TERM，缺少错误、取消或超时记录时按 error 处理。SMT 超时归 error，外层墙钟超时归 timeout；同时存在执行错误时优先 error。原始 `result` 和内部 job 状态保持原样，停止策略、调度策略和 timeout 语义不变。内部 UNKNOWN 沿用 finished 视图并标 error，不能据此认定后代进程已结束；仍需查看 `result.execution_confirmed`。
+
+完成和取消项保留结果，尚无结果时 `result` 为 null；没有新增线程或轮询。队列文件仍是调整任务的入口，状态文件供观察。上述 `outcome` 是状态视图的四值分类，`results.jsonl` 继续使用既有的结果分类。
 
 ### 队首、冷却与轮询
 

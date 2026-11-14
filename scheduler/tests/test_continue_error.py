@@ -148,6 +148,10 @@ class ContinueErrorQueueTests(unittest.TestCase):
         self.assertIn('SMT timeout', rows[0]['errors'][0])
         self.assertTrue(rows[0]['execution_confirmed'])
         self.assertTrue(rows[0]['cancelled'])
+        status = {r['id']: r for r in json.loads((run/'queue-status.json').read_text())}
+        self.assertEqual((status['bad']['state'], status['bad']['outcome'], status['bad']['return_code']),
+                         ('finished', 'error', rows[0]['return_code']))
+        self.assertEqual((status['good']['state'], status['good']['outcome']), ('finished', 'success'))
         self.assertFalse((run/'problem.json').exists())
         summary = json.loads((run/'summary.json').read_text())
         self.assertEqual(summary['outcomes'], {'error': 1, 'finished': 1})
@@ -158,6 +162,8 @@ class ContinueErrorQueueTests(unittest.TestCase):
         reply, run, rows = self.batch()
         self.assertNotEqual(reply.returncode, 0)
         self.assertEqual([(r['id'], r['outcome']) for r in rows], [('bad', 'error')])
+        status = {r['id']: r for r in json.loads((run/'queue-status.json').read_text())}
+        self.assertEqual((status['bad']['state'], status['bad']['outcome']), ('finished', 'error'))
         self.assertTrue((run/'problem.json').exists())
         self.assertFalse((self.base/'good/output').exists())
 
