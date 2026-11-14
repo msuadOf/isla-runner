@@ -1,0 +1,22 @@
+{
+  "timing_worktree_removed": true,
+  "timing_worktree_was_detached": true,
+  "branch_removed": null,
+  "branch_note": "原来就是detached HEAD，没有本轮分支需要删除；提交已在isarch上保留",
+  "other_worktree_records_unchanged": true,
+  "ablation_worktree_retained": true,
+  "small_evidence_saved_before_removal": [
+    "review.md",
+    "plan.md",
+    "source-inventory.json",
+    "fmt.log",
+    "test-build.log",
+    "test-timing.log",
+    "test-diagnostics.log",
+    "test-diagnostics-module.log",
+    "release.log",
+    "source.patch",
+    "verification.json"
+  ],
+  "release_binary_retained": ".tmp/generic-merge-4/target/release/isarch"
+}

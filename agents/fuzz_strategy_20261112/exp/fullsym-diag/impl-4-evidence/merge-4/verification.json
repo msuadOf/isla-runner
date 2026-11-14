@@ -1,0 +1,73 @@
+{
+  "source_commit": "2542b1f590accc8ed4ee8b9f2b8ffa134180ce22",
+  "baseline": "4c3557c443dd6d537d39429a8045fb1179a9e47d",
+  "target": ".tmp/generic-merge-4/target",
+  "z3": "z3-official-d6c9b4fbb",
+  "features": [
+    "smt-thread-interrupt"
+  ],
+  "jobs": 8,
+  "rust_min_stack": 67108864,
+  "fmt": {
+    "command": "cargo fmt --all --check",
+    "status": "PASS"
+  },
+  "test_build": {
+    "command": "cargo test -p isla-lib --lib --no-run --features smt-thread-interrupt -j 8 --message-format=json",
+    "status": "PASS",
+    "reported_duration": "1m 04s"
+  },
+  "tests": [
+    {
+      "filter": "merge_timing",
+      "return_code": 0,
+      "seconds": 0.7572561199776828,
+      "command": [
+        ".tmp/generic-merge-4/target/debug/deps/isla_lib-6aaf50ca0ff1bcd5",
+        "merge_timing",
+        "--test-threads=1"
+      ],
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "filter": "merge_diagnostics",
+      "return_code": 0,
+      "seconds": 1.0052916270215064,
+      "command": [
+        ".tmp/generic-merge-4/target/debug/deps/isla_lib-6aaf50ca0ff1bcd5",
+        "merge_diagnostics",
+        "--test-threads=1"
+      ],
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "filter": "merge_diagnostics_tests",
+      "return_code": 0,
+      "seconds": 0.7870220519835129,
+      "command": [
+        ".tmp/generic-merge-4/target/debug/deps/isla_lib-6aaf50ca0ff1bcd5",
+        "merge_diagnostics_tests",
+        "--test-threads=1"
+      ],
+      "passed": 5,
+      "failed": 0
+    }
+  ],
+  "distinct_tests_passed": 8,
+  "release": {
+    "command": "cargo build --release --features smt-thread-interrupt -j 8",
+    "status": "PASS",
+    "reported_duration": "3m 06s",
+    "scope": "全部默认构建目标，保留原编译警告"
+  },
+  "query_files_unchanged_from_baseline": true,
+  "new_model_specific_name_hits": 0,
+  "review_new_fixes": [],
+  "limits": [
+    "未全库、全Clause或重跑两小时探索",
+    "历史18份judge仍限原受测版本与具体输入",
+    "开关关闭允许一次开关检查，未做纳秒级性能测试"
+  ]
+}

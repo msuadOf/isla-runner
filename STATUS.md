@@ -59,6 +59,8 @@
 
 ## T2 fuzzing 策略探索
 
+**第4块计时诊断（2026-11-15，已合入）**：Isla `isarch@2542b1f5`，父gitlink随本轮更新。计时2项、诊断6项及诊断模块5项（重叠，共8项不同测试）、fmt和独立release通过；本轮未发现新阻塞问题，无新增源码修复。区域外求解是最大共同成本，区域内最大浪费为 `step_budget`；通用查询复用实验负收益已撤回，只合入诊断。计时工作树已在保存小证据后删除，消融及其他工作树保留；不push。[合入报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。以下第3步版本与未提交说明保留其历史范围。
+
 **目标**：在 T1 已跑完的符号执行结果（corpus entry 的来源）上，探索 fuzzing 的做法和策略。术语遵循 [AGENTS.md](AGENTS.md) 的 corpus / corpus entry。
 
 **已定（2026-11-12 用户）**：变异的本质是在符号执行解空间里取点，不是“挑字段改”；用 MPRV+MPP／MRET 设置符号特权级是实现手段，不是要放宽的限制；多指令序列支持搁置；ground truth 清单等 campaign 结果出来再议；先解决会阻塞实验的已知问题，汇报从简。

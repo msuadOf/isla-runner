@@ -767,3 +767,7 @@ VLSEG3次、VSSEG1次独立推演SMT超时后回退；VLRE未记录到超时；V
 
 
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+## 2026-11-15：逐区域计时诊断合入验证
+
+Isla `isarch@2542b1f590accc8ed4ee8b9f2b8ffa134180ce22`（起点 `4c3557c4`），仅最终9件诊断／测试／CLI文件。`cargo fmt --all --check`、计时2项、诊断6项及 `merge_diagnostics_tests` 5项（后5项重叠，共8项不同测试）全部通过。启用 `smt-thread-interrupt`，独立 `.tmp/generic-merge-4/target`，官方Z3 `d6c9b4fbb`，`-j 8`；测试编译1分04秒、全部默认release目标构建3分06秒通过，保留原编译警告。只审本块，未发现新的合入阻塞，无新增源码修复；主线未前进，直接快进无冲突。查询策略实验已撤回，未应用实验补丁；未重跑全库、全Clause、两小时探索或18份历史judge。小证据保存后删除计时工作树，其他工作树保持，不push。[命令、记录与报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。
