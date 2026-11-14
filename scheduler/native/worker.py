@@ -177,7 +177,8 @@ def rss_termination(report):
 class MemoryGuard:
     """只把payload放入用户scope，监督器留在外面记录可信退出证据。"""
     def __init__(self,manifest):
-        self.enabled=manifest.get('memory_guard','none')=='systemd-run' and not manifest.get('command_task')
+        self.enabled=manifest.get('memory_guard','none')=='systemd-run'
+        self.command_task=manifest.get('command_task')
         self.index=manifest.get('binary_index',0)
         self.unit='isla-isarch-'+uuid.uuid4().hex+'.scope'
         self.limit=(manifest.get('resource_limits') or {}).get('rss_limit_bytes',32*1024**3)
@@ -191,6 +192,11 @@ class MemoryGuard:
 
     def wrap(self,command):
         if not self.enabled:return list(command)
+        if self.command_task and (self.index!=10 or len(command)!=13 or
+                command[2:9]!=['run','--clause',self.command_task['id'],'--',
+                               'timeout','--signal=TERM','--kill-after=30s'] or
+                command[10]!='python3' or Path(command[11]).name!='commands.py'):
+            raise ValueError('command_task 无法使用标准 timeout/launcher 包裹 scope，拒绝无保护执行')
         prefix=['systemd-run','--user','--scope','--quiet','--unit='+self.unit,
                 '-p','MemoryMax='+str(self.limit),'-p','MemorySwapMax=0','--']
         return [*command[:self.index],*prefix,*command[self.index:]]

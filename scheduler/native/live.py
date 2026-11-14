@@ -62,7 +62,7 @@ class LiveController:
         if entry_id!=job['job_id'] and job['job_id'] in policy.get('jobs',{}):
             from scheduler.native.hotreload import validate_limits
             value=validate_limits(dict(value,**policy['jobs'][job['job_id']]))
-        if (manifest.get('memory_guard',node.get('memory_guard'))=='systemd-run' and not manifest.get('command_task')
+        if (manifest.get('memory_guard',node.get('memory_guard'))=='systemd-run'
             and value.get('rss_limit_bytes',32*1024**3)<=0):
             raise ValueError('systemd-run 需要正的单任务 RSS 上限')
         return value
@@ -127,7 +127,7 @@ class LiveController:
         with self.lock:
             if job.get('policy_frozen') or job.get('state')=='RUNNING':return
             manifest=job['manifest']
-            manifest['memory_guard']='none' if manifest.get('command_task') else self.qos.nodes.get(job.get('node'),{}).get('memory_guard','none')
+            manifest['memory_guard']=self.qos.nodes.get(job.get('node'),{}).get('memory_guard','none')
             if remote_manifest is not None:remote_manifest['memory_guard']=manifest['memory_guard']
             if manifest.get('direct') or manifest['memory_guard']=='systemd-run':
                 limits=self.effective_limits(job)

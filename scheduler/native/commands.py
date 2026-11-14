@@ -71,9 +71,11 @@ def prepare_task(path, cwd, timeout, supervisor, threads=None):
 def describe_task(argv, cwd, task):
     spec_path = task['spec_path']
     value = validate({key: value for key, value in task.items() if key != 'spec_path'})
-    if (len(argv) < 13 or argv[2:5] != ['run', '--clause', value['id']]
-            or Path(argv[1]).name != 'solve_process.py'):
-        raise ValueError('通用任务必须使用既有 solve_process 监督器')
+    if (len(argv) != 13 or argv[2:9] != ['run', '--clause', value['id'], '--',
+            'timeout', '--signal=TERM', '--kill-after=30s']
+            or Path(argv[1]).name != 'solve_process.py' or argv[10] != 'python3'
+            or Path(argv[11]).name != 'commands.py' or argv[12] != spec_path):
+        raise ValueError('command_task 必须使用既有 solve_process/timeout/commands.py 启动方式')
     return dict(original_argv=list(argv), cwd=str(Path(cwd).resolve()), cores=value['cores'],
                 clause=value['id'], binary_index=10, direct=True, command_task=dict(value, spec_path=spec_path))
 

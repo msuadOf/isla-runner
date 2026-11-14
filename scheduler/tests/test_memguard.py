@@ -7,13 +7,66 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from scheduler.native.common import SCHEDULER, load_config
+from scheduler.native.common import ROOT, SCHEDULER, load_config
+from scheduler.native.commands import prepare_task
 from scheduler.native.controller import Controller
 from scheduler.native.worker import MemoryGuard, LogSummary, progress, rss_termination
 from scheduler.scripts.run_remote import outcome, stops_batch
 
 
 class MemoryGuardTests(unittest.TestCase):
+    def test_command_scope_wraps_launcher_and_rejects_nonstandard_launch(self):
+        command=['python3','solve_process.py','run','--clause','COMMAND','--',
+                 'timeout','--signal=TERM','--kill-after=30s','30s',
+                 'python3','commands.py','task.json']
+        manifest=dict(memory_guard='systemd-run',binary_index=10,
+                      command_task={'id':'COMMAND'},resource_limits={'rss_limit_bytes':4096})
+        wrapped=MemoryGuard(manifest).wrap(command)
+        self.assertEqual(wrapped[:10],command[:10])
+        self.assertEqual(wrapped[10:13],['systemd-run','--user','--scope'])
+        self.assertIn('MemoryMax=4096',wrapped)
+        self.assertIn('MemorySwapMax=0',wrapped)
+        self.assertEqual(wrapped[-3:],command[-3:])
+        self.assertEqual(MemoryGuard(dict(manifest,memory_guard='none')).wrap(command),command)
+        for change in ({'binary_index':0},{'resource_limits':{'rss_limit_bytes':0}}):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                MemoryGuard(dict(manifest,**change)).wrap(command)
+        for index,value in ((6,'custom-timeout'),(11,'custom-launcher.py')):
+            invalid=list(command);invalid[index]=value
+            with self.subTest(index=index),self.assertRaisesRegex(ValueError,'command_task'):
+                MemoryGuard(manifest).wrap(invalid)
+
+    def test_command_scope_freezes_node_mode_and_existing_resource_priority(self):
+        with tempfile.TemporaryDirectory(dir=SCHEDULER/'runtime') as tmp:
+            run=Path(tmp);spec=run/'task.json'
+            spec.write_text(json.dumps(dict(id='COMMAND',argv=['/bin/true'],cores=1,inputs={},outputs=[])))
+            command,task=prepare_task(spec,run,'30s',ROOT/'isla/scripts/solve_process.py')
+            node=dict(name='node',local=False,cpus=8,weight=1,priority=1,
+                      memory_guard='systemd-run',rss_limit_bytes=2048)
+            c=Controller(run,dict(nodes=[node],native=dict(
+                direct_resource_limits={'rss_limit_bytes':1024},
+                task_resource_limits={'COMMAND':{'rss_limit_bytes':3072}})),run)
+            try:
+                manifest=c.prepare(dict(argv=command,cwd=str(run),command_task=task))
+                job=dict(job_id='job',node='node',state='WAITING',manifest=manifest)
+                manifest['entry_id']='queue-id'
+                c.jobs['job']=job
+                self.assertEqual(c.effective_limits(job)['rss_limit_bytes'],3072)
+                c.apply_resource_policy(dict(default={'rss_limit_bytes':4096},
+                    clauses={'COMMAND':{'rss_limit_bytes':5120}},
+                    jobs={'queue-id':{'rss_limit_bytes':6144},'job':{'rss_limit_bytes':7168}}))
+                remote=copy.deepcopy(manifest)
+                c.freeze_job_policy(job,remote)
+                for value in (manifest,remote):
+                    self.assertEqual(value['memory_guard'],'systemd-run')
+                    self.assertEqual(value['resource_limits']['rss_limit_bytes'],7168)
+                    self.assertTrue(MemoryGuard(value).enabled)
+                with self.assertRaisesRegex(ValueError,'正的'):
+                    c.effective_limits(job,overrides=dict(jobs={'queue-id':{'rss_limit_bytes':0}}))
+                c.apply_resource_policy(dict(jobs={'queue-id':{'rss_limit_bytes':8192}}))
+                self.assertEqual(c.policy_for(job)['resource_limits']['rss_limit_bytes'],8192)
+            finally:c.close()
+
     def test_node_config_and_hot_reload_change_only_future_guard_mode(self):
         with tempfile.TemporaryDirectory(dir=SCHEDULER/'runtime') as tmp:
             run=Path(tmp);config=run/'nodes.conf'

@@ -58,6 +58,8 @@ rpc_timeout = 15
 
 远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误仍触发原停止规则。显式取消、磁盘和真实求解错误保持原有保护；RSS／scope OOM 仅结束本任务，节点内存指标仅诊断。
 
+失联期间若已显式取消该项，宽限结束仍无可信退出证据时记 UNKNOWN，保留预约并隔离节点，不走 LOST 重排。即使其余节点健康，run_remote 仍按 UNKNOWN 规则停止整批；daemon 随 run_remote 退出。这与已确认结束的逐项取消不同。
+
 连续所有执行节点不可用超过180秒才基础设施全停。资源查询失败仍沿用原来单节点暂停与退避规则，完整报告确认的资源门槛仍全停。超时任务是否继续仍由 `--continue-on-timeout` 决定，不因网络恢复放宽。
 
 `infrastructure-events.jsonl` 逐条记录重试、节点恢复、失联和重排；`infrastructure-summary.json` 汇总事件数。`summary.json` 分开列出最终 job 的 outcomes、solver_errors、resource_problems 与 infrastructure；真实错误按 job 去重，包含迟到错误。LOST attempt 不写入 `results.jsonl`；SQLite 的 attempts 表及 `jobs/<job>/attempts/<id>/` 留存各次状态。结束时仍取不到证据的旧 attempt 列入 `infrastructure.unresolved_attempts`，不能据最终 job 成功推断它已清理。主控崩溃后的自动续跑仍未实现。
@@ -320,7 +322,13 @@ rss_limit_bytes = 34359738368  # 每任务32GiB，systemd-run模式必须为正�
 
 节点RSS值覆盖native默认值，native.task_resource_limits和run/resource-limits.json的clause／job覆盖仍更具体。memory_guard切换对后续attempt生效；已有scope的正RSS阈值会在资源检查周期通过systemctl --user set-property更新。没有scope的旧任务不会被迁移或重启，继续RSS轮询。none模式的0表示明确放弃RSS轮询，不再用节点底线替代它。
 
-启用时在原timeout内部以 `systemd-run --user --scope -p MemoryMax=<字节> -p MemorySwapMax=0` 包裹isarch／loader；原solve_process监督器留在scope外，保留退出证据。每个attempt独立scope，只根据其memory.events中的oom_kill／oom_group_kill或systemd Result=oom-kill确认scope OOM，并定向清理该scope，不把任意137退出或全机OOM增量冒充RSS。通用command_task保留其原启动方式和RSS轮询。Make客户端仍可按recipe失败停止后续目标，批次级资源接续应使用run_remote；不会因为RSS向调度器写全局stop。
+启用时在原timeout内部以 `systemd-run --user --scope -p MemoryMax=<字节> -p MemorySwapMax=0` 包裹isarch／loader；原solve_process监督器留在scope外，保留退出证据。command_task 同样使用节点的 memory_guard：scope 包裹 `python3 commands.py task.json`，其在 scope 内设置任务环境、链接并 exec 原 argv，字段不变。本地与远端均适用；无法识别的启动包装明确拒绝，scope 启动失败不会回退到无保护执行。`none` 节点保留原启动方式和RSS轮询。
+
+每个attempt独立scope，只根据其memory.events中的oom_kill／oom_group_kill或systemd Result=oom-kill确认scope OOM，并定向清理该scope，不把任意137退出或全机OOM增量冒充RSS。退出证据已确认且没有真实执行错误时，scope OOM 结果为 `rss_resource_terminated`，不重排、不写全局stop，队列继续。Make客户端仍可按recipe失败停止后续目标，批次级资源接续应使用run_remote。
+
+command_task 的 MemoryMax 沿用现有资源覆盖：run 的 job > clause > default，内部 job_id 比队列 id 更具体；run 文件覆盖 nodes.conf，节点RSS覆盖native默认。32GiB只是节点默认值，例如 job 覆盖为256GiB时 scope 也会设为256GiB；不能把默认值当作不可提高的节点硬上限。启用scope时最终上限必须为正数，正上限热更沿用同一控制策略。
+
+2026-11-14 的 command_task 扩展、替身测试和失联取消调查见[本轮报告](../agents/pathmerge_remote_20261110/scheduler-memscope-report.md)。
 
 4090、preston已用64MiB短Python scope确认memory.max=67108864、memory.swap.max=0，当前均有有效user session，nodes.conf已启用。两节点Linger=no：须保留用户登录会话；无人登录的长期任务应由管理员先执行 `loginctl enable-linger <用户名>`，本次未修改linger。旧systemd不支持MemoryOOMGroup属性，本实现不传该属性，发现本scope OOM后定向kill其剩余进程。新节点应先做同样的小检查；user bus／memory委派不可用时保持none，不能静默降级为无界执行。运行证据和限制见[内存保护报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
 
