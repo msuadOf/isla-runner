@@ -8,8 +8,8 @@
 
 ## 来源（可重建）
 
-- Isla：isla 仓库分支 `codex/int-vector-integrated-r84` @ `c3e5ab71`（在原语基线 `3779c1b2` 之上的整数向量集成，含 WMVVTYPE 乘法降宽与原语算子；该提交是构建基线二进制时的工作树快照，未整理、未审查，也未合入 master 或改 gitlink）。
-- Sail-RISC-V 模型：sail-riscv 仓库分支 `codex/int-vector-integrated-model-r84` @ `12ce9bba`。
+- Isla：isla 仓库 `isarch` 分支 @ `c3e5ab71`（在原语基线 `3779c1b2` 之上的整数向量集成，含 WMVVTYPE 乘法降宽与原语算子）。最后一个提交是构建基线二进制时的工作树快照，未整理、未逐块审查；已快进合入 `isarch` 并更新父仓 gitlink，后续整理另行进行。
+- Sail-RISC-V 模型：sail-riscv 仓库 `isarch` 分支 @ `12ce9bba`（已快进合入，gitlink 同步更新）。
 - IR：用上面的模型和 Isla 通过 `scripts/regenerate_ir.py` 生成 `rv64d.ir`；构建命令用 `cargo build --release --locked`，配置见 Isla 仓库 `configs/`。
 - 有效性以 `--check-samples` / judge 语义重新确认为准，不以二进制或文件哈希为门槛。
 
