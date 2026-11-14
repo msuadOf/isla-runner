@@ -1,10 +1,24 @@
+**第 2 块语义补验（2026-11-14，按限定判据通过）**：旧582/582份 corpus entry 被新DAG接纳且后态一致，新71/71类代表自认证及baseline反向认证通过。旧代表命中新78类，8类各承载64个具体更新位置；新导出的71类之外7类仍在DAG内并已认证。146条路径口径追加作废；不推广为全输入域／全符号等价。只读程序、全部退出、无Git提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
+
+**未确认项与VISG（2026-11-14，新daemon已提交）**：float18共18项已用append_queue追加常驻daemon，id为float18-CLAUSE-r1，timeout120m／T32／当前基线，初始queued18。标准command_task携带原glibc/atomic Z3，实际summary再验收；不动fflags/seg手工任务和占位。主确认314/347，旧R7不能并入，VISG未测。[证据](../agents/pathmerge_remote_20261110/unconfirmed-list.md)。
+
+**第84轮合并复验（2026-11-13，已接纳）**：已在原语3779c1b2／模型bc5aa9a2上合入整数向量、DFS／诊断与一份WMVV通用乘法降宽，模型自有12ce9bba。30/30目标均≤7200秒完整，7组888旧输入全部接纳且后态一致；37任务正常结束，无执行错误／超时／未完成／遗漏。最长1473.662秒，最大采样RSS21.386GiB。已接纳本地CURRENT，主确认313→314/347，仅新增WMVVTYPE；原语资产／旧证据保留，未push、未改gitlink或提交继承dirty。本线全部退出、预约0、残留0。[报告](../agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
+
+**第84轮独立候选（2026-11-13，历史初次验收）**：第84轮15/15均在7200秒内完整完成，原16项含第83轮VVCMPTYPE已齐；最终错误／超时／未完成／遗漏均0。进位数据转换等价改写使6项以29.103–339.955秒／采样RSS1.443–3.621GiB完成，32GiB上限未提高；复用通用乘法降宽后最后4项完整。最长VVTYPE5754.406秒，最大采样RSS21.957GiB。当时累计313/347（本线新增15、并行线新增12），当时候选未并入；后续接纳见上条，未全347复测。本线全部退出、预约0、远端无残留；没有本机新isarch或scheduler源码修改。[报告](../agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
+
+**seg／整寄存器修复（2026-11-14，三CPU样本已齐／R18实测中）**：三代表CPU主要在SMT／Z3（98.5%–99.7%样本，包含比例），热点range_util:22／pma:112。R17 VLSEG原次2h未完成、error0、采样峰值RSS3.193GiB；另两诊断原次手工运行中。R18查询前缀复用已通过组件与MRET旧4输入，VLSEG代表手工在途；其余8项未盲跑。旧自动器已停，新任务改用6adba182常驻daemon，不重放旧进程；所有预算保持，尚无新9项PASS。[报告](../agents/pathmerge_remote_20261110/seg-fix-results.md)。
+
+**LOAD / STORE 缓存 v2（2026-11-12，按 brief 停止，待 Rust 入口）**：六程序帮助核查与两次有效 CLI 负例完成；R9／最新原语 deps 支持双格式缓存且读取分支跳过探索，但只能带已有 corpus 进入 fuzz，没有从缓存独立枚举初始 corpus 的入口。需要改 Rust，按禁止自行实施的条件停止；LOAD/STORE、类身份集合、judge、远端加载均未测。见 [报告与最小实现方案](../agents/fuzz_strategy_20261112/exp/cache-v2/result.md)。
+
+**LOAD / STORE 路径缓存旧轮（2026-11-12，部分验证／需修身份）**：两份双格式快照各 148 路径／68 错误、partial；LOAD 本机／4090 的 12 个类身份与后态一致，STORE 现场／缓存均触发路径改变断言。未验证全类集合，未改 Rust；按原 brief 停止实施并交付最小方案。该轮沿用 campaign 的配置，不作为 v2 全符号验收。[报告](../agents/fuzz_strategy_20261112/exp/cache/result.md)。
+
 **第83轮整数向量（2026-11-12，资源全停，已收尾）**：第83轮因4090可用内存19.922230GiB触20GiB底线全停，已收尾。VVCMPTYPE完成204条，累计286/347；4项RSS资源终止均独立接续，随后1项节点资源终止、1项取消、2项适配器提前终止、7项未派发。两项补跑尚未执行；新STOP保留。17项测试通过，50次terra完成；本批三节点isarch0、预约0、未确认旧attempt0。[报告](../agents/pathmerge_remote_20261110/round83-int-vector-results.md)。
 
-**修复版 emu campaign（2026-11-12，进行中）**：3f20ac89e、randfill release、E2 配置、随机初值 42、class_cap=1；本机双场景各 50 例冒烟已启动，计划远端 20 例等价性后四场景各 1000 例。Rust 负责 A/B 变异与认证，按任务书沿用原 worker；不改 Isla 源码、不做 Git 写操作。进度见 [campaign-progress.md](../agents/rust_testcase_20261112/campaign-progress.md)，方案见 [plan.md](../agents/rust_testcase_20261112/campaign-20261112/plan.md)。
+**修复版 emu campaign（2026-11-12，指定预算完成）**：3f20ac89e、randfill release、明确 U/S 的 E2 副本、随机初值 42、class_cap=1。四场景各 1000 mutant：Sv39 LOAD/STORE、Sv48 LOAD 各 1000 agree；Sv48 STORE 998 agree、2 次 public-4090server 超时，独立本机重放 2/2 agree。正式分歧与 R-XS-001 均为 0，完整认证 4000/4000；冒烟各 50/50、单远端等价性 20/20。保留旧失败、取消与短时并发偏差；模型探索仍 partial，不宣称全域覆盖。不改 Isla 源码或 Git。见 [报告](../agents/rust_testcase_20261112/campaign-20261112/report.md) 与 [进度](../agents/rust_testcase_20261112/campaign-progress.md)。
 
 **Verilator 翻译并行测速（2026-11-12，进行中）**：默认／16／32 单组串行测速，输出隔离于 `difftest-xiangshan/work/vtest/`；主构建保留，不运行 make。选择实测更快的 16／32 并保存本地补丁。[计划](../agents/verilate_jobs_20261112/plan.md)、[状态](../agents/verilate_jobs_20261112/status.md)。
 
-**通用原语步骤3–4（2026-11-12，最终验收待远端空槽）**：数学原语／严格r3 IR完成；lookup候选EF／SM4R／VIOTA完整，KF1仍32GiB。新通用重放优化921库／241顶层通过，BIN已生成；中断退出已核对，后续isarch仅远端4090优先，独立守护等待主队列释放节点，不合入。MVVCOMPRESS不做。[计划](../agents/pathmerge_remote_20261110/primitive-step34-plan.md)／[证据](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+**通用原语步骤3–4（2026-11-12，已收尾／待局部接纳）**：七目标完整、KF1仍32GiB未完成；919库／241顶层及附带测试、15项旧回归、888旧样本全部接纳且后态一致。仅保留lookup／prefix，额外引擎实验撤回；旧VSM4K1808.491秒日志停写保护取消，未完成，非2h超时。未合入，常驻关闭，步骤5未做。[逐项用时与证据](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
 
 **scheduler 网络恢复（2026-11-12，Claude已应用根仓）**：用户确认已应用抗波动补丁并148项测试通过；本轮核对根代码与nodes.conf已包含resilience默认机制。旧交付报告“未替换”适用于交付时；第83轮直接使用根实现及默认参数，不叠加旧外层重试，不宣称本会话重新跑过148项。[交付报告](../agents/pathmerge_remote_20261110/scheduler-resilience-report.md)。
 
@@ -22,6 +36,8 @@
 
 # TODOs — 当前协作状态
 
+**WMVVTYPE 专线（原专线验收完成，已随第84轮合并接纳）**：通用乘法降宽原在4090完整117.351秒／60条，906库测试通过；已去重合入原语基线，合并版preston复验39.939秒／60条完整且默认SMT60秒不变，主确认新增1至314/347。原专线与冻结R9证据保留，本轮没有重跑906库。[专线报告](../agents/pathmerge_remote_20261110/wmvv-results.md)；[合并结果](../agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
+
 **isarch 方案 B 整合（2026-11-09，候选已实施／限定实测通过，原分支收尾阻塞）**：Python 153/210、path_merging 6、executor 396/5 ignored、原生 fuzz 20/20 认证及 20 次变异均退出 0。原 Git 元数据只读，候选已保存，原分支未清理。[状态](../agents/isarch_integration/status.md)。
 
 **两分支合并前审查（2026-11-10）**：loop-region-merge 与 isarch-quick-failures 限相对 `daf61c04` 审查及当轮修复完成；带修复后可合并，无新增失败，顶层仍有原有缺 IR 七项失败；合并树待验证。[状态](../agents/isla_premerge_review_20261110/status.md)。
@@ -32,11 +48,11 @@
 
 **MMU 实验关停归档（2026-11-09，完成）**：按用户决策，现行路径合并已解决关注场景的路径规模问题，fuzz保留更大探索空间，停止旧预算调优。归档只留Markdown和处理后JSON/CSV；清理旧运行目录44393文件、169658699字节，仅留报告入口。历史超时计数仍为下界，36例后处理不算语义接纳证明。[最终报告](../agents/mmu_symbolic_experiment/final-report.md)。
 
-**三仓及各工作树暂存区外文件审计与清理（2026-11-09，完成）**：审查 52 个实际 Git 工作目录，按内容语义比对保留分支（runner 的 isarch/float/memory、Sail-RISC-V 的 isarch/fix/zvksha2-sew-assert/model-fix-vd-nf、Isla 的 isarch/feat/linearize-tri-strategy-grafted/feat/witness-randomization）。恢复 79 份未暂存工作文件到各自索引版本，安全删除 4,538 个确认无用的旧副本、编译缓存与字节码（无沙箱阻挡）。Sail-RISC-V 主区旧浮点副本已清除；Isla 历史浮点审查树、旧内存修复树及诊断源码树均已干净；独有的 COW、MMU 采样预算、semantic-mutation 实现及历史证据文档保留。两个功能工作区残留的 10 个已暂存 IR 文件亦已 unstage 并清除。全程未运行测试、未计算或生成哈希，备份快照完好。[完整审计及清单](../.worktree/unstaged-cleanup-20261109/audit.md)、[专题状态](../agents/unstaged_cleanup_20261109/status.md)。
+**三仓及各工作树暂存区外文件审计与清理（2026-11-09，完成）**：审查 52 个实际 Git 工作目录，按内容语义比对保留分支（runner 的 isarch/float/memory、Sail-RISC-V 的 isarch/fix/zvksha2-sew-assert/model-fix-vd-nf、Isla 的 isarch/feat/linearize-tri-strategy-grafted/feat/witness-randomization）。恢复 79 份未暂存工作文件到各自索引版本，安全删除 4,538 个确认无用的旧副本、编译缓存与字节码（无沙箱阻挡）。Sail-RISC-V 主区旧浮点副本已清除；Isla 历史浮点审查树、旧内存修复树及诊断源码树均已干净；独有的 COW、MMU 采样预算、semantic-mutation 实现及历史证据文档保留。两个功能工作区残留的 10 个已暂存 IR 文件亦已 unstage 并清除。全程未运行测试、未计算或生成哈希，备份快照完好。[完整审计及清单](../临时工作树（已不保证存在）)、[专题状态](../agents/unstaged_cleanup_20261109/status.md)。
 
 **Isla Git 历史大体积 IR 永久清除与远端同步（2026-11-09，完成）**：按用户要求，使用 `git-filter-repo` 将 `rv32d.ir`、`rv64d.ir` 及 `ir/rv64d_v*.ir` 从 Isla 仓库历史（`isarch`、`feat/linearize-tri-strategy-grafted`、`feat/witness-randomization` 及 tag `allai`）中彻底抹除，upstream `master` 保持原 SHA `b898a55d` 不变。仓库打包体积由 101MB 缩减至 29MB，已强制推送到 GitHub 远端；isla-runner 主仓库 `isarch` 分支子模块 gitlink 已同步更新至新 SHA `849900a6` 并推送到远端。[专题状态](../agents/push_index_cleanup_20261109/status.md)。
 
-**Sv39 局部线性化与笛卡尔积后处理 A/B 对照（2026-11-03，完成／实测限定验证）**：在 `.worktree/mmu-symbolic-experiment/` 下对齐单线程 60s 硬时限负载完成三组实测。基线 179 路径（123 废弃 Fault）、89,017 次 Z3 查询、46.33s SMT 耗时；局部线性化（压平 PTE 两检查）后路径降至 105（降 41.3%）、Z3 查询降至 36,314（降 59.2%），并穿透至 1GiB/2MiB/4KiB 全部 3 级结构模板，但因权限和更新分支存在仍超时；基于模板的笛卡尔积后处理在 70.36ms 内批量解出 36 个微架构用例（0.452ms/例），100% 通过 Sv39 合法性核对。确立了“控制流骨架探索 + 数据流笛卡尔积扩增”的提效依据与边界。[报告](../.worktree/mmu-symbolic-experiment/exp-ab-comparison/comparison_report.json)、[状态](../agents/localized_path_merge_review/status.md)。 **2026-11-05 修订**：其中“100%通过Sv39合法性核对”依据手写小公式与写死模板，不能证明合法，现为待复验；新设计见[后处理展开方案](../agents/localized_path_merge_review/plan.md)。
+**Sv39 局部线性化与笛卡尔积后处理 A/B 对照（2026-11-03，完成／实测限定验证）**：在 临时工作树（已不保证存在） 下对齐单线程 60s 硬时限负载完成三组实测。基线 179 路径（123 废弃 Fault）、89,017 次 Z3 查询、46.33s SMT 耗时；局部线性化（压平 PTE 两检查）后路径降至 105（降 41.3%）、Z3 查询降至 36,314（降 59.2%），并穿透至 1GiB/2MiB/4KiB 全部 3 级结构模板，但因权限和更新分支存在仍超时；基于模板的笛卡尔积后处理在 70.36ms 内批量解出 36 个微架构用例（0.452ms/例），100% 通过 Sv39 合法性核对。确立了“控制流骨架探索 + 数据流笛卡尔积扩增”的提效依据与边界。[报告](../临时工作树（已不保证存在）)、[状态](../agents/localized_path_merge_review/status.md)。 **2026-11-05 修订**：其中“100%通过Sv39合法性核对”依据手写小公式与写死模板，不能证明合法，现为待复验；新设计见[后处理展开方案](../agents/localized_path_merge_review/plan.md)。
 
 
 **Isla通用分支设计解读与组合对照（2026-10-24，完成／只读核查）**：refactor/general-support与fix/general-review均为09fe582；相对7b7337b的14提交／19文件已沿执行、编码、物化、域约束和错误链路解释。原工作区对已解决fix＋float候选仍986同／15异／新增14，差异主要为复审修复、联合编码及五IR修复，无缺失；未合并或重跑功能测试。[详细说明](../agents/general_support_review/design-comparison-20261024.md)。
@@ -57,7 +73,7 @@
 
 **分支与合并选择核查（2026-10-21，调查完成／未实施合并）**：定位Isla内存47ac90c、仅浮点be1296b、通用09fe582与随机化2fefa72；原7b7337b仍有24个dirty路径。Sail-RISC-V三条拆分链最终tree相同，仅较原索引少12pyc。确认detached cf128bb仅合浮点，通用＋浮点54fb4e8e仍待提交；7组文本合并试算已列冲突。建议按职责整合、保留可选项，未运行功能测试或移动分支，远端TLS查询失败。[报告与选择](../agents/branch_merge_review/report.md)。
 
-**Sail-RISC-V 按功能重组提交（2026-10-19，完成／限定验证）**：`feat/sail-riscv-by-category-20261019@3ea3cbaf`，独立工作树 `.worktree/sail-riscv-by-category-20261019`；准确基线4f2ac293，11个模型功能＋1个忽略规则提交。最终完整tree等于755fea6e，151路径保留；22次精确中间树双模式严格类型检查通过，原两个工作树/旧分支/索引/gitlink保持，新worktree干净、未push。本轮未生成IR或验数值/C++/硬件。[交付与证据](../agents/sail_riscv_commit_review/commits-by-category-20261019.md)。
+**Sail-RISC-V 按功能重组提交（2026-10-19，完成／限定验证）**：`feat/sail-riscv-by-category-20261019@3ea3cbaf`，独立工作树 临时工作树（已不保证存在）；准确基线4f2ac293，11个模型功能＋1个忽略规则提交。最终完整tree等于755fea6e，151路径保留；22次精确中间树双模式严格类型检查通过，原两个工作树/旧分支/索引/gitlink保持，新worktree干净、未push。本轮未生成IR或验数值/C++/硬件。[交付与证据](../agents/sail_riscv_commit_review/commits-by-category-20261019.md)。
 
 **FLI/BF16 上游修复PR（2026-10-18，已发布／待审阅）**：[riscv/sail-riscv #2030](https://github.com/riscv/sail-riscv/pull/2030)，`fbacdfff`，e5acebb0基线1提交/5文件。Sail0.20.3全模型严格检查、定向C/C++与104文本/LLVM编码、32往返、GNU12项及格式/拼写通过，DCO通过；未验完整CMake/CTest/其他CI，原子仓和gitlink保留。[记录](../agents/sail_riscv_commit_review/pr-1a135b24-20261018.md)。
 
@@ -69,13 +85,13 @@
 
 **Sail-RISC-V 合并价值说明（2026-10-16，审阅完成）**：按指定起点1a135b24至cfde70ec共22个实际提交，逐项说明价值、依赖及接纳条件；优先正确性修复，共用后端和大范围lane优化需补精确验证。确认d59577a0兼含widening reduction SEW8合法域修复。无新功能测试、未合并或改变源码/索引/gitlink。[逐提交建议](../agents/sail_riscv_commit_review/merge-value-20261016.md)。
 
-**Sail-RISC-V 分批提交（2026-10-16，已完成／限定验证）**：`.worktree/sail-riscv-split-20261016`、`feat/sail-riscv-review-20261016@cfde70ec`新增23个单功能提交；163件完整复制、151件非缓存入库、12pyc保留本地。最终tree与原索引排除pyc后一致，原HEAD/分支/索引字节/补丁/文件及父gitlink保留，新worktree干净、未push。42次逐层双模式类型检查、汇编104/FLI32、flags方程、完整C++、BF16两项CTest、共享类型/AMO及move14通过；旧vector helper构造器失败，其他旧fixture/workaround/工具链边界仍在，未验全量或每层C++。[实际提交与完整文件索引](../agents/sail_riscv_commit_review/commits-20261016.md)。
+**Sail-RISC-V 分批提交（2026-10-16，已完成／限定验证）**：临时工作树（已不保证存在）、`feat/sail-riscv-review-20261016@cfde70ec`新增23个单功能提交；163件完整复制、151件非缓存入库、12pyc保留本地。最终tree与原索引排除pyc后一致，原HEAD/分支/索引字节/补丁/文件及父gitlink保留，新worktree干净、未push。42次逐层双模式类型检查、汇编104/FLI32、flags方程、完整C++、BF16两项CTest、共享类型/AMO及move14通过；旧vector helper构造器失败，其他旧fixture/workaround/工具链边界仍在，未验全量或每层C++。[实际提交与完整文件索引](../agents/sail_riscv_commit_review/commits-20261016.md)。
 
 **Sail-RISC-V 逐文件说明（2026-10-15，调查完成／未提交）**：当前HEAD/gitlink与163路径暂存补丁哈希均与10-14审阅一致；14个建议commit的逐文件说明覆盖151个非缓存路径，另列12个pyc排除项，并给出共享文件的函数/hunk边界。本轮未重跑功能验证，未改子模块源码/索引或实际拆分。[完整清单](../agents/sail_riscv_commit_review/file-details.md)。
 
 **Sail-RISC-V 分批提交审阅（2026-10-14，调查完成／待用户判断）**：`feat/isla-workarounds@4f2ac293` 的163个暂存文件整理为14个建议单元，区分公共Bool接口、小修复、共用浮点后端和向量改写；未stage/unstage/commit或改生产源码。当前汇编104文本/编码及32FLI往返通过，4项lane源码检查通过；旧合法性fixture/纯比较恢复失败、minmax检查器过时，workaround坐标与空白检查失败；12个暂存pyc建议排除。完整后端还依赖仓库外Sail编译器补丁，精确中间候选及全模型未复验。[方案、文件映射与检查](../agents/sail_riscv_commit_review/report.md)。
 
-**两分支试合并核对（2026-10-08，完成／意图一致）**：`feat/float-only-20261008@be1296b`＋`refactor/general-support-20261007@09fe582` 的合并候选相对原isla最终内容986同／15异／新增14，含通用与IR后续修复；两处冲突已在隔离目录解决。用户澄清等价指代码意图／预期效果，允许bug fix，按此口径一致；前轮否定仅限文件树／精确行为。另已按用户要求创建干净detached基线工作树`.worktree/isla-float-support@7b7337b`，原工作区保留。候选93库＋25bin、浮点10、集成15、默认编译／fmt通过；原HEAD／索引／两层补丁／1001源码保留，未提交或移动生产分支，未make／全量／硬件。[核对记录](../agents/float_support_review/merge-check-20261008.md)。
+**两分支试合并核对（2026-10-08，完成／意图一致）**：`feat/float-only-20261008@be1296b`＋`refactor/general-support-20261007@09fe582` 的合并候选相对原isla最终内容986同／15异／新增14，含通用与IR后续修复；两处冲突已在隔离目录解决。用户澄清等价指代码意图／预期效果，允许bug fix，按此口径一致；前轮否定仅限文件树／精确行为。另已按用户要求创建干净detached基线工作树临时工作树（已不保证存在）@7b7337b`，原工作区保留。候选93库＋25bin、浮点10、集成15、默认编译／fmt通过；原HEAD／索引／两层补丁／1001源码保留，未提交或移动生产分支，未make／全量／硬件。[核对记录](../agents/float_support_review/merge-check-20261008.md)。
 
 **通用复审第二轮修复（2026-10-08，已接入／限定PASS）**：`refactor/general-support-20261007@09fe582`，40b2a48／83cd0dd／09fe582均为`fix(scope): 中文说明`，修复复审三P1及一P2。精确89＋25、组合93＋25及持久集成／默认编译／fmt通过；两种版本V128/V256的VSETIVLI各12gen、MRET4／ITYPE32／SRET6。原isla HEAD／索引／24文件不变，浮点剩余保留，未push／全量／硬件／整体性能验收。[交付与证据](../agents/general_support_review/fix2-20261008.md)。
 
@@ -99,7 +115,7 @@
 
 **通用提交按类型重做（2026-10-07，已完成）**：4089545已替换为416b94f至2792afd的8类提交，各层定向测试通过；最终tree一致，原工作区及浮点剩余不变。工作树/分支沿用，未push；详见通用归并记录接续节。
 
-**通用修改归并（2026-10-07，已完成）**：在`.worktree/isla-general-20261007`新分支已带入全部Isla改动，`4089545`一个commit收纳通用部分；浮点剩余未暂存，原工作区保留。精确候选定向测试及候选/完整组合MRET通过。[范围与验证](../agents/float_support_review/general-split-20261007.md)。
+**通用修改归并（2026-10-07，已完成）**：在临时工作树（已不保证存在）新分支已带入全部Isla改动，`4089545`一个commit收纳通用部分；浮点剩余未暂存，原工作区保留。精确候选定向测试及候选/完整组合MRET通过。[范围与验证](../agents/float_support_review/general-split-20261007.md)。
 
 **局部结构修整（2026-10-07，已完成）**：四文件内联单调用逻辑、移除空转发、调整对象归属并恢复match布局；基线82、修改后82库＋25bin＋10浮点、默认编译/fmt及MRET通过。原索引和注释保留，未提交。[计划与验证](../agents/float_support_review/local-structure-20261007.md)。
 
@@ -215,7 +231,7 @@
 | MEM-BUGHUNT-01 | 找 bug 能力改造（signposting/预分片/守卫过滤） | 第一波 P1/P2/P3 已完成并提交（worktree 60ca0e0/58c9766/47ac90c、根仓 488803f）：P1 `[[value_hints]]`、P2 `[[encoding_slices]]`+`--instruction-bits` 向量译码 panic 根因修复、P3 译码回环过滤+preclass 可见化；第二波 P4 账本/P5 模式库/P6 序列重放待启动 | 部分 PASS：错位形态 0→192（#1574 类材料）、VSSEG 28/28 组合且 vsseg3e32 重放**无定向参数自动命中 #6475** ROB assert、VLX 缩域 32 条破超时、ldu 16→0、测试 140/148/80 绿、回归逐项一致（zSTORE 128/2579 按 P2 口径注记）；F 线验收战役完成：#6475 自动级 155 例、#6486 自动级 295 例含 41 例真分歧、三族新 DUT bug 候选自动发现（NC-1 死锁/NC-2 垃圾访存/NC-3 mtval+0x10）、AMO 过滤后全量重放 0 失败、zSTORE 错位 0→256+——改造达标；T3b 未复现（待原载体复验） | [计划](../agents/memory_support_review/plan-bughunt.md)、[findings](../agents/findings.md)、F 线产物根仓 `.tmp/accept1-20260929-124451/`（gitignored）；上游上报包 7 项（E 线四草稿+NC-1/2/3）；证据底座=W24 campaign+B 组归因+E 线定向复现。 |
 | PREEXEC-01 | C ADD pre-exec constraints | 仅见计划 | 未测 | [计划原文](../agents/c_add_pre_exec_constraints/plan.md)；待核对实施状态。 |
 | COMMIT-01 | 工作区提交审计 | 历史批次完成 | 待核实 | [状态](../agents/commit_workspace_audit/status.md)；仅描述 2026-09-23 批次。 |
-| LOOPMERGE-01 | path merge 支持循环内分叉合并 | M0–M2、vector_update 改纯已提交，经合并前审查修复（6861c94e），与 QUICKFAIL-01 合入集成分支 `feat/isarch-integration-20261110`（c1559ad8）；226 个 clause 集成实测运行中 | 合并树 isla-lib 单元测试 844 通过；实测进行中 | [状态](../agents/loop_region_merge_20261110/status.md)、[设计与计划](../agents/loop_region_merge_20261110/plan.md)、实测目录 `.worktree/integration-run-20261110/` |
+| LOOPMERGE-01 | path merge 支持循环内分叉合并 | M0–M2、vector_update 改纯已提交，经合并前审查修复（6861c94e），与 QUICKFAIL-01 合入集成分支 `feat/isarch-integration-20261110`（c1559ad8）；226 个 clause 集成实测运行中 | 合并树 isla-lib 单元测试 844 通过；实测进行中 | [状态](../agents/loop_region_merge_20261110/status.md)、[设计与计划](../agents/loop_region_merge_20261110/plan.md)、实测目录 临时工作树（已不保证存在） |
 | QUICKFAIL-01 | isarch 快速失败修复（Poison/Z3、浮点函数缺失、无合法编码、未完成路径、LOAD_FP panic） | 四类修复和 Z3≥5.4.0 检测已提交（9a4f5c91，审查修复 02e92c2d），已合入集成分支 c1559ad8；剩 CPOP/CPOPW、LOAD_FP、浮点 helper | 原 Poison 37/39、无编码 10/10、未完成 22/22 通过（10 分钟外限）；make solve-MRET 通过 | [状态](../agents/isarch_quick_failures_20261110/status.md)、[诊断](../agents/isarch_quick_failures_20261110/diagnosis-20261110.md)、[修复后结果](../agents/isarch_quick_failures_20261110/after-fix-20261110.md) |
 | GENERIC-01 | Isla 对 Sail 模型通用：模型语义迁到配置或模型侧 | 合法初态域、RVV 初态规则已迁到 `[constraints].initial` 与 `symbolic_registers`（集成分支 31a36d2f）；随机数待模型侧实现；映射名后续 | 等价证明通过；7 个 clause 回归一致 | [状态](../agents/isla_model_agnostic_20261110/status.md)、[审查](../agents/isla_model_agnostic_20261110/review-20261110.md) |
 
@@ -392,7 +408,7 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 
 2026-11-03 用户补充Isla共同参照0008fae最小性原则；两Sol已签18纯数据分支与mask包装收敛候选源码，独立named模型树实施，冻结214版77预算继续，未宣称整体PASS。后续strict/IR/定向/预算分别记录。见[现状](../agents/float_review_closure_20261102/status.md)。
 
-**Sv39 全符号页表实证（2026-11-03，预算实验完成／全量计数未完成）**：指定现成二进制与IR，Bare／具象Identity均1成功；全符号单线程60秒返回415条（76成功／291页故障／48访问故障），8564次已完成检查累计26.629秒；16线程返回3181条仍触限。两条原始数组/PTE见证独立核验通过；完整路径总数及过滤数未知。报告和日志在`.worktree/mmu-symbolic-experiment/`。[状态](../agents/mmu_symbolic_experiment/status.md)。
+**Sv39 全符号页表实证（2026-11-03，预算实验完成／全量计数未完成）**：指定现成二进制与IR，Bare／具象Identity均1成功；全符号单线程60秒返回415条（76成功／291页故障／48访问故障），8564次已完成检查累计26.629秒；16线程返回3181条仍触限。两条原始数组/PTE见证独立核验通过；完整路径总数及过滤数未知。报告和日志在临时工作树（已不保证存在）。[状态](../agents/mmu_symbolic_experiment/status.md)。
 
 
 2026-11-03 浮点最小候选已提交e9d69d2（core +16/-74），双Sol源码签收；ordinary/四配置strict及IR来源、数值依赖、必要控制已由Sol独审。e9 flags300组已新跑并独立限定签收，转换与异常等新版本验收接续，完整预算另批准备。冻结214的77项继续，当前尚未整体闭环；权威动态状态见[议题状态](../agents/float_review_closure_20261102/status.md)。
@@ -439,16 +455,16 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 2026-11-04 基于memory29aa4765启动ALL全量JSON生成：准备核验/资产冻结中，默认三个可用RV64配置共1041任务，RV32入口不支持明确登记；不修改生产实现。见[状态](../agents/full_generation_20261104/status.md)。
 
 
-2026-11-04 全量JSON批次已正式启动：memory29aa4765/Isla4d085/modelbf861，实际已审bin3e44，ALL347×三个RV64配置=1041任务，12×T1，Clause/路径/SMT各7200秒。79qffp/268qfaufbv按配置，默认128别名/RV32 solve不支持实证登记；资产冻结、FIFO压缩日志，输出`.worktree/runner-memory/output/full-generation-20261104/`。进度见`agents/full_generation_20261104/status.md`。
+2026-11-04 全量JSON批次已正式启动：memory29aa4765/Isla4d085/modelbf861，实际已审bin3e44，ALL347×三个RV64配置=1041任务，12×T1，Clause/路径/SMT各7200秒。79qffp/268qfaufbv按配置，默认128别名/RV32 solve不支持实证登记；资产冻结、FIFO压缩日志，输出临时工作树（已不保证存在）。进度见`agents/full_generation_20261104/status.md`。
 
 
-2026-11-04 用户要求全量生成仅v128并提并发：旧controller3047417和12个在途任务已定向优雅退出，原122项v128成果哈希不变；新controller367606仅重跑剩余225项，40并发×T2，无taskset/128CPU，预算均7200s。新入口`.worktree/runner-memory/output/full-generation-v128-fast-20261104/`，每15秒更新progress。见`agents/full_generation_20261104/status.md`；启动不代表任务成功。
+2026-11-04 用户要求全量生成仅v128并提并发：旧controller3047417和12个在途任务已定向优雅退出，原122项v128成果哈希不变；新controller367606仅重跑剩余225项，40并发×T2，无taskset/128CPU，预算均7200s。新入口临时工作树（已不保证存在），每15秒更新progress。见`agents/full_generation_20261104/status.md`；启动不代表任务成功。
 
 
-2026-11-04 全量生成按最新用户指定改为仅v128、10worker×THREADS32、无taskset。旧367606及40个在途任务已定向优雅退出；旧155项产物保留，66项成功继承，89项非成功+192未完成共281新任务。新PID2047613，实测10个isarch均T32/128CPU，入口`.worktree/runner-memory/output/full-generation-v128-10x32-20261104/`，进度每15秒刷新。已显式指派 gpt-6.1-terra 监控子代理对该批次持续巡检并输出快照至 `monitor-terra/`。见`agents/full_generation_20261104/status.md`。
+2026-11-04 全量生成按最新用户指定改为仅v128、10worker×THREADS32、无taskset。旧367606及40个在途任务已定向优雅退出；旧155项产物保留，66项成功继承，89项非成功+192未完成共281新任务。新PID2047613，实测10个isarch均T32/128CPU，入口临时工作树（已不保证存在），进度每15秒刷新。已显式指派 gpt-6.1-terra 监控子代理对该批次持续巡检并输出快照至 `monitor-terra/`。见`agents/full_generation_20261104/status.md`。
 
 
-2026-11-04 服务器重启后v128续跑已按用户指示完全停止并清理：控制器PID101892、监控采集器PID3837962及底层isarch求解进程已全部终止，临时运行目录`.worktree/runner-memory/output/full-generation-v128-4x32-resume-20261104/`及相关分析文件已清理；机器恢复空闲。历史已归档成果（132项/14085条JSON样例）安全保留于archives。
+2026-11-04 服务器重启后v128续跑已按用户指示完全停止并清理：控制器PID101892、监控采集器PID3837962及底层isarch求解进程已全部终止，临时运行目录临时工作树（已不保证存在）及相关分析文件已清理；机器恢复空闲。历史已归档成果（132项/14085条JSON样例）安全保留于archives。
 
 
 **历史分支清理（2026-11-09，审计与脚本预检完成／本环境删除阻塞）**：逐一审计三仓25个本地分支，计划清理12个已由保留主线或组件gitlink覆盖的分支；5个未合并分支保留。隔离脚本验证2/2通过，真实预检通过，实际apply因.git只读在修改前停止（删除0）；保留所有worktree与备份。[状态](../agents/historical_branch_cleanup_20261109/status.md)。
@@ -482,3 +498,14 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 
 
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](../agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+**cache-fuzz E-cfg（2026-11-13，限定缓存检查完成）**：独立R9 dirty基线＋schema2／自动初始corpus增量，24项相关测试完成。用户指定E-cfg／IR、固定satp和LOAD/STORE形态、GPR符号化、class_cap=1／path_cap=4；双缓存各148路径、582／584类，探索903.652／535.402秒，均在2h内。现场／缓存／judge类身份完全一致，初始corpus全部认证，各50/50 mutant接纳且认证，缓存执行退出0、无新探索。4090复用已认证corpus完成一次加载／完整judge／1个认证mutant，717.895秒、582类一致、退出0；首次冗余bootstrap主动取消5464.637秒／143并留证，不计超时或PASS。全部进程／主控已退出，远端预约0；未Git提交。[最终报告](../agents/fuzz_strategy_20261112/exp/cache-fuzz/result.md)、[结构化汇总](../agents/fuzz_strategy_20261112/exp/cache-fuzz/inputs/ecfg-final-summary.json)。
+
+**cache-fuzz 验收边界**：两缓存均保留来源场景的68条排除内容区错误、manifest partial；只确认已捕获路径及path_cap=4导出的类，不称完整Sv39覆盖。初次从缓存生成corpus仍有串行成本；旧全开符号PMP7.5小时未收敛、PMP全许可且开放根PPN的LOAD2h超时均保留为已知局限，不再重跑。实现、配置、来源及全开旧轮结论分开记录，数据有效性靠judge，不以哈希为门槛。[场景边界](../agents/fuzz_strategy_20261112/exp/cache-fuzz/inputs/config-audit-ecfg.md)、[全开历史](../agents/fuzz_strategy_20261112/exp/cache-fuzz/result-full-open.md)。
+
+**原语A/B/C（2026-11-13，完成并接纳本地基线）**：KF1完整29.849秒／6条，MVVCOMPRESS完整9.363秒／18条；合并后11目标全部通过，25任务按预期结束、888旧输入全部接纳且后态一致。主progress／final-status均298/347（286＋12，KF1不重复计数）；基线为isarch-primop-abc-v1／严格R5／模型bc5aa9a2，本线controller与预约归零。仅RV64D/V128限定验收，非347全复验，不push／改gitlink。[报告与采用位置](../agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+
+**fflags R10（2026-11-14，714已过／首目标UNKNOWN）**：六回归完整，714旧输入全部接纳且后态一致；现有源码本地验证/独审均过。五目标交daemon仅RFW/4090实跑，末次RSS至少40.9GiB、无已记录SMT错误后SSH失联；结束未确认，本线只取消该job，daemon自行退出，其余四目标未启动。先恢复只读确认旧进程实际退出，不能重放或自起controller；未并入，不改CURRENT。[报告](../agents/pathmerge_remote_20261110/fflags-isla-report.md)。
+
+
+**scheduler 单任务内存保护（2026-11-13，已提交）**：master fdfbf6ca，纯RSS／scope OOM只结束job，取消节点内存底线全停；193项全量及5项收尾核心通过，4090／preston用户scope已验证并启用。[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。

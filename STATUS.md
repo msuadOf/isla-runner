@@ -8,49 +8,54 @@
 
 | 话题 | 目的 | 状态 | 负责人 |
 | --- | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 347 个 clause 全部在 2h 内无错误、无 panic、无未完成路径地跑完，不用 execution limit | 主确认286/347；第83轮节点20GiB保护全停，已收尾，仍有未跑项 | Claude（调度）+ Codex 会话 |
-| T2 fuzzing 策略探索 | 基于已跑完的符号执行结果，探索 fuzzing 怎么做、策略是什么 | 修复版 emu 就绪；E1/E2 实验和大规模 campaign 进行中（[状态](agents/fuzz_strategy_20261112/status.md)） | Claude（讨论）+ agy／Codex 辅助 |
+| T1 全 clause path merge 符号执行 | 347 个 clause 全部在 2h 内无错误、无 panic、无未完成路径地跑完，不用 execution limit | 主确认314/347（名单与可重建来源见 [docs/baseline-314.md](docs/baseline-314.md)）；原语基线上的整数向量合并已接纳，30目标及888旧输入全部通过 | Claude（调度）+ Codex 会话 |
+| T2 fuzzing 策略探索 | 基于已跑完的符号执行结果，探索 fuzzing 怎么做、策略是什么 | 修复版 emu 就绪；E1/E2 实验进行中；campaign 四场景 4000 例已完成（[状态](agents/fuzz_strategy_20261112/status.md)） | Claude（讨论）+ agy／Codex 辅助 |
 | T3 testcase 生成与差分执行迁到 Rust | 去掉 Rust 拉起 Python worker 的长管线，汇编生成、编译、emu 运行、三方判定都在 isarch 内 | L1 完成未提交；L2/L3 进行中，做完再统一 review 合并（[状态](agents/rust_testcase_20261112/status.md)） | Claude（设计）+ Codex（实现） |
 
 话题之间目的不同、互不依赖；每个话题只改自己的段落。新增话题按下面的段落格式追加到总览表和正文。
 
 ## T1 全 clause path merge 符号执行
 
-**目标与约束**：347个clause在path merge下2h内正常结束；不加execution limit、workaround、ordered_symbolic_retries或已禁PPN绕过，不固定x1，不改模型标准行为。第83轮按用户授权：单项执行错误与任务RSS触线只结束该项；VVMTYPE固定本机96GiB，其余32GiB，本机保留60GiB余量。节点可用内存低于20GiB、OOM计数增加或磁盘／缓存保护仍全停；其他批次默认规则不变。
+**目标与约束**：347个clause在path merge下2h内正常结束；不加execution limit、workaround、ordered_symbolic_retries或已禁PPN绕过，不固定x1，不改模型标准行为。第84轮不新启本机isarch，4090优先、preston补位；使用已提交scheduler的单任务scope／RSS保护，不因旧20GiB节点底线全停。磁盘／缓存与真实基础设施保护保留，单项求解错误按本批授权记录后接续其他未跑项。
 
-**当前进度**：确认286/347。第83轮VVCMPTYPE完整204条（1505.564秒、峰值13.109GiB）；四次单项RSS终止均正常接续。最终4090可用内存19.922230GiB触20GiB保留底线，VVMSTYPE节点资源终止、VXCMPTYPE取消，7项未派；VVTYPE／VVMTYPE两项适配器补跑尚未执行。0墙钟超时、0求解错误，全部本批进程和预约归零，STOP保留。[逐项报告](agents/pathmerge_remote_20261110/round83-int-vector-results.md)。
+**当前进度**：主确认314/347。整数向量候选已在原语新基线上合并并接纳；16个整数向量＋13个原语＋WMVVTYPE共30目标全部≤7200秒完整完成，7组888旧输入全部接纳且后态一致。37任务为36 finished、C_FLW按RV64D不适用，最终错误／超时／未完成／遗漏均0；仅新增WMVVTYPE，其他为复验。最长VVTYPE1473.662秒，最大采样RSS为RMVVTYPE21.386GiB；本线全部退出、预约0、远端残留0。[最终追加报告](agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
+
+**VISG与未确认浮点复测（2026-11-14，新daemon已提交）**：float18共18项已用append_queue追加常驻daemon，id为float18-CLAUSE-r1，timeout120m／T32／当前基线，初始queued18。标准command_task携带原glibc/atomic Z3，实际summary再验收；不动fflags/seg手工任务和占位。主确认314/347，旧R7不能并入，VISG未测。[证据](agents/pathmerge_remote_20261110/unconfirmed-list.md)。
+
+**整数向量合并验收（2026-11-13，已接纳本地基线）**：Isla为3779c1b2原语父版＋保留的实际dirty＋本线5件生产文件增量；534件原语源码不变，模型自有12ce9bba叠于bc5aa9a2，乘法降宽仅一份。10项定向测试、fmt／release、严格IR及37任务全部通过。CURRENT三入口现指向isarch-int-vector-integrated-v1／合并严格IR／12ce9bba模型；原语binary、R5 IR、源树与冻结R9保留。主登记integer-vector-baseline.json，旧确认按语义继承、未全347重跑；未push或改gitlink。
 
 **第79轮探针结论**：两项均未完成。RFWVVTYPE本机跑满2h外限，采样峰值RSS107.07GiB；VFUNARY1在4090运行1909.141秒后内部600秒SMT超时，6条超时记录均在fdext_regs.sail523行，最长601.807秒，峰值RSS15.52GiB。未触发资源保护，主确认未增加，未修改默认值。探针结束后另一会话已启动并收尾第80轮，保留其新STOP。[探针与证据](agents/pathmerge_remote_20261110/round79-smt-timeout-probe.md)。
 
-**本批执行方式**：第83轮专用单项run隔离RSS与求解错误，不改scheduler默认。VVMTYPE仅本机96GiB、其余32GiB，本机60GiB余量；节点20GiB／OOM／磁盘仍全停。本机复用原生监督器，不创建第二controller；远端按owner准入。17项专用测试4.116秒通过；原生抗波动实际恢复及统计环境修复证据已记录。三份配置已同步4090优先，驻留外层旧排序缓存限制如实保留，未重启已跑任务。[方案](agents/pathmerge_remote_20261110/round83-int-vector-plan.md)。
+**本批执行方式**：30目标与7组888旧输入均使用同一合并二进制／严格IR／原语配置，atomic Z3／原生default／path-merging／T32／外限7200秒／默认SMT60秒／32GiB单任务scope。scheduler fdfbf6ca默认抗波动，未改其源码；4090优先但持锁，实际37任务全部preston、各一个attempt。短暂RPC超时均恢复至原attempt；完整日志0合并拒绝／0超时。事件常驻已结束，未新启本机isarch或远端轮询；旧证据／monitor保留。
 
-**循环合并版本**：冻结`.worktree/integration-bin-loopregion-20261111/isarch-integration-round9`（第七轮源码＋第九轮通用除法降宽补丁，已独审）；不采用第八轮General入口。第83轮仅VVMTYPE本机96GiB，其余本批32GiB；单项RSS触线不全停是用户本批例外，不改scheduler通用资源默认。[交付与独审](.worktree/isla-integration-20261110/agents/loop_region_integration_20261111/round9/status.md)。
+**循环合并版本（历史冻结参照）**：当前本地入口已采用上述合并版；以下保留R9与第83轮当时的来源／资源口径。冻结临时工作树（已不保证存在）（第七轮源码＋第九轮通用除法降宽补丁，已独审）；不采用第八轮General入口。第83轮仅VVMTYPE本机96GiB，其余本批32GiB；单项RSS触线不全停是用户本批例外，不改scheduler通用资源默认。[交付与独审](临时工作树（已不保证存在）)。
 
 **terra监控**：第83轮共50次gpt-6.1-terra只读复核（准备9、实际41），追加monitor-20261112b.log；最终复核18:05:35完成，driver、监控和资源守护均已退出。9项完整日志无SMT超时／panic／Poison／unknown_extern记录，未确认旧attempt为0。实际段65条基础设施审计事件含正常重试／恢复／资源停止，不能当65次任务失败。
 
-**seg／整寄存器诊断**：已完成九项历史取证及四代表各1800秒独立诊断。旧最后尝试均为第75轮1145秒；round9下VLXSEGTYPE已证实单次SMT导致9条路径错误及1次最终收集超时，VLSEG／VSSEG另有可回退的慢SMT，PMA静态效应摘要是通用合并障碍候选。四项均外限退出，采样峰值10.88／12.88／15.30／20.80GiB，无内存触线；2h完整完成未验证。27次terra调用26完成、1次基础设施超时，最终复核成功，后台退出。未改生产或主队列。[逐项结论与证据](agents/pathmerge_remote_20261110/seg-diagnosis-report.md)。
+**seg／整寄存器修复（2026-11-14，三CPU样本已齐／R18实测中）**：三代表CPU主要在SMT／Z3（98.5%–99.7%样本，包含比例），热点range_util:22／pma:112。R17 VLSEG原次2h未完成、error0、采样峰值RSS3.193GiB；另两诊断原次手工运行中。R18查询前缀复用已通过组件与MRET旧4输入，VLSEG代表手工在途；其余8项未盲跑。旧自动器已停，新任务改用6adba182常驻daemon，不重放旧进程；所有预算保持，尚无新9项PASS。[报告](agents/pathmerge_remote_20261110/seg-fix-results.md)。
 
-**原语方案**：步骤3–4通用查表／VIOTA前缀及严格r3 IR已完成；lookup候选EF520.845秒、SM4R1866.737秒、VIOTA148.338秒完整，KF1仍触32GiB。新通用重放DAG优化921库／241顶层通过，最终BIN已构建，待远端整项及888旧样本验收，暂不合入。会话中断已核对退出证据；后续isarch仅远端，4090优先100，当前两节点主队列占用，独立调度和terra常驻。MVVCOMPRESS不做。[计划](agents/pathmerge_remote_20261110/primitive-step34-plan.md)／[结果](agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+**原语方案（2026-11-13，已接纳本地基线）**：KF1修复后完整29.849秒／6条／0.627GiB；stable_pack的MVVCOMPRESS完整9.363秒／18条／0.876GiB。合并后11目标全部复验，25项按预期结束、888旧输入全部接纳且后态一致；主确认286→298/347（新增12，KF1不重复计数）。该轮采用入口为isarch-primop-abc-v1／严格R5／模型bc5aa9a2，原语内容现已保留在上述整数向量合并版中，Isla本地3779c1b2；冻结R9及他人候选保留，未push或改gitlink，未全347复测。本线controller退出、预约0。[逐项耗时、瓶颈与证据](agents/pathmerge_remote_20261110/primitive-impl-results.md)。
+
+**WMVVTYPE 专线（专线验收完成，已随整数向量并入）**：原独立候选4090完整117.351秒／60条，906库测试通过，定位1912行宽乘法范围证明。其通用补丁已与第84轮重复内容去重，在原语新基线合并后preston复验39.939秒／60条完整；本次新增主确认1。默认SMT60秒、模型标准行为与冻结R9保持，未重复906测试。[专线证据](agents/pathmerge_remote_20261110/wmvv-results.md)；[合并验收](agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
 
 **浮点异常候选（验收完成，未并入）**：独立模型0082b1bf仅改IEEE异常文件，sqrt/add/sub/mul/div数学及源码独审、严格新IR、35/327/8860 helper通过；两版五向量均SMT失败。R2七旧FP均完成、32旧样本全部接纳且后态一致，F_BIN_RM_TYPE_S因一次合并拒绝生成24→25条；继承框架失败未改。不建议累计补丁整体并入，集成R9保持不变。[数据、范围与建议](agents/pathmerge_remote_20261110/fpexc-results.md)。
 
+**汇合点条件候选（fflags R10旧输入714全过，首目标失联，未并入）**：六回归完整、714全部接纳且后态一致；TDD28/库940/原缺IR七/fmt/release/独审过。五目标交现有daemon后仅RFW/4090实际启动，末次约695秒无SMT错误、RSS至少40.9GiB，之后SSH失联，结束UNKNOWN；本线单job取消，daemon按基础设施策略自行退出，另四目标未启动。旧监督3786614/isarch3786618是否退出未确认，不重放、不自行起controller；五目标与18附测未验收，不改CURRENT。[报告](agents/pathmerge_remote_20261110/fflags-isla-report.md)。
+
 **待办**
 
-- [ ] 在节点余量安排后接续第83轮未完成项：7项未派、VXCMPTYPE随全停取消、VVTYPE／VVMTYPE适配器问题待补跑。新资源STOP保留；完整清单、原配置和触发证据见第83轮报告。
-- [ ] 单独处理第80轮WMVVTYPE在vext_arith_insts.sail1912行的内部SMT超时；该项不跑第81／82／83轮，也不阻塞本批其余项，不擅自放宽单次SMT默认值。
 - [ ] 依据[异常算法候选结果](agents/pathmerge_remote_20261110/fpexc-results.md)决定后续：R2最终VF超时已从VSQRT移到VREC7，归约仍难解；五向量均未完成，不建议累计补丁整体并入。候选未改集成／冻结二进制，默认SMT60秒不变。
 - [ ] IR 与模型：softfloat 函数体（来自 sail-riscv d79d8b32）、`get_16_random_bits` 改模型侧 `$ifdef SYMBOLIC`、LOAD_FP 的 `word_width` 约束（isla-sail），已在 IR 重新生成中落地的部分与未落地的部分待核对后写在这里。
-- [ ] 提交整理：集成树 `.worktree/isla-integration-20261110/` 的未提交改动（延迟解析工具链、查询分流、无用格式化删除等）经 review 后分块提交；根仓 scheduler 与 `remote-run` skill 改动同样待提交。合并到 master 和子模块 gitlink 先问用户。
+- [ ] 提交整理：集成树 临时工作树（已不保证存在） 的未提交改动（延迟解析工具链、查询分流、无用格式化删除等）经 review 后分块提交；根仓 scheduler 与 `remote-run` skill 改动同样待提交。合并到 master 和子模块 gitlink 先问用户。
 - [ ] 全部完成后：更新 `specs/TODOs.md`、`docs/RESULTS.md`、`agents/findings.md`，向用户出最终报告。
 
 **进行中的会话**（会话结束要在这里更新或删除）
 
 | 会话 | 做什么 | 可写范围 |
 | --- | --- | --- |
-| fflags-cond Codex | v2库916/顶层仅原缺IR7失败，四目标523处SMT错误；VF0在preston继续，随后旧样本回归；新isarch仅远端 | `.worktree/isla-fflagscond-20261112/`、本专题报告及T1条目；不改模型/集成/主队列 |
-| Z3 Codex `01a1c887-cc61-7171-810b-7c90cb24902c` | Z3 锁争用候选 | 只写 `.worktree/z3-lock-20261111/` |
+| Z3 Codex `01a1c887-cc61-7171-810b-7c90cb24902c` | Z3 锁争用候选 | 只写 临时工作树（已不保证存在） |
 
-**待用户决定**：第80轮WMVVTYPE内部SMT错误的单独处理；第79轮单次SMT默认值是否推广仍由Claude与用户决定。第83轮两项统计环境问题已修复，但新节点内存全停阻止补跑；未完成队列需在资源安排后接续，20GiB全局规则未放宽。
+**待用户决定**：第79轮单次SMT默认值是否推广仍由Claude与用户决定。第83轮未完成整数向量已由第84轮全部补齐；旧STOP及资源／环境失败证据保留。
 
 ## T2 fuzzing 策略探索
 
@@ -59,24 +64,28 @@
 **已定（2026-11-12 用户）**：变异的本质是在符号执行解空间里取点，不是“挑字段改”；用 MPRV+MPP／MRET 设置符号特权级是实现手段，不是要放宽的限制；多指令序列支持搁置；ground truth 清单等 campaign 结果出来再议；先解决会阻塞实验的已知问题，汇报从简。
 
 **现状**：
-- 求解时给没约束的值取随机（Z3 `sat.phase=random` 加 Isla 对完全无约束变量填值，种子可复现，不传选项行为不变）：Codex 已做完，在 `.worktree/isla-randfill-20261112`，未审查未提交；Sv39 LOAD/STORE 数据寄存器非零率 0%→100%，judge 接纳 100%。
+- 第2块E-cfg LOAD语义补验完成：旧582/582份被新DAG接纳且后态一致，新71/71类代表双向judge通过；旧代表命中新78类，8类各承载64个具体更新位置。146条路径口径已作废，有限范围按简报判据通过；程序只读、进程全退、未提交。[报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
+- cache-fuzz E-cfg限定缓存检查完成：LOAD582类／STORE584类现场、缓存和judge身份一致，初始corpus全部认证，各50/50 mutant认证；4090复用corpus加载／认证完成。两缓存保留来源68条排除区错误、均partial，全开方向不再重跑。未Git提交。[报告](agents/fuzz_strategy_20261112/exp/cache-fuzz/result.md)。
+- 原 `cache/` 轮次收尾：两份快照各 148 条路径、errors=68、partial；LOAD 本机／4090 的 12 个检查输入一致，STORE 现场／缓存均因路径身份变化认证失败。全类一致性未验证，未改 Rust，不作为 v2 全符号验收。[报告](agents/fuzz_strategy_20261112/exp/cache/result.md)。
+- 缓存 v2 在准备阶段按 brief 停止：已有双格式读写与跳过探索，但读后只能认证已有 corpus，缺少从缓存独立枚举初始 corpus 的入口；需要改 Rust，本轮未实现、未启动 LOAD/STORE 探索或远端验证。[报告与最小方案](agents/fuzz_strategy_20261112/exp/cache-v2/result.md)。
+- 求解时给没约束的值取随机（Z3 `sat.phase=random` 加 Isla 对完全无约束变量填值，种子可复现，不传选项行为不变）：Codex 已做完，在 临时工作树（已不保证存在），未审查未提交；Sv39 LOAD/STORE 数据寄存器非零率 0%→100%，judge 接纳 100%。
 - XiangShan 本地已更新到 511ca530d 并打上 #6903 的移植（用户 fork `msuadOf/XiangShan` 分支 `fix-tlb-pf-over-ppn-af`，提交 3f20ac89e），clang 构建 `EMU_THREADS=4`；已知问题 R-XS-001 不再触发（12 个样本修复版 12/12 通过，基线版 12/12 分歧）。基线版与旧版 emu 已备份在 `difftest-xiangshan/emu-*`。
 - agy carbon 反馈信号研究报告已出（[报告](agents/fuzz_strategy_20261112/ideas/out-carbon-feedback.md)）：`[PERF ]` 22,593 个计数器和 27 类 Difftest 探针不重编即可用；它认为 X3 的“类内无区分”是样本偏差，待验证。
 - 实验 E1 已完成（[结果](agents/fuzz_strategy_20261112/exp/e1/result.md)）：4KB 叶页类的页表计数器 100% 非零，重复 40/40 一致，排除总周期混杂后 59% 的同类输入组仍有页表事件分化（样本 x1 固定、94% 为异常用例，只限这批样本）；E2（放开 x1 取点对比，Codex）进行中；E3（双指令）因缺序列支持搁置。
-- 大规模 campaign（修复版 emu + 随机填值）已启动：先跑 Sv39 LOAD/STORE 各 50 例本机冒烟，再做远端 20 例等价性和四场景各 1000 例。仅用 T8、本机 emu≤4，进度见 [campaign-progress.md](agents/rust_testcase_20261112/campaign-progress.md)。
+- 大规模 campaign 已完成：Sv39 LOAD/STORE 与 Sv48 LOAD 各 1000 agree；Sv48 STORE 998 agree、2 次远端超时，本机独立重放 2/2 agree。正式分歧及 R-XS-001 均为 0；冒烟各 50/50、public-4090server 等价性 20/20。配置修正、历史失败、并发偏差与模型探索 partial 均见 [报告](agents/rust_testcase_20261112/campaign-20261112/report.md)。
 
 **待办**
 
-- [ ] 完成修复版 campaign 的本机冒烟、远端等价性及四场景各 1000 例，分组报告新分歧；结果出来再议 ground truth。
 - [ ] E1、E2 出结果后，决定反馈信号怎么用。
 - [ ] X2 动态部分（其他 GPR 哨兵检查）重做（Codex 连续断流，可能自己跑）。
 - [ ] 随机填值改动的审查与合并：等 T3 的 L2/L3 做完一起 review。
+
 
 ## T3 testcase 生成与差分执行迁到 Rust
 
 **目标**：fuzz 主线只在 Rust isarch 内；现在差分一步由 Rust 拉起 Python worker（`isla/src/isarch/fuzz/difftest.rs`、`isla/tools/fuzz/paging_worker.py`），要把汇编生成、编译、emu 运行、三方判定迁到 Rust（2026-11-12 用户决定）。参考 isla-testgen 的 Rust 写法。
 
-**现状**：L1（Rust 生成汇编、链接脚本并编译，含出口布局检查）已完成并通过 20 个真实样本的金标准、12 项新增测试和 8 组新旧 ELF 实机对照，在 `.worktree/isla-testcase-20261112`，未审查未提交。步骤 0 结论：高地址（如 0x501e4000000）不能由 ELF 装载（boot 只装载连续紧凑的内存，高地址是启动后写入的 RAM），内存与寄存器初值用“数据表加循环”。L2、L3 进行中。
+**现状**：L1（Rust 生成汇编、链接脚本并编译，含出口布局检查）已完成并通过 20 个真实样本的金标准、12 项新增测试和 8 组新旧 ELF 实机对照，在 临时工作树（已不保证存在），未审查未提交。步骤 0 结论：高地址（如 0x501e4000000）不能由 ELF 装载（boot 只装载连续紧凑的内存，高地址是启动后写入的 RAM），内存与寄存器初值用“数据表加循环”。L2、L3 进行中。
 
 **待办**
 
@@ -100,3 +109,8 @@
 
 
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](agents/pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+
+## scheduler 单任务内存保护
+
+2026-11-13已提交master fdfbf6ca：新run不再因节点20GiB底线全停，RSS／scope OOM仅结束本任务；真实错误及磁盘等规则保留。两远端scope已验证并启用，现有历史run不追溯改写。[报告](agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
