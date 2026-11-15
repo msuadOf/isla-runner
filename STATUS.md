@@ -119,3 +119,7 @@
 ## scheduler 单任务内存保护
 
 2026-11-13已提交master fdfbf6ca：新run不再因节点20GiB底线全停，RSS／scope OOM仅结束本任务；真实错误及磁盘等规则保留。两远端scope已验证并启用，现有历史run不追溯改写。[报告](agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
+
+## 普通非对齐访问（2026-11-15，独立候选）
+
+实施与限定验收完成：Sail `1c44b505`、Isla `83b66fd8`，严格 IR／30份样本完整 judge／区域策略单测通过；全符号长探索等仍未验证。仅提交任务分支，不合并、不推送，无本轮在途任务。见[交付](agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)。

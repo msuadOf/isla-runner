@@ -775,3 +775,7 @@ Isla `isarch@2542b1f590accc8ed4ee8b9f2b8ffa134180ce22`（起点 `4c3557c4`），
 ## 2026-11-15 PMA 第1、2步合入验收
 
 受测及合入版本 Isla `1205968e16e60056194c62e58acbf08690afadab`，起点 `a9c1181a`，Rust 1.93.1／官方Z3 5.4.0 d6c9b4fbb，独立 `.tmp/pma-target/target`。44项定向（PMA16、cache6、samples8、hints6、includes4、嵌套枚举4）、fmt及一次release构建全部通过。未改动的 `isla/configs/riscv64_xiangshan_fullsym.toml` 配已有rv64d.ir执行 list-instructions，60秒外限内退出0，10.563秒；九段编码逐字段匹配迁移前冻结值。审查只修通用测试夹具模型名与过时注释；不作全库／长实验／全域等价或性能结论。已快进合入isarch，指定工作树已删除，不push。[完整命令与结果](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
+## 2026-11-15 普通非对齐与 PBMT 定向验收
+
+受测候选 Sail `1c44b505`／Isla `83b66fd8`；严格 V128 SYMBOLIC IR生成通过，DRAM／设备／NC／IO 的24份样本、TLB命中4份与分页PBMT=00对照2份均完整judge通过，区域策略单测通过。共30份，未测项不继承PASS；首版元组转换与夹具失败均保留。只提交任务分支，不合并、不推送。[命令、版本、失败与结果](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)。

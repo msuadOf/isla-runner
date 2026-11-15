@@ -206,3 +206,5 @@
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。
 
 - 2026-11-15 [PMA 第1、2步合入](fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)：`isarch@1205968e`，单一根表、target归属及旧编码／缓存兼容完成；44项定向、fmt、release和真实启动通过，指定工作树已删除，不push。先前候选说明仅指合入前状态。
+
+- 2026-11-15 [普通非对齐与 PBMT 候选](fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)：严格 IR 与30/30样本 judge 完成，仅提交任务分支，未合并；未验证范围保留。

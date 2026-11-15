@@ -34,3 +34,7 @@
 3. 是否把 Codex 允许开子 agent 这一做法写进 `AGENTS.md`（本次任务的临时放开，未改规则文件）。
 
 **2026-11-15 PMA 第1、2步已合入**：`isarch@1205968e`，单一 `[[pma_regions]]` 与同表可选atomic／backing，PMA解析／编码归RISC-V target；旧九段逐字段一致，44项、fmt、release和真实启动通过。审查清理通用枚举夹具的模型名与过时注释；PMA工作树已删除，后续禁区和Sail缺口未实施，不push。此前候选待review说明仅指合入前，见[本轮报告](exp/pma-target/impl-merge-1-result.md)。
+
+## 普通非对齐候选（2026-11-15，限定验收完成）
+
+Sail `1c44b505`／Isla `83b66fd8`；严格 IR、30/30样本 judge 及区域策略单测通过。仅交付任务分支，不合并、不push。全符号长探索、跨页、PMP复合错误与硬件差分未测，既有全符号启动错误未修。见[交付](exp/pma-target/impl-misalign-result.md)。

@@ -1,0 +1,3057 @@
+{
+  "samples_passed": 30,
+  "policy_tests_passed": 1,
+  "cases": [
+    {
+      "pass": true,
+      "scenario": "device",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.406636039027944
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.4986698779975995
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.516311189974658
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.516606145072728
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.540704264072701
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.400459871976636
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/device-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "device",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.142338138073683
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.1976905060000718
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.056783465202898
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0335739930160344
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.026239935075864
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.108806105097756
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/device-STORE"
+    },
+    {
+      "pass": true,
+      "scenario": "dram",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.7331200069747865
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.589100865996443
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.55829112790525
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.601681522093713
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.725576429977082
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.62831658590585
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/dram-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "dram",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.11709012882784
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.077421059831977
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0837742669973522
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.068121812073514
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": null,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.157330997986719
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.2905596648342907
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": null,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/dram-STORE"
+    },
+    {
+      "pass": true,
+      "scenario": "io",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.474670556024648
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.470914017991163
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.439275922020897
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.442736414028332
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.106892453040928
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.0068513239966705
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/io-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "io",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0905070891603827
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.1263246259186417
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.043948451988399
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0821414929814637
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.03385975304991
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.1178676548879594
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/io-STORE"
+    },
+    {
+      "pass": true,
+      "scenario": "nc",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.511514589074068
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.6941621110308915
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.5271096649812534
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.5024761240929365
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.418968124082312
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.554521837038919
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/nc-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "nc",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0769837689585984
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.293361196992919
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0415653141681105
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0753175381105393
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0255402729380876
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.126106928102672
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/nc-STORE"
+    },
+    {
+      "pass": true,
+      "scenario": "pma-page",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/config.toml",
+                "pma-page",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.153473463025875
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD/config.toml",
+                "pma-page",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.18413017410785
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "pma-page",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/config.toml",
+                "pma-page",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.0553597460966557
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE/config.toml",
+                "pma-page",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.177594206063077
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/pma-page-STORE"
+    },
+    {
+      "pass": true,
+      "scenario": "policy",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-final/policy-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-final/policy-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-final/policy-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-final/policy-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-final/policy-LOAD/config.toml",
+                "policy",
+                "LOAD",
+                "8",
+                "policy"
+              ],
+              "exit_code": 0,
+              "seconds": 4.374605266959406
+            }
+          ]
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-final/policy-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "io-hit",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/config.toml",
+                "io-hit",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.691805237089284
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD/config.toml",
+                "io-hit",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.847950901952572
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "io-hit",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/config.toml",
+                "io-hit",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.1772643621079624
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE/config.toml",
+                "io-hit",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.149271199014038
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/io-hit-STORE"
+    },
+    {
+      "pass": true,
+      "scenario": "nc-hit",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/config.toml",
+                "nc-hit",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.565769110922702
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD/config.toml",
+                "nc-hit",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 4.763923902995884
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-LOAD"
+    },
+    {
+      "pass": true,
+      "scenario": "nc-hit",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/config.toml",
+                "nc-hit",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 2.023062352091074
+            },
+            {
+              "argv": [
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/lib",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/runner",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/model.ir",
+                ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE/config.toml",
+                "nc-hit",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 2.2932779758702964
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ],
+      "artifact_directory": ".worktree/misalign-20261115/output/misalign/tests-tlb-r2/nc-hit-STORE"
+    }
+  ]
+}
