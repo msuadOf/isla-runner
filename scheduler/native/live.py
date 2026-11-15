@@ -22,6 +22,9 @@ class LiveController:
     def init_live(self,config_path=None,node_filter=None):
         self.config_path=Path(config_path).resolve() if config_path else None
         self.node_filter=set(node_filter) if node_filter else None
+        # 名称校验使用完整配置；全局 --node 只缩小实际派发候选。
+        full_config=load_config(self.config_path,allow_empty=True) if self.config_path else self.config
+        self.queue_node_names={n['name'] for n in full_config['nodes']}
         self.reload_events=EventLog(self.run,'controller')
         self.watcher=FilePoller(self.reload_events)
         self.resource_overrides={}
@@ -179,6 +182,7 @@ class LiveController:
                     current['external']=max(current.get('external',0),node.get('external_cores',0))
                     current['credit']=0;current['draining']=False;current['drained']=False
                 self.legacy_cpu_notice(node)
+            self.queue_node_names={n['name'] for n in value['nodes']}
             value['nodes']=list(new_nodes.values())
             value.setdefault('native',{}).update({k:v for k,v in old_native.items() if k in RUNTIME_NATIVE})
             self.config=value;self.resilience=new_resilience
@@ -210,8 +214,11 @@ class LiveController:
         if 'queue_file' not in policy:return policy.get('entries',{})
         path=Path(policy['queue_file'])
         normalizer=QueueState(policy.get('templates',[]),lambda entry:None)
+        normalizer.node_names=self.queue_node_names
         self.watcher.poll(path,json.loads,normalizer.normalize)
         value=self.watcher.accepted.get(str(path))
+        # 旧修订已验证；节点被 drain 后仍保留队列，不重新拒绝旧值。
+        normalizer.node_names=None
         entries=normalizer.normalize(value) if value is not None else policy.get('entries',{})
         self.queue_history.update(copy.deepcopy(entries))
         return entries
@@ -245,6 +252,7 @@ class LiveController:
                 return
             request=dict(argv=entry['command'],cwd=entry['cwd'],environment=entry.get('environment',{}),direct=True,**self.command_task_fields(entry))
             request.update({key:manifest[key] for key in ('proxy_pid','proxy_start','log_path','entry_id') if key in manifest})
+            if 'nodes' in entry:request['nodes']=entry['nodes']
             job['manifest']=self.prepare(request);job['priority']=entry.get('priority',0)
         elif job['state'] in ('RESERVED','STAGING','STARTING','RUNNING','DISCONNECTED'):
             if entry and entry.get('cancel'):(self.run/'cancel'/job['job_id']).touch()

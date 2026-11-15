@@ -92,6 +92,10 @@ python3 scheduler/scripts/reload.py --run RUN --job <job-id或队列id> cancel
 
 队列项可选 `"timeout":"90m"`；省略时使用公共 `--timeout`（缺省 `120m`）。例如 `{"id":"C","clause":"C","timeout":"90m"}` 使用节点命令中的 `timeout --signal=TERM --kill-after=30s 90m isarch ...`。这只选取原有命令的时长，`wall-timeout.json` 的既有热改与冻结规则保持原样。
 
+队列项可选 `"nodes":["preston"]`，表示只允许派到这些节点。例如 `{"id":"load-preston","clause":"LOAD","nodes":["preston"],"timeout":"90m","priority":10}` 只等 preston；`"nodes":["preston","public-4090server"]` 则在这两台里沿用原核数、资源准入、节点优先级和权重规则选择。`nodes` 必须是非空字符串数组，名字与 `nodes.conf` 中的 `name` 完全一致；非法修订写入 `reload-events.jsonl` 并保留旧队列。白名单节点离线或没有余量时继续排队，不派到其他节点。全局 `--node` 会进一步缩小候选，无交集时也等待。
+
+省略 `nodes` 时保持原行为；复用命令模板不会继承模板的 `nodes`。等待项修改或删除 `nodes` 会影响下一次预约；已预约和在途任务保留原节点，`cancel`、`priority`、`timeout` 仍可照常使用。默认队首阻塞仍保留，`skip_blocked_head=true` 才允许后项先派。实际节点沿用状态和结果里的 `node` 字段。已运行的 daemon 使用启动时冻结的代码，本功能在下次重启后生效。
+
 `RUN/queue-status.json` 随现有队列处理和完成／取消操作原子写回，数组每项包含 `id`、`state`、`node`、`result`、`outcome`、`return_code`。状态仍为 `queued`、`running`、`finished` 或 `cancelled`；预约和 staging 归入 running，详细阶段仍看原 `jobs/*/state.json`。`finished` 表示任务已收尾，不代表成功；求解错误、非零退出和超时均归入 finished。`cancelled` 表示取消命令、队列取消／删除或整批停止导致的取消；任务自身已有错误时优先记 error。
 
 | 任务结果 | state | outcome | return_code |

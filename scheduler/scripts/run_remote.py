@@ -138,7 +138,7 @@ def main(argv=None):
             if code_root is not None:wrapped[11]=str(code_root/'native/commands.py')
             return dict(id=entry.get('id','0'),cwd=str(job_cwd),command=wrapped,clause=wrapped[4],
                         priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=entry.get('environment',{}),
-                        command_task=str(Path(task_path).resolve()))
+                        command_task=str(Path(task_path).resolve()),**({'nodes':entry['nodes']} if 'nodes' in entry else {}))
         argv=list(entry['argv'])
         for option,key in [('-C','config'),('--tastic','tastic')]:
             if key not in entry:continue
@@ -152,8 +152,10 @@ def main(argv=None):
                 raise ValueError('逐任务环境仅支持 cwd 内相对样本输出')
         wrapped=prepare_command(dict(entry,argv=argv),job_cwd,timeout,args.supervisor.resolve(strict=True),args.threads)
         return dict(id=entry.get('id','0'),cwd=str(job_cwd),command=wrapped,clause=wrapped[4],
-                    priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=environment)
-    queue=QueueState(entries,prepare_entry)
+                    priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=environment,
+                    **({'nodes':entry['nodes']} if 'nodes' in entry else {}))
+    queue=QueueState(entries,prepare_entry,
+                     node_names=lambda:{n['name'] for n in load_config(args.config,allow_empty=True)['nodes']})
     pending=[prepare_entry(e) for e in queue.pending()]
     run = (args.run_dir or SCHEDULER / 'runtime/native/runs' / uuid.uuid4().hex).resolve()
     run.mkdir(parents=True, exist_ok=False)

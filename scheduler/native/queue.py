@@ -88,15 +88,16 @@ def clause_of(entry):
 
 
 class QueueState:
-    def __init__(self,templates,prepare):
-        self.templates=copy.deepcopy(templates);self.prepare=prepare
+    def __init__(self,templates,prepare,node_names=None):
+        # 可传名称集合或读取当前配置的回调；旧调用者无需提供。
+        self.templates=copy.deepcopy(templates);self.prepare=prepare;self.node_names=node_names
         self.entries={};self.active={};self.done=set();self.identities={}
         self.apply(templates)
 
     def normalize(self,value):
         rows=value.get('clauses') if isinstance(value,dict) else value
         if not isinstance(rows,list):raise ValueError('队列必须为数组或 {clauses:[...]}')
-        result={}
+        result={};known=None
         for index,row in enumerate(rows):
             if isinstance(row,str):row=dict(clause=row)
             if not isinstance(row,dict):raise ValueError('队列条目必须为对象')
@@ -107,6 +108,7 @@ class QueueState:
                 if base is None or 'argv' not in base:raise ValueError('新增 clause 需要完整 argv 或初始命令模板')
                 original=clause_of(base);entry=dict(copy.deepcopy(base),**entry)
                 if 'timeout' not in row:entry.pop('timeout',None)
+                if 'nodes' not in row:entry.pop('nodes',None)
                 entry['id']=row.get('id',clause)
                 argv=entry['argv']
                 if original!=clause and any(a.startswith('--check-samples') for a in argv):
@@ -126,6 +128,14 @@ class QueueState:
             if not re.fullmatch(r'[A-Za-z0-9_.-]+',name) or name in result:raise ValueError('队列 ID 非法或重复')
             if not re.fullmatch(r'[A-Za-z0-9_]+',clause):raise ValueError('clause 非法')
             if type(entry.get('priority',0)) is not int or type(entry.get('cancel',False)) is not bool:raise ValueError('priority／cancel 类型非法')
+            if 'nodes' in entry:
+                nodes=entry['nodes']
+                if not isinstance(nodes,list) or not nodes or any(not isinstance(n,str) or not n for n in nodes):
+                    raise ValueError('nodes 必须为非空字符串数组')
+                if known is None and self.node_names is not None:
+                    known=set(self.node_names() if callable(self.node_names) else self.node_names)
+                if known is not None and not set(nodes)<=known:
+                    raise ValueError('nodes 包含 nodes.conf 中不存在的节点：'+', '.join(sorted(set(nodes)-known)))
             if name in self.identities and self.identities[name]!=clause:raise ValueError('已提交 ID 不可换 clause；重排需显式稳定 id')
             entry.update(id=name,clause=clause,priority=entry.get('priority',0),cancel=entry.get('cancel',False))
             result[name]=entry

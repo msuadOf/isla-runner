@@ -496,7 +496,7 @@ class Controller(LiveController):
         manifest['environment'] = {k: v for k, v in request.get('environment', {}).items() if k in ENVIRONMENT}
         if manifest.get('direct') and 'direct_resource_limits' in self.config.get('native', {}):
             manifest['resource_limits'] = dict(self.config['native']['direct_resource_limits'])
-        for key in ('log_path', 'proxy_pid', 'proxy_start', 'entry_id'):
+        for key in ('log_path', 'proxy_pid', 'proxy_start', 'entry_id', 'nodes'):
             if key in request:
                 manifest[key] = request[key]
         return manifest
@@ -768,13 +768,15 @@ class Controller(LiveController):
                              positions.get(job.get('manifest',{}).get('entry_id'),len(entries))))
                 job=waiting[0]
                 considered.add(job['job_id'])
-                name = self.qos.reserve(job['job_id'], job['manifest']['cores'])
+                entry=entries.get(job['manifest'].get('entry_id'))
+                nodes=entry.get('nodes') if entry is not None else job['manifest'].get('nodes')
+                name = self.qos.reserve(job['job_id'], job['manifest']['cores'], **({'nodes':nodes} if nodes is not None else {}))
                 if name is not None:
                     self.state(job, 'RESERVED', node=name)
                     thread = threading.Thread(target=self.perform, args=(job,), daemon=True)
                     self.threads.append(thread)
                     thread.start()
-                elif not self.resilience['enabled'] and not any(n['online'] and n['cpus'] >= job['manifest']['cores'] for n in self.qos.nodes.values()):
+                elif nodes is None and not self.resilience['enabled'] and not any(n['online'] and n['cpus'] >= job['manifest']['cores'] for n in self.qos.nodes.values()):
                     self.finish(job, {'return_code': 125, 'infrastructure_error': '能承接该任务的节点均离线或状态未知'})
                 else:
                     blocked = True

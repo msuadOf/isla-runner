@@ -11,13 +11,13 @@ class QoS:
         self.dispatch_cooldown_seconds = dispatch_cooldown_seconds
         self.last_dispatch = {}
 
-    def reserve(self, lease, cores):
+    def reserve(self, lease, cores, nodes=None):
         if cores <= 0 or lease in self.leases:
             raise ValueError('非法需求或重复预约')
         now = time.monotonic()
         threshold = max(1, cores // 2)
         job_counts = Counter(name for name, _ in self.leases.values())
-        eligible = [n for n in self.nodes.values() if n['online'] and not n.get('draining',False) and not n.get('drained',False) and not n.get('drain_releasing',False) and not n.get('resource_paused', False) and cores <= n['cpus']
+        eligible = [n for n in self.nodes.values() if (nodes is None or n['name'] in nodes) and n['online'] and not n.get('draining',False) and not n.get('drained',False) and not n.get('drain_releasing',False) and not n.get('resource_paused', False) and cores <= n['cpus']
                     and now - self.last_dispatch.get(n['name'], float('-inf')) >= n.get('dispatch_cooldown_seconds', self.dispatch_cooldown_seconds)
                     and (not n.get('max_jobs', 0) or job_counts[n['name']] < n['max_jobs'])
                     and self.free_cores(n) >= threshold]
