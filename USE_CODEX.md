@@ -131,3 +131,12 @@ python3 -u scripts/codex_task_watch.py --thread <会话id> --msg-file <续跑指
 - 查会话 id：`node codex-companion.mjs status` 的 “Codex Session ID” 列；任务日志里的 `Thread ready (...)`；断流失败的任务也有。
 - 注意：同一个仓库下的 `status`/任务记录是按工作区（git 仓库根）共用的，E1、E2、campaign 这类并行任务都在同一个列表里，所以必须用 id 区分。
 - 与 `scripts/codex_resilient.py`（`codex exec resume <thread>`，本来就是显式会话 id）并存：直接用 `codex exec` 时用后者；用 companion 的 `task` 时用上面两个选项。
+
+## 固定一个 app-server（2026-11-16，本机插件改动）
+
+以前 Codex 插件按工作目录各起一个 broker（app-server），机器忙时连接检查超时又会另起一个，旧的成孤儿，积到 24 个。现已改插件（`~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/lib/broker-lifecycle.mjs`、`session-lifecycle-hook.mjs`，原文件备份为 `*.orig-20261116`）：
+- broker 状态固定放在插件数据目录 `state/_shared-broker/broker.json`，任何工作目录都用同一个；
+- 复用检查放宽：进程还活着就最多等 5×2 秒，不再 150 毫秒就判死；
+- 创建时加互斥锁，避免两个会话同时各建一个；
+- 会话结束时不再关闭 broker（否则会打断别人正在跑的任务）。
+- 插件升级会覆盖这些改动，升级后需重新应用。老孤儿进程不自动清，需要时单列名单确认后再杀。
