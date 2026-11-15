@@ -78,7 +78,7 @@
 
 **原子相关特性（2026-11-15，A/B 已实施，待用户 review）**：独立分支 `feat/atomic-20261115`（父仓库 `c0eb94d5`，sail-riscv `f84f95a6`，isla `d0ff6033`；工作树 `.worktree/atomic-20261115`），**不合主线、不 push，由用户手工 review**；子模块提交仅在本地。A 块（AMO 按区域 atomic 级别报 cause 7、SC 写回保留类型）与 B 块（reservation 符号化：有效位+地址，香山按 64 字节块比较，`ISLA_RESERVATION=true` 选用，默认不变）已完成并重新生成严格 IR；单指令 SC 三类前态与 10 份新样本 judge 通过。**C 块（testcase 前置 `lr`）未做**，只有缺口说明；旧分页 corpus 回归 90 秒未跑完（不算通过），C++ 模拟器、emu、RV32 未验。详见 `.worktree/atomic-20261115/agents/fuzz_strategy_20261112/exp/pma-target/impl-atomic-result.md`。非对齐相关（拆分前区域检查、PBMT 传播）按用户 2026-11-15 决定并入全符号主线，不在此分支。
 
-**消融实验（2026-11-15，进行中）**：用户已明确第一阶段保留3c全符号缓存、关闭非对齐；Rust集中筛出硬件可执行子集并逐条记录原因，L1补全合法访存宽度，必要前置实现只读迁入独立树。LOAD／STORE完整corpus导出已向现有daemon提交（r2各8线程、12h外限），四臂实现与端到端准备同步推进；没有反馈有效性的正式结论。[实时状态](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
+**消融实验（2026-11-16，进行中）**：保留3c缓存、非对齐关闭，通用取点修复后实际四臂首请求一致。有界抽样每路径至多两类，LOAD6278／STORE4118份；初筛994／631份。完整认证r1均因通用候选路径缺字段检查顺序失败，已修复且37项相关测试通过，准备r2；正式四臂尚未启动。[实时状态](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
 
 **目标**：在 T1 已跑完的符号执行结果（corpus entry 的来源）上，探索 fuzzing 的做法和策略。术语遵循 [AGENTS.md](AGENTS.md) 的 corpus / corpus entry。
 
@@ -166,6 +166,9 @@
 **全符号超时攻坚**：当前基础配置基线与TDD准备中，[状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/status.md)。
 
 
+
 ## 普通非对齐访问（2026-11-15，已合入本地主线）
 
 Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR、32/32 judge 与策略单测通过。原子分支不合入，T1／超时攻坚采用新模型需重生成 IR，消融第一阶段仍冻结旧缓存。既有全符号目录查询问题未修，不push。[合入与影响](agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。
+
+**待办（2026-11-16，用户定）**：清理 git 历史里的 IR 中间文件（父仓库、isla 历史中仍有大量 .ir，每份约 15MB）。现在不动；等所有后台任务和 scheduler 队列结束后统一重写历史一次（会改全部提交哈希，做前先向用户确认；保留测试夹具 `ir_cache_assumption.ir`）。
