@@ -122,4 +122,4 @@
 
 
 
-原子 A／B 独立分支实施及限定验证完成，旧分页 corpus 抽查未完成；C 前置 LR 缺口待归档。
+原子特性独立分支已交付，尚未合主线。后续缺口：Rust testcase 前置 LR；旧分页 corpus 的有限抽查待另行安排。见 [交付](agents/fuzz_strategy_20261112/exp/pma-target/impl-atomic-result.md)。

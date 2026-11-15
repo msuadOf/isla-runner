@@ -7,3 +7,5 @@
 ## 原子独立分支（2026-11-15，A／B 限定完成）
 
 feat/atomic-20261115，模型f84f95a6、Islad0ff6033；PMA 原子等级、SC类型／对齐和reservation符号状态已实现，严格IR及10份新样本judge通过。旧分页corpus首条90秒未完成，不宣称旧corpus回归通过；未合主线、不push。C前置LR见后续缺口记录。[证据](atomic-b-evidence.md)。
+
+原子 C 本轮按 brief 的可选边界交付缺口方案，未改生成器；三仓同名分支均保留，未合主线。完整 [交付](impl-atomic-result.md)。

@@ -34,3 +34,7 @@
 3. 是否把 Codex 允许开子 agent 这一做法写进 `AGENTS.md`（本次任务的临时放开，未改规则文件）。
 
 **2026-11-15 PMA 第1、2步已合入**：`isarch@1205968e`，单一 `[[pma_regions]]` 与同表可选atomic／backing，PMA解析／编码归RISC-V target；旧九段逐字段一致，44项、fmt、release和真实启动通过。审查清理通用枚举夹具的模型名与过时注释；PMA工作树已删除，后续禁区和Sail缺口未实施，不push。此前候选待review说明仅指合入前，见[本轮报告](exp/pma-target/impl-merge-1-result.md)。
+
+## 原子独立分支（2026-11-15）
+
+A／B 实施与限定验证完成，10份新样本完整judge通过；旧分页corpus限时抽查未完成，C按brief交付前置LR缺口方案。仅 feat/atomic-20261115，不合主线、不push。[交付](exp/pma-target/impl-atomic-result.md)。
