@@ -102,7 +102,8 @@ class ResilienceTests(unittest.TestCase):
         write_summary(self.run,1)
         self.assertEqual(json.loads((self.run/'summary.json').read_text())['solver_errors'],1)
 
-    def test_all_nodes_unavailable_only_stops_after_grace(self):
+    def test_running_attempt_all_nodes_unavailable_only_stops_after_grace(self):
+        self.job()
         for node in self.c.qos.nodes.values():
             node['online'] = False
         self.c.check_availability()

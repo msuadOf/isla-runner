@@ -41,7 +41,7 @@ python3 scheduler/scripts/manage_data.py --node preston prune-cache
 
 ## 网络恢复（2026-11-12）
 
-默认启用节点恢复。owner 预检在各节点后台独立进行，`ready.json` 表示主控可以收请求；节点是否可派发看 `preflight.json` 和 `status.json`，首次完整资源报告前仍不派发。单节点握手失败仅停派该节点，其他节点继续。以下配置放在 nodes.conf 的 `[native]` 后、`[[nodes]]` 前：
+默认启用节点恢复。owner 预检在各节点后台独立进行，`ready.json` 表示主控可以收请求；节点是否可派发看 `preflight.json` 和 `status.json`，首次完整资源报告前仍不派发。单节点握手失败仅停派该节点，其他节点继续。尚未发起任务启动请求的 staging 连接失败也会释放预约、换 attempt_id，让该任务重新等待并派给其他健康节点；失败节点继续按原预检周期重试恢复。以下配置放在 nodes.conf 的 `[native]` 后、`[[nodes]]` 前：
 
 ```toml
 [native.resilience]
@@ -56,13 +56,19 @@ rpc_timeout = 15
 
 一轮预检最多3次，超时依次20／40／60秒，失败间隔2／4秒；仍失败后每10秒再做一轮。`rpc_timeout` 限制单次 attempt 查询及请求写入。远端 owner 按 controller 随机身份续租，其他主控仍不能共享节点；本地保留原管道持锁和原地执行方式。
 
+当前默认值不是“5次、每次20秒”：运行中 attempt 的单次 RPC 默认15秒，连续失败后按4／8／10秒封顶退避，在180秒失联宽限内持续取证；次数由失败耗时和宽限决定，没有固定5次上限。SSH 自身连接超时10秒，keepalive 每5秒、最多3次无响应。本轮不改这些参数。
+
 远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误默认仍全停，开启 `--continue-on-error` 后只隔离已确认的任务错误。显式取消与磁盘保护保持；RSS／scope OOM 仅结束本任务，节点内存指标仅诊断。
+
+后台执行已由现有 `launch` 路径提供：远端 worker fork 后执行 `setsid`、忽略 SIGHUP，并将标准输入输出重定向到 `/dev/null`；业务输出保存在 attempt 日志。它启动原监督器后通过控制文件接收续租与取消，不依赖持续 SSH 会话。首次 launch 请求发出后若确认响应丢失，controller 仍按原失联规则查询同一 attempt，不把它当作“未启动”立即重派。本轮补了此阶段的故障注入回归，没有另造后台监督器。后台任务仍受180秒租约保护，不代表无限期离线运行。
 
 失联期间若已显式取消该项，宽限结束仍无可信退出证据时记 UNKNOWN，保留预约并隔离节点，不走 LOST 重排。即使其余节点健康，run_remote 仍按 UNKNOWN 规则停止整批；daemon 随 run_remote 退出。这与已确认结束的逐项取消不同。
 
-连续所有执行节点不可用超过180秒才基础设施全停。资源查询失败仍沿用原来单节点暂停与退避规则，完整报告确认的资源门槛仍全停。超时任务是否继续仍由 `--continue-on-timeout` 决定，不因网络恢复放宽。
+全部节点只因预检／staging 失败而不可达，且没有在途或待确认的旧 attempt 时，队列持续 WAITING，daemon／run_remote 不因等待超过180秒退出；恢复后按原资源准入和派发轮询继续。存在已启动任务、LOST 待清理证据或 UNKNOWN 时，连续所有执行节点不可用超过180秒仍按原规则基础设施全停。资源查询失败仍沿用原来单节点暂停与退避规则，完整报告确认的资源门槛仍全停。超时任务是否继续仍由 `--continue-on-timeout` 决定，不因网络恢复放宽。
 
 `infrastructure-events.jsonl` 逐条记录重试、节点恢复、失联和重排；`infrastructure-summary.json` 汇总事件数。`summary.json` 分开列出最终 job 的 outcomes、solver_errors、resource_problems 与 infrastructure；真实错误按 job 去重，包含迟到错误。开启 `--continue-on-error` 后，已确认的迟到任务错误也只保留在对应 attempt 结果与 solver_errors 中，不全停；须结合逐项结果和 attempt 证据查看。LOST attempt 不写入 `results.jsonl`；SQLite 的 attempts 表及 `jobs/<job>/attempts/<id>/` 留存各次状态。结束时仍取不到证据的旧 attempt 列入 `infrastructure.unresolved_attempts`，不能据最终 job 成功推断它已清理。主控崩溃后的自动续跑仍未实现。
+
+`node_unreachable_skipped` 表示节点不可达已跳过，记录 `node`、`error`、`timestamp`，同一次不可达期间只记一次；恢复后再次失败会重新记录。`dispatch_waiting` 的中文 `reason` 说明全节点不可达、队列继续等待，同一等待期间也只记一次。逐次预检失败仍写 `preflight_retry`。
 
 `enabled=false` 使用原预检／SSH EOF 取消／UNKNOWN 停止路径。此前 README 中“远端控制 EOF 立即取消、有限取证后 UNKNOWN”的描述适用于该旧路径；默认已由本节替代。入口异常退出也会正确记录 ended.return_code=125，避免预检失败留下0。
 
@@ -126,7 +132,7 @@ dispatch_cooldown_seconds = 2
 
 ### 多个提交方共用队列
 
-只由一个队列所有者启动 `run_remote.py --queue-file shared-queue.json --watch-queue --queue-depth -1`。T1、T2 只追加该文件，不再各起 controller。现有节点 owner 锁仍排斥第二个 controller；全部候选节点不可用时沿用原宽限规则，最终以基础设施错误 125 结束。
+只由一个队列所有者启动 `run_remote.py --queue-file shared-queue.json --watch-queue --queue-depth -1`。T1、T2 只追加该文件，不再各起 controller。现有节点 owner 锁仍排斥第二个 controller；全部候选节点只在分派前不可达时持续等待，有在途或待确认旧 attempt 的全节点失联仍沿用原宽限规则，最终以基础设施错误 125 结束。
 
 共享文件用数组或 `{ "clauses": [...], "closed": false }`。每项使用全队列唯一的明确字符串 `id`，建议 `T1_001`、`T2_001`；首次模板要求与前文相同。提交方使用：
 

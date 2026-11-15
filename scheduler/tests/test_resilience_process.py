@@ -59,6 +59,23 @@ class ResilientProcessTests(unittest.TestCase):
         self.assertEqual(len(list((self.base/'node/native/jobs'/request['job_id']).glob('attempt-*'))),1)
         self.assertEqual(__import__('base64').b64decode(result['tail']).count(b'started'),1)
 
+    def test_launch_reply_lost_after_detach_still_finishes_once(self):
+        self.program.write_text('#!/usr/bin/env python3\nimport time\nprint("started",flush=True)\ntime.sleep(.7)\n')
+        request=self.request()
+        request.update(session='session',lease_seconds=3)
+        transport.owner(self.node,'session',5,timeout=2)
+        # 只延迟 launch 父进程的确认；fork 出的 worker 仍执行原路径。
+        source=transport.SOURCE.replace('        emit(dict(accepted=True, attempt=str(attempt)))',
+            '        time.sleep(10)\n        emit(dict(accepted=True, attempt=str(attempt)))')
+        self.assertNotEqual(source,transport.SOURCE)
+        with patch.object(transport,'command',return_value=[sys.executable,'-u','-c',source]):
+            with self.assertRaises(TimeoutError):
+                transport.rpc(self.node,dict(request,action='launch'),timeout=1)
+        result=self.until_result(request)
+        self.assertEqual(result['return_code'],0,result)
+        self.assertTrue(result['execution_confirmed'])
+        self.assertEqual(__import__('base64').b64decode(result['tail']).count(b'started'),1)
+
     def test_expired_detached_lease_cleans_descendants_and_is_infrastructure(self):
         request=self.start(seconds=.2,program='#!/usr/bin/env python3\nimport time\nprint("started",flush=True)\ntime.sleep(15)\n')
         time.sleep(.7)

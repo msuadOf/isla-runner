@@ -52,6 +52,7 @@ class Controller(LiveController):
         self.node_stop = threading.Event()
         self.node_threads = []
         self.all_unavailable_since = None
+        self.dispatch_waiting = False
         self.infrastructure_counts = {}
         self.cache = None
         self.dispatch_policy = dispatch_settings(config)
@@ -113,6 +114,15 @@ class Controller(LiveController):
             if was_online:
                 self.infrastructure_event('node_unavailable', node=name, error=str(error))
             self.changed.set()
+
+    def skip_unreachable(self, name, error):
+        """仅停止该节点的新派发；已启动 attempt 仍由原恢复流程取证。"""
+        with self.lock:
+            self.unavailable(name, error)
+            node = self.qos.nodes[name]
+            if not node.get('dispatch_unreachable'):
+                self.infrastructure_event('node_unreachable_skipped', node=name, error=str(error))
+            node['dispatch_unreachable'] = True
 
     @staticmethod
     def execution_problem(result):
@@ -267,7 +277,22 @@ class Controller(LiveController):
             configured=[n for n in self.qos.nodes.values() if not n.get('draining')]
             if self.dispatch_paused or not configured or any(n['online'] for n in configured):
                 self.all_unavailable_since = None
+                self.dispatch_waiting = False
                 return
+            # 单纯预检／staging 失败尚未启动任务，可以持续等待节点恢复。
+            # 有在途或旧 LOST／UNKNOWN 证据时，保留原来的全节点失联保护。
+            uncertain = (self.retired or any(n.get('execution_unknown') or n.get('execution_paused')
+                         for n in self.qos.nodes.values()) or any(
+                         j['state'] in ('STARTING', 'RUNNING', 'DISCONNECTED', 'COLLECTING', 'UNKNOWN')
+                         for j in self.jobs.values()))
+            if not uncertain:
+                self.all_unavailable_since = None
+                if not self.dispatch_waiting:
+                    self.infrastructure_event('dispatch_waiting', nodes=[n['name'] for n in configured],
+                        reason='所有节点不可达，队列保持等待，继续定期预检')
+                self.dispatch_waiting = True
+                return
+            self.dispatch_waiting = False
             now = time.monotonic()
             if self.all_unavailable_since is None:
                 self.all_unavailable_since = now
@@ -391,7 +416,12 @@ class Controller(LiveController):
             if any(n == name and child.poll() is None for n, child in self.owners):
                 self.qos.nodes[name]['online'] = True
                 return name, dict(cpus=self.qos.nodes[name]['cpus'], machine=os.uname().machine)
-            return self.preflight_legacy(node)
+            name, report = self.preflight_legacy(node)
+            if 'error' in report:
+                self.skip_unreachable(name, report['error'])
+            else:
+                self.qos.nodes[name].pop('dispatch_unreachable', None)
+            return name, report
         error = None
         for retry in range(self.resilience['preflight_attempts']):
             if self.stopping or (self.run / 'stop').exists():
@@ -414,13 +444,14 @@ class Controller(LiveController):
                                    and not current.get('execution_unknown', False)
                                    and not any(old['node'] == name for old in self.retired))
                     current.pop('infrastructure_error', None)
+                    current.pop('dispatch_unreachable', None)
                     if not was_online and current['online']:
                         self.infrastructure_event('node_recovered', node=name)
                     self.changed.set()
                 return name, report
             except Exception as failure:
                 error = str(failure)
-                self.unavailable(name, error)
+                self.skip_unreachable(name, error)
                 self.infrastructure_event('preflight_retry', node=name, attempt=retry + 1,
                     timeout=self.resilience['preflight_timeout'] * (retry + 1), error=error)
                 if retry + 1 < self.resilience['preflight_attempts']:
@@ -636,7 +667,10 @@ class Controller(LiveController):
                 self.finish(job, dict(return_code=130, cancelled=True, job_id=job['job_id']))
                 return
             if self.resilience['enabled']:
-                self.unavailable(node['name'], error)
+                if started:
+                    self.unavailable(node['name'], error)
+                else:
+                    self.skip_unreachable(node['name'], error)
             else:
                 node['online'] = False
             if not started:

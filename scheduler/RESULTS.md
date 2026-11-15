@@ -1,5 +1,25 @@
 # 实施与验证状态
 
+## 2026-11-15：默认分派跳过不可达节点
+
+受测版本：根仓 `b68ca2ce` 加本轮未提交修改。默认网络恢复路径在预检或尚未启动监督器的 staging 失败时记录 `node_unreachable_skipped`，暂停该节点新派发，复用现有预检重试恢复。没有在途／待确认旧 attempt 时，全节点不可达使队列保持等待；有在途、LOST／UNKNOWN 时仍保留原全节点失联保护。旧 `resilience.enabled=false` 兼容路径保持原行为。
+
+TDD：先运行新增 `test_skip_unreachable.py`，**3失败、1通过，63.69秒**。复现超过宽限后产生 stop，以及预检／staging 缺少跳过事件；首次 launch 响应丢失后的同 attempt 恢复原本已通过。实现后在数据盘隔离副本执行：
+
+```bash
+LD_PRELOAD=libeatmydata.so.1 TMPDIR="$TEST_ROOT" PYTHONDONTWRITEBYTECODE=1 \
+ISLA_SCHEDULER_SOURCE_ROOT="$SOURCE_ROOT" PYTHONPATH=scheduler/tests \
+python3 -m pytest -q scheduler/tests/test_skip_unreachable.py \
+  scheduler/tests/test_resilience.py scheduler/tests/test_resilience_cli.py \
+  scheduler/tests/test_resilience_process.py scheduler/tests/test_resilience_dispatch.py
+```
+
+`TEST_ROOT` 是数据盘新建的临时测试副本根目录，`SOURCE_ROOT` 是只读提供 `isla/scripts/solve_process.py` 的已有仓库根目录。复制 scheduler 时排除 runtime、__pycache__ 和 .pytest_cache，仅在测试副本创建 runtime。**30项测试、3个子测试 PASS，退出0，19.57秒**；日志为该副本的 `red.log`、`validation.log`。eatmydata 仅用于行为验证，不验证断电持久性。
+
+覆盖单节点预检／staging 失败后健康节点继续派发、全节点不可达超过宽限仍 WAITING 且可显式停止、节点恢复、运行中失联保持同 attempt／超宽限 LOST 重排／取消 UNKNOWN／迟到结果隔离。真实短进程夹具在 fork 后延迟 launch 确认并使 RPC 超时，后台任务仍完成、只执行一次；未新建或修改 worker／transport 的后台机制。默认预检3次20／40／60秒、RPC15秒、宽限180秒及既有退避未改。
+
+本轮源码审阅和 `git diff --check` 通过，按测试专用 TMPDIR 扫描存活进程为0。未运行全套、真实远端断网、真实业务长任务或真实 daemon 服务；未提交／部署／重启生产 daemon，未操作当前工作树或生产的 scheduler/runtime。原全节点超宽限停止的历史结论仅适用于旧实现及仍有在途／待确认证据的情况。详见[议题状态](../agents/sched_skip_unreachable/status.md)。
+
 ## 2026-11-14：派发简化版最终验证
 
 候选 `be23ccae` 加当前未提交修改，按队列文件重读选择 WAITING，增加逐项 timeout 和最小 queue-status.json；保留原冷却／轮询／共享追加，撤掉取消会话留下的额外顺序字段和外限热改扩展。**214/214 PASS，退出 0，187.211 秒**。命令：`LD_PRELOAD=libeatmydata.so.1 ISLA_SCHEDULER_SOURCE_ROOT="$(realpath ../..)" python3 -m unittest discover -s scheduler/tests -v > scheduler/runtime/dispatch4-final.log 2>&1`。
