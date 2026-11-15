@@ -1,5 +1,7 @@
 # RESULTS — 验证与历史证据索引
 
+- 2026-11-16 scheduler 节点白名单：基线 `8d56be9d`、功能提交 `a14ed548`、Python 3.13.9；先验证旧实现失败，最终13项新增及相关回归共74项通过（9.729秒），仅本地临时夹具、未执行真实SSH／isarch。只审本次diff，无未关闭问题；已合入master并删除临时树／分支。共享daemon未重启，功能下次重启生效。[命令、范围与证据](../agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
+
 ## 2026-11-14：通用合并合流与第3d结果同步
 
 Isla `isarch@4c3557c4`，候选58ba6f97合入原主线c3e5ab71后逐块解决10件文件冲突，保留主线原语优化。独立target中 `cargo fmt --all --check`、测试程序编译、111项不同定向测试及 `cargo build --release --features smt-thread-interrupt -j 8` 通过，测试原有5项忽略；23项global_state_tests包含在94项区域测试内。测试编译98.685秒，区域组106.983秒，release234.431秒，没有重跑长实验。范围、命令、处理方式见[合并报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。

@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**2026-11-16 scheduler 指定节点已合入**：父仓库 `a14ed548`，队列项可写 `nodes:["preston"]`，无可用白名单节点则等待。13项新增及相关回归共74项通过；临时工作树／分支已删，未push。共享daemon未重启，下次重启生效。[交付记录](exp/sched-nodepin/result.md)。
+
 **2026-11-14当前状态：通用合并已合入本地主线 `isarch@4c3557c4`，父gitlink同步；111项定向测试、fmt和release通过。** 第3d冻结候选LOAD45.98分钟／STORE17.15分钟均complete、各3/3 judge通过；3a LOAD触发32GiB RSS保护。跨节点不算纯加速比，基线STORE交叉judge未完成；3e继续使用原二进制，指定worktree保留，未push。此前各块“未提交”及短预算未完成是历史状态，当前以[合并报告](exp/fullsym-diag/impl-merge-3-result.md)为准。
 
 
