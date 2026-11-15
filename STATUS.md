@@ -1,14 +1,16 @@
 # STATUS — 仓库当前待办与状态（只保留最新）
 
+**T1 现行口径（2026-11-15）**：用户要求 prestate 必须保持符号化，仅允许 bitfield 级扩展启停；此前所有配置都带整寄存器钉值或与扩展无关的约束，见 T1 段"前态全符号化整改"与[彻查报告](agents/pathmerge_remote_20261110/prestate-concretization-audit.md)。用新版 4c3557c4 重排33项的任务已全部取消作废（FVVTYPE等四项因新版拒绝旧配置里的lazy_region_conditions，一秒失败；其余被取消时未跑完），其结果不计入；旧的 seg 任务和对应 Codex 会话已一并停掉，等配置整改后再重跑。
+
 本文件是"现在要做什么、做到哪、谁在做"的唯一实时看板，可由多个 AI agent 和人共同维护，随 Git 提交，用来表示仓库当前状态并支持随时恢复。规则见文末"维护规则"。长期目标看 [specs/GOAL.md](specs/GOAL.md)；逐次验证结果看 [docs/RESULTS.md](docs/RESULTS.md)；历史过程看各议题 `agents/<topic>/status.md` 和 [specs/TODOs.md](specs/TODOs.md)。
 
-最后更新：2026-11-12（T1、T2、T3更新）
+最后更新：2026-11-15（T1更新）
 
 ## 话题总览
 
 | 话题 | 目的 | 状态 | 负责人 |
 | --- | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 347 个 clause 全部在 2h 内无错误、无 panic、无未完成路径地跑完，不用 execution limit | 主确认314/347（名单与可重建来源见 [docs/baseline-314.md](docs/baseline-314.md)）；原语基线上的整数向量合并已接纳，30目标及888旧输入全部通过 | Claude（调度）+ Codex 会话 |
+| T1 全 clause path merge 符号执行 | 347 个 clause 全部在 2h 内无错误、无 panic、无未完成路径地跑完，不用 execution limit | 主确认314/347（名单与来源见 [docs/baseline-314.md](docs/baseline-314.md)），但这314项均在带前态具体化的配置下得出，需按全符号配置复验；前态全符号化整改进行中，33项重跑暂停等配置 | Claude（调度）+ Codex 会话 |
 | T2 fuzzing 策略探索 | 基于已跑完的符号执行结果，探索 fuzzing 怎么做、策略是什么 | 修复版 emu 就绪；E1/E2 实验进行中；campaign 四场景 4000 例已完成（[状态](agents/fuzz_strategy_20261112/status.md)） | Claude（讨论）+ agy／Codex 辅助 |
 | T3 testcase 生成与差分执行迁到 Rust | 去掉 Rust 拉起 Python worker 的长管线，汇编生成、编译、emu 运行、三方判定都在 isarch 内 | L1 完成未提交；L2/L3 进行中，做完再统一 review 合并（[状态](agents/rust_testcase_20261112/status.md)） | Claude（设计）+ Codex（实现） |
 
@@ -17,6 +19,8 @@
 ## T1 全 clause path merge 符号执行
 
 **目标与约束**：347个clause在path merge下2h内正常结束；不加execution limit、workaround、ordered_symbolic_retries或已禁PPN绕过，不固定x1，不改模型标准行为。第84轮不新启本机isarch，4090优先、preston补位；使用已提交scheduler的单任务scope／RSS保护，不因旧20GiB节点底线全停。磁盘／缓存与真实基础设施保护保留，单项求解错误按本批授权记录后接续其他未跑项。
+
+**前态全符号化整改（2026-11-15，进行中）**：用户原则：prestate 保持全符号，仅 bitfield 级扩展启停可指定，平台物理参数照香山取值，测不到的功能靠关闭对应扩展而不是钉值。彻查结论（[报告](agents/pathmerge_remote_20261110/prestate-concretization-audit.md)）：全部配置都含具体化——satp/mcountinhibit/mcyclecfg/minstretcfg/mtimecmp/stimecmp整寄存器钉0、misa整值、vtype/vl/vstart约束、SXL/UXL/MPP约束、cur_privilege限三档、reservation恒匹配、CLINT区间预置零、menvcfg/mseccfg/senvcfg与12个stateen由模型初始化为0；mstatus配置整值会被Rust重新符号化覆盖。314项=293 finished+21不适用，来自不同轮次/配置/二进制，不能解释为全符号下的314项通过，但不判已有样例无效。已定方向：satp、计数/定时器CSR、环境/stateen寄存器、cur_privilege、reservation改符号；misa只对低26位扩展位设掩码；mstatus只要求FS/VS非Off；MPP仍用位域约束限定U/S/M，其余位不加约束；平台参数（PMP数、PMA、地址位宽、VLEN、A/D更新等）对照香山取值。待核实：CLINT（Sail有Spike式MMIO建模，香山核外设？决定禁用还是保留）、vtype/vl约束是否为指令构造不出的硬件不变量（倾向保留）、Sail TLB与香山TLB差异及能否靠参数逼近（Codex只读调查中；基线先保持TLB为空，TLB非空预热作后续独立实验）。用户已定（2026-11-15）：①satp放开接受代价，靠后续超时攻坚解决；②全局一份基础配置，个别clause可附加一份个性化override配置（是否需isarch支持多配置叠加待Codex核实）；③CLINT保留Sail设备行为，物理内存分布/PMA一律用香山的内存分布配置作config；④先攻坚仍超时的clause，已在时限内的暂不复验，攻坚结束后再全量重跑并重点对比此前结果；⑤TLB基线为空，非空TLB用于后续生成有趣testcase的独立实验。
 
 **当前进度**：主确认314/347。整数向量候选已在原语新基线上合并并接纳；16个整数向量＋13个原语＋WMVVTYPE共30目标全部≤7200秒完整完成，7组888旧输入全部接纳且后态一致。37任务为36 finished、C_FLW按RV64D不适用，最终错误／超时／未完成／遗漏均0；仅新增WMVVTYPE，其他为复验。最长VVTYPE1473.662秒，最大采样RSS为RMVVTYPE21.386GiB；本线全部退出、预约0、远端残留0。[最终追加报告](agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
 
@@ -32,7 +36,7 @@
 
 **terra监控**：第83轮共50次gpt-6.1-terra只读复核（准备9、实际41），追加monitor-20261112b.log；最终复核18:05:35完成，driver、监控和资源守护均已退出。9项完整日志无SMT超时／panic／Poison／unknown_extern记录，未确认旧attempt为0。实际段65条基础设施审计事件含正常重试／恢复／资源停止，不能当65次任务失败。
 
-**seg／整寄存器修复（2026-11-14，三CPU样本已齐／R18实测中）**：三代表CPU主要在SMT／Z3（98.5%–99.7%样本，包含比例），热点range_util:22／pma:112。R17 VLSEG原次2h未完成、error0、采样峰值RSS3.193GiB；另两诊断原次手工运行中。R18查询前缀复用已通过组件与MRET旧4输入，VLSEG代表手工在途；其余8项未盲跑。旧自动器已停，新任务改用6adba182常驻daemon，不重放旧进程；所有预算保持，尚无新9项PASS。[报告](agents/pathmerge_remote_20261110/seg-fix-results.md)。
+**seg／整寄存器修复（2026-11-14，R24单代表在本机原次运行）**：R20两代表均自然2h未完成；R21 VSRE在4623.301秒实际SMT错误、error1。R21 load／R22 load／R23两项被共享control取消，均未满2h，不作性能判断、不重放。R24整寄存器直接坐标模型3825组关系、严格IR78.642秒、MRET8.165秒通过；仅新的VSRE已由daemon派到本机原次运行，旧4 VSRE后态仍待检查。预算不变，无新九项PASS。[报告](agents/pathmerge_remote_20261110/seg-fix-results.md)。
 
 **原语方案（2026-11-13，已接纳本地基线）**：KF1修复后完整29.849秒／6条／0.627GiB；stable_pack的MVVCOMPRESS完整9.363秒／18条／0.876GiB。合并后11目标全部复验，25项按预期结束、888旧输入全部接纳且后态一致；主确认286→298/347（新增12，KF1不重复计数）。该轮采用入口为isarch-primop-abc-v1／严格R5／模型bc5aa9a2，原语内容现已保留在上述整数向量合并版中，Isla本地3779c1b2；冻结R9及他人候选保留，未push或改gitlink，未全347复测。本线controller退出、预约0。[逐项耗时、瓶颈与证据](agents/pathmerge_remote_20261110/primitive-impl-results.md)。
 
@@ -44,6 +48,13 @@
 
 **待办**
 
+- [ ] 全符号基础配置已合入（Isla 78a2f132/a9c1181a/T2的56bae3f2，说明[fullsym-base-config.md](agents/pathmerge_remote_20261110/fullsym-base-config.md)）。33项重跑：1过/19超时/13错（[结果](agents/pathmerge_remote_20261110/fullsym-rerun33-results.md)，热点 fdext_regs.sail:523、softfloat_symbolic.sail:27）。T2实测基础配置下LOAD/STORE也超时（PMP检查pmpCheck占根成本59–76%，非对齐终态CheckSat单次60s超时触发panic，见 agents/fuzz_strategy_20261112/exp/fullsym-plat/result.md），超时攻坚优先处理PMP检查与非对齐终态求解。
+- [ ] 前态全符号化（香山参数已查，见 agents/pathmerge_remote_20261110/xiangshan-platform-params.md）：取得（含内存分布/PMA）与CLINT/vl/TLB调查结果→Codex做全局基础配置＋clause级override机制→先试跑一两个简单clause验证配置可用→重跑未确认33项（新版 4c3557c4 二进制已在数据盘稳定目录，经 append_queue 进常驻daemon）→超时攻坚→攻坚结束后全量重跑347项并重点对比此前结果→更新 docs/baseline-314.md。
+- [ ] 常驻daemon（PID见 sched_ctl status）：用户已注释掉preston max_jobs，改动未提交；queue-status.json 把执行出错的任务误标为 cancelled，需修；T2 的 fullsym3e/fullsym4 任务与T1共用该daemon，取消时别误伤。
+- [ ] 超时攻坚（触发条件：T2 的 fullsym4-load-opt 相关分支合入主线）：开 Codex，对仍超时的 clause 分组分类，查清每组超时的具体位置和原因；在 Codex 独立工作树里跑、改、再跑，迭代到都能在规定时间内完成。若理论上有问题或极难压进时限，Codex 向用户陈述原因并说明改不了／实现不了，由用户决定。需在全符号配置下进行，避免为旧具体化配置优化。
+- [ ] 清理：旧整数向量验收与集成运行的临时工作树（含基线二进制与IR、约17GiB进度数据）在确认无任务引用后删除；/data1已约98%，需持续留意。
+- [ ] 等T2通知：通用path merge（4c3557c4）跨版本全域等价抽检（3e）结论，发现语义问题要重跑。
+- [ ] fflags五目标（RFWVVTYPE曾在4090 UNKNOWN且内存限制被覆盖为256GiB、原因未知；旧远端进程是否退出未确认）与seg九项、VISG：全部按全符号配置重新排，不沿用旧手工任务。
 - [ ] 依据[异常算法候选结果](agents/pathmerge_remote_20261110/fpexc-results.md)决定后续：R2最终VF超时已从VSQRT移到VREC7，归约仍难解；五向量均未完成，不建议累计补丁整体并入。候选未改集成／冻结二进制，默认SMT60秒不变。
 - [ ] IR 与模型：softfloat 函数体（来自 sail-riscv d79d8b32）、`get_16_random_bits` 改模型侧 `$ifdef SYMBOLIC`、LOAD_FP 的 `word_width` 约束（isla-sail），已在 IR 重新生成中落地的部分与未落地的部分待核对后写在这里。
 - [ ] 提交整理：集成树 临时工作树（已不保证存在） 的未提交改动（延迟解析工具链、查询分流、无用格式化删除等）经 review 后分块提交；根仓 scheduler 与 `remote-run` skill 改动同样待提交。合并到 master 和子模块 gitlink 先问用户。
@@ -63,13 +74,21 @@
 
 **第4块计时诊断（2026-11-15，已合入）**：Isla `isarch@2542b1f5`，父gitlink随本轮更新。计时2项、诊断6项及诊断模块5项（重叠，共8项不同测试）、fmt和独立release通过；本轮未发现新阻塞问题，无新增源码修复。区域外求解是最大共同成本，区域内最大浪费为 `step_budget`；通用查询复用实验负收益已撤回，只合入诊断。计时工作树已在保存小证据后删除，消融及其他工作树保留；不push。[合入报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。以下第3步版本与未提交说明保留其历史范围。
 
+**T1 基础配置实测（2026-11-15，进行中）**：直接用 `isla/configs/riscv64_xiangshan_fullsym.toml`，LOAD／STORE 两小时内都没跑完（外限 122 分钟，约 7324 秒，退出 124，无完整 DAG，RSS 峰值 7.8／9.1 GiB，无 OOM）；旧简化平台 STORE 3271 秒完整。逐项归因（非对齐／PMP／CLINT 等）和 CLINT 禁区对照进行中，最终数字出来后通知 T1。[实时报告](agents/fuzz_strategy_20261112/exp/fullsym-plat/result.md)。
+
+**原子相关特性（2026-11-15，A/B 已实施，待用户 review）**：独立分支 `feat/atomic-20261115`（父仓库 `c0eb94d5`，sail-riscv `f84f95a6`，isla `d0ff6033`；工作树 `.worktree/atomic-20261115`），**不合主线、不 push，由用户手工 review**；子模块提交仅在本地。A 块（AMO 按区域 atomic 级别报 cause 7、SC 写回保留类型）与 B 块（reservation 符号化：有效位+地址，香山按 64 字节块比较，`ISLA_RESERVATION=true` 选用，默认不变）已完成并重新生成严格 IR；单指令 SC 三类前态与 10 份新样本 judge 通过。**C 块（testcase 前置 `lr`）未做**，只有缺口说明；旧分页 corpus 回归 90 秒未跑完（不算通过），C++ 模拟器、emu、RV32 未验。详见 `.worktree/atomic-20261115/agents/fuzz_strategy_20261112/exp/pma-target/impl-atomic-result.md`。非对齐相关（拆分前区域检查、PBMT 传播）按用户 2026-11-15 决定并入全符号主线，不在此分支。
+
+**消融实验（2026-11-15，进行中）**：用户已明确第一阶段保留3c全符号缓存、关闭非对齐；Rust集中筛出硬件可执行子集并逐条记录原因，L1补全合法访存宽度，必要前置实现只读迁入独立树。LOAD／STORE完整corpus导出已向现有daemon提交（r2各8线程、12h外限），四臂实现与端到端准备同步推进；没有反馈有效性的正式结论。[实时状态](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
+
 **目标**：在 T1 已跑完的符号执行结果（corpus entry 的来源）上，探索 fuzzing 的做法和策略。术语遵循 [AGENTS.md](AGENTS.md) 的 corpus / corpus entry。
 
 **已定（2026-11-12 用户）**：变异的本质是在符号执行解空间里取点，不是“挑字段改”；用 MPRV+MPP／MRET 设置符号特权级是实现手段，不是要放宽的限制；多指令序列支持搁置；ground truth 清单等 campaign 结果出来再议；先解决会阻塞实验的已知问题，汇报从简。
 
 **现状**：
 - 通用合并四块及v13已审查合入Isla `isarch@4c3557c4`，父gitlink随本轮文档更新；111项定向测试、fmt和release通过。第3d冻结候选LOAD45.98分钟／STORE17.15分钟均complete且各3/3 judge通过；3a LOAD触发32GiB RSS保护，跨节点不算纯加速比，基线STORE交叉judge未完成。3e仍用原二进制，工作树保留，不push。此前各块“未提交”及短预算未完成记录只代表当时状态。[合并报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。
-- 第2块E-cfg LOAD语义补验完成：旧582/582份被新DAG接纳且后态一致，新71/71类代表双向judge通过；旧代表命中新78类，8类各承载64个具体更新位置。146条路径口径已作废，有限范围按简报判据通过；程序只读、进程全退、未提交。[报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
+- **全符号 LOAD/STORE 缓存生成（2026-11-14）**：超时根因是 path merge 大量失败（80% 为 incompatible_state）造成重复求解，路径数本身并无证据说明真有那么多。Isla 通用改动（不含任何 RISC-V 名字）在工作树 `.worktree/isla-genmerge-20261114`：合并诊断（`--merge-diagnostics`，默认关）、符号下标 union 向量更新不再逐下标拆路径、活跃性改用常量剪枝图（3b）、读条件改共享定义（3c）。3d 实测：3c 全符号 LOAD 46 分钟、STORE 17 分钟，各 3/3 抽查 judge 通过；3a LOAD 触发 32GiB 内存保护，STORE 84 分钟；节点不同，不作纯加速比。[3d 报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-3d-result.md)。方案见 [plan-generic.md](agents/fuzz_strategy_20261112/exp/fullsym-diag/plan-generic.md)。
+- 上述改动的 review+合并由 Codex 进行中（简报 [brief-merge-3.md](agents/fuzz_strategy_20261112/exp/fullsym-diag/brief-merge-3.md)）；3c 对 3a 的等价性人工抽检（≥30 份样本、反向 judge、读 3b/3c diff、专查 3a 记录缺 `mip` 是记录差异还是语义问题）进行中（[brief-impl-3e.md](agents/fuzz_strategy_20261112/exp/fullsym-diag/brief-impl-3e.md)）。
+- 此前第2块 E-cfg LOAD 语义补验已完成（旧 582/582 被新 DAG 接纳、新 71/71 双向 judge 通过；146 条路径口径已作废）：[报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
 - cache-fuzz E-cfg限定缓存检查完成：LOAD582类／STORE584类现场、缓存和judge身份一致，初始corpus全部认证，各50/50 mutant认证；4090复用corpus加载／认证完成。两缓存保留来源68条排除区错误、均partial，全开方向不再重跑。未Git提交。[报告](agents/fuzz_strategy_20261112/exp/cache-fuzz/result.md)。
 - 原 `cache/` 轮次收尾：两份快照各 148 条路径、errors=68、partial；LOAD 本机／4090 的 12 个检查输入一致，STORE 现场／缓存均因路径身份变化认证失败。全类一致性未验证，未改 Rust，不作为 v2 全符号验收。[报告](agents/fuzz_strategy_20261112/exp/cache/result.md)。
 - 缓存 v2 在准备阶段按 brief 停止：已有双格式读写与跳过探索，但读后只能认证已有 corpus，缺少从缓存独立枚举初始 corpus 的入口；需要改 Rust，本轮未实现、未启动 LOAD/STORE 探索或远端验证。[报告与最小方案](agents/fuzz_strategy_20261112/exp/cache-v2/result.md)。
@@ -81,6 +100,14 @@
 
 **待办**
 
+- [ ] 3e 抽检结果出来后向用户汇报，其中 `mip` 缺失须明确归类为正确性问题或记录差异；若发现语义问题先修再合。
+- [ ] review+合并完成后：通知主 agent（T1）停掉当前在跑的任务，用更新后的 path merge 把未确认能在 2h 内跑完的 clause 重跑，优先从没跑过的（用户 2026-11-14 指令）。
+- [ ] 依据逐区域计时决定后续通用优化：优先区域外求解和 `step_budget`；保护性拒绝不放宽，已撤回的查询实验不重复推广。
+- [ ] 物理内存真实分布核对（`exp/physmap`，进行中）：用户要求求解出的物理地址符合香山真实内存分布、CLINT 纳入；据结果定 Sail pma_regions 并同步 T1。TLB 初态非空（构造 testcase 近似还原）非优先项，全符号化差不多后再做。
+- [ ] 原子特性独立分支 `feat/atomic-20261115`（Codex 实施中，简报 [brief-atomic.md](agents/fuzz_strategy_20261112/exp/pma-target/brief-atomic.md)）：Sail AMO 权限＋SC 修复、reservation 符号化、testcase 前置 LR；不合主线，完成后交用户手工 review。
+- [ ] CLINT 禁区及相关措施（excluded 内存区域加 `plat_clint_size=0`、testcase 层过滤 MMIO／空洞物理地址）：用户 2026-11-15 决定在全符号化完工并合入主线之后再另作安排。
+- [ ] 3e 结束后清理 `.worktree/isla-genmerge-20261114/`。
+- [ ] 用全符号缓存导出初始 corpus，做反馈引导 fuzz 的消融（B0/B1/B2/T 各臂）；MMU 计数器响应弱，转向找 LSU/DCache 层信号。
 - [ ] E1、E2 出结果后，决定反馈信号怎么用。
 - [ ] X2 动态部分（其他 GPR 哨兵检查）重做（Codex 连续断流，可能自己跑）。
 - [ ] 随机填值改动的审查与合并：等 T3 的 L2/L3 做完一起 review。
@@ -119,3 +146,21 @@
 ## scheduler 单任务内存保护
 
 2026-11-13已提交master fdfbf6ca：新run不再因节点20GiB底线全停，RSS／scope OOM仅结束本任务；真实错误及磁盘等规则保留。两远端scope已验证并启用，现有历史run不追溯改写。[报告](agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
+
+
+
+
+
+
+## scheduler 分派跳过不可达节点
+
+2026-11-15已提交master：默认分派前某节点连不上则跳过并记事件，全节点不可达时持续等待；在途失联规则不变。30项测试通过，未真实远端断网；常驻 daemon 未重启，下次重启后生效。[状态](agents/sched_skip_unreachable/status.md)。
+
+
+
+
+
+<!-- pma-semantics-current -->
+**2026-11-15 原子／非对齐调查已交付（未实施）**：标准／香山／Sail差异、AMO与SC补全方案及九段配置建议见[报告](agents/fuzz_strategy_20261112/exp/pma-target/semantics.md)；六个本机探针完成，一个MMIO LD有DUT5／NEMU4差异，后两项未跑；不改生产、不提交，无在途任务。
+
+**全符号超时攻坚**：当前基础配置基线与TDD准备中，[状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/status.md)。
