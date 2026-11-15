@@ -1,0 +1,11 @@
+{
+  "removed_worktree": ".worktree/isla-pma-target-20261115",
+  "was_detached": true,
+  "was_clean": true,
+  "commit_reachable_from_isarch": true,
+  "evidence_copied_before_removal": true,
+  "other_worktree_records_unchanged": true,
+  "other_worktree_count": 14,
+  "release_preserved_at": ".tmp/pma-target/target/release/isarch",
+  "sail_riscv_untouched": true
+}

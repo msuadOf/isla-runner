@@ -59,6 +59,8 @@
 
 ## T2 fuzzing 策略探索
 
+**PMA 第1、2步（2026-11-15，已合入）**：Isla `isarch@1205968e`，只保留 `[[pma_regions]]`，atomic／backing 为同表可选元数据；解析、编码和符号 size 初始化已归 RISC-V target。旧九段编码逐字段一致，44项定向、fmt、独立release及真实配置启动通过；审查修正通用枚举夹具的模型名残留及过时注释，无未关闭的合入阻塞。PMA 工作树已删除，其他工作树保留；第3–6步禁区与Sail模型缺口未实施，不push。[合入报告](agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
 **第4块计时诊断（2026-11-15，已合入）**：Isla `isarch@2542b1f5`，父gitlink随本轮更新。计时2项、诊断6项及诊断模块5项（重叠，共8项不同测试）、fmt和独立release通过；本轮未发现新阻塞问题，无新增源码修复。区域外求解是最大共同成本，区域内最大浪费为 `step_budget`；通用查询复用实验负收益已撤回，只合入诊断。计时工作树已在保存小证据后删除，消融及其他工作树保留；不push。[合入报告](agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。以下第3步版本与未提交说明保留其历史范围。
 
 **目标**：在 T1 已跑完的符号执行结果（corpus entry 的来源）上，探索 fuzzing 的做法和策略。术语遵循 [AGENTS.md](AGENTS.md) 的 corpus / corpus entry。

@@ -771,3 +771,7 @@ VLSEG3次、VSSEG1次独立推演SMT超时后回退；VLRE未记录到超时；V
 ## 2026-11-15：逐区域计时诊断合入验证
 
 Isla `isarch@2542b1f590accc8ed4ee8b9f2b8ffa134180ce22`（起点 `4c3557c4`），仅最终9件诊断／测试／CLI文件。`cargo fmt --all --check`、计时2项、诊断6项及 `merge_diagnostics_tests` 5项（后5项重叠，共8项不同测试）全部通过。启用 `smt-thread-interrupt`，独立 `.tmp/generic-merge-4/target`，官方Z3 `d6c9b4fbb`，`-j 8`；测试编译1分04秒、全部默认release目标构建3分06秒通过，保留原编译警告。只审本块，未发现新的合入阻塞，无新增源码修复；主线未前进，直接快进无冲突。查询策略实验已撤回，未应用实验补丁；未重跑全库、全Clause、两小时探索或18份历史judge。小证据保存后删除计时工作树，其他工作树保持，不push。[命令、记录与报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。
+
+## 2026-11-15 PMA 第1、2步合入验收
+
+受测及合入版本 Isla `1205968e16e60056194c62e58acbf08690afadab`，起点 `a9c1181a`，Rust 1.93.1／官方Z3 5.4.0 d6c9b4fbb，独立 `.tmp/pma-target/target`。44项定向（PMA16、cache6、samples8、hints6、includes4、嵌套枚举4）、fmt及一次release构建全部通过。未改动的 `isla/configs/riscv64_xiangshan_fullsym.toml` 配已有rv64d.ir执行 list-instructions，60秒外限内退出0，10.563秒；九段编码逐字段匹配迁移前冻结值。审查只修通用测试夹具模型名与过时注释；不作全库／长实验／全域等价或性能结论。已快进合入isarch，指定工作树已删除，不push。[完整命令与结果](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。

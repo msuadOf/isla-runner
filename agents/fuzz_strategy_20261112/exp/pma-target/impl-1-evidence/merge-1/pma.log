@@ -1,0 +1,353 @@
+   Compiling isla-lib v0.2.0 (.worktree/isla-pma-target-20261115/isla-lib)
+warning: unreachable pattern
+   --> isla-lib/src/primop_util.rs:893:11
+    |
+883 |         (Val::Vector(_), Val::Vector(_)) => build_ite_with(cond, val_a, val_b, solver, info, merge_val),
+    |         -------------------------------- matches all the relevant values
+...
+893 |         | (Val::Vector(_), Val::Vector(_))
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+    |
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+    --> isla-lib/src/smt.rs:984:9
+     |
+ 984 |         unsafe {
+     |         ^^^^^^ unnecessary `unsafe` block
+...
+1397 |         unsafe {
+     |         ------ because it's nested under this `unsafe` block
+...
+1428 |                             let left_nan = z3_unary_op!(Z3_mk_fpa_is_nan, left);
+     |                                            ------------------------------------ in this macro invocation
+     |
+     = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+     = note: this warning originates in the macro `z3_unary_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unnecessary `unsafe` block
+    --> isla-lib/src/smt.rs:984:9
+     |
+ 984 |         unsafe {
+     |         ^^^^^^ unnecessary `unsafe` block
+...
+1397 |         unsafe {
+     |         ------ because it's nested under this `unsafe` block
+...
+1429 |                             let right_nan = z3_unary_op!(Z3_mk_fpa_is_nan, right);
+     |                                             ------------------------------------- in this macro invocation
+     |
+     = note: this warning originates in the macro `z3_unary_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: method `order_transaction_register_reads` is never used
+   --> isla-lib/src/smt/transaction.rs:386:19
+    |
+ 53 | impl<'ctx, B: BV> Solver<'ctx, B> {
+    | --------------------------------- method in this implementation
+...
+386 |     pub(crate) fn order_transaction_register_reads(&mut self, tx: SolverTransaction) {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling isla-mml v0.2.0 (.worktree/isla-pma-target-20261115/isla-mml)
+   Compiling isla-elf v0.2.0 (.worktree/isla-pma-target-20261115/isla-elf)
+warning: `isla-lib` (lib) generated 4 warnings
+warning: `isla-lib` (lib) generated 4 warnings (4 duplicates)
+   Compiling isla-sexp v0.2.0 (.worktree/isla-pma-target-20261115/isla-sexp)
+   Compiling isla-axiomatic v0.2.0 (.worktree/isla-pma-target-20261115/isla-axiomatic)
+warning: eliding a lifetime that's named elsewhere is confusing
+   --> isla-axiomatic/src/graph/gv_backend.rs:460:77
+    |
+460 |     fn iter_nodes<'a>(&'a self, only_visible: bool, only_real: bool) -> Vec<&GVGridChild<'a>> {
+    |                        --                                                   ^^^^^^^^^^^^^--^
+    |                        |                                                    |            |
+    |                        |                                                    |            the same lifetime is named here
+    |                        the lifetime is named here                           the same lifetime is elided here
+    |
+    = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+    = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: consistently use `'a`
+    |
+460 |     fn iter_nodes<'a>(&'a self, only_visible: bool, only_real: bool) -> Vec<&'a GVGridChild<'a>> {
+    |                                                                              ++
+
+warning: `isla-axiomatic` (lib) generated 1 warning (run `cargo fix --lib -p isla-axiomatic` to apply 1 suggestion)
+   Compiling isla v0.2.0 (.worktree/isla-pma-target-20261115)
+warning: unused import: `ir::Val`
+  --> src/isarch/path_cache.rs:64:13
+   |
+64 |             ir::Val,
+   |             ^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `assembly_names`
+   --> src/isarch/args.rs:136:9
+    |
+136 |     let assembly_names = get_symbolic_arg_all("zRTYPE", shared_state, regs, lets);
+    |         ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_assembly_names`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `out`
+   --> src/isarch/args.rs:153:9
+    |
+153 |     let out = ir_assembly_names_to_InstructionMap("zSTORE", shared_state, regs, lets);
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_out`
+
+warning: unused variable: `vec`
+  --> src/isarch/args_yaml.rs:78:31
+   |
+78 |                     Exp::Bits(vec) => format!("{:?}", &exp),
+   |                               ^^^ help: if this is intentional, prefix it with an underscore: `_vec`
+
+warning: unused variable: `enum_member`
+  --> src/isarch/args_yaml.rs:80:31
+   |
+80 |                     Exp::Enum(enum_member) => format!("{:?}", &exp),
+   |                               ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_enum_member`
+
+warning: unused variable: `b`
+  --> src/isarch/args_yaml.rs:81:31
+   |
+81 |                     Exp::Bool(b) => format!("{:?}", &exp),
+   |                               ^ help: if this is intentional, prefix it with an underscore: `_b`
+
+warning: unused variable: `sym`
+   --> src/isarch/args_yaml.rs:156:51
+    |
+156 | ...                   Val::Symbolic(sym) => val_sym_solve_str(v, &point, &shared_state),
+    |                                     ^^^ help: if this is intentional, prefix it with an underscore: `_sym`
+
+warning: unused variable: `clause_name`
+   --> src/isarch/args_yaml.rs:146:40
+    |
+146 |             let ArgStruct { arg_value, clause_name, checkpoint: point, shared_state } = arg_struct;
+    |                                        ^^^^^^^^^^^ help: try ignoring the field: `clause_name: _`
+
+warning: unused variable: `ty`
+   --> src/isarch/args_yaml.rs:230:13
+    |
+230 |     for (n, ty) in shared_state.type_info.unions.get(&shared_state.symtab.lookup("zinstruction")).unwrap().iter() {
+    |             ^^ help: if this is intentional, prefix it with an underscore: `_ty`
+
+warning: unused variable: `regs`
+    --> src/isarch/exec.rs:1642:5
+     |
+1642 |     regs: &RegisterBindings<B>,
+     |     ^^^^ help: if this is intentional, prefix it with an underscore: `_regs`
+
+warning: unused variable: `lets`
+    --> src/isarch/exec.rs:1643:5
+     |
+1643 |     lets: &Bindings<B>,
+     |     ^^^^ help: if this is intentional, prefix it with an underscore: `_lets`
+
+warning: unused variable: `test`
+    --> src/isarch/exec.rs:2374:41
+     |
+2374 | ...                   let test = Sym::from_u32(6);
+     |                           ^^^^ help: if this is intentional, prefix it with an underscore: `_test`
+
+warning: value assigned to `requested_instruction` is never read
+    --> src/isarch/exec.rs:2276:61
+     |
+2276 | ...                   let mut requested_instruction = String::new();
+     |                                                       ^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `isa_state_complete` is never read
+    --> src/isarch/exec.rs:2277:58
+     |
+2277 | ...                   let mut isa_state_complete = BTreeMap::new();
+     |                                                    ^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: value assigned to `isa_state_post` is never read
+    --> src/isarch/exec.rs:2278:54
+     |
+2278 | ...                   let mut isa_state_post = BTreeMap::new();
+     |                                                ^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: value assigned to `test_ins` is never read
+    --> src/isarch/exec.rs:2279:48
+     |
+2279 | ...                   let mut test_ins = String::new();
+     |                                          ^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: value assigned to `test_ins_encdec` is never read
+    --> src/isarch/exec.rs:2280:55
+     |
+2280 | ...                   let mut test_ins_encdec = String::new();
+     |                                                 ^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: unused variable: `ty`
+    --> src/isarch/exec.rs:3311:13
+     |
+3311 |         let ty = Ty::<Name>::Bits(64);
+     |             ^^ help: if this is intentional, prefix it with an underscore: `_ty`
+
+warning: unused variable: `ty`
+    --> src/isarch/exec.rs:3327:13
+     |
+3327 |         let ty = Ty::<Name>::Bits(64);
+     |             ^^ help: if this is intentional, prefix it with an underscore: `_ty`
+
+warning: variable does not need to be mutable
+    --> src/isarch/exec.rs:5269:13
+     |
+5269 |         let mut arch: &'static mut [Def<Name, B129>] = Box::leak(
+     |             ----^^^^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> src/isarch/memory_builder.rs:153:18
+    |
+153 |     pub fn build(mut self) -> Result<Memory<B>, String> {
+    |                  ----^^^^
+    |                  |
+    |                  help: remove this `mut`
+
+warning: unused variable: `reg_name`
+   --> src/isarch/target.rs:346:36
+    |
+346 |     fn must_output_register(&self, reg_name: &str) -> bool {
+    |                                    ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_reg_name`
+
+warning: unused variable: `x6_name`
+   --> src/isarch/value_hints.rs:753:13
+    |
+753 |         let x6_name = symtab.intern(&x6_text);
+    |             ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_x6_name`
+
+warning: unused variable: `thread`
+   --> src/isarch/mod.rs:175:11
+    |
+175 |         &|thread, task_id, exec_result, shared_state, mut solver, collected| {
+    |           ^^^^^^ help: if this is intentional, prefix it with an underscore: `_thread`
+
+warning: unused variable: `task_id`
+   --> src/isarch/mod.rs:175:19
+    |
+175 |         &|thread, task_id, exec_result, shared_state, mut solver, collected| {
+    |                   ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_task_id`
+
+warning: unused variable: `regs`
+   --> src/isarch/mod.rs:315:5
+    |
+315 |     regs: &RegisterBindings<B>,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_regs`
+
+warning: unused variable: `lets`
+   --> src/isarch/mod.rs:316:5
+    |
+316 |     lets: &Bindings<B>,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_lets`
+
+warning: unused variable: `regs`
+   --> src/isarch/mod.rs:606:5
+    |
+606 |     regs: &RegisterBindings<B>,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_regs`
+
+warning: unused variable: `lets`
+   --> src/isarch/mod.rs:607:5
+    |
+607 |     lets: &Bindings<B>,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_lets`
+
+warning: unused variable: `instruction_name`
+   --> src/isarch/mod.rs:856:5
+    |
+856 |     instruction_name: &str,
+    |     ^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_instruction_name`
+
+warning: unused variable: `regs`
+   --> src/isarch/mod.rs:858:5
+    |
+858 |     regs: &RegisterBindings<B>,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_regs`
+
+warning: unused variable: `lets`
+   --> src/isarch/mod.rs:859:5
+    |
+859 |     lets: &Bindings<B>,
+    |     ^^^^ help: if this is intentional, prefix it with an underscore: `_lets`
+
+warning: function `判死区域内符号读立即BadRead无事件且Unsat` should have a snake case name
+   --> src/isarch/memory_model.rs:693:8
+    |
+693 |     fn 判死区域内符号读立即BadRead无事件且Unsat() {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `判死区域内符号读立即_bad_read无事件且_unsat`
+    |
+    = note: `#[warn(non_snake_case)]` (part of `#[warn(nonstandard_style)]`) on by default
+
+warning: function `判死区域内符号写立即BadWrite无事件且Unsat` should have a snake case name
+   --> src/isarch/memory_model.rs:722:8
+    |
+722 |     fn 判死区域内符号写立即BadWrite无事件且Unsat() {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `判死区域内符号写立即_bad_write无事件且_unsat`
+
+warning: function `判死区域外符号读Sat事件可见且边界精确` should have a snake case name
+   --> src/isarch/memory_model.rs:758:8
+    |
+758 |     fn 判死区域外符号读Sat事件可见且边界精确() {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `判死区域外符号读_sat事件可见且边界精确`
+
+warning: function `默认分层下与PMA断言矛盾的读写不被判死` should have a snake case name
+    --> src/isarch/memory_model.rs:1438:8
+     |
+1438 |     fn 默认分层下与PMA断言矛盾的读写不被判死() {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: convert the identifier to snake case: `默认分层下与_pma断言矛盾的读写不被判死`
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+  --> src/isarch/target.rs:48:17
+   |
+48 |     pub fn iter(&self) -> std::collections::hash_map::Iter<Name, Val<B>> {
+   |                 ^^^^^     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+   |                 |
+   |                 the lifetime is elided here
+   |
+   = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+   = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+   |
+48 |     pub fn iter(&self) -> std::collections::hash_map::Iter<'_, Name, Val<B>> {
+   |                                                            +++
+
+warning: `isla` (lib test) generated 37 warnings (run `cargo fix --lib -p isla --tests` to apply 28 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 52.17s
+     Running unittests src/lib.rs (.tmp/pma-target/target/debug/deps/isla-962fc6804c5da1ff)
+
+running 16 tests
+test isarch::target::riscv::pma::tests::pma_regions_absent_returns_none ... ok
+test isarch::target::riscv::pma::tests::pma_regions_alias_mapping ... ok
+test isarch::target::riscv::pma::tests::pma_regions_aliases_encode_every_legacy_attribute ... ok
+test isarch::target::riscv::pma::tests::pma_regions_apply_to_config_registers ... ok
+test isarch::target::riscv::pma::tests::pma_regions_detailed_fields_and_override ... ok
+test isarch::target::riscv::pma::tests::pma_regions_includes_replace_entire_array_and_keep_merged_value ... ok
+test isarch::target::riscv::pma::tests::pma_regions_ir_missing_fields_and_wrong_enum_types_are_rejected ... ok
+test isarch::target::riscv::pma::tests::pma_regions_lifecycle_checkpoint_output_and_restore_keep_legacy_names ... ok
+test isarch::target::riscv::pma::tests::pma_regions_list_value_alias_fields ... ok
+test isarch::target::riscv::pma::tests::pma_regions_optional_metadata_does_not_change_encoding ... ok
+test isarch::target::riscv::pma::tests::pma_regions_real_nine_regions_match_original_encoding ... ok
+test isarch::target::riscv::pma::tests::pma_regions_symbolic_bounds_hard_fails ... ok
+test isarch::target::riscv::pma::tests::pma_regions_symbolic_injection_assigns_register_and_records_syms ... ok
+test isarch::target::riscv::pma::tests::pma_regions_symbolic_size_parsing ... ok
+test isarch::target::riscv::pma::tests::pma_regions_validation_hard_fails ... ok
+test isarch::target::riscv::pma::tests::pma_regions_wrong_architecture_is_rejected ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 0.10s

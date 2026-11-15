@@ -32,3 +32,5 @@
 1. 第一阶段做什么：A 取值质量与刀锋对（便宜）、B 输入域与序列、还是并行。
 2. X2 动态部分是否值得重跑（连接问题未解决）。
 3. 是否把 Codex 允许开子 agent 这一做法写进 `AGENTS.md`（本次任务的临时放开，未改规则文件）。
+
+**2026-11-15 PMA 第1、2步已合入**：`isarch@1205968e`，单一 `[[pma_regions]]` 与同表可选atomic／backing，PMA解析／编码归RISC-V target；旧九段逐字段一致，44项、fmt、release和真实启动通过。审查清理通用枚举夹具的模型名与过时注释；PMA工作树已删除，后续禁区和Sail缺口未实施，不push。此前候选待review说明仅指合入前，见[本轮报告](exp/pma-target/impl-merge-1-result.md)。

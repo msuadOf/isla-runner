@@ -1,0 +1,82 @@
+   Compiling isla-lib v0.2.0 (.worktree/isla-pma-target-20261115/isla-lib)
+warning: unreachable pattern
+   --> isla-lib/src/primop_util.rs:893:11
+    |
+883 |         (Val::Vector(_), Val::Vector(_)) => build_ite_with(cond, val_a, val_b, solver, info, merge_val),
+    |         -------------------------------- matches all the relevant values
+...
+893 |         | (Val::Vector(_), Val::Vector(_))
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+    |
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+    --> isla-lib/src/smt.rs:984:9
+     |
+ 984 |         unsafe {
+     |         ^^^^^^ unnecessary `unsafe` block
+...
+1397 |         unsafe {
+     |         ------ because it's nested under this `unsafe` block
+...
+1428 |                             let left_nan = z3_unary_op!(Z3_mk_fpa_is_nan, left);
+     |                                            ------------------------------------ in this macro invocation
+     |
+     = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+     = note: this warning originates in the macro `z3_unary_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unnecessary `unsafe` block
+    --> isla-lib/src/smt.rs:984:9
+     |
+ 984 |         unsafe {
+     |         ^^^^^^ unnecessary `unsafe` block
+...
+1397 |         unsafe {
+     |         ------ because it's nested under this `unsafe` block
+...
+1429 |                             let right_nan = z3_unary_op!(Z3_mk_fpa_is_nan, right);
+     |                                             ------------------------------------- in this macro invocation
+     |
+     = note: this warning originates in the macro `z3_unary_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unnecessary `unsafe` block
+   --> isla-lib/src/smt.rs:994:9
+    |
+994 |         unsafe {
+    |         ^^^^^^ unnecessary `unsafe` block
+    |
+   ::: isla-lib/src/smt/arithmetic_tests.rs:102:5
+    |
+102 |     unsafe {
+    |     ------ because it's nested under this `unsafe` block
+...
+112 |         let original = z3_binary_op!(Z3_mk_bvsrem, value, divisor);
+    |                        ------------------------------------------- in this macro invocation
+    |
+    = note: this warning originates in the macro `z3_binary_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unnecessary `unsafe` block
+    --> isla-lib/src/smt.rs:984:9
+     |
+ 984 |         unsafe {
+     |         ^^^^^^ unnecessary `unsafe` block
+...
+3479 |             unsafe {
+     |             ------ because it's nested under this `unsafe` block
+...
+3492 |                 let expected = z3_unary_op!(Z3_mk_fpa_is_nan, value);
+     |                                ------------------------------------- in this macro invocation
+     |
+     = note: this warning originates in the macro `z3_unary_op` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: `isla-lib` (lib test) generated 5 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 48.30s
+     Running unittests src/lib.rs (.tmp/pma-target/target/debug/deps/isla_lib-b33867bd1d6b261a)
+
+running 4 tests
+test config::tests::config_includes_load_through_isa_config_and_keep_conflict_checks ... ok
+test config::tests::config_includes_merge_relative_files_in_order ... ok
+test config::tests::config_includes_reject_cycles_missing_files_and_invalid_entries ... ok
+test config::tests::config_includes_resolve_relative_to_staged_symlink ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 962 filtered out; finished in 0.03s

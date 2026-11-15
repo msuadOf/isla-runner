@@ -2364,3 +2364,11 @@ VLXSEGTYPE在新诊断中实际记录9条执行SMT错误和1次最终收集超�
 ## 2026-11-15：第4块计时诊断已合入，查询复用实验不带入主线
 
 适用主线 `isarch@2542b1f590accc8ed4ee8b9f2b8ffa134180ce22`，更新第4块独立候选记录中“未提交／合入”的阶段说明。计时独立于事务保存点，根拒绝保留随外层回滚的成功子区域成本；关闭时除开关检查外不增加计时工作。此前完整LOAD／STORE的区域外求解为最大共同成本（24126.295／24460.138线程秒），区域内最大浪费为 `step_budget`（根成本39.76%／31.84%）；普通General查询复用冷快照的改法负收益已撤回，两份查询文件与 `4c3557c4` 一致。这些耗时属于原第4块冻结实验，本轮只重验定向测试与构建，不转署历史judge为新实验。[合入与限制](fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。
+
+## 2026-11-15 PMA 配置与编码已归入 RISC-V target
+
+适用 Isla `isarch@1205968e`：PMA 配置类型、别名、解析／校验、IR编码及符号size注入统一在 `src/isarch/target/riscv/`；通用配置库只装载并返回 includes 合并表，不解析 PMA 区域。旧 `[[pma_regions]]` 永久兼容，且是唯一写法；atomic／backing为同表可选元数据，不改变执行语义。完整输出键 `pma_regions.<name>.size`、缓存 `pma_sizes` 与schema不变。上文 `a9c1181a` 的通用库入口及未合入候选结论仅适用于迁移前版本。
+
+符号size在 setup_pre_state 后、首次SAT与checkpoint前注入，每个clause／hint批重新保存本批标量绑定。44项定向、九段旧编码逐字段对照及真实配置启动通过，只证明本轮限定范围；没有大型旧缓存judge或性能结论。
+
+Sail-RISC-V `12ce9bba` 的既有模型缺口仍在：AMO 的 PMA 无可用 atomic_support，SC 成功写回丢失 StoreConditional、改按 Store 检查，普通非对齐访问先拆分再查 PMA，可能绕过原始宽度的区域对齐策略。本轮只迁移配置与编码，未修模型。[合入审查与证据](fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。

@@ -1,0 +1,172 @@
+{
+  "source_base": "a9c1181adf2259add982b36e7f271f98fc395940",
+  "source_commit": "1205968e16e60056194c62e58acbf08690afadab",
+  "source_cwd": ".worktree/isla-pma-target-20261115",
+  "command_paths_relative_to": "仓库根；cargo 在 source_cwd 执行",
+  "environment": {
+    "CARGO_TARGET_DIR": ".tmp/pma-target/target",
+    "RUSTFLAGS": "-L native=$HOME/.local/opt/z3-official-d6c9b4fbb/lib -C link-arg=-Wl,-rpath,$HOME/.local/opt/z3-official-d6c9b4fbb/lib",
+    "RUST_MIN_STACK": "67108864"
+  },
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "z3": "5.4.0 d6c9b4fbb31cb76e35cc325dd7e64b7c26c7d70f",
+  "passed_tests": {
+    "pma": 16,
+    "cache": 6,
+    "samples": 8,
+    "hints": 6,
+    "includes": 4,
+    "enum": 4
+  },
+  "passed_total": 44,
+  "checks": [
+    {
+      "name": "fmt",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0,
+      "seconds": 4.847
+    },
+    {
+      "name": "pma",
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "8",
+        "-p",
+        "isla",
+        "--lib",
+        "pma_regions",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 52.582
+    },
+    {
+      "name": "cache",
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "8",
+        "-p",
+        "isla",
+        "--lib",
+        "isarch::path_cache::tests",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 4.005
+    },
+    {
+      "name": "samples",
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "8",
+        "-p",
+        "isla",
+        "--lib",
+        "isarch::samples::tests",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 0.576
+    },
+    {
+      "name": "hints",
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "8",
+        "-p",
+        "isla",
+        "--lib",
+        "isarch::value_hints::tests",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 0.419
+    },
+    {
+      "name": "includes",
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "8",
+        "-p",
+        "isla-lib",
+        "--lib",
+        "config::tests::config_includes",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 48.662
+    },
+    {
+      "name": "enum",
+      "command": [
+        "cargo",
+        "test",
+        "-j",
+        "8",
+        "-p",
+        "isla-lib",
+        "--lib",
+        "executor::tests::nested_enum_tests",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0,
+      "seconds": 0.825
+    },
+    {
+      "name": "release",
+      "command": [
+        "cargo",
+        "build",
+        "-j",
+        "8",
+        "-p",
+        "isla",
+        "--release",
+        "--bin",
+        "isarch"
+      ],
+      "exit_code": 0,
+      "seconds": 187.962
+    },
+    {
+      "name": "smoke",
+      "command": [
+        ".tmp/pma-target/target/release/isarch",
+        "-A",
+        "agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir",
+        "-C",
+        "isla/configs/riscv64_xiangshan_fullsym.toml",
+        "-T",
+        "1",
+        "--tastic",
+        "default",
+        "list-instructions"
+      ],
+      "exit_code": 0,
+      "seconds": 10.563
+    }
+  ],
+  "smoke_timeout_seconds": 60,
+  "evidence_logs": "仓库路径和用户目录已转成相对路径；完整原日志留在 .tmp/pma-target/merge-1/"
+}

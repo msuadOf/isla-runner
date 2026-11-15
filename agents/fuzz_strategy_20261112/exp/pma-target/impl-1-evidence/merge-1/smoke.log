@@ -1,0 +1,355 @@
+No primop parse_hex_bits (Name { id: 2549 })
+No primop emulator_write_tag (Name { id: 2960 })
+No primop emulator_read_tag (Name { id: 2959 })
+No primop sys_enable_experimental_extensions (Name { id: 2780 })
+No primop sys_enable_experimental_extensions (Name { id: 2780 })
+No primop valid_reservation (Name { id: 4455 })
+共 347 个 clause，743 条指令：
+
+  [ADDIW] addiw
+  [AES32DSI] aes32dsi
+  [AES32DSMI] aes32dsmi
+  [AES32ESI] aes32esi
+  [AES32ESMI] aes32esmi
+  [AES64DS] aes64ds
+  [AES64DSM] aes64dsm
+  [AES64ES] aes64es
+  [AES64ESM] aes64esm
+  [AES64IM] aes64im
+  [AES64KS1I] aes64ks1i
+  [AES64KS2] aes64ks2
+  [AMO] amoadd.q, amoand.q, amocas.q, amomax.q, amomaxu.q, amomin.q, amominu.q, amoor.q, amoswap.q, amoxor.q
+  [BITYPE] beqi, bnei
+  [BREV8] brev8
+  [BTYPE] beq, bge, bgeu, blt, bltu, bne
+  [CLMUL] clmul
+  [CLMULH] clmulh
+  [CLMULR] clmulr
+  [CLZ] clz
+  [CLZW] clzw
+  [CPOP] cpop
+  [CPOPW] cpopw
+  [CSRImm] csrrci, csrrsi, csrrwi
+  [CSRReg] csrrc, csrrs, csrrw
+  [CTZ] ctz
+  [CTZW] ctzw
+  [C_ADD] (无汇编名称)
+  [C_ADDI] (无汇编名称)
+  [C_ADDI16SP] (无汇编名称)
+  [C_ADDI4SPN] (无汇编名称)
+  [C_ADDIW] c.addiw
+  [C_ADDW] c.addw
+  [C_AND] c.and
+  [C_ANDI] c.andi
+  [C_BEQZ] c.beqz
+  [C_BNEZ] c.bnez
+  [C_EBREAK] c.ebreak
+  [C_FLD] c.fld
+  [C_FLDSP] c.fldsp
+  [C_FLW] (无汇编名称)
+  [C_FLWSP] (无汇编名称)
+  [C_FSD] c.fsd
+  [C_FSDSP] c.fsdsp
+  [C_FSW] (无汇编名称)
+  [C_FSWSP] (无汇编名称)
+  [C_ILLEGAL] c.illegal
+  [C_J] c.j
+  [C_JAL] (无汇编名称)
+  [C_JALR] (无汇编名称)
+  [C_JR] (无汇编名称)
+  [C_LBU] c.lbu
+  [C_LD] c.ld
+  [C_LDSP] (无汇编名称)
+  [C_LH] c.lh
+  [C_LHU] c.lhu
+  [C_LI] c.li
+  [C_LUI] (无汇编名称)
+  [C_LW] c.lw
+  [C_LWSP] (无汇编名称)
+  [C_MUL] c.mul
+  [C_MV] (无汇编名称)
+  [C_NOP] c.nop
+  [C_NOT] c.not
+  [C_NTL] c.ntl.all, c.ntl.p1, c.ntl.pall, c.ntl.s1
+  [C_OR] c.or
+  [C_SB] c.sb
+  [C_SD] c.sd
+  [C_SDSP] c.sdsp
+  [C_SEXT_B] c.sext.b
+  [C_SEXT_H] c.sext.h
+  [C_SH] c.sh
+  [C_SLLI] c.slli
+  [C_SRAI] c.srai
+  [C_SRLI] c.srli
+  [C_SUB] c.sub
+  [C_SUBW] c.subw
+  [C_SW] c.sw
+  [C_SWSP] c.swsp
+  [C_XOR] c.xor
+  [C_ZEXT_B] c.zext.b
+  [C_ZEXT_H] c.zext.h
+  [C_ZEXT_W] c.zext.w
+  [DIV] div
+  [DIVW] divw
+  [EBREAK] ebreak
+  [ECALL] ecall
+  [FCVTMOD_W_D] fcvtmod.w.d
+  [FCVT_BF16_S] fcvt.bf16.s
+  [FCVT_S_BF16] .insn, fcvt.s.bf16
+  [FENCE] fence
+  [FENCEI] fence.i
+  [FENCE_TSO] fence.tso
+  [FLEQ_D] fleq.d
+  [FLEQ_H] fleq.h
+  [FLEQ_S] fleq.s
+  [FLI_D] fli.d
+  [FLI_H] fli.h
+  [FLI_S] fli.s
+  [FLTQ_D] fltq.d
+  [FLTQ_H] fltq.h
+  [FLTQ_S] fltq.s
+  [FMAXM_D] fmaxm.d
+  [FMAXM_H] fmaxm.h
+  [FMAXM_S] fmaxm.s
+  [FMINM_D] fminm.d
+  [FMINM_H] fminm.h
+  [FMINM_S] fminm.s
+  [FMVH_X_D] fmvh.x.d
+  [FMVP_D_X] fmvp.d.x
+  [FROUNDNX_D] froundnx.d
+  [FROUNDNX_H] froundnx.h
+  [FROUNDNX_S] froundnx.s
+  [FROUND_D] fround.d
+  [FROUND_H] fround.h
+  [FROUND_S] fround.s
+  [FVFMATYPE] vfmacc.vf, vfmadd.vf, vfmsac.vf, vfmsub.vf, vfnmacc.vf, vfnmadd.vf, vfnmsac.vf, vfnmsub.vf
+  [FVFMTYPE] vmfeq.vf, vmfge.vf, vmfgt.vf, vmfle.vf, vmflt.vf, vmfne.vf
+  [FVFTYPE] vfadd.vf, vfdiv.vf, vfmax.vf, vfmin.vf, vfmul.vf, vfrdiv.vf, vfrsub.vf, vfsgnj.vf, vfsgnjn.vf, vfsgnjx.vf, vfslide1down.vf, vfslide1up.vf, vfsub.vf
+  [FVVMATYPE] vfmacc.vv, vfmadd.vv, vfmsac.vv, vfmsub.vv, vfnmacc.vv, vfnmadd.vv, vfnmsac.vv, vfnmsub.vv
+  [FVVMTYPE] vmfeq.vv, vmfle.vv, vmflt.vv, vmfne.vv
+  [FVVTYPE] vfadd.vv, vfdiv.vv, vfmax.vv, vfmin.vv, vfmul.vv, vfsgnj.vv, vfsgnjn.vv, vfsgnjx.vv, vfsub.vv
+  [FWFTYPE] vfwadd.wf, vfwsub.wf
+  [FWVFMATYPE] vfwmacc.vf, vfwmsac.vf, vfwnmacc.vf, vfwnmsac.vf
+  [FWVFTYPE] vfwadd.vf, vfwmul.vf, vfwsub.vf
+  [FWVTYPE] vfwadd.wv, vfwsub.wv
+  [FWVVMATYPE] vfwmacc.vv, vfwmsac.vv, vfwnmacc.vv, vfwnmsac.vv
+  [FWVVTYPE] vfwadd.vv, vfwmul.vv, vfwsub.vv
+  [F_BIN_F_TYPE_D] fmax.d, fmin.d, fsgnj.d, fsgnjn.d, fsgnjx.d
+  [F_BIN_F_TYPE_H] fmax.h, fmin.h, fsgnj.h, fsgnjn.h, fsgnjx.h
+  [F_BIN_RM_TYPE_D] fadd.d, fdiv.d, fmul.d, fsub.d
+  [F_BIN_RM_TYPE_H] fadd.h, fdiv.h, fmul.h, fsub.h
+  [F_BIN_RM_TYPE_S] fadd.s, fdiv.s, fmul.s, fsub.s
+  [F_BIN_TYPE_F_S] fmax.s, fmin.s, fsgnj.s, fsgnjn.s, fsgnjx.s
+  [F_BIN_TYPE_X_S] feq.s, fle.s, flt.s
+  [F_BIN_X_TYPE_D] feq.d, fle.d, flt.d
+  [F_BIN_X_TYPE_H] feq.h, fle.h, flt.h
+  [F_MADD_TYPE_D] fmadd.d, fmsub.d, fnmadd.d, fnmsub.d
+  [F_MADD_TYPE_H] fmadd.h, fmsub.h, fnmadd.h, fnmsub.h
+  [F_MADD_TYPE_S] fmadd.s, fmsub.s, fnmadd.s, fnmsub.s
+  [F_UN_F_TYPE_D] fmv.d.x
+  [F_UN_F_TYPE_H] fmv.h.x
+  [F_UN_RM_FF_TYPE_D] fcvt.d.s, fcvt.s.d, fsqrt.d
+  [F_UN_RM_FF_TYPE_H] fcvt.d.h, fcvt.h.d, fcvt.h.s, fcvt.s.h, fsqrt.h
+  [F_UN_RM_FF_TYPE_S] fsqrt.s
+  [F_UN_RM_FX_TYPE_D] fcvt.l.d, fcvt.lu.d, fcvt.w.d, fcvt.wu.d
+  [F_UN_RM_FX_TYPE_H] fcvt.l.h, fcvt.lu.h, fcvt.w.h, fcvt.wu.h
+  [F_UN_RM_FX_TYPE_S] fcvt.l.s, fcvt.lu.s, fcvt.w.s, fcvt.wu.s
+  [F_UN_RM_XF_TYPE_D] fcvt.d.l, fcvt.d.lu, fcvt.d.w, fcvt.d.wu
+  [F_UN_RM_XF_TYPE_H] fcvt.h.l, fcvt.h.lu, fcvt.h.w, fcvt.h.wu
+  [F_UN_RM_XF_TYPE_S] fcvt.s.l, fcvt.s.lu, fcvt.s.w, fcvt.s.wu
+  [F_UN_TYPE_F_S] fmv.w.x
+  [F_UN_TYPE_X_S] fclass.s, fmv.x.w
+  [F_UN_X_TYPE_D] fclass.d, fmv.x.d
+  [F_UN_X_TYPE_H] fclass.h, fmv.x.h
+  [ILLEGAL] illegal
+  [ITYPE] addi, andi, ori, slti, sltiu, xori
+  [JAL] jal
+  [JALR] jalr
+  [LOAD] ld
+  [LOADRES] lr.d
+  [LOAD_FP] fld
+  [LPAD] lpad
+  [MASKTYPEI] vmerge.vim
+  [MASKTYPEV] vmerge.vvm
+  [MASKTYPEX] vmerge.vxm
+  [MMTYPE] vmand.mm, vmandn.mm, vmnand.mm, vmnor.mm, vmor.mm, vmorn.mm, vmxnor.mm, vmxor.mm
+  [MOVETYPEI] vmv.v.i
+  [MOVETYPEV] vmv.v.v
+  [MOVETYPEX] vmv.v.x
+  [MRET] mret
+  [MUL] mulh
+  [MULW] mulw
+  [MVVCOMPRESS] vcompress.vm
+  [MVVMATYPE] vmacc.vv, vmadd.vv, vnmsac.vv, vnmsub.vv
+  [MVVTYPE] vaadd.vv, vaaddu.vv, vasub.vv, vasubu.vv, vdiv.vv, vdivu.vv, vmul.vv, vmulh.vv, vmulhsu.vv, vmulhu.vv, vrem.vv, vremu.vv
+  [MVXMATYPE] vmacc.vx, vmadd.vx, vnmsac.vx, vnmsub.vx
+  [MVXTYPE] vaadd.vx, vaaddu.vx, vasub.vx, vasubu.vx, vdiv.vx, vdivu.vx, vmul.vx, vmulh.vx, vmulhsu.vx, vmulhu.vx, vrem.vx, vremu.vx, vslide1down.vx, vslide1up.vx
+  [NISTYPE] vnsra.wi, vnsrl.wi
+  [NITYPE] vnclip.wi, vnclipu.wi
+  [NTL] ntl.all, ntl.p1, ntl.pall, ntl.s1
+  [NVSTYPE] vnsra.wv, vnsrl.wv
+  [NVTYPE] vnclip.wv, vnclipu.wv
+  [NXSTYPE] vnsra.wx, vnsrl.wx
+  [NXTYPE] vnclip.wx, vnclipu.wx
+  [ORCB] orc.b
+  [PAUSE] pause
+  [REM] rem
+  [REMW] remw
+  [REV8] rev8
+  [RFVVTYPE] vfredmax.vs, vfredmin.vs, vfredosum.vs, vfredusum.vs
+  [RFWVVTYPE] vfwredosum.vs, vfwredusum.vs
+  [RIVVTYPE] vwredsum.vs, vwredsumu.vs
+  [RMVVTYPE] vredand.vs, vredmax.vs, vredmaxu.vs, vredmin.vs, vredminu.vs, vredor.vs, vredsum.vs, vredxor.vs
+  [RORI] rori
+  [RORIW] roriw
+  [RTYPE] add, and, or, sll, slt, sltu, sra, srl, sub, xor
+  [RTYPEW] addw, sllw, sraw, srlw, subw
+  [SFENCE_INVAL_IR] sfence.inval.ir
+  [SFENCE_VMA] sfence.vma
+  [SFENCE_W_INVAL] sfence.w.inval
+  [SHA256SIG0] sha256sig0
+  [SHA256SIG1] sha256sig1
+  [SHA256SUM0] sha256sum0
+  [SHA256SUM1] sha256sum1
+  [SHA512SIG0] sha512sig0
+  [SHA512SIG0H] sha512sig0h
+  [SHA512SIG0L] sha512sig0l
+  [SHA512SIG1] sha512sig1
+  [SHA512SIG1H] sha512sig1h
+  [SHA512SIG1L] sha512sig1l
+  [SHA512SUM0] sha512sum0
+  [SHA512SUM0R] sha512sum0r
+  [SHA512SUM1] sha512sum1
+  [SHA512SUM1R] sha512sum1r
+  [SHIFTIOP] slli, srai, srli
+  [SHIFTIWOP] slliw, sraiw, srliw
+  [SINVAL_VMA] sinval.vma
+  [SLLIUW] slli.uw
+  [SM3P0] sm3p0
+  [SM3P1] sm3p1
+  [SM4ED] sm4ed
+  [SM4KS] sm4ks
+  [SRET] sret
+  [STORE] sd
+  [STORECON] sc.d
+  [STORE_FP] fsd
+  [UNZIP] unzip
+  [UTYPE] auipc, lui
+  [VABS_V] vabs.v
+  [VAESDF] vaesdf.vs, vaesdf.vv
+  [VAESDM] vaesdm.vs, vaesdm.vv
+  [VAESEF] vaesef.vs, vaesef.vv
+  [VAESEM] vaesem.vs, vaesem.vv
+  [VAESKF1_VI] vaeskf1.vi
+  [VAESKF2_VI] vaeskf2.vi
+  [VAESZ_VS] vaesz.vs
+  [VANDN_VV] vandn.vv
+  [VANDN_VX] vandn.vx
+  [VBREV8_V] vbrev8.v
+  [VBREV_V] vbrev.v
+  [VCLMULH_VV] vclmulh.vv
+  [VCLMULH_VX] vclmulh.vx
+  [VCLMUL_VV] vclmul.vv
+  [VCLMUL_VX] vclmul.vx
+  [VCLZ_V] vclz.v
+  [VCPOP_M] vcpop.m
+  [VCPOP_V] vcpop.v
+  [VCTZ_V] vctz.v
+  [VEXTTYPE] vsext.vf2, vsext.vf4, vsext.vf8, vzext.vf2, vzext.vf4, vzext.vf8
+  [VFIRST_M] vfirst.m
+  [VFMERGE] vfmerge.vfm
+  [VFMV] vfmv.v.f
+  [VFMVFS] vfmv.f.s
+  [VFMVSF] vfmv.s.f
+  [VFNCVTBF16_F_F_W] vfncvtbf16.f.f.w
+  [VFNUNARY0] vfncvt.f.f.w, vfncvt.f.x.w, vfncvt.f.xu.w, vfncvt.rod.f.f.w, vfncvt.rtz.x.f.w, vfncvt.rtz.xu.f.w, vfncvt.x.f.w, vfncvt.xu.f.w
+  [VFUNARY0] vfcvt.f.x.v, vfcvt.f.xu.v, vfcvt.rtz.x.f.v, vfcvt.rtz.xu.f.v, vfcvt.x.f.v, vfcvt.xu.f.v
+  [VFUNARY1] vfclass.v, vfrec7.v, vfrsqrt7.v, vfsqrt.v
+  [VFWCVTBF16_F_F_V] vfwcvtbf16.f.f.v
+  [VFWMACCBF16_VF] vfwmaccbf16.vf
+  [VFWMACCBF16_VV] vfwmaccbf16.vv
+  [VFWUNARY0] vfwcvt.f.f.v, vfwcvt.f.x.v, vfwcvt.f.xu.v, vfwcvt.rtz.x.f.v, vfwcvt.rtz.xu.f.v, vfwcvt.x.f.v, vfwcvt.xu.f.v
+  [VGHSH_VV] vghsh.vv
+  [VGMUL_VV] vgmul.vv
+  [VICMPTYPE] vmseq.vi, vmsgt.vi, vmsgtu.vi, vmsle.vi, vmsleu.vi, vmsne.vi
+  [VID_V] vid.v
+  [VIMCTYPE] vmadc.vi
+  [VIMSTYPE] vadc.vim
+  [VIMTYPE] vmadc.vim
+  [VIOTA_M] viota.m
+  [VISG] vrgather.vi, vslidedown.vi, vslideup.vi
+  [VITYPE] vadd.vi, vand.vi, vor.vi, vrsub.vi, vsadd.vi, vsaddu.vi, vsll.vi, vsra.vi, vsrl.vi, vssra.vi, vssrl.vi, vxor.vi
+  [VLRETYPE] vl8re16.v, vl8re32.v, vl8re64.v, vl8re8.v
+  [VLSEGFFTYPE] vlseg8e16ff.v, vlseg8e32ff.v, vlseg8e64ff.v, vlseg8e8ff.v
+  [VLSEGTYPE] vlseg8e16.v, vlseg8e32.v, vlseg8e64.v, vlseg8e8.v
+  [VLSSEGTYPE] vlsseg8e16.v, vlsseg8e32.v, vlsseg8e64.v, vlsseg8e8.v
+  [VLXSEGTYPE] vloxseg8ei16.v, vloxseg8ei32.v, vloxseg8ei64.v, vloxseg8ei8.v, vluxseg8ei16.v, vluxseg8ei32.v, vluxseg8ei64.v, vluxseg8ei8.v
+  [VMSBF_M] vmsbf.m
+  [VMSIF_M] vmsif.m
+  [VMSOF_M] vmsof.m
+  [VMTYPE] vlm.v, vsm.v
+  [VMVRTYPE] vmv8r.v
+  [VMVSX] vmv.s.x
+  [VMVXS] vmv.x.s
+  [VREV8_V] vrev8.v
+  [VROL_VV] vrol.vv
+  [VROL_VX] vrol.vx
+  [VROR_VI] vror.vi
+  [VROR_VV] vror.vv
+  [VROR_VX] vror.vx
+  [VSETIVLI] vsetivli
+  [VSETVL] vsetvl
+  [VSETVLI] vsetvli
+  [VSHA2MS_VV] vsha2ms.vv
+  [VSM3C_VI] vsm3c.vi
+  [VSM3ME_VV] vsm3me.vv
+  [VSM4K_VI] vsm4k.vi
+  [VSRETYPE] vs8r.v
+  [VSSEGTYPE] vsseg8e16.v, vsseg8e32.v, vsseg8e64.v, vsseg8e8.v
+  [VSSSEGTYPE] vssseg8e16.v, vssseg8e32.v, vssseg8e64.v, vssseg8e8.v
+  [VSXSEGTYPE] vsoxseg8ei16.v, vsoxseg8ei32.v, vsoxseg8ei64.v, vsoxseg8ei8.v, vsuxseg8ei16.v, vsuxseg8ei32.v, vsuxseg8ei64.v, vsuxseg8ei8.v
+  [VVCMPTYPE] vmseq.vv, vmsle.vv, vmsleu.vv, vmslt.vv, vmsltu.vv, vmsne.vv
+  [VVMCTYPE] vmadc.vv, vmsbc.vv
+  [VVMSTYPE] vadc.vvm, vsbc.vvm
+  [VVMTYPE] vmadc.vvm, vmsbc.vvm
+  [VVTYPE] vadd.vv, vand.vv, vmax.vv, vmaxu.vv, vmin.vv, vminu.vv, vor.vv, vrgather.vv, vrgatherei16.vv, vsadd.vv, vsaddu.vv, vsll.vv, vsmul.vv, vsra.vv, vsrl.vv, vssra.vv, vssrl.vv, vssub.vv, vssubu.vv, vsub.vv, vxor.vv
+  [VWSLL_VI] vwsll.vi
+  [VWSLL_VV] vwsll.vv
+  [VWSLL_VX] vwsll.vx
+  [VXCMPTYPE] vmseq.vx, vmsgt.vx, vmsgtu.vx, vmsle.vx, vmsleu.vx, vmslt.vx, vmsltu.vx, vmsne.vx
+  [VXMCTYPE] vmadc.vx, vmsbc.vx
+  [VXMSTYPE] vadc.vxm, vsbc.vxm
+  [VXMTYPE] vmadc.vxm, vmsbc.vxm
+  [VXSG] vrgather.vx, vslidedown.vx, vslideup.vx
+  [VXTYPE] vadd.vx, vand.vx, vmax.vx, vmaxu.vx, vmin.vx, vminu.vx, vor.vx, vrsub.vx, vsadd.vx, vsaddu.vx, vsll.vx, vsmul.vx, vsra.vx, vsrl.vx, vssra.vx, vssrl.vx, vssub.vx, vssubu.vx, vsub.vx, vxor.vx
+  [WFI] wfi
+  [WMVVTYPE] vwmacc.vv, vwmaccsu.vv, vwmaccu.vv
+  [WMVXTYPE] vwmacc.vx, vwmaccsu.vx, vwmaccu.vx, vwmaccus.vx
+  [WRS] wrs.nto, wrs.sto
+  [WVTYPE] vwadd.wv, vwaddu.wv, vwsub.wv, vwsubu.wv
+  [WVVTYPE] vwadd.vv, vwaddu.vv, vwmul.vv, vwmulsu.vv, vwmulu.vv, vwsub.vv, vwsubu.vv
+  [WVXTYPE] vwadd.vx, vwaddu.vx, vwmul.vx, vwmulsu.vx, vwmulu.vx, vwsub.vx, vwsubu.vx
+  [WXTYPE] vwadd.wx, vwaddu.wx, vwsub.wx, vwsubu.wx
+  [XPERM4] xperm4
+  [XPERM8] xperm8
+  [ZBA_RTYPE] (无汇编名称)
+  [ZBA_RTYPEUW] add.uw
+  [ZBB_EXTOP] sext.b, sext.h, zext.h
+  [ZBB_RTYPE] andn, max, maxu, min, minu, orn, rol, ror, xnor
+  [ZBB_RTYPEW] rolw, rorw
+  [ZBKB_PACKW] packw
+  [ZBKB_RTYPE] pack, packh
+  [ZBS_IOP] bclri, bexti, binvi, bseti
+  [ZBS_RTYPE] bclr, bext, binv, bset
+  [ZCMOP] c.mop.1
+  [ZICBOM] cbo.clean, cbo.flush, cbo.inval
+  [ZICBOP] prefetch.i, prefetch.r, prefetch.w
+  [ZICBOZ] cbo.zero
+  [ZICOND_RTYPE] czero.eqz, czero.nez
+  [ZIMOP_MOP_R] mop.r.0
+  [ZIMOP_MOP_RR] mop.rr.0
+  [ZIP] zip
+  [ZVABDTYPE] vabd.vv, vabdu.vv
+  [ZVKSHA2TYPE] vsha2ch.vv, vsha2cl.vv
+  [ZVKSM4RTYPE] vsm4r.vs, vsm4r.vv
+  [ZVWABDATYPE] vwabda.vv, vwabdau.vv
