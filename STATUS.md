@@ -120,6 +120,6 @@
 
 2026-11-13已提交master fdfbf6ca：新run不再因节点20GiB底线全停，RSS／scope OOM仅结束本任务；真实错误及磁盘等规则保留。两远端scope已验证并启用，现有历史run不追溯改写。[报告](agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
 
-原子特性独立实施中：`feat/atomic-20261115`，不合主线；见 [计划](agents/fuzz_strategy_20261112/exp/pma-target/atomic-plan.md)。
 
-原子 A 块完成限定验证（模型6cd7e818／Isla7ffe669d），B 在独立分支实施；不合主线。
+
+原子 A／B 独立分支实施及限定验证完成，旧分页 corpus 抽查未完成；C 前置 LR 缺口待归档。

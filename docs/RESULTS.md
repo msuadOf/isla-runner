@@ -775,3 +775,7 @@ Isla `isarch@2542b1f590accc8ed4ee8b9f2b8ffa134180ce22`（起点 `4c3557c4`），
 ## 2026-11-15 PMA 第1、2步合入验收
 
 受测及合入版本 Isla `1205968e16e60056194c62e58acbf08690afadab`，起点 `a9c1181a`，Rust 1.93.1／官方Z3 5.4.0 d6c9b4fbb，独立 `.tmp/pma-target/target`。44项定向（PMA16、cache6、samples8、hints6、includes4、嵌套枚举4）、fmt及一次release构建全部通过。未改动的 `isla/configs/riscv64_xiangshan_fullsym.toml` 配已有rv64d.ir执行 list-instructions，60秒外限内退出0，10.563秒；九段编码逐字段匹配迁移前冻结值。审查只修通用测试夹具模型名与过时注释；不作全库／长实验／全域等价或性能结论。已快进合入isarch，指定工作树已删除，不push。[完整命令与结果](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
+## 2026-11-15 原子独立候选（未合主线）
+
+feat/atomic-20261115：A 的19项相关测试、严格IR与六次定向回归通过；B 的2项状态／配置测试、严格IR、两种集合状态回归、六次固定单指令探索及10/10完整judge通过。模型f84f95a6、Islad0ff6033。旧 E-cfg 分页STORE首条90秒外限未完成，第二条未测；C++／emu／RV32未动态验证，不记整体PASS。无全符号clause重跑。[详细证据](../agents/fuzz_strategy_20261112/exp/pma-target/atomic-b-evidence.md)。

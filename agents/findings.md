@@ -2372,3 +2372,7 @@ VLXSEGTYPE在新诊断中实际记录9条执行SMT错误和1次最终收集超�
 符号size在 setup_pre_state 后、首次SAT与checkpoint前注入，每个clause／hint批重新保存本批标量绑定。44项定向、九段旧编码逐字段对照及真实配置启动通过，只证明本轮限定范围；没有大型旧缓存judge或性能结论。
 
 Sail-RISC-V `12ce9bba` 的既有模型缺口仍在：AMO 的 PMA 无可用 atomic_support，SC 成功写回丢失 StoreConditional、改按 Store 检查，普通非对齐访问先拆分再查 PMA，可能绕过原始宽度的区域对齐策略。本轮只迁移配置与编码，未修模型。[合入审查与证据](fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
+## 2026-11-15 原子独立候选的模型状态与权限
+
+仅适用于 feat/atomic-20261115（Sail6cd7e818→f84f95a6，Isla7ffe669d→d0ff6033），尚未合主线。Atomic 已携带 op，PMA 可在读侧按等级／CAS宽度拒绝，CAS不写回的比较结果也绕不过读前检查；SC 成功写回显式保留 StoreConditional，原始宽度对齐在拆分前检查。旧后端 sys_reservation extern 文件不变，ISLA_RESERVATION 项目变量选择普通函数及 bool／physaddrbits 两个寄存器。RV64 模型物理位宽实际64，并非香山的48；集合默认精确地址、香山配置64字节。target 主动符号化可覆盖初始化 bool，样本保类型导出／judge 已覆盖三种 SC 前态，10/10 新样本重放一致。旧分页 corpus 的90秒抽查未完成，不外推旧数据无效。[证据](fuzz_strategy_20261112/exp/pma-target/atomic-b-evidence.md)。
