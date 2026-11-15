@@ -80,7 +80,7 @@
 
 **原子相关特性（2026-11-15，A/B 已实施，待用户 review）**：独立分支 `feat/atomic-20261115`（父仓库 `c0eb94d5`，sail-riscv `f84f95a6`，isla `d0ff6033`；工作树 `.worktree/atomic-20261115`），**不合主线、不 push，由用户手工 review**；子模块提交仅在本地。A 块（AMO 按区域 atomic 级别报 cause 7、SC 写回保留类型）与 B 块（reservation 符号化：有效位+地址，香山按 64 字节块比较，`ISLA_RESERVATION=true` 选用，默认不变）已完成并重新生成严格 IR；单指令 SC 三类前态与 10 份新样本 judge 通过。**C 块（testcase 前置 `lr`）未做**，只有缺口说明；旧分页 corpus 回归 90 秒未跑完（不算通过），C++ 模拟器、emu、RV32 未验。详见 `.worktree/atomic-20261115/agents/fuzz_strategy_20261112/exp/pma-target/impl-atomic-result.md`。非对齐相关（拆分前区域检查、PBMT 传播）按用户 2026-11-15 决定并入全符号主线，不在此分支。
 
-**消融实验（2026-11-16，进行中）**：保留3c缓存、非对齐关闭，通用取点修复后实际四臂首请求一致。有界抽样每路径至多两类，LOAD6278／STORE4118份；初筛994／631份。完整认证r1均因通用候选路径缺字段检查顺序失败，已修复且37项相关测试通过，准备r2；正式四臂尚未启动。[实时状态](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
+**消融实验（2026-11-16，正式运行中）**：手动迁移LOAD 314159在03:16预检发现preston正跑STORE 42，按简报停止、未启动；[记录](agents/fuzz_strategy_20261112/exp/ablation/raw/preston-manual-20261116.md)。通用取点修复，LOAD小跑16/16一致且四臂首请求一致；STORE小跑外限未完成。两类候选994／631份全部完整认证，L1保留648／438份；正式两类×两随机初值×四臂×2000均交scheduler等待结果。初始R-XS-001计case0，无正式反馈效果结论。[实时状态](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
 
 **目标**：在 T1 已跑完的符号执行结果（corpus entry 的来源）上，探索 fuzzing 的做法和策略。术语遵循 [AGENTS.md](AGENTS.md) 的 corpus / corpus entry。
 
@@ -165,7 +165,7 @@
 <!-- pma-semantics-current -->
 **2026-11-15 原子／非对齐调查已交付（未实施）**：标准／香山／Sail差异、AMO与SC补全方案及九段配置建议见[报告](agents/fuzz_strategy_20261112/exp/pma-target/semantics.md)；六个本机探针完成，一个MMIO LD有DUT5／NEMU4差异，后两项未跑；不改生产、不提交，无在途任务。
 
-**全符号超时攻坚**：当前基础配置基线与TDD准备中，[状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/status.md)。
+**全符号LOAD／STORE性能仍待解决**：本轮分支11bc6c2b已修终态查询panic与缓存失效边界，55项定向测试及6份定向输入judge通过；冻结候选LOAD／STORE分别在6556.210／3984.245秒触32GiB资源保护，无DAG。最终审查修补后整Clause未复验；下步定位PMP长区域和内存组成。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/result.md)。
 
 
 
@@ -174,3 +174,14 @@
 Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR、32/32 judge 与策略单测通过。原子分支不合入，T1／超时攻坚采用新模型需重生成 IR，消融第一阶段仍冻结旧缓存。既有全符号目录查询问题未修，不push。[合入与影响](agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。
 
 **待办（2026-11-16，用户定）**：清理 git 历史里的 IR 中间文件（父仓库、isla 历史中仍有大量 .ir，每份约 15MB）。现在不动；等所有后台任务和 scheduler 队列结束后统一重写历史一次（会改全部提交哈希，做前先向用户确认；保留测试夹具 `ir_cache_assumption.ir`）。
+
+
+- 2026-11-16 全符号超时：内存分账已提交独立分支9b182bdd，9＋6项定向及release通过；最终64GiB复验待本机准入，LOAD排队30分钟取消且未执行，STORE未投，无遗留进程。[任务状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/status.md)。
+
+**T2 进展（2026-11-16）**：
+- 非对齐（拆分前区域策略＋PBMT 传播）已合入主线（父 `1451b51b`、Sail `bddb0d29`、Isla `8799be8e`）；T1 与采用新模型的超时攻坚需用新 Sail 重新生成 IR，新 IR 在 `output/misalign-merge-20261115/ir-merge/generated/rv64d.ir`，未替换任何冻结输入。
+- scheduler 队列项支持 `"nodes":[...]` 指定节点，已合入 master（`a14ed548`）；共享 daemon 未重启，下次重启后才生效。
+- 超时攻坚：`fix/fullsym-timeout-20261115@9b182bdd`（终态查询 panic 改丢弃计数＋内存分账）未合并；全符号 LOAD/STORE 在旧 32GiB 下仍未跑完；最终版本 64GiB 复验已直接在本机启动（外限 120 分钟，不走 scheduler），结果待回。
+- 消融：本机只留 STORE 314159，preston 跑 STORE 42；两个 LOAD（42-r3、314159-r4）排队，待 `nodes` 生效后钉到 4090／preston，避免全符号化完成前落回本机。
+- Codex 插件已改为固定单个 broker 并接入托管 app-server，补丁见 `tools/codex-plugin-patch/`。
+
