@@ -515,3 +515,8 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 **scheduler 单任务内存保护（2026-11-13，已提交）**：master fdfbf6ca，纯RSS／scope OOM只结束job，取消节点内存底线全停；193项全量及5项收尾核心通过，4090／preston用户scope已验证并启用。[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
 
 **2026-11-15 PMA 第1、2步已合入本地主线**：`isarch@1205968e`，父gitlink同步。只使用永久兼容的 `[[pma_regions]]`，atomic／backing只记录；九段旧编码逐字段一致，44项定向、fmt、独立release和真实配置目录查询全部通过。审查修正本次通用枚举夹具的模型名残留及过时注释，指定工作树已清理；第3–6步、AMO／SC／非对齐模型缺口未实施，无长实验、不push。此前候选／namespace说明限合入前版本，用户已取消namespace。[本轮命令、证据和边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
+**2026-11-15 普通非对齐访问（限定验收完成）**：Sail `1c44b505`／Isla `83b66fd8`，严格 IR 和30/30样本 judge／策略单测通过；只交付任务分支、不合并或推送，全符号长探索及既有启动问题未闭环。见[交付](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)。
+
+
+**普通非对齐合入（2026-11-15）**：Sail `bddb0d29`／Isla `8799be8e`；逆序提前翻译回归已修，新严格IR（110.904秒、164份模型输入逐文件一致）、32/32完整judge、策略单测及fmt通过。旧全符号目录查询问题未修；T1／超时攻坚采用新模型需重生成IR，消融第一阶段仍冻结旧缓存。不push。[合入、证据与边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。

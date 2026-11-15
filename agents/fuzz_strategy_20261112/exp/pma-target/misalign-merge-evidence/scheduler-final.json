@@ -1,0 +1,202 @@
+[
+  {
+    "id": "misalign-merge-20261115-reverse-red",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "error",
+    "return_code": 2,
+    "job_id": "a4859419632e47cba9e731a72078fe82",
+    "execution_confirmed": true,
+    "elapsed_seconds": 0.4799810170661658
+  },
+  {
+    "id": "misalign-merge-20261115-ir",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "error",
+    "return_code": 2,
+    "job_id": "4dcc54bbf4ff493fbef0aebb552f085f",
+    "execution_confirmed": true,
+    "elapsed_seconds": 0.44959984300658107
+  },
+  {
+    "id": "misalign-merge-20261115-reverse-red-r2",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "e7c486e85fdb473d98eba5ac55229489",
+    "execution_confirmed": true,
+    "elapsed_seconds": 46.16222705098335
+  },
+  {
+    "id": "misalign-merge-20261115-ir-merge-r2",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "419bfcd44a6547c4aa7b733b17bc5aff",
+    "execution_confirmed": true,
+    "elapsed_seconds": 111.98486867896281
+  },
+  {
+    "id": "misalign-merge-20261115-green-dram-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "7a3f9b09519e49fabb62ae1cb374bce1",
+    "execution_confirmed": true,
+    "elapsed_seconds": 35.41898439708166
+  },
+  {
+    "id": "misalign-merge-20261115-green-dram-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "cd6a3933843941cb859cac5ec9f65a23",
+    "execution_confirmed": true,
+    "elapsed_seconds": 43.755123215029016
+  },
+  {
+    "id": "misalign-merge-20261115-green-device-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "36508c937570423aa88124552fc78f59",
+    "execution_confirmed": true,
+    "elapsed_seconds": 38.84058755391743
+  },
+  {
+    "id": "misalign-merge-20261115-green-device-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "14037d814dfb449ca89f51ed7fe97798",
+    "execution_confirmed": true,
+    "elapsed_seconds": 47.49096350395121
+  },
+  {
+    "id": "misalign-merge-20261115-green-nc-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "49de2488ef914132bae9d0360916f3ba",
+    "execution_confirmed": true,
+    "elapsed_seconds": 46.365342868026346
+  },
+  {
+    "id": "misalign-merge-20261115-green-nc-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "d33ee2fae4894429bbc3b5b83d8ca719",
+    "execution_confirmed": true,
+    "elapsed_seconds": 38.83807560696732
+  },
+  {
+    "id": "misalign-merge-20261115-green-io-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "21367bdf382f4e3d91efbe1ec53d5523",
+    "execution_confirmed": true,
+    "elapsed_seconds": 36.72422607103363
+  },
+  {
+    "id": "misalign-merge-20261115-green-io-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "fc46cb3d66b242d9b9463a48d264414d",
+    "execution_confirmed": true,
+    "elapsed_seconds": 35.223971767001785
+  },
+  {
+    "id": "misalign-merge-20261115-green-nc-hit-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "4f3516ba196f4beaae91dc662ac30496",
+    "execution_confirmed": true,
+    "elapsed_seconds": 11.888246153946966
+  },
+  {
+    "id": "misalign-merge-20261115-green-nc-hit-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "c2dae3580e484f76a46fa60b71391368",
+    "execution_confirmed": true,
+    "elapsed_seconds": 10.541677292087115
+  },
+  {
+    "id": "misalign-merge-20261115-green-io-hit-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "95705c0ec97a4d56813d49009983826a",
+    "execution_confirmed": true,
+    "elapsed_seconds": 10.218219807022251
+  },
+  {
+    "id": "misalign-merge-20261115-green-io-hit-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "4504ef5562fa4393835d988da0edf4f8",
+    "execution_confirmed": true,
+    "elapsed_seconds": 11.302263830089942
+  },
+  {
+    "id": "misalign-merge-20261115-green-pma-page-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "9b50a6e413604427bd3f8e665d752c64",
+    "execution_confirmed": true,
+    "elapsed_seconds": 17.65770582202822
+  },
+  {
+    "id": "misalign-merge-20261115-green-pma-page-STORE",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "21ba2ed1baeb4e13b3fadc1da407d5bc",
+    "execution_confirmed": true,
+    "elapsed_seconds": 12.121505022980273
+  },
+  {
+    "id": "misalign-merge-20261115-green-policy-LOAD",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "fd3e7840a53445669d787b94de2aace5",
+    "execution_confirmed": true,
+    "elapsed_seconds": 8.103589526959695
+  },
+  {
+    "id": "misalign-merge-20261115-reverse-green",
+    "state": "finished",
+    "node": "public-Super-Server",
+    "outcome": "success",
+    "return_code": 0,
+    "job_id": "cf0bb4193ac442fd8e6081875addfdc2",
+    "execution_confirmed": true,
+    "elapsed_seconds": 34.84421630599536
+  }
+]

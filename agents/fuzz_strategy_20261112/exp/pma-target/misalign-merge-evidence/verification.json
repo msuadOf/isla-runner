@@ -1,0 +1,3137 @@
+{
+  "samples_passed": 32,
+  "policy_tests_passed": 1,
+  "cases": [
+    {
+      "pass": true,
+      "scenario": "device",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-LOAD/lib",
+                "output/misalign-merge-20261115/green/device-LOAD/runner",
+                "output/misalign-merge-20261115/green/device-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 6.378884971956722
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-LOAD/lib",
+                "output/misalign-merge-20261115/green/device-LOAD/runner",
+                "output/misalign-merge-20261115/green/device-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.603609370999038
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-LOAD/lib",
+                "output/misalign-merge-20261115/green/device-LOAD/runner",
+                "output/misalign-merge-20261115/green/device-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.5432099039899185
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-LOAD/lib",
+                "output/misalign-merge-20261115/green/device-LOAD/runner",
+                "output/misalign-merge-20261115/green/device-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.528123480966315
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-LOAD/lib",
+                "output/misalign-merge-20261115/green/device-LOAD/runner",
+                "output/misalign-merge-20261115/green/device-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 7.61069405998569
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-LOAD/lib",
+                "output/misalign-merge-20261115/green/device-LOAD/runner",
+                "output/misalign-merge-20261115/green/device-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/device-LOAD/config.toml",
+                "device",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 7.725839222082868
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "device",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-STORE/lib",
+                "output/misalign-merge-20261115/green/device-STORE/runner",
+                "output/misalign-merge-20261115/green/device-STORE/model.ir",
+                "output/misalign-merge-20261115/green/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.2180730539839715
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-STORE/lib",
+                "output/misalign-merge-20261115/green/device-STORE/runner",
+                "output/misalign-merge-20261115/green/device-STORE/model.ir",
+                "output/misalign-merge-20261115/green/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.425014463951811
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-STORE/lib",
+                "output/misalign-merge-20261115/green/device-STORE/runner",
+                "output/misalign-merge-20261115/green/device-STORE/model.ir",
+                "output/misalign-merge-20261115/green/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 7.711905492004007
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-STORE/lib",
+                "output/misalign-merge-20261115/green/device-STORE/runner",
+                "output/misalign-merge-20261115/green/device-STORE/model.ir",
+                "output/misalign-merge-20261115/green/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.656040286063217
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-STORE/lib",
+                "output/misalign-merge-20261115/green/device-STORE/runner",
+                "output/misalign-merge-20261115/green/device-STORE/model.ir",
+                "output/misalign-merge-20261115/green/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 14.206147711025551
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/device-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/device-STORE/lib",
+                "output/misalign-merge-20261115/green/device-STORE/runner",
+                "output/misalign-merge-20261115/green/device-STORE/model.ir",
+                "output/misalign-merge-20261115/green/device-STORE/config.toml",
+                "device",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 7.878907442907803
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000000010000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000010000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "dram",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-LOAD/lib",
+                "output/misalign-merge-20261115/green/dram-LOAD/runner",
+                "output/misalign-merge-20261115/green/dram-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.884146173018962
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-LOAD/lib",
+                "output/misalign-merge-20261115/green/dram-LOAD/runner",
+                "output/misalign-merge-20261115/green/dram-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.164472635020502
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-LOAD/lib",
+                "output/misalign-merge-20261115/green/dram-LOAD/runner",
+                "output/misalign-merge-20261115/green/dram-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.325729292933829
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-LOAD/lib",
+                "output/misalign-merge-20261115/green/dram-LOAD/runner",
+                "output/misalign-merge-20261115/green/dram-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.499920470989309
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-LOAD/lib",
+                "output/misalign-merge-20261115/green/dram-LOAD/runner",
+                "output/misalign-merge-20261115/green/dram-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.148254366940819
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-LOAD/lib",
+                "output/misalign-merge-20261115/green/dram-LOAD/runner",
+                "output/misalign-merge-20261115/green/dram-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/dram-LOAD/config.toml",
+                "dram",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.854037255980074
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "dram",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-STORE/lib",
+                "output/misalign-merge-20261115/green/dram-STORE/runner",
+                "output/misalign-merge-20261115/green/dram-STORE/model.ir",
+                "output/misalign-merge-20261115/green/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.95399005303625
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-STORE/lib",
+                "output/misalign-merge-20261115/green/dram-STORE/runner",
+                "output/misalign-merge-20261115/green/dram-STORE/model.ir",
+                "output/misalign-merge-20261115/green/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.368212479050271
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-STORE/lib",
+                "output/misalign-merge-20261115/green/dram-STORE/runner",
+                "output/misalign-merge-20261115/green/dram-STORE/model.ir",
+                "output/misalign-merge-20261115/green/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.777630422031507
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-STORE/lib",
+                "output/misalign-merge-20261115/green/dram-STORE/runner",
+                "output/misalign-merge-20261115/green/dram-STORE/model.ir",
+                "output/misalign-merge-20261115/green/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.838263108045794
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": null,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-STORE/lib",
+                "output/misalign-merge-20261115/green/dram-STORE/runner",
+                "output/misalign-merge-20261115/green/dram-STORE/model.ir",
+                "output/misalign-merge-20261115/green/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 13.23408003791701
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/dram-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/dram-STORE/lib",
+                "output/misalign-merge-20261115/green/dram-STORE/runner",
+                "output/misalign-merge-20261115/green/dram-STORE/model.ir",
+                "output/misalign-merge-20261115/green/dram-STORE/config.toml",
+                "dram",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 7.091405858984217
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": null,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "io",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 6.57460745901335
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.842518224962987
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 7.284266717033461
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.543784128967673
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.189726300886832
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-LOAD/config.toml",
+                "io",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.778802638989873
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "io",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-STORE/lib",
+                "output/misalign-merge-20261115/green/io-STORE/runner",
+                "output/misalign-merge-20261115/green/io-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.825302376062609
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-STORE/lib",
+                "output/misalign-merge-20261115/green/io-STORE/runner",
+                "output/misalign-merge-20261115/green/io-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.513740884955041
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-STORE/lib",
+                "output/misalign-merge-20261115/green/io-STORE/runner",
+                "output/misalign-merge-20261115/green/io-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 6.173491075984202
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-STORE/lib",
+                "output/misalign-merge-20261115/green/io-STORE/runner",
+                "output/misalign-merge-20261115/green/io-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.1936574570136145
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-STORE/lib",
+                "output/misalign-merge-20261115/green/io-STORE/runner",
+                "output/misalign-merge-20261115/green/io-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.964559911983088
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-STORE/lib",
+                "output/misalign-merge-20261115/green/io-STORE/runner",
+                "output/misalign-merge-20261115/green/io-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-STORE/config.toml",
+                "io",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.132390429964289
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 64,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "io-hit",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/config.toml",
+                "io-hit",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.714283320005052
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/lib",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/runner",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/io-hit-LOAD/config.toml",
+                "io-hit",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.092648527934216
+            }
+          ],
+          "expected": "E_Load_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "io-hit",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-hit-STORE/lib",
+                "output/misalign-merge-20261115/green/io-hit-STORE/runner",
+                "output/misalign-merge-20261115/green/io-hit-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-hit-STORE/config.toml",
+                "io-hit",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.732702593901195
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/io-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/io-hit-STORE/lib",
+                "output/misalign-merge-20261115/green/io-hit-STORE/runner",
+                "output/misalign-merge-20261115/green/io-hit-STORE/model.ir",
+                "output/misalign-merge-20261115/green/io-hit-STORE/config.toml",
+                "io-hit",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.1653727950761095
+            }
+          ],
+          "expected": "E_SAMO_Access_Fault",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Access_Fault",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Access_Fault| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "nc",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 13.178643584949896
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 8.49529576592613
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 6.548091322998516
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.77962392102927
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.317973962984979
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-LOAD/config.toml",
+                "nc",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.554300986928865
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "nc",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 2,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "2",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 8.441480730078183
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "2",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.187677023001015
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 4,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "4",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 6.845881692017429
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "4",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.375121469958685
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        },
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.875460869050585
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-STORE/config.toml",
+                "nc",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.426279589999467
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 32,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "nc-hit",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/config.toml",
+                "nc-hit",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.900461158948019
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/lib",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/runner",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/nc-hit-LOAD/config.toml",
+                "nc-hit",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.5105278270784765
+            }
+          ],
+          "expected": "E_Load_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_Load_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_Load_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "nc-hit",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/config.toml",
+                "nc-hit",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 4.883776142029092
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/nc-hit-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/lib",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/runner",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/model.ir",
+                "output/misalign-merge-20261115/green/nc-hit-STORE/config.toml",
+                "nc-hit",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.196295853937045
+            }
+          ],
+          "expected": "E_SAMO_Addr_Align",
+          "result": {
+            "ctor": "Memory_Exception",
+            "value": {
+              "struct": {
+                "tuple#%bv64_%union zExceptionType0": {
+                  "bits": "0000000000000000000000000000000001000000000000000000000000000001"
+                },
+                "tuple#%bv64_%union zExceptionType1": {
+                  "ctor": "E_SAMO_Addr_Align",
+                  "value": {
+                    "unit": true
+                  }
+                }
+              }
+            }
+          },
+          "ret_val": "(|Memory_Exception| (_ struct (|tuple#%bv64_%union zExceptionType0| #x0000000040000001) (|tuple#%bv64_%union zExceptionType1| (|E_SAMO_Addr_Align| (_ unit)))))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "pma-page",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/pma-page-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/lib",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/runner",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/config.toml",
+                "pma-page",
+                "LOAD",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 11.07437400391791
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/pma-page-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/lib",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/runner",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/pma-page-LOAD/config.toml",
+                "pma-page",
+                "LOAD",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 6.162422682973556
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "pma-page",
+      "clause": "STORE",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/pma-page-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/pma-page-STORE/lib",
+                "output/misalign-merge-20261115/green/pma-page-STORE/runner",
+                "output/misalign-merge-20261115/green/pma-page-STORE/model.ir",
+                "output/misalign-merge-20261115/green/pma-page-STORE/config.toml",
+                "pma-page",
+                "STORE",
+                "8",
+                "export"
+              ],
+              "exit_code": 0,
+              "seconds": 5.757727897027507
+            },
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/pma-page-STORE/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/pma-page-STORE/lib",
+                "output/misalign-merge-20261115/green/pma-page-STORE/runner",
+                "output/misalign-merge-20261115/green/pma-page-STORE/model.ir",
+                "output/misalign-merge-20261115/green/pma-page-STORE/config.toml",
+                "pma-page",
+                "STORE",
+                "8",
+                "judge"
+              ],
+              "exit_code": 0,
+              "seconds": 5.952212848002091
+            }
+          ],
+          "expected": "Retire_Success",
+          "result": {
+            "ctor": "Retire_Success",
+            "value": {
+              "unit": true
+            }
+          },
+          "ret_val": "(|Retire_Success| (_ unit))",
+          "check": {
+            "schema_version": 1,
+            "sample_total": 1,
+            "samples": [
+              {
+                "sample_id": 0,
+                "accepted_paths": 1,
+                "consistent_paths": 1,
+                "inconsistent_paths": 0
+              }
+            ],
+            "unaccepted_sample_ids": [],
+            "inconsistent": [],
+            "completed": true
+          },
+          "pre_memory": [
+            {
+              "address": 2147483649,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483650,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483651,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483652,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483653,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483654,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483655,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147483656,
+              "value": null,
+              "bytes": 1
+            },
+            {
+              "address": 2147549192,
+              "value": 207,
+              "bytes": 1
+            },
+            {
+              "address": 2147549193,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549194,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549195,
+              "value": 32,
+              "bytes": 1
+            },
+            {
+              "address": 2147549196,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549197,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549198,
+              "value": 0,
+              "bytes": 1
+            },
+            {
+              "address": 2147549199,
+              "value": 0,
+              "bytes": 1
+            }
+          ],
+          "guard_unique": true,
+          "post_unique": true
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "scenario": "policy",
+      "clause": "LOAD",
+      "records": [
+        {
+          "width": 8,
+          "commands": [
+            {
+              "argv": [
+                "output/misalign-merge-20261115/green/policy-LOAD/lib/ld-linux-x86-64.so.2",
+                "--library-path",
+                "output/misalign-merge-20261115/green/policy-LOAD/lib",
+                "output/misalign-merge-20261115/green/policy-LOAD/runner",
+                "output/misalign-merge-20261115/green/policy-LOAD/model.ir",
+                "output/misalign-merge-20261115/green/policy-LOAD/config.toml",
+                "policy",
+                "LOAD",
+                "8",
+                "policy"
+              ],
+              "exit_code": 0,
+              "seconds": 7.710117774899118
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "reverse": {
+    "pass": true,
+    "records": [
+      {
+        "clause": "LOAD",
+        "pass": true,
+        "pre_memory": [
+          {
+            "address": 2147483648,
+            "value": 0,
+            "bytes": 1
+          }
+        ],
+        "post_memory": [
+          {
+            "address": 2147483648,
+            "value": 0,
+            "bytes": 1
+          }
+        ],
+        "check": {
+          "schema_version": 1,
+          "sample_total": 1,
+          "samples": [
+            {
+              "sample_id": 0,
+              "accepted_paths": 1,
+              "consistent_paths": 1,
+              "inconsistent_paths": 0
+            }
+          ],
+          "unaccepted_sample_ids": [],
+          "inconsistent": [],
+          "completed": true
+        },
+        "commands": [
+          {
+            "mode": "export",
+            "return_code": 0,
+            "seconds": 10.637150893104263
+          },
+          {
+            "mode": "judge",
+            "return_code": 0,
+            "seconds": 9.218298505991697
+          }
+        ]
+      },
+      {
+        "clause": "STORE",
+        "pass": true,
+        "pre_memory": [
+          {
+            "address": 2147483648,
+            "value": null,
+            "bytes": 1
+          }
+        ],
+        "post_memory": [
+          {
+            "address": 2147483648,
+            "value": 34,
+            "bytes": 1
+          }
+        ],
+        "check": {
+          "schema_version": 1,
+          "sample_total": 1,
+          "samples": [
+            {
+              "sample_id": 0,
+              "accepted_paths": 1,
+              "consistent_paths": 1,
+              "inconsistent_paths": 0
+            }
+          ],
+          "unaccepted_sample_ids": [],
+          "inconsistent": [],
+          "completed": true
+        },
+        "commands": [
+          {
+            "mode": "export",
+            "return_code": 0,
+            "seconds": 6.834802247933112
+          },
+          {
+            "mode": "judge",
+            "return_code": 0,
+            "seconds": 7.7025555949658155
+          }
+        ]
+      }
+    ]
+  }
+}

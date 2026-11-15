@@ -1,0 +1,9 @@
+{
+  "sail": "Sail 0.20.1 (HEAD @ 446fb477c508853595ccc937ed60765aa685ae31)",
+  "rustc": "rustc 1.93.1 (01f6ddf75 2026-02-11)",
+  "isla_library_commit": "1205968e16e60056194c62e58acbf08690afadab",
+  "runtime_z3": "Z3 version 5.4.0 - 64 bit - build hashcode d6c9b4fbb31cb76e35cc325dd7e64b7c26c7d70f",
+  "compiler_z3": "Z3 version 5.3.4 - 64 bit - build hashcode 1fd1d3613c1f34c4dff36cba3209b2234f6c6d2b",
+  "plugin_commit": "3779c1b26c6b3b789a5972823722c2df6757bb79",
+  "library_reuse": "Isla 主线 1205968e 的 release rlib；56bae3f2 仅修改配置。回归夹具经 rustc 编译链接这些库。"
+}

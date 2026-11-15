@@ -1,0 +1,71 @@
+{
+  "pass": false,
+  "records": [
+    {
+      "clause": "LOAD",
+      "pass": false,
+      "pre_memory": [],
+      "post_memory": [],
+      "check": {
+        "schema_version": 1,
+        "sample_total": 1,
+        "samples": [
+          {
+            "sample_id": 0,
+            "accepted_paths": 1,
+            "consistent_paths": 1,
+            "inconsistent_paths": 0
+          }
+        ],
+        "unaccepted_sample_ids": [],
+        "inconsistent": [],
+        "completed": true
+      },
+      "commands": [
+        {
+          "mode": "export",
+          "return_code": 0,
+          "seconds": 9.096738255000673
+        },
+        {
+          "mode": "judge",
+          "return_code": 0,
+          "seconds": 15.061239946982823
+        }
+      ]
+    },
+    {
+      "clause": "STORE",
+      "pass": false,
+      "pre_memory": [],
+      "post_memory": [],
+      "check": {
+        "schema_version": 1,
+        "sample_total": 1,
+        "samples": [
+          {
+            "sample_id": 0,
+            "accepted_paths": 1,
+            "consistent_paths": 1,
+            "inconsistent_paths": 0
+          }
+        ],
+        "unaccepted_sample_ids": [],
+        "inconsistent": [],
+        "completed": true
+      },
+      "commands": [
+        {
+          "mode": "export",
+          "return_code": 0,
+          "seconds": 6.97979800007306
+        },
+        {
+          "mode": "judge",
+          "return_code": 0,
+          "seconds": 14.385006305994466
+        }
+      ]
+    }
+  ]
+}

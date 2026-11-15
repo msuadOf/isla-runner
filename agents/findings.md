@@ -2372,3 +2372,17 @@ VLXSEGTYPE在新诊断中实际记录9条执行SMT错误和1次最终收集超�
 符号size在 setup_pre_state 后、首次SAT与checkpoint前注入，每个clause／hint批重新保存本批标量绑定。44项定向、九段旧编码逐字段对照及真实配置启动通过，只证明本轮限定范围；没有大型旧缓存judge或性能结论。
 
 Sail-RISC-V `12ce9bba` 的既有模型缺口仍在：AMO 的 PMA 无可用 atomic_support，SC 成功写回丢失 StoreConditional、改按 Store 检查，普通非对齐访问先拆分再查 PMA，可能绕过原始宽度的区域对齐策略。本轮只迁移配置与编码，未修模型。[合入审查与证据](fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
+
+## 2026-11-15：普通非对齐与 PBMT 的已验证候选
+
+适用任务分支 Sail `1c44b505`／Isla `83b66fd8`，尚未合入主线。`vmem.sail` 的页表遍历和 TLB 命中经 `TranslatedPPN`／`TranslatedAddress` 传递 PBMT，原 `translateAddr` 仍返回物理地址。`vmem_utils.sail` 拆分前检查原始普通访问，保留原始非对齐标志检查后续部分；`mem.sail::misaligned_pma_check` 选择 NC→4/6、IO→5/7，PBMT=00 使用区域策略。
+
+Isla Sail 插件会为多态嵌套位向量元组生成未实现的结构转换；具名、固定字段宽度的返回结构避免该问题。仅严格生成成功不足以验收这种接口改动，须实际执行新 IR。本轮30份标量样本完整 judge 及区域策略单测通过；LR/AMO/SC 未修，跨页与完整平台探索未测。主线旧模型缺口的既有记录仍适用于未合入状态。[版本与证据](fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)。
+
+
+## 2026-11-15：普通非对齐已合入，按原拆分顺序检查
+
+适用 Sail `bddb0d29`／Isla `8799be8e`：普通访存保留原始非对齐标志，在循环内按既定顺序翻译每部分并检查 PMA／PBMT，再发生该部分的实际访存。候选 `1c44b505` 在循环外提前翻译低地址，逆序跨区域时会漏掉高地址访问；`517a3d1c` 删除此提前翻译。原子访问保持循环内原有 `translateAddr`，没有合入原子任务。此前普通非对齐“未合入／拆分前先翻译并复用”的记录仅适用于候选阶段，旧 AMO／SC 缺口仍存在。
+
+PBMT=00 使用区域策略，NC→4/6、IO→5/7；PPN 通过 44 位具名结构传递，再按原 Sv32 的22位或其他模式44位截回。取指／AMO／CBO 的公共地址接口不变。新严格 IR 下32份样本完整 judge 和策略单测通过；逆序仅验 Bare 设备／DRAM边界，未外推完整跨页、PMP或硬件差分。[修复与来源](fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。

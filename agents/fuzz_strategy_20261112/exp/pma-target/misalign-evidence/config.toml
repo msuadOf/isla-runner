@@ -1,0 +1,133 @@
+# 仅用于非对齐定向验收；不是全符号平台配置。PMP 关闭，以单独检验 PMA/PBMT。
+# T1 全符号前态基础配置：香山 MinimalConfig，VLEN=128、ELEN=64。
+# 扩展相关字段保持符号；单条 clause 可通过 includes 加载本文件后覆盖。
+# PMP/PMA 参数使用当前 IR 的真实入口名，详见 fullsym-base-config.md。
+pc = "PC"
+zero_announce_exit = true
+default_sizeof = 4
+in_program_order = ["sail_barrier"]
+# 仅取消 Isla 的默认 CLINT 零内存区；Sail CLINT 由 plat_clint_* 保留。
+clint_enabled = false
+
+[[toolchain]]
+name = "default"
+assembler = "riscv64-linux-gnu-as -march=rv64imafdcv"
+objdump = "riscv64-linux-gnu-objdump"
+linker = "riscv64-linux-gnu-ld"
+nm = "riscv64-linux-gnu-nm"
+
+[mmu]
+page_table_base = "0x300000"
+page_size = "4096"
+s2_page_table_base = "0x300000"
+s2_page_size = "4096"
+
+[threads]
+base = "0x80100000"
+top = "0x80300000"
+stride = "0x10000"
+
+[symbolic_addrs]
+base = "0x80310000"
+top = "0x80410000"
+stride = "0x10"
+
+[registers.defaults]
+__isla_vector_gpr = true
+__isla_vector_vpr = true
+__isla_vector_fpr = true
+__isla_use_extra_ops = true
+# 平台身份与复位参数；PC、x1 及其他架构输入不固定。
+mvendorid = "0x0000086f"
+marchid = "0x0000000000000019"
+mimpid = "0x0000000000000000"
+mhartid = "0x0000000000000000"
+mconfigptr = "0x0000000000000000"
+pc_reset_address = "0x0000000010000000"
+
+[const_primops]
+sys_enable_writable_misa = false
+sys_enable_writable_fiom = false
+# config.json 的 memory.pmp.{count,usable_count,grain} 在当前 IR 中是这些 let。
+sys_pmp_count = "0 : %i64"
+sys_pmp_usable_count = "0 : %i64"
+sys_pmp_grain = "10 : %i64"
+# 当前 IR 没有这个旧原语；启用 PMP 的有效入口是上面非零 count。
+plat_enable_pmp = true
+plat_enable_dirty_update = false
+plat_enable_misaligned_access = true
+plat_clint_base = "0x0000000038000000"
+plat_clint_size = "0x0000000000010000"
+# 外部 reservation 判断也保持符号，避免固定成功。
+match_reservation = "undefined : %bool"
+cancel_reservation = "()"
+load_reservation = "()"
+
+# PMP 数组无模型初始化、无默认值，读取时自然创建符号值。
+# 不依赖当前被注释的 apply_symbolic_pmp_to_registers 钩子。
+[[pma_regions]]
+name = "xiangshan_0"
+base = "0x0000000000000000"
+size = "0x0000000010000000"
+attr = "mmio"
+executable = false
+misaligned = "access_fault"
+
+[[pma_regions]]
+name = "xiangshan_1"
+base = "0x0000000010000000"
+size = "0x0000000010000000"
+attr = "mmio"
+executable = true
+misaligned = "access_fault"
+
+[[pma_regions]]
+name = "xiangshan_2"
+base = "0x0000000020000000"
+size = "0x0000000018020000"
+attr = "mmio"
+executable = false
+misaligned = "access_fault"
+
+[[pma_regions]]
+name = "xiangshan_3"
+base = "0x0000000038020000"
+size = "0x0000000000001000"
+attr = "mmio"
+executable = true
+misaligned = "access_fault"
+
+[[pma_regions]]
+name = "xiangshan_4"
+base = "0x0000000038021000"
+size = "0x0000000000fe1000"
+attr = "mmio"
+executable = false
+misaligned = "access_fault"
+
+[[pma_regions]]
+name = "xiangshan_5"
+base = "0x0000000039002000"
+size = "0x0000000000ffe000"
+attr = "hole"
+
+[[pma_regions]]
+name = "xiangshan_6"
+base = "0x000000003a000000"
+size = "0x0000000046000000"
+attr = "mmio"
+executable = false
+misaligned = "access_fault"
+
+[[pma_regions]]
+name = "xiangshan_7"
+base = "0x0000000080000000"
+size = "0x000007ff80000000"
+attr = "ram"
+misaligned = "no_fault"
+
+[[pma_regions]]
+name = "xiangshan_8"
+base = "0x0000080000000000"
+size = "0x0000f80000000000"
+attr = "hole"

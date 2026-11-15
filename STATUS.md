@@ -164,3 +164,8 @@
 **2026-11-15 原子／非对齐调查已交付（未实施）**：标准／香山／Sail差异、AMO与SC补全方案及九段配置建议见[报告](agents/fuzz_strategy_20261112/exp/pma-target/semantics.md)；六个本机探针完成，一个MMIO LD有DUT5／NEMU4差异，后两项未跑；不改生产、不提交，无在途任务。
 
 **全符号超时攻坚**：当前基础配置基线与TDD准备中，[状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/status.md)。
+
+
+## 普通非对齐访问（2026-11-15，已合入本地主线）
+
+Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR、32/32 judge 与策略单测通过。原子分支不合入，T1／超时攻坚采用新模型需重生成 IR，消融第一阶段仍冻结旧缓存。既有全符号目录查询问题未修，不push。[合入与影响](agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。
