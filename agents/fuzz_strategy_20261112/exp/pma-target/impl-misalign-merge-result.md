@@ -1,6 +1,6 @@
 # 普通非对齐改动合入结果
 
-**子模块已合入本地主线；父仓库合入及清理正在收尾，不 push。** Sail `isarch@bddb0d29`、Isla `isarch@8799be8e`。审查修复了逆序拆分提前翻译低地址、漏掉部分访存的问题；新严格 IR 下 32/32 样本完整 judge 和区域策略单测通过。T1 与采用新模型的超时攻坚须重新生成自身 IR；消融第一阶段继续冻结旧输入。既有 `No SMT model found` 未修。
+**已全部合入本地主线并清理指定工作树，不 push。** 父仓库合入提交 `master@1451b51b`、Sail `isarch@bddb0d29`、Isla `isarch@8799be8e`；本报告后续提交仅补收尾记录。审查修复了逆序拆分提前翻译低地址、漏掉部分访存的问题；新严格 IR 下 32/32 样本完整 judge 和区域策略单测通过。T1 与采用新模型的超时攻坚须重新生成自身 IR；消融第一阶段继续冻结旧输入。既有 `No SMT model found` 未修。
 
 ## 审查范围与修复
 
@@ -38,3 +38,21 @@ Isla 增量只含测试夹具、Cargo example 登记和全符号配置注释；�
 ## scheduler 命令路径修订
 
 经用户本轮明确授权，仅将 `agents/fuzz_strategy_20261112/exp/ablation/raw/scheduler-repro-inputs/task-r2.json` 中唯一的 `"systemd-run"` 替换为 `"/usr/bin/systemd-run"`。替换前后逐字节反向核对相等，其余一字不动。原因是共享 driver 对整个队列校验，消融任务的相对命令触发“通用命令使用绝对路径或 ~/ 路径”，连带阻止本轮回归派发。该运行文件不并入本轮 Git 提交。
+
+## 合入与清理
+
+| 仓库 | 本地合入提交 | 本轮修复提交 |
+| --- | --- | --- |
+| Sail-RISC-V `isarch` | `bddb0d29a3f8f0f01a97903c00b0bf53627ae966` | `517a3d1cef52ef016265f800ad2fc991c3e5756b` |
+| Isla `isarch` | `8799be8ece5e333dfd6202c15ffff279f9b1f0f5` | `6a6f22b3` |
+| 父仓库 `master` | `1451b51b8a7513ac237537a200ab832494f9840f` | 本报告的后续提交只补收尾文档 |
+
+三个合入均保留原任务提交历史；新提交沿用用户 Git 身份 `msuad <1445617868@qq.com>`，末尾包含要求的 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`。没有 fetch 或 push；子模块新提交目前仅在本地，未来发布父仓库前仍须先让子模块提交可从各自记录 remote 获取。
+
+父仓库在独立合入树解决冲突并形成真实双亲合并提交，再逐文件同步 master 的工作区和暂存区；未把主树既有 staged 内容夹入提交。所有本轮合入范围外的暂存条目已核对 mode 与 blob 完全相同；共享文档保留原有未提交文字，只增加本轮结果，STATUS 的本任务候选条目更新为当前状态。
+
+清理前用 scheduler 原有队列锁和原子写入，仅移除本任务 42 个原实施请求及本轮 20 个请求，全部已结束或确认取消；其余 44 个队列条目逐项保持原样。`queue.json` 不再引用待删工作树。本任务历史状态和日志继续保留，没有取消他人任务或停止共享 daemon。见[队列清理记录](misalign-merge-evidence/queue-cleanup.json)。
+
+`.worktree/misalign-20261115` 及三个仓库的 `feat/misalign-20261115` 分支均已删除。先清理两个已合入、干净的子工作树；父工作树只剩已移除子目录的两个 gitlink 删除标记，核对无独有未提交文件后使用 worktree 的强制删除完成。原实施约 1 GiB 原始输出直接移到 `output/misalign-merge-20261115/implementation/`，没有复制或提交二进制／IR。原实施报告中的工作树输出路径属于历史路径，现在从这一保留目录读取；本轮 IR 仍在上文独立生成目录。
+
+原子分支三仓 HEAD 与超时攻坚 HEAD 已核对保持起始值；其他工作树、T1 目录和运行输入未修改。用户额外授权的消融命令路径修订是本轮唯一跨议题文件改动，内容和原因见上节。没有本轮遗留进程，未重跑无关长实验。
