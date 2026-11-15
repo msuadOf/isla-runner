@@ -515,3 +515,7 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 **scheduler 单任务内存保护（2026-11-13，已提交）**：master fdfbf6ca，纯RSS／scope OOM只结束job，取消节点内存底线全停；193项全量及5项收尾核心通过，4090／preston用户scope已验证并启用。[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
 
 **2026-11-15 PMA 第1、2步已合入本地主线**：`isarch@1205968e`，父gitlink同步。只使用永久兼容的 `[[pma_regions]]`，atomic／backing只记录；九段旧编码逐字段一致，44项定向、fmt、独立release和真实配置目录查询全部通过。审查修正本次通用枚举夹具的模型名残留及过时注释，指定工作树已清理；第3–6步、AMO／SC／非对齐模型缺口未实施，无长实验、不push。此前候选／namespace说明限合入前版本，用户已取消namespace。[本轮命令、证据和边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
+
+原子特性独立实施中：A→B→C，先失败测试；见 [计划](../agents/fuzz_strategy_20261112/exp/pma-target/atomic-plan.md)。
+
+原子 A 块 19 项定向、严格 IR 与六次模型回归通过，B 实施中；见 [证据](../agents/fuzz_strategy_20261112/exp/pma-target/atomic-a-evidence.md)。
