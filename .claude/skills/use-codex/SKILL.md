@@ -25,6 +25,13 @@ node ~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mj
 4. 节点是否空闲、往哪台派，全交给 scheduler（本机、preston、4090 都可调度）；Codex 不自己写调度逻辑。
 5. 每份简报都要写上第 3、4 条。若 Codex 回合结束但仍有 pending 作业，resume 它让它等到结果。
 
+## 新架构：接入已有的托管 app-server（2026-11-16）
+
+本机有常驻的托管 app-server 守护进程，插件已打补丁接到它，不再每次任务另起 `codex app-server`，也只用一个 broker（补丁与一键安装见 `tools/codex-plugin-patch/`，用户级副本在 `~/.claude/skills/codex-plugin-patch/`）。
+- 命令形态、后台与通知规矩不变；插件升级后补丁会被覆盖，先运行 `tools/codex-plugin-patch/apply.sh`。
+- 续接已结束的会话若报 `already has an active writer`，不要反复重试：直接换新会话并把简报写足（2026-11-16 实测连续两次被拒）。
+- 现存的老孤儿 broker 不自动清，需列名单经用户确认后再杀。
+
 ## 断流死锁
 
 任务日志出现 `Reconnecting... N/N`（重连用尽）后，任务会一直卡在 `running` 且不退出。长任务用 Monitor 挂 `scripts/codex_task_watch.py --thread <会话id> --msg-file <续跑指令> --log <日志>`：它每 30 秒查一次日志，判定已死就通知、取消、冷却 10 分钟后原样 resume（模型、强度不变）。细节见 USE_CODEX.md “断流死锁看门狗”。手动处理同理：先 `cancel <job-id>` 再 `--resume-thread`。
