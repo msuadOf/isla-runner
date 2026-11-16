@@ -1,12 +1,23 @@
 #!/usr/bin/env node
-// 2026-11-16 本地新增：把“按行 JSON 的 stdio”桥接到托管守护进程的控制套接字。
+// 2026-11-16 本地新增：把“按行 JSON 的 stdio”桥接到 app-server 的 unix 套接字（专用实例，不与桌面应用共用）。
 // 守护进程的 unix 套接字讲 WebSocket（HTTP Upgrade 握手 + 文本帧），
 // `codex app-server proxy` 只做原始字节转发，所以这里自己完成握手与分帧。
 // 对外表现与 `codex app-server`（stdio）一致：stdin 每行一个 JSON，stdout 每行一个 JSON。
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 
-const proxy = spawn("codex", ["app-server", "proxy"], { stdio: ["pipe", "pipe", "inherit"] });
+// 连专用 app-server（见 scripts/start-app-server.sh），不连与桌面应用共用的托管守护进程。
+const SOCK = process.env.CODEX_COMPANION_SOCK ?? `${process.env.HOME}/.codex-companion/app-server.sock`;
+if (!existsSync(SOCK)) {
+  const started = spawnSync("bash", [fileURLToPath(new URL("../start-app-server.sh", import.meta.url))], { stdio: "inherit" });
+  if (started.status !== 0) {
+    process.stderr.write("无法启动专用 app-server\n");
+    process.exit(1);
+  }
+}
+const proxy = spawn("codex", ["app-server", "proxy", "--sock", SOCK], { stdio: ["pipe", "pipe", "inherit"] });
 const key = randomBytes(16).toString("base64");
 const accept = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
 let buf = Buffer.alloc(0);
