@@ -17,8 +17,7 @@
 """
 import argparse, json, re, subprocess, sys, time, os
 
-COMPANION = os.path.expanduser(
-    "~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs")
+COMPANION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "codex-companion", "scripts", "codex-companion.mjs")
 RECONNECT = re.compile(r"Reconnecting\.\.\. (\d+)/(\d+)")
 
 
