@@ -11,6 +11,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scheduler.native.common import ENVIRONMENT, atomic_json, process_identity
 from scheduler.native.local import run as run_local
+from scheduler.native.handover import controller_alive as run_controller_alive
 
 
 def main():
@@ -50,11 +51,10 @@ def main():
     offset = 0
     remote_header = False
     local_started = False
-    controller_pid = json.loads((run / 'ready.json').read_text())['pid']
-    controller_start = process_identity(controller_pid)
+    ready = json.loads((run / 'ready.json').read_text())
+    run_id = ready['run_id']
     def controller_alive():
-        return (not (run / 'ended.json').exists() and controller_start is not None
-                and process_identity(controller_pid) == controller_start)
+        return run_controller_alive(run, run_id, job_id)
     while True:
         if not local_started and (directory / 'local.json').exists():
             task = json.loads((directory / 'local.json').read_text())

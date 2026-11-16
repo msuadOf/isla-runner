@@ -17,6 +17,9 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scheduler.native.common import SCHEDULER, atomic_json, process_identity
+from scheduler.native.handover import alive
+from scheduler.native.replacement import prepare_replacement,operation_lock
+from scheduler.native.snapshot import snapshot_environment
 from scheduler.native.queue import append_queue, initialize_queue, queue_lock
 
 DEFAULT_HOME = SCHEDULER / 'runtime/daemon'
@@ -99,7 +102,7 @@ def inspect(home):
         error = exit_record.get('error') if exit_record.get('token') == record.get('token') else None
     if not error and code:
         error = f'run_remote 退出 {code}，详见 daemon.log 和 run/controller.log'
-    return dict(home=str(home), running=state == 'running' or runner_state == 'running' or service_active,
+    return dict(home=str(home), running=state == 'running' or runner_state == 'running' or service_active or alive(read_json(home/'run/guardian.json')),
                 identity=state, pid=record.get('pid'), backend=record.get('backend'),
                 runner_identity=runner_state, runner_pid=runner.get('pid'),
                 unit=record.get('unit'), systemd=unit, nodes=nodes,
@@ -114,7 +117,7 @@ def assert_safe(home, *, starting=False, own_service=False):
     if (own_service and status['systemd'].get('MainPID') == str(os.getpid())
             and status['identity'] == status['runner_identity'] == 'absent'):
         status['running'] = False
-    if status['running'] and status['identity'] != 'running' and status['runner_identity'] != 'running':
+    if status['running'] and status['identity'] != 'running' and status['runner_identity'] != 'running' and not alive(read_json(Path(home)/'run/guardian.json')):
         raise ValueError('systemd unit 仍活动但缺少匹配的进程身份，拒绝操作')
     if status['systemd'].get('query_error'):
         raise ValueError('无法确认 systemd unit 状态：' + status['systemd']['query_error'])
@@ -126,6 +129,7 @@ def assert_safe(home, *, starting=False, own_service=False):
 def runner_command(args, runner=None):
     home = args.home.resolve()
     return [*(runner or [sys.executable, str(SCHEDULER / 'scripts/run_remote.py')]),
+            *(['--durable'] if runner is None else []),
             '--queue-file', str(home / 'queue.json'), '--watch-queue', '--queue-depth', '-1',
             '--run-dir', str(home / 'run'), '--config', str(Path(args.config).resolve()),
             '--timeout', args.timeout,
@@ -186,7 +190,7 @@ Description=共享队列 scheduler daemon
 Type=simple
 ExecStart={command}
 Restart=no
-KillMode=mixed
+KillMode=process
 TimeoutStopSec=300
 
 [Install]
@@ -211,15 +215,21 @@ def serve(home, token):
         code, error = 125, None
         try:
             with (home / 'daemon.log').open('ab', buffering=0) as log:
-                child = subprocess.Popen(record['command'], stdin=subprocess.DEVNULL, stdout=log,
+                environment=snapshot_environment()
+                source_root=read_json(home/'run/code-snapshot.json',{}).get('source_root')
+                if source_root:environment['ISLA_SCHEDULER_SOURCE_ROOT']=source_root
+                if record.get('backend')=='systemd':environment['ISLA_SCHEDULER_GUARDIAN_SYSTEMD']='1'
+                child = subprocess.Popen(record['command'],env=environment, stdin=subprocess.DEVNULL, stdout=log,
                                          stderr=subprocess.STDOUT, cwd=SCHEDULER.parent)
                 record['runner'] = dict(pid=child.pid, start=process_identity(child.pid), boot=boot_id())
                 atomic_json(home / 'daemon.pid', record)
                 while child.poll() is None:
                     if stopping and (home / 'run').is_dir():
+                        if alive(read_json(home/'run/guardian.json')):
+                            code=75;break
                         (home / 'run/stop').touch()
                     time.sleep(.05)
-                code = child.wait()
+                if code!=75:code = child.wait()
                 if code < 0: code = 128 - code
         except OSError as failure:
             error = str(failure)
@@ -240,8 +250,11 @@ def wait_ready(home, token, seconds):
         record = read_json(home / 'daemon.pid', {})
         ready = read_json(home / 'run/ready.json', {})
         status = read_json(home / 'run/status.json')
+        driver_ready=read_json(home/'run/driver-ready.json',{})
+        durable_ready=(not (home/'run/guardian.json').exists() or
+                       driver_ready.get('pid')==record.get('runner',{}).get('pid') and alive(driver_ready))
         if (record.get('token') == token and identity_state(record) == 'running'
-                and (ready or status is not None) and not ready.get('error')):
+                and durable_ready and (ready or status is not None) and not ready.get('error')):
             print(f'daemon 已就绪，PID {record["pid"]}，后端 {record["backend"]}')
             return 0
         if time.monotonic() >= deadline:
@@ -270,8 +283,8 @@ def start(args, runner=None, *, foreground=False):
             command = [sys.executable, str(Path(__file__).resolve()), '_serve', '--home', str(home), '--token', token]
             if backend == 'systemd':
                 reply = subprocess.run(['systemd-run', '--user', '--unit=' + record['unit'],
-                    '--collect', '--property=Restart=no', '--property=KillMode=mixed',
-                    '--property=TimeoutStopSec=300', *command], capture_output=True, text=True, timeout=15)
+                    '--collect', '--property=Restart=no', '--property=KillMode=process',
+                    '--property=TimeoutStopSec=300', '--setenv=ISLA_SCHEDULER_SOURCE_ROOT='+snapshot_environment()['ISLA_SCHEDULER_SOURCE_ROOT'], *command], capture_output=True, text=True, timeout=15)
                 if reply.returncode:
                     atomic_json(home / 'exit.json', dict(token=token, return_code=reply.returncode, error=reply.stderr.strip()))
                     raise ValueError('systemd-run 启动失败：' + reply.stderr.strip())
@@ -325,6 +338,47 @@ def restart(args):
     return start(args)
 
 
+def replace_home(args):
+    with operation_lock(args.home.resolve()/'run'):
+        return replace_home_locked(args)
+
+
+def replace_home_locked(args):
+    home=args.home.resolve()
+    with control_lock(home):
+        record=read_json(home/'daemon.pid')
+        if not record:raise ValueError('缺少 daemon 记录')
+        code=prepare_replacement(home/'run',args.source,args.wait,args.action=='recover')
+        # 恢复时只清理这个 home 精确记录的旧包装进程，执行管理进程在独立边界内。
+        old=dict(pid=record.get('pid'),start=record.get('start'))
+        if args.action=='recover' and alive(old):
+            from scheduler.native.durable import signal_identity
+            signal_identity(old,signal.SIGKILL)
+        deadline=time.monotonic()+args.wait
+        while alive(old):
+            if time.monotonic()>deadline:raise RuntimeError('旧 daemon 包装进程未退出')
+            time.sleep(.05)
+        token=uuid.uuid4().hex
+        record.update(token=token,pid=None,runner={},command=[sys.executable,str(code/'scripts/run_remote.py'),
+                       '--resume-run',str(home/'run')])
+        if record['backend']=='systemd':record['unit']=unit_name(home)+'-g'+token[:8]
+        atomic_json(home/'daemon.pid',record)
+        command=[sys.executable,str(code/'scripts/sched_ctl.py'),'_serve','--home',str(home),'--token',token]
+        if record['backend']=='systemd':
+            result=subprocess.run(['systemd-run','--user','--collect','--unit='+record['unit'],
+                '--property=Restart=no','--property=KillMode=process','--property=TimeoutStopSec=300',
+                '--setenv=ISLA_SCHEDULER_SOURCE_ROOT='+snapshot_environment()['ISLA_SCHEDULER_SOURCE_ROOT'],*command],
+                capture_output=True,text=True,timeout=15,env=snapshot_environment())
+            if result.returncode:raise RuntimeError(result.stderr)
+        else:
+            with (home/'daemon.log').open('ab') as log:
+                child=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=log,stderr=log,
+                    start_new_session=True,env=snapshot_environment())
+                record.update(pid=child.pid,start=process_identity(child.pid),boot=boot_id())
+                atomic_json(home/'daemon.pid',record)
+    return wait_ready(home,token,args.wait)
+
+
 def duration(value):
     value = float(value)
     if not math.isfinite(value) or value < 0: raise argparse.ArgumentTypeError('等待时长必须为有限非负秒数')
@@ -334,7 +388,7 @@ def duration(value):
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
     sub = result.add_subparsers(dest='action', required=True)
-    for action in ('start', 'stop', 'status', 'restart', '_serve', '_service'):
+    for action in ('start', 'stop', 'status', 'restart', 'replace', 'recover', '_serve', '_service'):
         part = sub.add_parser(action)
         part.add_argument('--home', type=Path, default=DEFAULT_HOME)
         if action in ('start', 'restart', '_service'):
@@ -351,6 +405,9 @@ def parser():
             part.add_argument('--wait', type=duration, default=0)
             part.add_argument('--now', action='store_true')
         if action == 'status': part.add_argument('--json', action='store_true')
+        if action in ('replace','recover'):
+            part.add_argument('--source',type=Path,default=SCHEDULER)
+            part.add_argument('--wait',type=duration,default=60)
         if action == '_serve': part.add_argument('--token', required=True)
     return result
 
@@ -361,8 +418,13 @@ def main(argv=None):
     if args.action == 'start': return start(args)
     if args.action == 'stop': return stop(args)
     if args.action == 'restart': return restart(args)
+    if args.action in ('replace','recover'):return replace_home(args)
     if args.action == '_serve': return serve(args.home, args.token)
-    if args.action == '_service': return start(args, foreground=True)
+    if args.action == '_service':
+        if alive(read_json(args.home/'run/guardian.json')):
+            args.source=SCHEDULER;args.wait=args.startup_wait;args.action='recover'
+            return replace_home(args)
+        return start(args, foreground=True)
     status = inspect(args.home)
     if args.json:
         print(json.dumps(status, ensure_ascii=False))

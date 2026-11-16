@@ -20,7 +20,7 @@ def main(argv=None):
     parser.add_argument('action',choices=['reload','pause','resume','cancel','handover'])
     args=parser.parse_args(argv);run=args.run.resolve(strict=True)
     if args.action=='handover':
-        reason='不支持在途进程接管：本地 proxy 绑定 controller PID，owner 和结果提交缺少交接事务；请用配置热重载，代码在批间更新'
+        reason='本入口不执行代码交接；新版 driver 计划交接请用 scripts/handover.py --run RUN --source SCHEDULER，旧 daemon 仍须批间更新'
         EventLog(run,'command').write('rejected',run/'control.json',error=reason,claimed_by=args.by)
         print(reason,file=sys.stderr);return 2
     if args.action=='cancel' and not args.job:parser.error('cancel 必须指定 --job')

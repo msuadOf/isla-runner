@@ -404,6 +404,13 @@ def owner(base, request):
         while time.monotonic() < deadline:
             pending = [p for p in (base / 'jobs').glob('*/attempt-*/task.json')
                        if not (p.parent / 'result.json').exists()]
+            if request.get('owner_run'):
+                for path in (Path(request['owner_run'])/'jobs').glob('*/local-running.json'):
+                    info=json.loads(path.read_text());pid=info['supervisor_pid']
+                    try:
+                        values=Path(f'/proc/{pid}/stat').read_text().rsplit(') ',1)[1].split()
+                        if values[0] not in ('Z','X') and values[19]==info['supervisor_start']:pending.append(path)
+                    except (FileNotFoundError,ProcessLookupError):pass
             if not pending:
                 return
             time.sleep(.2)
@@ -443,6 +450,14 @@ def session_action(function):
     return locked
 
 
+def check_generation(base, request):
+    session=json.loads((base/'owner-session.json').read_text())
+    generation=session.get('generation',0)
+    if request.get('controller_generation',0)!=generation or (generation and request.get('session')!=session.get('session')):
+        raise RuntimeError('controller 代次或 owner session 已过期')
+    return session
+
+
 @session_action
 def resilient_owner(base, request, session_lock):
     session_path = base / 'owner-session.json'
@@ -453,7 +468,10 @@ def resilient_owner(base, request, session_lock):
             session = json.loads(session_path.read_text()) if session_path.exists() else {}
             if session.get('session') != request['session']:
                 raise RuntimeError('节点被其他 controller 占用')
-            # 只有同一 controller 身份可延长已有 owner 的租约。
+            if request.get('controller_generation',0)<session.get('generation',0):
+                raise RuntimeError('controller 代次已过期')
+            session['generation']=request.get('controller_generation',0)
+            # 同一 run 只接受向前推进的 controller 代次。
             session['last'] = time.monotonic()
             session['grace_seconds']=request['grace_seconds']
             save(session_path, session)
@@ -463,7 +481,7 @@ def resilient_owner(base, request, session_lock):
             for tool in ('bash', 'timeout', 'python3'):
                 if not shutil.which(tool):
                     raise RuntimeError('缺少原生工具：' + tool)
-            session = dict(session=request['session'], last=time.monotonic(),
+            session = dict(session=request['session'], generation=request.get('controller_generation',0),last=time.monotonic(),
                            grace_seconds=request['grace_seconds'])
             save(session_path, session)
             pid = detach(session_lock)
@@ -482,7 +500,7 @@ def resilient_owner(base, request, session_lock):
 
 @session_action
 def launch(base, request, session_lock):
-    session = json.loads((base / 'owner-session.json').read_text())
+    session = check_generation(base,request)
     if (session['session'] != request['session'] or
             time.monotonic() - session['last'] > session['grace_seconds']):
         raise RuntimeError('owner 租约失效，拒绝启动')
@@ -517,6 +535,7 @@ def release_owner(base, request, session_lock):
     path = base / 'owner-session.json'
     session = json.loads(path.read_text()) if path.exists() else {}
     if session.get('session') == request['session']:
+        check_generation(base,request)
         session['last'] = 0
         save(path, session)
         session_lock.close()
@@ -525,7 +544,9 @@ def release_owner(base, request, session_lock):
     emit(dict(released=True))
 
 
-def observe(base, request):
+@session_action
+def observe(base, request, session_lock=None):
+    if (base/'owner-session.json').exists():check_generation(base,request)
     attempt = safe(safe(base / 'jobs', request['job_id']), 'attempt-' + request['attempt_id'])
     if not attempt.is_dir():
         return dict(unknown=True)
@@ -534,9 +555,18 @@ def observe(base, request):
     renewal=dict(old,last=time.monotonic(),cancel=old.get('cancel', False) or request.get('cancel', False))
     if request.get('resource_policy') is not None:renewal['resource_policy']=request['resource_policy']
     save(control,renewal)
+    return probe(base, request)
+
+
+def probe(base, request):
+    """只读取原 attempt；不更新控制文件、租约或取消位。"""
+    attempt = safe(safe(base / 'jobs', request['job_id']), 'attempt-' + request['attempt_id'])
+    if not attempt.is_dir():
+        return dict(unknown=True)
     if (attempt / 'result.json').is_file():
         return dict(result=json.loads((attempt / 'result.json').read_text()))
     reply = dict(pending=True)
+    if (attempt/'lease-expired.json').exists():reply['lease_expired']=True
     running = attempt / 'running.json'
     if running.exists():
         info = json.loads(running.read_text())
@@ -672,6 +702,8 @@ def execute(base, request):
             if message.get('cancel'):
                 control['cancel'] = True
         lease_expired = lease_expired or time.monotonic() - control['last'] > request.get('lease_seconds', 60)
+        if lease_expired and request.get('detached') and not (attempt/'lease-expired.json').exists():
+            save(attempt/'lease-expired.json',dict(expired=True))
         if (DISCONNECTED and not request.get('detached')) or control['cancel'] or lease_expired:
             try:
                 supervisor_ready = bool(Path(f'/proc/{child.pid}/task/{child.pid}/children').read_text().strip())
@@ -900,8 +932,9 @@ def main():
     os.set_blocking(1, False)
     request = json.loads(read_line())
     base = Path(request['work_dir']).expanduser().resolve() / 'native'
-    base.mkdir(parents=True, exist_ok=True)
     action = request['action']
+    if action != 'probe':
+        base.mkdir(parents=True, exist_ok=True)
     if action == 'stage':
         stage(base, request)
     elif action == 'owner':
@@ -914,6 +947,8 @@ def main():
         launch(base, request)
     elif action == 'observe':
         emit(observe(base, request))
+    elif action == 'probe':
+        emit(probe(base, request))
     elif action == 'execute':
         execute(base, request)
     elif action == 'cpu':

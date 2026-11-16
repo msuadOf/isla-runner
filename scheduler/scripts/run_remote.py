@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """把直接 isarch 命令交给原生调度器；默认只回传日志、快照及退出摘要。"""
+from contextlib import closing
 import argparse
 import json
 import os
@@ -18,6 +19,10 @@ from scheduler.native.hotreload import EventLog, FilePoller
 from scheduler.native.queue import QueueState, initialize_queue
 from scheduler.native.snapshot import freeze_code, snapshot_environment
 from scheduler.native.worker import rss_termination
+from scheduler.native.handover import DriverOwners, export_driver_result, rebuild_driver_results
+from scheduler.native.driver_handover import DriverHandover
+from scheduler.native.durable import GuardianClient, DriverLock, restore_queue
+import sqlite3
 from scheduler.native.stop_policy import INCOMPLETE_COUNTS, task_error
 
 
@@ -92,6 +97,9 @@ def outcome(result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--durable',action='store_true',help='由独立执行管理进程持有任务，允许 driver 恢复')
+    parser.add_argument('--resume-run',type=Path)
+    parser.add_argument('--check-resume',action='store_true')
     parser.add_argument('--config', default=str(SCHEDULER / 'nodes.conf'))
     parser.add_argument('--workspace', type=Path, default=ROOT)
     parser.add_argument('--cwd', type=Path, default=Path.cwd())
@@ -112,7 +120,25 @@ def main(argv=None):
                         help='已确认的单项执行错误记error并继续；UNKNOWN、全局保护及基础设施错误仍全停')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.check_resume:
+        print(json.dumps(dict(protocol=1,durable=True)));return 0
+    resumed=bool(args.resume_run)
+    saved=None
+    if resumed:
+        from scheduler.native.handover import read
+        saved=read(args.resume_run/'driver-invocation.json')
+        source_root=read(args.resume_run/'code-snapshot.json',{}).get('source_root')
+        if source_root:os.environ['ISLA_SCHEDULER_SOURCE_ROOT']=source_root
+        if not saved:raise ValueError('没有 driver 恢复记录')
+        resume_path=args.resume_run.resolve()
+        args=argparse.Namespace(**saved['arguments'])
+        for field in ('workspace','cwd','run_dir','supervisor','queue_file','command_task','batch'):
+            if getattr(args,field,None) is not None:setattr(args,field,Path(getattr(args,field)))
+        args.cache_root=[Path(value) for value in args.cache_root]
+        args.resume_run=resume_path;args.durable=True
     config = load_config(args.config)
+    if args.durable and not config.get('native',{}).get('resilience',{}).get('enabled',True) and any(not n.get('local') for n in config['nodes']):
+        raise ValueError('持久生命周期模式不支持 legacy 远端节点')
     if args.node and not set(args.node) <= {n['name'] for n in config['nodes']}:
         raise ValueError('选择了配置以外的节点')
     if args.queue_depth == 0:
@@ -122,8 +148,8 @@ def main(argv=None):
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
     if sum(map(bool,[args.batch,command,args.command_task]))>1 or not (args.batch or command or args.command_task or args.queue_file):
         raise ValueError('指定 --batch 或命令模板；也可单独提供含 argv 的 --queue-file')
-    entries = json.loads(args.batch.read_text()) if args.batch else [dict(argv=command,cwd=str(cwd))] if command else []
-    if args.command_task:entries=[dict(command_task=str(args.command_task.resolve()),cwd=str(cwd))]
+    entries = saved['entries'] if resumed else json.loads(args.batch.read_text()) if args.batch else [dict(argv=command,cwd=str(cwd))] if command else []
+    if args.command_task and not resumed:entries=[dict(command_task=str(args.command_task.resolve()),cwd=str(cwd))]
     if isinstance(entries,dict):entries=entries['clauses']
     metadata_root=(args.queue_file or args.batch).resolve().parent if args.queue_file or args.batch else cwd
     code_root=None
@@ -158,8 +184,13 @@ def main(argv=None):
                      node_names=lambda:{n['name'] for n in load_config(args.config,allow_empty=True)['nodes']})
     pending=[prepare_entry(e) for e in queue.pending()]
     run = (args.run_dir or SCHEDULER / 'runtime/native/runs' / uuid.uuid4().hex).resolve()
-    run.mkdir(parents=True, exist_ok=False)
-    code_root=freeze_code(run,activate=True)
+    if not resumed:run.mkdir(parents=True, exist_ok=False)
+    driver_lock=DriverLock(run) if args.durable else None
+    if resumed:
+        from scheduler.native.handover import read
+        previous=read(run/'driver-state.json',{})
+        code_root=Path(previous.get('code',run/'code/scheduler'))
+    else:code_root=freeze_code(run,activate=True)
     queue_path=args.queue_file.resolve() if args.queue_file else run/'queue.json'
     initialize_queue(queue_path,entries)
     events=EventLog(run,'driver');watcher=FilePoller(events);queue_closed=False
@@ -176,10 +207,15 @@ def main(argv=None):
         watcher.poll(queue_path,json.loads,accept_queue)
     watcher.poll(queue_path,json.loads,accept_queue)
     if not watcher.accepted:raise ValueError('初始队列无效，查看 reload-events.jsonl')
-    atomic_json(run / 'invocation.json', dict(workspace=str(workspace), config=config, node=args.node,
+    if not resumed:atomic_json(run / 'invocation.json', dict(workspace=str(workspace), config=config, node=args.node,
                                               timeout=args.timeout, continue_on_error=args.continue_on_error,
                                               continue_on_timeout=args.continue_on_timeout, entries=entries, started=time.time()))
     print('scheduler run: ' + str(run), file=sys.stderr, flush=True)
+    args.queue_file=queue_path;args.run_dir=run
+    if not resumed:
+        arguments={key:[str(p) for p in value] if key=='cache_root' else str(value) if isinstance(value,Path) else value for key,value in vars(args).items()}
+        arguments['config']=str(Path(args.config).resolve())
+        atomic_json(run/'driver-invocation.json',dict(arguments=arguments,entries=entries))
     received = []
     active = []
     controller = None
@@ -188,18 +224,49 @@ def main(argv=None):
         (run / 'stop').touch()
     previous = {s: signal.signal(s, cancel) for s in (signal.SIGINT, signal.SIGTERM)}
     code = 0
-    try:
-        with (run / 'controller.log').open('wb') as log:
-            controller = subprocess.Popen([sys.executable, str(code_root / 'native/controller.py'),
+    released=False
+    owners=GuardianClient.ensure(run,grace=config.get('native',{}).get('resilience',{}).get('grace_seconds',180)) if args.durable else DriverOwners(run)
+    if args.durable:
+        owners.claim()
+        if resumed:(run/'driver-replace.json').unlink(missing_ok=True)
+    def save_driver():
+        if args.durable:
+            atomic_json(run/'driver-state.json',dict(code=str(code_root),done=sorted(queue.done),identities=queue.identities))
+    def launch_controller(root,token=None,recover=False):
+        command=[sys.executable, str(root / 'native/controller.py'),
                 '--run', str(run), '--direct-storage-guard',
+                *(['--handover-token',token] if token else []),
+                *(['--recover-run'] if recover else []),
                 *(['--continue-on-timeout'] if args.continue_on_timeout else []),
                 *(['--continue-on-error'] if args.continue_on_error else []),
                 *[word for path in [run, *args.cache_root, *{entry['cwd'] for entry in pending}]
                   for word in ('--cache-root', str(Path(path).resolve()))], '--config', str(Path(args.config).resolve()), '--workspace', str(workspace),
-                *[word for name in args.node or [] for word in ('--node', name)]],
-                stdout=log, stderr=log, start_new_session=True,env=snapshot_environment())
+                *[word for name in args.node or [] for word in ('--node', name)]]
+        if args.durable:return owners.spawn('controller',command,workspace,snapshot_environment(),run/'controller.log')
+        with (run/'controller.log').open('ab') as log:
+            return subprocess.Popen(command,stdout=log,stderr=log,start_new_session=True,env=snapshot_environment())
+    handovers=DriverHandover(run,owners,launch_controller)
+    try:
+        if resumed:
+            clients=owners.clients()
+            with closing(sqlite3.connect(run/'state.sqlite')) as journal, journal:
+                journal.execute('CREATE TABLE IF NOT EXISTS driver_results(job_id TEXT PRIMARY KEY,record TEXT)')
+                done={json.loads(row[0])['id'] for row in journal.execute('SELECT record FROM driver_results')}
+            rebuild_driver_results(run)
+            restore_queue(queue,clients,done)
+            for name,record in clients.items():
+                if name in done:continue
+                directory=Path(record['log']).parent
+                active.append((owners.process('client:'+name),open(os.devnull,'wb'),record['entry'],directory))
+            controller=owners.process('controller')
+            if controller.poll() is not None:
+                owners.call('fence-controller')
+                controller=launch_controller(code_root,recover=True)
+        else:controller=launch_controller(code_root)
+        save_driver()
         deadline = time.monotonic() + 35
-        while not (run / 'ready.json').exists():
+        while not (run / 'ready.json').exists() or json.loads((run/'ready.json').read_text()).get('pid')!=controller.pid:
+            owners.service()
             if received:
                 return 128 + received[0]
             if controller.poll() is not None or time.monotonic() > deadline:
@@ -211,8 +278,27 @@ def main(argv=None):
         for name, report in json.loads((run / 'preflight.json').read_text()).items():
             if 'error' in report:
                 print(f'{name} 未接单：{report["error"]}', file=sys.stderr, flush=True)
+        if args.durable:
+            from scheduler.native.common import process_identity
+            atomic_json(run/'driver-ready.json',dict(pid=os.getpid(),start=process_identity(os.getpid()),
+                generation=owners.generation,code=str(code_root)))
         next_report = 0
         while True:
+            owners.service()
+            if args.durable and (run/'driver-replace.json').exists():
+                from scheduler.native.handover import read
+                code_root=Path(read(run/'driver-replace.json')['code'])
+                save_driver();released=True;return 75
+            if args.durable and not (run/'stop').exists() and controller.poll() is not None:
+                owners.call('fence-controller')
+                controller=launch_controller(code_root,recover=True)
+                deadline=time.monotonic()+30
+                while json.loads((run/'ready.json').read_text()).get('pid')!=controller.pid:
+                    if controller.poll() is not None or time.monotonic()>deadline:raise RuntimeError('controller 崩溃恢复失败')
+                    owners.service();time.sleep(.05)
+            if not received and not (run/'stop').exists():
+                controller,code_root=handovers.replace(controller,code_root)
+                save_driver()
             refresh_queue()
             if not (queue.pending() or active or args.watch_queue and not queue_closed):break
             stopping = received or (run / 'stop').exists() or controller.poll() is not None
@@ -233,20 +319,23 @@ def main(argv=None):
                 log = (directory / 'console.log').open('wb')
                 env = {k: v for k, v in os.environ.items() if not k.startswith('ISLA_')}
                 env.update(ISLA_STATS='1', RUST_BACKTRACE='1', ISLA_SCHEDULER_RUN=str(run),
-                           ISLA_SCHEDULER_ENTRY_ID=entry['id'],ISLA_SCHEDULER_SOURCE_ROOT=str(ROOT))
+                           ISLA_SCHEDULER_ENTRY_ID=entry['id'],ISLA_SCHEDULER_SOURCE_ROOT=os.environ.get('ISLA_SCHEDULER_SOURCE_ROOT',str(ROOT)))
                 for key, value in entry['environment'].items():
                     if key not in ('ISLA_EXPORT_SAMPLES',):
                         raise ValueError('不支持的逐任务环境参数：' + key)
                     if Path(value).is_absolute() or '..' in Path(value).parts:
                         raise ValueError('样本导出必须使用 cwd 内的相对路径')
                     env[key] = value
-                child = subprocess.Popen([sys.executable, str(code_root / 'native/proxy.py'), '--direct',
+                proxy_command=[sys.executable, str(code_root / 'native/proxy.py'), '--direct',
                                           *(['--command-task',entry['command_task']] if entry.get('command_task') else []),
-                                          *entry['command']], cwd=entry['cwd'], env=env,
-                                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                         start_new_session=True)
+                                          *entry['command']]
+                if args.durable:
+                    child=owners.spawn('client:'+entry['id'],proxy_command,entry['cwd'],env,directory/'console.log',entry=entry)
+                else:
+                    child=subprocess.Popen(proxy_command,cwd=entry['cwd'],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
                 queue.started(entry['id'])
                 active.append((child, log, entry, directory))
+                save_driver()
             for item in list(active):
                 child, log, entry, directory = item
                 if child.poll() is None:
@@ -266,8 +355,8 @@ def main(argv=None):
                 result.update(id=entry['id'], clause=entry['clause'], outcome=outcome(result),
                               timed_out=result['return_code'] == 124 and not result.get('cancelled', False),
                               client_log=str(directory / 'console.log'))
-                with (run / 'results.jsonl').open('a') as stream:
-                    stream.write(json.dumps(result, ensure_ascii=False) + '\n')
+                export_driver_result(run,requests[0].stem if len(requests)==1 else 'client-'+str(child.pid),result)
+                save_driver()
                 print(json.dumps(result, ensure_ascii=False), flush=True)
                 if stops_batch(result, args.continue_on_timeout, args.continue_on_error):
                     code = result['return_code'] or 1
@@ -298,23 +387,28 @@ def main(argv=None):
         code = 125
         raise
     finally:
-        (run / 'stop').touch()
-        for child, log, entry, directory in active:
-            if child.poll() is None:
-                child.terminate()
-            try:
-                child.wait(timeout=40)
-            finally:
-                log.close()
-        if controller is not None:
-            try:
-                controller.wait(timeout=shutdown_timeout(config.get('native', {})))
-            except subprocess.TimeoutExpired:
-                controller.terminate()
-                controller.wait(timeout=40)
-        atomic_json(run / 'ended.json', dict(return_code=128 + received[0] if received else code,
-                                            controller_return_code=controller.returncode if controller else None))
-        write_summary(run, 128 + received[0] if received else code)
+        if released:
+            for _,log,_,_ in active:log.close()
+        else:
+            (run / 'stop').touch()
+            for child, log, entry, directory in active:
+                if child.poll() is None:
+                    child.terminate()
+                try:
+                    child.wait(timeout=40)
+                finally:
+                    log.close()
+            if controller is not None:
+                try:
+                    controller.wait(timeout=shutdown_timeout(config.get('native', {})))
+                except subprocess.TimeoutExpired:
+                    controller.terminate()
+                    controller.wait(timeout=40)
+            owners.close()
+            atomic_json(run / 'ended.json', dict(return_code=128 + received[0] if received else code,
+                                                controller_return_code=controller.returncode if controller else None))
+            write_summary(run, 128 + received[0] if received else code)
+        if driver_lock:driver_lock.close()
         for number, handler in previous.items():
             signal.signal(number, handler)
 

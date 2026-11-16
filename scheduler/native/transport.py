@@ -235,24 +235,39 @@ def rpc(node, request, timeout=15):
         close(child)
 
 
-def owner(node, session, grace_seconds, timeout=20):
+def owner(node, session, grace_seconds, timeout=20, generation=0):
     return rpc(node, dict(action='resilient-owner', session=session,
-                         grace_seconds=grace_seconds), timeout)
+                         grace_seconds=grace_seconds,controller_generation=generation), timeout)
 
 
-def observe(node, job_id, attempt_id, cancelled=False, timeout=15, log_offset=None, resource_policy=None):
+def observe(node, job_id, attempt_id, cancelled=False, timeout=15, log_offset=None, resource_policy=None, session=None, generation=0):
     return rpc(node, dict(action='observe', job_id=job_id, attempt_id=attempt_id,
-                         cancel=cancelled, log_offset=log_offset, resource_policy=resource_policy), timeout)
+                         cancel=cancelled, log_offset=log_offset, resource_policy=resource_policy,session=session,controller_generation=generation), timeout)
 
 
 def execute_resilient(node, request, cancelled, event, timeout=15, interval=2, policy=None):
-    rpc(node, dict(request, action='launch'), timeout)
-    offset = 0
-    sent = 0
+    rpc(node, dict({k:v for k,v in request.items() if k not in ('detach','detach_event','cursor')}, action='launch'), timeout)
+    return follow_resilient(node, request, cancelled, event, timeout, interval, policy)
+
+
+class HandoverDetached(BaseException):
+    """专门离开观察循环；不能被普通执行失败分支当成取消。"""
+
+
+def probe(node, job_id, attempt_id, timeout=15):
+    return rpc(node, dict(action='probe', job_id=job_id, attempt_id=attempt_id), timeout)
+
+
+def follow_resilient(node, request, cancelled, event, timeout=15, interval=2, policy=None):
+    cursor = request.setdefault('cursor', {})
+    offset = cursor.get('offset', 0)
+    sent = cursor.get('sent', 0)
     while True:
+        if request.get('detach') and request['detach']():
+            raise HandoverDetached()
         reply = observe(node, request['job_id'], request['attempt_id'], cancelled(), timeout,
                         log_offset=offset if request['manifest'].get('direct') or sent < 1024 * 1024 else None,
-                        resource_policy=policy() if policy else None)
+                        resource_policy=policy() if policy else None,session=request.get('session'),generation=request.get('controller_generation',0))
         if 'progress' in reply:
             event({'progress': reply['progress']})
         if reply.get('attempt'):
@@ -261,10 +276,14 @@ def execute_resilient(node, request, cancelled, event, timeout=15, interval=2, p
             event({'log': reply['log']})
             offset = reply['log_offset']
             sent += 4096
+            cursor.update(offset=offset, sent=sent)
         if 'result' in reply:
             return reply['result']
         if reply.get('worker-error'):
             raise RuntimeError(reply['worker-error']['error'])
         if reply.get('unknown'):
             raise RuntimeError('attempt 尚未确认启动')
-        time.sleep(interval)
+        if request.get('detach_event'):
+            request['detach_event'].wait(interval)
+        else:
+            time.sleep(interval)

@@ -12,6 +12,7 @@ from scheduler.native.cpu import CPUWindow
 from scheduler.native.hotreload import EventLog, FilePoller, limits_for, validate_policy, fields_changed
 from scheduler.native.resilience import settings
 from scheduler.native.queue import QueueState
+from scheduler.native.handover import read as read_handover
 
 HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs','dispatch_cooldown_seconds','memory_guard','rss_limit_bytes'}
 HOT_NATIVE={'resilience','direct_resource_limits','task_resource_limits','dispatch_paused','dispatch_cooldown_seconds','poll_interval_seconds','skip_blocked_head'}
@@ -71,6 +72,7 @@ class LiveController:
         return value
 
     def publish_policy(self,job):
+        self.assert_current()
         if not (job.get('manifest',{}).get('direct') or job.get('manifest',{}).get('memory_guard')=='systemd-run'):return
         policy=dict(revision=self.policy_revision,resource_limits=self.effective_limits(job))
         atomic_json(self.run/'jobs'/job['job_id']/'control-policy.json',policy)
@@ -105,6 +107,7 @@ class LiveController:
             for job in self.jobs.values():self.publish_policy(job)
 
     def apply_control(self,value):
+        self.assert_current()
         if not isinstance(value,dict) or set(value)-{'paused','cancel','updated_by','reload'}:raise ValueError('control.json 字段非法')
         if 'paused' in value and type(value['paused']) is not bool:raise ValueError('paused 必须为布尔值')
         cancel=value.get('cancel',[])
@@ -273,6 +276,12 @@ class LiveController:
     def release_drained(self,name):
         node=self.qos.nodes[name]
         try:
+            if node.get('local') and (self.run/'driver.json').exists():
+                atomic_json(self.run/'owner-requests'/(name+'.json'),dict(action='release',node=node))
+                deadline=time.monotonic()+5
+                while name in read_handover(self.run/'driver-owners.json',{}):
+                    if self.node_stop.wait(.05) or time.monotonic()>=deadline:
+                        raise RuntimeError('等待 driver 释放本机 owner 超时')
             owners=[(n,child) for n,child in self.owners if n==name]
             for _,child in owners:
                 try:
@@ -280,7 +289,7 @@ class LiveController:
                 finally:transport.close(child)
                 with self.lock:self.owners.remove((name,child))
             if name in self.owned_nodes:
-                transport.rpc(node,dict(action='release-owner',session=self.session),timeout=self.resilience['rpc_timeout'])
+                transport.rpc(node,dict(action='release-owner',session=self.session,controller_generation=self.generation),timeout=self.resilience['rpc_timeout'])
                 with self.lock:self.owned_nodes.discard(name)
             with self.lock:
                 node['drained']=node.get('draining',False)
@@ -296,7 +305,7 @@ class LiveController:
         if not self.runtime_started or node['name'] in self.monitored:return
         self.monitored.add(node['name'])
         target=self.monitor_node if self.resilience['enabled'] else self.preflight
-        thread=threading.Thread(target=target,args=(node,),daemon=True)
+        thread=threading.Thread(target=target,args=(node,),name='node:'+node['name'],daemon=True)
         self.node_threads.append(thread);thread.start()
         self.start_aux_monitors(node)
 
@@ -331,6 +340,6 @@ class LiveController:
 
     def monitor_cpu(self,name):
         window=CPUWindow()
-        while not self.stopping and not (self.run/'stop').exists():
+        while not self.stopping and not self.node_stop.is_set() and not (self.run/'stop').exists():
             if self.qos.nodes[name]['online']:self.sample_cpu(name,window)
             if self.node_stop.wait(5):break

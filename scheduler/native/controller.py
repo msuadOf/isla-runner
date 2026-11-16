@@ -22,6 +22,10 @@ from scheduler.native.common import ENVIRONMENT, atomic_json, load_config, proce
 from scheduler.native.inputs import describe, runtime_files, sniff
 from scheduler.native.qos import QoS
 from scheduler.native import transport
+from scheduler.native.handover import RunIdentity, export_finals, managed_owner, read, PROTOCOL, EXIT_HANDOVER
+from scheduler.native.controller_handover import ControllerHandover
+from scheduler.native.recovery import ControllerRecovery
+from scheduler.native.durable import StaleController
 from scheduler.native.local import recover
 from scheduler.native.live import LiveController
 from scheduler.native.worker import rss_termination
@@ -39,14 +43,16 @@ def resource_problem(reports):
     return None
 
 
-class Controller(LiveController):
-    def __init__(self, run, config, workspace, config_path=None, node_filter=None):
+class Controller(ControllerRecovery, ControllerHandover, LiveController):
+    def __init__(self, run, config, workspace, config_path=None, node_filter=None, handover_token=None, recover_run=False):
         self.run = Path(run)
+        self.identity = RunIdentity(self.run)
         self.config = config
         self.workspace = Path(workspace).resolve()
         self.workspace_id = hashlib.sha256(str(self.workspace).encode()).hexdigest()[:24]
         self.resilience = settings(config.get('native', {}))
-        self.session = uuid.uuid4().hex
+        self.session = self.identity.record['session']
+        self.owner_grace = {}
         self.retired = []
         self.owned_nodes = set()
         self.node_stop = threading.Event()
@@ -78,13 +84,25 @@ class Controller(LiveController):
         self.db.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT, record TEXT)')
         self.db.execute('CREATE TABLE IF NOT EXISTS events(id TEXT, state TEXT, timestamp REAL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS attempts(attempt_id TEXT PRIMARY KEY, job_id TEXT, state TEXT, record TEXT)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS completions(job_id TEXT PRIMARY KEY,attempt_id TEXT,entry_id TEXT,record TEXT)')
+        self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS completion_entry ON completions(entry_id) WHERE entry_id IS NOT NULL')
         self.db.commit()
         for name in ('requests', 'jobs', 'cancel'):
             (self.run / name).mkdir(exist_ok=True)
         self.init_live(config_path,node_filter)
+        try:
+            self.recover_run=recover_run
+            self.recovery_mode=False
+            self.init_handover(handover_token)
+            self.claim_generation()
+        except BaseException:
+            self.db.close()
+            self.identity.close()
+            raise
 
-    def state(self, job, state, **fields):
+    def state(self, job, state, _transaction=False, **fields):
         with self.lock:
+            self.assert_current()
             job.update(fields, state=state)
             self.db.execute('INSERT OR REPLACE INTO jobs VALUES(?,?,?)',
                             (job['job_id'], state, json.dumps(job)))
@@ -92,12 +110,18 @@ class Controller(LiveController):
                 self.db.execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?,?)',
                                 (job['attempt_id'], job['job_id'], state, json.dumps(job)))
             self.db.execute('INSERT INTO events VALUES(?,?,?)', (job['job_id'], state, time.time()))
+            if _transaction:
+                return
             self.db.commit()
-            atomic_json(self.run / 'jobs' / job['job_id'] / 'state.json', job)
-            if job.get('attempt_id'):
-                atomic_json(self.run / 'jobs' / job['job_id'] / 'attempts' / job['attempt_id'] / 'state.json', job)
+            self.export_state(job)
+
+    def export_state(self, job):
+        atomic_json(self.run / 'jobs' / job['job_id'] / 'state.json', job)
+        if job.get('attempt_id'):
+            atomic_json(self.run / 'jobs' / job['job_id'] / 'attempts' / job['attempt_id'] / 'state.json', job)
 
     def infrastructure_event(self, event, **fields):
+        self.assert_current()
         with self.lock:
             record = dict(event=event, timestamp=time.time(), **fields)
             with (self.run / 'infrastructure-events.jsonl').open('a') as stream:
@@ -139,6 +163,7 @@ class Controller(LiveController):
         return stop_on_progress(report, self.config.get('native', {}).get('direct_continue_on_error', False))
 
     def remote_event(self, job, message):
+        self.assert_current()
         directory = self.run / 'jobs' / job['job_id']
         if 'progress' in message:
             self.ack_policy(job,message['progress'])
@@ -179,9 +204,11 @@ class Controller(LiveController):
         deadline = time.monotonic() + self.resilience['grace_seconds']
         failures = 0
         while time.monotonic() < deadline:
+            if self.detach_event.is_set():
+                raise transport.HandoverDetached()
             try:
                 reply = transport.observe(node, job['job_id'], job['attempt_id'], self.cancelled(job),
-                                          timeout=self.resilience['rpc_timeout'],resource_policy=self.policy_for(job))
+                                          timeout=self.resilience['rpc_timeout'],resource_policy=self.policy_for(job),session=self.session,generation=self.generation)
                 self.remote_event(job, reply)
                 result = reply.get('result')
                 if result is not None:
@@ -208,7 +235,7 @@ class Controller(LiveController):
                     # 已重连仍沿用原 attempt；恢复后继续有界轮询，不另起求解。
                     deadline = time.monotonic() + self.resilience['grace_seconds']
                     if job['state'] != 'RUNNING':
-                        self.state(job, 'RUNNING', attempt=reply['attempt'])
+                        self.state(job, 'RUNNING', attempt=reply['attempt'], last_renewal=time.monotonic())
             except Exception as retry_error:
                 failures += 1
                 self.unavailable(job['node'], retry_error)
@@ -237,7 +264,7 @@ class Controller(LiveController):
             if old['node'] != name:
                 continue
             reply = transport.observe(self.qos.nodes[name], old['job_id'], old['attempt_id'], True,
-                                      timeout=self.resilience['rpc_timeout'])
+                                      timeout=self.resilience['rpc_timeout'],session=self.session,generation=self.generation)
             result = reply.get('result')
             directory = self.run / 'jobs' / old['job_id'] / 'attempts' / old['attempt_id']
             if reply.get('progress'):
@@ -302,7 +329,7 @@ class Controller(LiveController):
                 (self.run / 'stop').touch()
 
     def monitor_node(self, node):
-        while not self.stopping and not (self.run / 'stop').exists():
+        while not self.stopping and not self.node_stop.is_set() and not (self.run / 'stop').exists():
             current=self.qos.nodes[node['name']]
             if current.get('drained') or current.get('drain_releasing'):
                 if self.node_stop.wait(.2):break
@@ -334,6 +361,14 @@ class Controller(LiveController):
                                       problem=result['problem'])
         with self.lock:
             current=self.current_queue_entries()
+            previous=self.db.execute('SELECT attempt_id,record FROM completions WHERE job_id=?',(job['job_id'],)).fetchone()
+            stored=self.db.execute('SELECT record FROM jobs WHERE id=?',(job['job_id'],)).fetchone()
+            if stored and json.loads(stored[0]).get('attempt_id') != job.get('attempt_id'):
+                atomic_json(self.run/'jobs'/job['job_id']/'attempts'/job['attempt_id']/'result.json',result)
+                return
+            if previous:
+                export_finals(self.run,self.db,job['job_id'])
+                return
             job['result'] = dict(result)
             if release:
                 self.qos.release(job['job_id'])
@@ -345,10 +380,12 @@ class Controller(LiveController):
                     atomic_json(Path(node['work_dir']) / 'native/local-unknown' / (job['job_id'] + '.json'), result)
             state = 'UNKNOWN' if not release else 'CANCELLED' if result.get('cancelled') else (
                 'SUCCEEDED' if result['return_code'] == 0 else 'FAILED')
-            self.state(job, state, return_code=result['return_code'])
-            atomic_json(self.run / 'jobs' / job['job_id'] / 'result.json', result)
-            if job.get('attempt_id'):
-                atomic_json(self.run / 'jobs' / job['job_id'] / 'attempts' / job['attempt_id'] / 'result.json', result)
+            with self.db:
+                self.state(job, state, return_code=result['return_code'], _transaction=True)
+                self.db.execute('INSERT INTO completions VALUES(?,?,?,?)',(job['job_id'],job.get('attempt_id'),
+                    job.get('entry_id') or job.get('manifest',{}).get('entry_id'),json.dumps(result)))
+            self.export_state(job)
+            export_finals(self.run,self.db,job['job_id'])
             self.write_queue_status(current)
             self.changed.set()
 
@@ -395,7 +432,7 @@ class Controller(LiveController):
             atomic_json(path, dict(nodes=warnings, updated=time.time()))
 
     def check_node_resources(self, name):
-        while not self.stopping and not (self.run / 'stop').exists():
+        while not self.stopping and not self.node_stop.is_set() and not (self.run / 'stop').exists():
             node = self.qos.nodes[name]
             delay = self.probe_resources(name) if node['online'] else .2
             if self.resource_stop.wait(delay):
@@ -411,6 +448,15 @@ class Controller(LiveController):
             return self.preflight_legacy(node)
         name = node['name']
         if node.get('local'):
+            if (self.run/'driver.json').exists():
+                try:
+                    report=managed_owner(self.run,node)
+                    self.qos.nodes[name]['cpus']=min(node['cpus'],report['cpus'])
+                    self.qos.nodes[name]['online']=not self.qos.nodes[name].get('execution_unknown',False)
+                    return name,report
+                except Exception as error:
+                    self.qos.nodes[name]['online']=False
+                    return name,dict(error=str(error))
             if self.qos.nodes[name].get('execution_unknown'):
                 return name, dict(error='本地执行身份未确认')
             if any(n == name and child.poll() is None for n, child in self.owners):
@@ -431,8 +477,9 @@ class Controller(LiveController):
                     raise RuntimeError('旧 attempt 仍未确认清理完成')
                 with self.lock:
                     self.owned_nodes.add(name)
-                report = transport.owner(node, self.session, self.resilience['grace_seconds'] + 60,
-                                         timeout=self.resilience['preflight_timeout'] * (retry + 1))
+                with self.lock:self.owner_grace.setdefault(name,self.resilience['grace_seconds']+60)
+                report = transport.owner(node, self.session, self.owner_grace[name],
+                                         timeout=self.resilience['preflight_timeout'] * (retry + 1),generation=self.generation)
                 if report['machine'] != os.uname().machine:
                     raise RuntimeError('节点 CPU 架构与主控不同')
                 with self.lock:
@@ -460,6 +507,21 @@ class Controller(LiveController):
         return name, dict(error=error or '主控停止')
 
     def preflight_legacy(self, node):
+        if node.get('local') and (self.run/'driver.json').exists():
+            try:
+                deadline=time.monotonic()+3
+                while True:
+                    try:
+                        report=managed_owner(self.run,node)
+                        break
+                    except RuntimeError:
+                        if self.node_stop.wait(.05) or time.monotonic()>=deadline:raise
+                self.qos.nodes[node['name']]['cpus']=min(node['cpus'],report['cpus'])
+                self.qos.nodes[node['name']]['online']=True
+                return node['name'],report
+            except Exception as error:
+                self.qos.nodes[node['name']]['online']=False
+                return node['name'],dict(error=str(error))
         child = None
         try:
             child = transport.start(node, {'action': 'owner'})
@@ -482,7 +544,7 @@ class Controller(LiveController):
             return node['name'], {'error': str(error)}
 
     def cancelled(self, job):
-        return (self.stopping or (self.run / 'cancel' / job['job_id']).exists()
+        return (self.stopping or (self.run / 'stop').exists() or (self.run / 'cancel' / job['job_id']).exists()
                 or bool(job.get('manifest',{}).get('entry_id') and
                         (self.run/'cancel'/job['manifest']['entry_id']).exists()))
 
@@ -573,8 +635,14 @@ class Controller(LiveController):
         atomic_json(directory / 'local.json', dict(manifest=job['manifest'], node=job['node'],
                                                   job_id=job['job_id'], attempt_id=job['attempt_id'],
                                                   continue_on_error=self.config.get('native', {}).get('direct_continue_on_error', False)))
-        running = False
+        return self.observe_local(job)
+
+    def observe_local(self, job):
+        directory = self.run / 'jobs' / job['job_id']
+        running = job['state']=='RUNNING'
         while not (directory / 'local-result.json').exists():
+            if self.detach_event.is_set():
+                raise transport.HandoverDetached()
             if self.cancelled(job):
                 (self.run / 'cancel' / job['job_id']).touch()
             if not running and (directory / 'local-running.json').exists():
@@ -600,6 +668,12 @@ class Controller(LiveController):
         if not confirmed:
             self.qos.nodes[job['node']]['online'] = False
         self.finish(job, result, release=confirmed)
+
+    def perform_guarded(self, job):
+        try:
+            self.perform(job)
+        except transport.HandoverDetached:
+            pass
 
     def perform(self, job):
         node = self.qos.nodes[job['node']]
@@ -632,6 +706,7 @@ class Controller(LiveController):
             self.freeze_job_policy(job,manifest)
             started = True
             def event(message):
+                job['last_renewal']=time.monotonic()
                 if message.get('state') == 'RUNNING' and job['state'] != 'RUNNING':
                     self.state(job, 'RUNNING', attempt=message['attempt'])
                 if 'progress' in message:
@@ -647,7 +722,9 @@ class Controller(LiveController):
                            workspace=self.workspace_id, generation=manifest['generation'], manifest=manifest,
                            node=node['name'], lease_seconds=self.config.get('native', {}).get('lease_seconds', 60))
             if self.resilience['enabled']:
-                request.update(session=self.session, lease_seconds=self.resilience['grace_seconds'])
+                job['lease_seconds']=self.resilience['grace_seconds']
+                request.update(session=self.session,controller_generation=self.generation, lease_seconds=job['lease_seconds'],
+                    cursor=job.setdefault('log_cursor',{}),detach=self.detach_event.is_set,detach_event=self.detach_event)
                 result = transport.execute_resilient(node, request, lambda: self.cancelled(job), event,
                     timeout=self.resilience['rpc_timeout'], interval=min(2, self.resilience['probe_interval']),
                     policy=lambda:self.policy_for(job))
@@ -773,7 +850,7 @@ class Controller(LiveController):
                 name = self.qos.reserve(job['job_id'], job['manifest']['cores'], **({'nodes':nodes} if nodes is not None else {}))
                 if name is not None:
                     self.state(job, 'RESERVED', node=name)
-                    thread = threading.Thread(target=self.perform, args=(job,), daemon=True)
+                    thread = threading.Thread(target=self.perform_guarded, args=(job,), name=job['job_id'], daemon=True)
                     self.threads.append(thread)
                     thread.start()
                 elif nodes is None and not self.resilience['enabled'] and not any(n['online'] and n['cpus'] >= job['manifest']['cores'] for n in self.qos.nodes.values()):
@@ -791,7 +868,13 @@ class Controller(LiveController):
             self.write_queue_status()
 
     def serve(self):
-        if self.resilience['enabled']:
+        if self.resume_token or self.recovery_mode:
+            reports=read(self.run/'preflight.json',{})
+            self.runtime_started=True
+            for job in self.jobs.values():
+                if job['state'] in ('RUNNING','STARTING','DISCONNECTED'):self.start_restored_observer(job)
+            for node in list(self.qos.nodes.values()):self.start_node_monitor(node)
+        elif self.resilience['enabled']:
             reports = {n['name']: dict(pending=True) for n in self.config['nodes']}
             for node in self.qos.nodes.values():
                 node['online'] = False
@@ -812,15 +895,24 @@ class Controller(LiveController):
             self.resource_thread = threading.Thread(target=self.check_resources, daemon=True)
             self.resource_thread.start()
             # 各节点在首次完整报告前保持resource_paused；无需让健康节点等待慢节点。
-        atomic_json(self.run / 'ready.json', {'pid': os.getpid()})
+        if self.resume_token:self.check_claim_deadlines()
+        atomic_json(self.run / 'ready.json', self.controller_record())
+        if self.resume_token:
+            self.handover_status('COMMITTED', controller=self.controller_record())
+            self.handover_pending=None
         while True:
+            self.assert_current()
+            if (self.run/'guardian.json').exists() and not __import__('scheduler.native.handover',fromlist=['alive']).alive(read(self.run/'guardian.json')):
+                (self.run/'stop').touch()
+            self.save_recovery()
             self.poll_reload()
             self.ingest()
             if (self.run / 'stop').exists():
                 self.stopping = True
             if self.resilience['enabled'] and not self.stopping:
                 self.check_availability()
-            self.schedule()
+            if self.poll_handover():return EXIT_HANDOVER
+            if self.handover_pending is None:self.schedule()
             active = any(t.is_alive() for t in self.threads)
             waiting = any(j['state'] in ('PREPARING', 'WAITING', 'RESERVED') for j in self.jobs.values())
             if self.stopping and not active and not waiting:
@@ -831,6 +923,10 @@ class Controller(LiveController):
         return 125 if problem.exists() and json.loads(problem.read_text()).get('infrastructure_error') else 0
 
     def close(self):
+        if self.handover_released:return
+        try:self.assert_current()
+        except StaleController:
+            self.db.close();self.identity.close();return
         self.stopping = True
         self.resource_stop.set()
         self.node_stop.set()
@@ -856,25 +952,35 @@ class Controller(LiveController):
             thread.join(timeout=self.resilience['preflight_timeout'] * self.resilience['preflight_attempts'] + self.resilience['rpc_timeout'] + 2)
         for name in self.owned_nodes:
             try:
-                transport.rpc(self.qos.nodes[name], dict(action='release-owner', session=self.session),
+                transport.rpc(self.qos.nodes[name], dict(action='release-owner', session=self.session,controller_generation=self.generation),
                               timeout=self.resilience['rpc_timeout'])
             except Exception as error:
                 self.infrastructure_event('owner_release_pending', node=name, error=str(error))
         for thread in [*self.cpu_workers.values(),*self.resource_workers.values()]:thread.join(timeout=6)
         self.db.close()
+        self.identity.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--run', required=True)
-    parser.add_argument('--config', required=True)
-    parser.add_argument('--workspace', required=True)
+    parser.add_argument('--run')
+    parser.add_argument('--check-handover',action='store_true')
+    parser.add_argument('--handover-token')
+    parser.add_argument('--recover-run',action='store_true')
+    parser.add_argument('--config')
+    parser.add_argument('--workspace')
     parser.add_argument('--node', action='append')
     parser.add_argument('--direct-storage-guard', action='store_true')
     parser.add_argument('--continue-on-timeout', action='store_true')
     parser.add_argument('--continue-on-error', action='store_true')
     parser.add_argument('--cache-root', action='append', default=[])
     args = parser.parse_args()
+    if args.check_handover:
+        import scheduler.native.proxy, scheduler.native.local, scheduler.native.commands
+        import scheduler.scripts.common
+        print(json.dumps(dict(protocol=PROTOCOL)))
+        return 0
+    if not all((args.run,args.config,args.workspace)):parser.error('缺少 run/config/workspace')
     config = load_config(args.config)
     if args.node:
         config['nodes'] = [n for n in config['nodes'] if n['name'] in args.node]
@@ -883,7 +989,7 @@ def main():
     config.setdefault('native', {})['direct_storage_guard'] = args.direct_storage_guard
     config['native']['direct_continue_on_timeout'] = args.continue_on_timeout
     config['native']['direct_continue_on_error'] = args.continue_on_error
-    controller = Controller(args.run, config, args.workspace,config_path=args.config,node_filter=args.node)
+    controller = Controller(args.run, config, args.workspace,config_path=args.config,node_filter=args.node,handover_token=args.handover_token,recover_run=args.recover_run)
     controller.extra_cache_paths = args.cache_root
     def stop(number, frame):
         controller.stopping = True
