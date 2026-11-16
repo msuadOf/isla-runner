@@ -70,7 +70,7 @@
 
 ## T2 fuzzing 策略探索
 
-**scheduler 指定节点（2026-11-16，代码已合入）**：`a14ed548` 支持队列项 `nodes:["preston"]`，白名单无余量时等待、不外派；13项新测试及相关回归共74项通过，临时工作树和分支已删，未push。共享daemon未重启，功能在下次重启后生效。[交付记录](agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
+**scheduler 指定节点（2026-11-16，代码已合入）**：`a14ed548` 支持队列项 `nodes:["preston"]`，白名单无余量时等待、不外派；13项新测试及相关回归共74项通过，临时工作树和分支已删，未push。共享daemon已于2026-11-16重启，功能已生效。[交付记录](agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
 
 **PMA 第1、2步（2026-11-15，已合入）**：Isla `isarch@1205968e`，只保留 `[[pma_regions]]`，atomic／backing 为同表可选元数据；解析、编码和符号 size 初始化已归 RISC-V target。旧九段编码逐字段一致，44项定向、fmt、独立release及真实配置启动通过；审查修正通用枚举夹具的模型名残留及过时注释，无未关闭的合入阻塞。PMA 工作树已删除，其他工作树保留；第3–6步禁区与Sail模型缺口未实施，不push。[合入报告](agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
 
@@ -80,7 +80,7 @@
 
 **原子相关特性（2026-11-15，A/B 已实施，待用户 review）**：独立分支 `feat/atomic-20261115`（父仓库 `c0eb94d5`，sail-riscv `f84f95a6`，isla `d0ff6033`；工作树 `.worktree/atomic-20261115`），**不合主线、不 push，由用户手工 review**；子模块提交仅在本地。A 块（AMO 按区域 atomic 级别报 cause 7、SC 写回保留类型）与 B 块（reservation 符号化：有效位+地址，香山按 64 字节块比较，`ISLA_RESERVATION=true` 选用，默认不变）已完成并重新生成严格 IR；单指令 SC 三类前态与 10 份新样本 judge 通过。**C 块（testcase 前置 `lr`）未做**，只有缺口说明；旧分页 corpus 回归 90 秒未跑完（不算通过），C++ 模拟器、emu、RV32 未验。详见 `.worktree/atomic-20261115/agents/fuzz_strategy_20261112/exp/pma-target/impl-atomic-result.md`。非对齐相关（拆分前区域检查、PBMT 传播）按用户 2026-11-15 决定并入全符号主线，不在此分支。
 
-**消融实验（2026-11-16，正式运行中）**：手动迁移LOAD 314159在03:16预检发现preston正跑STORE 42，按简报停止、未启动；[记录](agents/fuzz_strategy_20261112/exp/ablation/raw/preston-manual-20261116.md)。通用取点修复，LOAD小跑16/16一致且四臂首请求一致；STORE小跑外限未完成。两类候选994／631份全部完整认证，L1保留648／438份；正式两类×两随机初值×四臂×2000均交scheduler等待结果。初始R-XS-001计case0，无正式反馈效果结论。[实时状态](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
+**消融实验（2026-11-16，v3正式运行中）**：共同硬件输入域已实现；两探针各128/128 judge及L1通过，两子句／两初值四臂小跑64有效例完成，四组首请求逐字段一致（40三方一致、24差分不一致，无新重放签名候选，R-XS-001为case0）。正式32000例已冻结并提交，每任务12h；节点：LOAD/42在4090、LOAD/314159在preston运行，两个STORE排队且都钉4090（用户要求少放preston）；Codex会话已因内容过滤误报停止，实验靠scheduler继续，跑完再取数据；结果待完成。旧数据不混入，不提交／合并。[状态与证据](agents/fuzz_strategy_20261112/exp/ablation/status.md)。
 
 **目标**：在 T1 已跑完的符号执行结果（corpus entry 的来源）上，探索 fuzzing 的做法和策略。术语遵循 [AGENTS.md](AGENTS.md) 的 corpus / corpus entry。
 
@@ -181,7 +181,16 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 **T2 进展（2026-11-16）**：
 - 非对齐（拆分前区域策略＋PBMT 传播）已合入主线（父 `1451b51b`、Sail `bddb0d29`、Isla `8799be8e`）；T1 与采用新模型的超时攻坚需用新 Sail 重新生成 IR，新 IR 在 `output/misalign-merge-20261115/ir-merge/generated/rv64d.ir`，未替换任何冻结输入。
 - scheduler 队列项支持 `"nodes":[...]` 指定节点，已合入 master（`a14ed548`）；共享 daemon 未重启，下次重启后才生效。
-- 超时攻坚：`fix/fullsym-timeout-20261115@9b182bdd`（终态查询 panic 改丢弃计数＋内存分账）未合并；全符号 LOAD/STORE 在旧 32GiB 下仍未跑完；最终版本 64GiB 复验已直接在本机启动（外限 120 分钟，不走 scheduler），结果待回。
-- 消融：本机只留 STORE 314159，preston 跑 STORE 42；两个 LOAD（42-r3、314159-r4）排队，待 `nodes` 生效后钉到 4090／preston，避免全符号化完成前落回本机。
+- 超时攻坚：`fix/fullsym-timeout-20261115@9b182bdd` 未合并；用户已停止约9小时的本机64GiB复验，末次热点及内存数据已只读补取。undo双T16短探针已在约13分钟收尾，预算失败仍约93—95%；不重跑基线，不签性能接纳。[最新结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+- 消融：v3两探针及64例四臂门槛已通过，正式32000例已冻结并提交，每任务12h；用户直接改为seed42限定4090、seed314159限定preston，禁止改nodes或重复提交，本回合等结果，不提交／合并。旧数据独立保留。[最新结论](agents/fuzz_strategy_20261112/exp/ablation/result.md)。
 - Codex 插件已改为固定单个 broker 并接入托管 app-server，补丁见 `tools/codex-plugin-patch/`。
+
+
+- 2026-11-16 全符号短探针接续收尾：仅undo LOAD／STORE，T16／程序15m／外限20m；约13分钟取消并确认。12分钟预算失败占比93.29→92.59%／92.88→94.98%；STORE后段RSS增长加快。下一步建议失败入口短预算试探，不实施／提交，未作judge或长跑，无遗留进程。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-16 预算与证明候选收尾：A／B／C／D均未整体过合并比例门，全部退出确认，不judge、不提交。D43项有限验证／release通过，但LOAD比例下降，STORE仅优于undo；不延长。后续12→30→60→至多120分钟，数据有希望才升级，含停止宽限的总外限≤2h。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-16 全符号配置二分已完成：同9b/旧IR的9项STORE T16短测全部退出，实际外限20m、每批≤3；PMP启用组能独立重现约97%预算失败，非对齐放大内存/收敛成本。双关588.621s complete；PMA misaligned字段未见改善证据。70项差异及数据见 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md` 顶部；不改源码、不提交，缓存A/B/C/D暂停。
+- 2026-11-16 全符号超时现状：64GiB复验9小时+未完成已停（RSS峰值LOAD 20GB／STORE 36GB，耗时才是主矛盾）；undo、A–E共6个候选（缓存复用／缩预算／延迟查询）均未过门，不再做同类变体。配置二分：符号PMP是主因、非对齐放大（仅诊断，用户明确不能砍目标，只能靠path merging等通用机制）。最新诊断：pmpCheck 64轮循环在8192步预算内只走完13轮，一次失败约985次查询。Codex改做结构性方案（循环按迭代边界合并），并交Fable子代理评审（[汇总](agents/fuzz_strategy_20261112/exp/fullsym-timeout/advice-brief.md)）。定位问题的实验：10/20分钟起步，最长2小时（见AGENTS.md「实验规矩」）。[议题状态](agents/fuzz_strategy_20261112/status.md)。
+- 2026-11-16 scheduler在途任务热切换：阶段1–4已实现，隔离测试17/17、14/14、回归47/47通过，提交`4e7718af`在`feat/sched-handover-20261116`，未合入待评审；首次部署需等旧批次结束。Codex工具改为仓库自带`tools/codex-companion/`（官方插件已卸载）。
 
