@@ -4,7 +4,7 @@
 
 本文件是"现在要做什么、做到哪、谁在做"的唯一实时看板，可由多个 AI agent 和人共同维护，随 Git 提交，用来表示仓库当前状态并支持随时恢复。规则见文末"维护规则"。长期目标看 [specs/GOAL.md](specs/GOAL.md)；逐次验证结果看 [docs/RESULTS.md](docs/RESULTS.md)；历史过程看各议题 `agents/<topic>/status.md` 和 [specs/TODOs.md](specs/TODOs.md)。
 
-最后更新：2026-11-15（T1更新）
+最后更新：2026-11-17（T1更新：超时攻坚转向见证求值）
 
 ## 话题总览
 
@@ -51,6 +51,10 @@
 - [ ] 全符号基础配置已合入（Isla 78a2f132/a9c1181a/T2的56bae3f2，说明[fullsym-base-config.md](agents/pathmerge_remote_20261110/fullsym-base-config.md)）。33项重跑：1过/19超时/13错（[结果](agents/pathmerge_remote_20261110/fullsym-rerun33-results.md)，热点 fdext_regs.sail:523、softfloat_symbolic.sail:27）。T2实测基础配置下LOAD/STORE也超时（PMP检查pmpCheck占根成本59–76%，非对齐终态CheckSat单次60s超时触发panic，见 agents/fuzz_strategy_20261112/exp/fullsym-plat/result.md），超时攻坚优先处理PMP检查与非对齐终态求解。
 - [ ] 前态全符号化（香山参数已查，见 agents/pathmerge_remote_20261110/xiangshan-platform-params.md）：取得（含内存分布/PMA）与CLINT/vl/TLB调查结果→Codex做全局基础配置＋clause级override机制→先试跑一两个简单clause验证配置可用→重跑未确认33项（新版 4c3557c4 二进制已在数据盘稳定目录，经 append_queue 进常驻daemon）→超时攻坚→攻坚结束后全量重跑347项并重点对比此前结果→更新 docs/baseline-314.md。
 - [ ] 常驻daemon（PID见 sched_ctl status）：用户已注释掉preston max_jobs，改动未提交；queue-status.json 把执行出错的任务误标为 cancelled，需修；T2 的 fullsym3e/fullsym4 任务与T1共用该daemon，取消时别误伤。
+- [ ] 全符号 LOAD/STORE 超时攻坚（T2 于 2026-11-16 移交本话题，[移交说明](agents/fuzz_strategy_20261112/exp/fullsym-timeout/handover-to-main.md)）：**目标是前态全符号下 LOAD、STORE 都在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG**，不关特性、不减条目、不改模型写法，只靠 Isla 通用机制。两路成果已决定合成一条线（用户 2026-11-16）：分段合并＋出口活跃性修补＋查询去重＋可关闭诊断，开发分支 `fix/fullsym-segment-dedup-20261116`（e37858ba，之前说的“纯分段/叠加”两个版本只是同一条线的前后两步，不再分开评估）。进行中：Codex（同一会话续接）先把 `isarch`（含去重与内存分账）合进该分支并解冲突，使其成为 isarch 的严格超集，随后按短测阶梯接着优化——查清 STORE 分段后合并/终态偏低与 RSS 斜率升高的原因，扩展非 End 汇合点和嵌套区域，直到 LOAD/STORE 能收敛并长跑、judge 抽查。简报见 [brief-merge-iterate.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-iterate.md)，结果追加在 [iter/result.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。其余 8 个失败候选（undo、A–E 等）的工作树保留待逐个取舍；共享 daemon 必须带 --continue-on-timeout --continue-on-error，提交队列项前确认输入齐全。
+  - **2026-11-17 进展**：瓶颈已从“合并失败”转为“单轮求解成本随轮号增长”（STORE 前 10 轮累计 SMT 秒 1.5→97.2，近似平方，按此外推 64 轮单次 pmpCheck 约 1000 秒到一小时；页表每级与非对齐拆分各调一次再乘路径数，常数级优化不够）。已排除：翻译占 0.26%、并发争用、离线改写（收窄/切片/命名/换策略均未压平）。已查明：区域辅助 solver 的多层增量状态是约 4 倍放大器（同 Context 第 8 轮同一查询 2722ms→654ms，但有反例）；迭代边界前缀固化 `a8051515`（默认关）LOAD 第 9 轮累计秒 -44%、STORE 退化。**见证求值已完成本轮验证**（26f76c97，默认关闭）：影子6–9轮成本覆盖均≥80%、误报SAT为0；6份PMP OFF完整judge、5份PMP ON已接纳输入后态对照通过，但PMP ON整体探索仍Timeout。T32/30秒同二进制根成功合并／终态未降；2分钟LOAD19／STORE20轮，完整64轮仍0，未过性能门槛。16项已退出，无本路在途；下一步先短测区分复杂目标漏证与前提冲突。详见[当前状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+  - **PMP 开启样本的验证**（原先全是 PMP 关闭输入）：全 64 项探索跑不完，故用测试专用小配置（PMP 数量缩小、条目仍符号）做差分。合并侧已接纳 5 份 PMP 开启样本（L=1→访问异常，L=0→成功），一份 SB 样本局部双向逐字段一致；完整差分与分段路径尚未覆盖（步数预算入口已加，提交 `ae69da1c`，默认不变）。结果 [pmp-small-diff-result.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/pmp-small-diff-result.md)。
+  - 开发线：`fix/fullsym-segment-dedup-20261116`（当前 26f76c97，含默认关闭的见证求值、分段＋去重＋诊断＋逐轮收敛＋配置化寄存器事件过滤）；PMP 验证线 `fix/pmp-judge-samples-20261117`（ae69da1c）。均未合入 isarch、未 push。
 - [ ] 超时攻坚（触发条件：T2 的 fullsym4-load-opt 相关分支合入主线）：开 Codex，对仍超时的 clause 分组分类，查清每组超时的具体位置和原因；在 Codex 独立工作树里跑、改、再跑，迭代到都能在规定时间内完成。若理论上有问题或极难压进时限，Codex 向用户陈述原因并说明改不了／实现不了，由用户决定。需在全符号配置下进行，避免为旧具体化配置优化。
 - [ ] 清理：旧整数向量验收与集成运行的临时工作树（含基线二进制与IR、约17GiB进度数据）在确认无任务引用后删除；/data1已约98%，需持续留意。
 - [ ] 等T2通知：通用path merge（4c3557c4）跨版本全域等价抽检（3e）结论，发现语义问题要重跑。
@@ -182,6 +186,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 - 非对齐（拆分前区域策略＋PBMT 传播）已合入主线（父 `1451b51b`、Sail `bddb0d29`、Isla `8799be8e`）；T1 与采用新模型的超时攻坚需用新 Sail 重新生成 IR，新 IR 在 `output/misalign-merge-20261115/ir-merge/generated/rv64d.ir`，未替换任何冻结输入。
 - scheduler 队列项支持 `"nodes":[...]` 指定节点，已合入 master（`a14ed548`）；共享 daemon 未重启，下次重启后才生效。
 - 超时攻坚：`fix/fullsym-timeout-20261115@9b182bdd` 未合并；用户已停止约9小时的本机64GiB复验，末次热点及内存数据已只读补取。undo双T16短探针已在约13分钟收尾，预算失败仍约93—95%；不重跑基线，不签性能接纳。[最新结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+  - 2026-11-17 见证求值（isla 分支 fix/fullsym-segment-dedup-20261116@26f76c97，默认关闭，未合主线）：误报 SAT 为 0，但 2 分钟 LOAD/STORE 只到 19/20 轮，未达 64 轮，性能门槛未过。剩余 Z3 成本 87% 仍是 SAT，73% 集中在 pmpRangeMatch@4 与 pmpReadAddrReg@39。下一步（brief-witness-local-complete.md）：核对 Z3 模型是否回写见证、拆分漏证、做"局部补全求解"；30 秒＋1 分钟阶梯最远轮数提升不到 1.5 倍即停。
 - 消融：v3两探针及64例四臂门槛已通过，正式32000例已冻结并提交，每任务12h；用户直接改为seed42限定4090、seed314159限定preston，禁止改nodes或重复提交，本回合等结果，不提交／合并。旧数据独立保留。[最新结论](agents/fuzz_strategy_20261112/exp/ablation/result.md)。
 - Codex 插件已改为固定单个 broker 并接入托管 app-server，补丁见 `tools/codex-plugin-patch/`。
 
@@ -191,7 +196,16 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 - 2026-11-16 预算与证明候选收尾：A／B／C／D均未整体过合并比例门，全部退出确认，不judge、不提交。D43项有限验证／release通过，但LOAD比例下降，STORE仅优于undo；不延长。后续12→30→60→至多120分钟，数据有希望才升级，含停止宽限的总外限≤2h。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
 
 - 2026-11-16 全符号配置二分已完成：同9b/旧IR的9项STORE T16短测全部退出，实际外限20m、每批≤3；PMP启用组能独立重现约97%预算失败，非对齐放大内存/收敛成本。双关588.621s complete；PMA misaligned字段未见改善证据。70项差异及数据见 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md` 顶部；不改源码、不提交，缓存A/B/C/D暂停。
-- 2026-11-16 全符号超时现状：64GiB复验9小时+未完成已停（RSS峰值LOAD 20GB／STORE 36GB，耗时才是主矛盾）；undo、A–E共6个候选（缓存复用／缩预算／延迟查询）均未过门，不再做同类变体。配置二分：符号PMP是主因、非对齐放大（仅诊断，用户明确不能砍目标，只能靠path merging等通用机制）。最新诊断：pmpCheck 64轮循环在8192步预算内只走完13轮，一次失败约985次查询。Codex改做结构性方案（循环按迭代边界合并），并交Fable子代理评审（[汇总](agents/fuzz_strategy_20261112/exp/fullsym-timeout/advice-brief.md)）。定位问题的实验：10/20分钟起步，最长2小时（见AGENTS.md「实验规矩」）。[议题状态](agents/fuzz_strategy_20261112/status.md)。
+- 2026-11-16 全符号超时现状：64GiB复验9小时+未完成已停（RSS峰值LOAD 20GB／STORE 36GB，耗时才是主矛盾）；undo、A–E共6个候选（缓存复用／缩预算／延迟查询）均未过门，不再做同类变体。配置二分：符号PMP是主因、非对齐放大（仅诊断，用户明确不能砍目标，只能靠path merging等通用机制）。最新诊断：pmpCheck 64轮循环在8192步预算内只走完13轮，一次失败约985次查询。Codex改做结构性方案（循环按迭代边界合并），并交Fable子代理评审（[汇总](agents/fuzz_strategy_20261112/exp/fullsym-timeout/advice-brief.md)）。定位问题的实验：30秒或1—2分钟起步，缺数据再5/10分钟，已证有效才长跑、最长2小时（见AGENTS.md「实验规矩」）。[议题状态](agents/fuzz_strategy_20261112/status.md)。
 - 2026-11-16 scheduler在途任务热切换：阶段1–4已实现，隔离测试17/17、14/14、回归47/47通过，提交`4e7718af`在`feat/sched-handover-20261116`，未合入待评审；首次部署需等旧批次结束。Codex工具改为仓库自带`tools/codex-companion/`（官方插件已卸载）。
 - 2026-11-16 分工调整（用户定）：**全符号 LOAD/STORE 的生成与超时攻坚移交主 Agent（T1 话题）**，在跑的两个 Codex（分段合并、查询去重）一并移交，现状与控制方法见[移交说明](agents/fuzz_strategy_20261112/exp/fullsym-timeout/handover-to-main.md)；T2 话题回到**消融实验（v3 正式 4 个任务，因 daemon 缺 `--continue-on-error` 被连带取消后已重新提交）和 loop 相关探索**。共享 daemon 必须带 `--continue-on-timeout --continue-on-error`，否则单个任务启动失败会全局停止。
 
+
+- 2026-11-16 通用查询去重保留为独立提交53a83324：16项有限回归、关闭合并诊断6/6 judge通过，985→800查询；未合主线，待分段稳定后整合及非退化／叠加复验。旧5m LOAD比例下降、版本前置和共享调度事故均保留；本路11项已全收尾。[交付](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter-dedup-result.md)。（2026-11-16 更新：去重已合入 isarch 96c41a82；与分段的整合见上面“超时攻坚”条。）
+
+
+- 2026-11-16 通用分段＋去重已交付独立提交（纯分段6c22584f、叠加e37858ba，共同9b基线）：15／32项定向回归及各6/6完整judge通过；同T32、2m程序／3m外限短测确认STORE21次热点成功分段、代表查询900→732，但STORE合并/终态和RSS未过非退化。能力和提交保留，不自动合生产主线；新增11项全退出确认，无遗留、不push。最新结果取代此前“分段/叠加待验”状态，详见[状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。 （2026-11-16 更新：用户决定两版合成一条线继续优化，不再分别评估。）
+
+- 2026-11-17 全符号合并话题最新：69a12005仅加同Context诊断，短测确认原区域solver增量/搜索状态是主要放大器（同AST第8轮2.72→0.65秒），一律fresh仍有慢反例。6项回归/fmt/release通过，7项探针退出；未改生产策略，完整DAG目标仍在。[状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+
+- 2026-11-17 全符号合并话题：a8051515仅保留默认关闭的迭代前缀固化；LOAD同第9轮约少44%累计SMT秒，STORE未改善。10项回归/fmt/release及6/6旧PMP OFF judge通过，11项短任务收尾；未改生产策略，完整DAG和通用非退化待验。[当前状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
