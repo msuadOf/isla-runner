@@ -22,8 +22,7 @@ node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-c
 1. 每次调用都用 Bash 的 `run_in_background`，命令末尾**不加 `&`**（加了会立刻报完成，通知失真）。
 2. 完成通知只说明 Codex 回合结束；用 `status` 和日志、`result.md` 核对是否真做完。
 3. Codex 不许留下脱离会话的进程（`nohup`、`setsid`、`&`、自写排队/等待脚本）。长任务交给 scheduler 提交，Codex 在本回合内轮询 scheduler 状态直到出结果、写入报告后才结束回合；确实等不了，要在最终消息里写明还有哪些进程在跑、结果写到哪。
-4. 节点是否空闲、往哪台派，全交给 scheduler（本机、preston、4090 都可调度）；Codex 不自己写调度逻辑。节点偏好见 `AGENTS.md`“实验规矩”。
-4b. 节点偏好、定位问题的实验的时间预算等实验规矩见 `AGENTS.md`“实验规矩”；写简报时要把适用的条目抄进去。
+4. 节点是否空闲、往哪台派，全交给 scheduler（本机、preston、4090 都可调度）；Codex 不自己写调度逻辑。
 5. 每份简报都要写上第 3、4 条。若 Codex 回合结束但仍有 pending 作业，resume 它让它等到结果。
 
 ## 运行中任务的控制：查看、追加指令、中断/取消（2026-11-16）
