@@ -43,10 +43,10 @@ node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-c
 3. 简报里有选项就写清推荐；`scripts/codex_guard.py` 发现回合以问句结尾会自动续跑让它自行决定（最多 3 次）。
 遇到真正的阻塞，期望的行为是写进报告后直接结束回合（进程退出通知调用方），而不是提问。
 
-## 专用 app-server（2026-11-16，取代“接入托管守护进程”）
+## 接入已有的托管 app-server（2026-11-16 定稿）
 
-skill 开出的会话原来挂在与 Codex 桌面应用共用的托管守护进程上，会出现在桌面端并发通知。现在 companion 连**专用 app-server**：systemd 用户服务 `codex-companion-app-server`，套接字 `~/.codex-companion/app-server.sock`（目录必须 0700），由 `tools/codex-companion/scripts/start-app-server.sh` 幂等启动，桥接脚本发现套接字不存在会自动拉起；`CODEX_COMPANION_SOCK` 可覆盖路径。
-- 老会话若还挂在托管守护进程上（“already has an active writer”且无法释放，`thread/unsubscribe` 对无订阅线程无效），**不要重启托管守护进程**（会影响桌面端）：在专用 app-server 上对该会话做 `thread/fork`，用返回的新 thread id 续接（历史相同）。
+companion 连本机常驻的托管 app-server（与 Codex 桌面应用同一个），不另起实例。曾试过专用 app-server（独立套接字，避免桌面端看到会话并发通知），用户决定仍用同一个，该方案已撤销；`CODEX_COMPANION_SOCK` 仍可指定别的套接字。代价是 skill 开的会话会出现在桌面端。
+- 续接已结束的会话若报 `already has an active writer`：线程还挂在托管 app-server 里释放不掉（`thread/unsubscribe` 对无订阅线程无效），不要重启守护进程（影响桌面端）；对该会话做 `thread/fork`，用新 thread id 续接（历史相同）。
 - 命令形态、后台与通知规矩不变；任务状态在 `~/.codex-companion/state`。
 
 ## 断流死锁
