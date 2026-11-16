@@ -12,4 +12,4 @@
 | `scripts/lib/broker-lifecycle.mjs`、`scripts/app-server-broker.mjs` | 全机固定一个 broker；会话结束不关；broker 对 `turn/steer` 放行 |
 | `scripts/lib/state.mjs` | 任务状态放 `~/.codex-companion/state`（`CODEX_COMPANION_DATA` 可覆盖），不依赖插件数据目录 |
 
-已删除只给插件挂钩用的 `session-lifecycle-hook.mjs`、`stop-review-gate-hook.mjs` 和 `.claude-plugin/`。`prompts/`、`schemas/` 供 `review` 子命令使用，保留。
+已删除只给插件挂钩用的 `session-lifecycle-hook.mjs`、`stop-review-gate-hook.mjs`；`.claude-plugin/plugin.json` 保留，`app-server.mjs` 启动时要读它的版本号（不是插件安装文件）。`prompts/`、`schemas/` 供 `review` 子命令使用，保留。
