@@ -25,15 +25,21 @@ node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-c
 4. 节点是否空闲、往哪台派，全交给 scheduler（本机、preston、4090 都可调度）；Codex 不自己写调度逻辑。
 5. 每份简报都要写上第 3、4 条。若 Codex 回合结束但仍有 pending 作业，resume 它让它等到结果。
 
-## 追加指令（steer）与自带工具（2026-11-16）
+## 运行中任务的控制：查看、追加指令、中断/取消（2026-11-16）
 
-Codex 工具已改用仓库自带的 `tools/codex-companion/`（官方插件的 1.0.6 脚本加本机补丁，不再依赖 `~/.claude/plugins` 里的 openai-codex 插件）。运行中的任务可以追加指令，不用停掉重来：
+Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`。
 
-```
-node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs steer <job-id> "<追加指令>"
-```
+| 要做什么 | 命令 | 说明 |
+| --- | --- | --- |
+| 看哪些在跑 | `N status --json` | 取 `running` 里的 job id、threadId、turnId |
+| 追加指令（不打断） | `N steer <job-id> "<指令>"` | 走 `turn/steer`，对 `running` 任务有效；日志出现 `Steered turn ...` |
+| 中断/取消 | `N cancel <job-id>` | 先对当前回合发 `turn/interrupt`，再结束 companion 进程树，任务标为 cancelled；会话保留，可用 `--resume-thread` 续接 |
+| 取回结果 | `N result <job-id>` | 任务已结束时 |
 
-`job-id` 用 `status` 查；只对 `running` 的任务有效；追加成功后日志出现 `Steered turn ...`。任务已结束就用 `--resume-thread`。
+注意：
+- `cancel` 只停 Codex 这一端。它已经提交给 scheduler 的任务**不会**被取消，要取消用队列项的 `cancel:true`；Claude 侧后台命令（`run_in_background` 挂的 guard）由 `TaskStop` 停。
+- 取消后紧接着续接，偶尔报 `already has an active writer`（线程还挂在 app-server 里）：不要重启守护进程，对该会话做 `thread/fork`，用新 thread id 续接。
+- 想改方向用 `steer`；想停手或换方案才 `cancel`，取消后在续接指令里把新要求写清。
 
 ## 避免 Codex 中途提问（2026-11-16）
 
