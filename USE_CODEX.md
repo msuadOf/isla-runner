@@ -153,3 +153,8 @@ python3 scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.1
 ```
 
 整条用 Bash 的 `run_in_background` 挂，末尾不加 `&`。简报尽量切小、聚焦局部文件：每步只列要读的几个文件，不让 Codex 通读仓库（读得越杂越容易被误拦）。
+
+## 看 scheduler 里的探针（2026-11-16）
+
+`python3 scripts/sched_probes.py` 一行一个任务，列出运行中／排队任务的状态、节点、`-T` 线程数、程序 `--timeout` 限时、scheduler 外限和子句；`--all` 连已结束的一起列，`--filter 子串` 只看某个议题的任务。核对 Codex 提交的命令有没有按约定（`-T 32`、短时限）时用它，不用逐个翻任务 JSON。
+
