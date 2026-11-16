@@ -5,14 +5,16 @@ description: 调用 Codex（gpt-6.1-sol）做实现、验证或只读调查时�
 
 # 调用 Codex
 
-完整做法、踩坑和监控见仓库根的 [USE_CODEX.md](../../../USE_CODEX.md)；下面是每次调用必须照做的硬规矩（2026-11-13 用户确认）。
+完整做法、依据、踩坑和监控见仓库根的 [USE_CODEX.md](../../../USE_CODEX.md)；下面是每次调用必须照做的硬规矩（2026-11-13 用户确认）。
 
 ## 命令形态（不得自行改写）
 
 ```
-node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs task --fresh --write --model gpt-6.1-sol --effort high "读 <简报绝对路径> 并完整执行。" > <日志> 2>&1
-node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs task --resume-thread <Codex 会话 id> --write "<指令>" >> <日志> 2>&1
+python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.1-sol --effort high "读 <简报绝对路径> 并完整执行。"
+python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --resume-thread <Codex 会话 id> --write "<指令>"
 ```
+
+`codex_guard.py` 只是包住 companion 的 `task`：内容过滤误报或回合以问句结尾时自动续跑，其他情况原样返回；`--` 后面就是 companion 的参数。
 
 - 续接必须用明确会话 id（`status` 的 “Codex Session ID”），不用 `--resume-last`；续仍在运行的会话会被拒绝，先等它结束或 `cancel <job-id>`。
 - 写代码用 `--write`，必须在独立 `.worktree/`；只读咨询不加 `--write`，并在简报里写明不改文件、不跑 cargo/isarch。
@@ -41,19 +43,13 @@ Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `nod
 - 取消后紧接着续接，偶尔报 `already has an active writer`（线程还挂在 app-server 里）：不要重启守护进程，对该会话做 `thread/fork`，用新 thread id 续接。
 - 想改方向用 `steer`；想停手或换方案才 `cancel`，取消后在续接指令里把新要求写清。
 
-## 避免 Codex 中途提问（2026-11-16）
+## 避免 Codex 中途提问
 
-查证（OpenAI app-server 文档与本机 schema）：服务端会向客户端发 `item/tool/requestUserInput`、MCP 征询、审批等“交互请求”，客户端不回应会无限阻塞；我们的 companion 对一切服务端请求直接回绝，并且审批策略为 never，所以任务不会卡住，只会以“最终消息是问句”的方式结束。本机 `~/.codex/config.toml` 默认 `approval_policy = "on-request"` 且开着 `auth_elicitation`、`tool_call_mcp_elicitation`，所以 companion 在每个线程的启动/续接参数里显式覆盖：
-1. `approvalPolicy: "never"`，`config.features` 里关掉 `auth_elicitation` 与 `tool_call_mcp_elicitation`；`default_mode_request_user_input` 本机默认关，不要打开。
-2. `developerInstructions` 写入“无人值守”约定（不得提问，按简报推荐或最保守、可回退的方案自行决定并写进报告，不要用问句收尾）。需要人工交互时设环境变量 `CODEX_ALLOW_ASK=1`。
-3. 简报里有选项就写清推荐；`scripts/codex_guard.py` 发现回合以问句结尾会自动续跑让它自行决定（最多 3 次）。
-遇到真正的阻塞，期望的行为是写进报告后直接结束回合（进程退出通知调用方），而不是提问。
+companion 已在每个线程的启动/续接参数里设好：审批策略 never、关掉会弹交互的特性、写入“无人值守”约定，所以任务不会卡在提问上。要允许人工交互时设环境变量 `CODEX_ALLOW_ASK=1`。简报里有选项就写清推荐；真正阻塞时期望 Codex 写进报告后直接结束回合。回合仍以问句结尾时，`codex_guard.py` 会自动续跑让它自行决定（最多 3 次）。依据与细节见 USE_CODEX.md。
 
-## 接入已有的托管 app-server（2026-11-16 定稿）
+## app-server 与会话
 
-companion 连本机常驻的托管 app-server（与 Codex 桌面应用同一个），不另起实例。曾试过专用 app-server（独立套接字，避免桌面端看到会话并发通知），用户决定仍用同一个，该方案已撤销；`CODEX_COMPANION_SOCK` 仍可指定别的套接字。代价是 skill 开的会话会出现在桌面端。
-- 续接已结束的会话若报 `already has an active writer`：线程还挂在托管 app-server 里释放不掉（`thread/unsubscribe` 对无订阅线程无效），不要重启守护进程（影响桌面端）；对该会话做 `thread/fork`，用新 thread id 续接（历史相同）。
-- 命令形态、后台与通知规矩不变；任务状态在 `~/.codex-companion/state`。
+companion 连本机常驻的托管 app-server（与 Codex 桌面应用同一个），任务状态在 `~/.codex-companion/state`；`CODEX_COMPANION_SOCK` 可指定别的套接字。续接已结束的会话报 `already has an active writer` 时，处理办法见上节“注意”。历史与取舍见 USE_CODEX.md。
 
 ## 断流死锁
 
