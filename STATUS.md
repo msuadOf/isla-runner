@@ -18,6 +18,8 @@
 
 ## T1 全 clause path merge 符号执行
 
+**resident分批恢复候选（2026-11-18）**：本机4260路径、solver峰32、scope峰7.355GiB；接纳及后态同历史，但守卫记录编号导致严格历史字节检查FAIL，保留候选、待同批真实路径对照；4090未测，无在途，不提交。[证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#resident-judge-分批恢复)。
+
 **分段去重线开关迁移（2026-11-18）**：16项TOML／CLI迁移、默认样本逐字节对照及限定回归完成；本机T32／64GiB的PMP=2 judge到310秒仍在探索、未获语义结果，已退出无在途。工作目录已整合dbfc6e70，正式Git merge／commit依brief留给Claude；当前不签整体合入PASS。[本轮交付](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#分段去重线环境变量改配置)。
 
 **目标与约束**：347个clause在path merge下2h内正常结束；不加execution limit、workaround、ordered_symbolic_retries或已禁PPN绕过，不固定x1，不改模型标准行为。第84轮不新启本机isarch，4090优先、preston补位；使用已提交scheduler的单任务scope／RSS保护，不因旧20GiB节点底线全停。磁盘／缓存与真实基础设施保护保留，单项求解错误按本批授权记录后接续其他未跑项。
@@ -233,6 +235,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **atomic Z3 整条 clause 对照：无整体收益，不采用为标准库（2026-11-18，[result.md「atomic Z3 整条 clause 对照」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)）**：isarch@caa1b084 release，同二进制同配置只换 libz3（官方 d6c9b4fbb vs atomic getter 补丁版，819 个导出 C API 相同），4090，LOAD/STORE 各 120 秒：`range_subset:22` 中位 LOAD 37.65/37.56 秒、STORE 27.42/28.40 秒（官方/atomic，无差别）；`matching_pma_bits_range:112` 四项均无已返回查询；四项均 32 次 64 轮提交、全部到墙钟退出、无完整 DAG；atomic 侧正常终态 LOAD 5/STORE 2（官方 0/0）但 RSS 峰更高（13.1/14.9 vs 12.2/13.4 GiB）；**整进程内核 CPU 仅约 1.6%**，与 n0 诊断的 83.2% 不同——**完整 PMP 配置下的 PMA 慢查询主要是真实求解，不是锁争用**（PMP=0 的 n0 查询才是锁争用，未验证它在整条 clause 里的占比）。不升 5 分钟。逐查询内核 CPU 占比未验证（指定主线无该字段）。
     - **PMA 查询（PMP 开）的后续线索（未派任务）**：此前离线重放：删掉 65 条 PMP 来源断言后 check 降到 0.013 秒（结果 SAT）；`range_subset` 的完整查询原生结果多为 SAT（既是分支可行性检查）。用子集断言做可选证明在 UNSAT 方向是保守可靠的（子集 UNSAT ⇒ 全集 UNSAT），在 SAT 方向不可靠；可选恒值证明可先用小子集/资源上限尝试，证明不了就保留符号表达式——与 `--skip-bool-proofs` 实验结果（b：STORE 5 个正常终态，吞吐未显著改善）及"第三种更慢"互相印证，待共享历史与 judge 分批恢复合入后再评估。
     - **共享合并历史已合入 isarch**（2026-11-18，isarch@bd10b9de，父仓库 gitlink 见 git log，未 push，工作树与分支已删；[result.md「共享合并历史语义签收」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)）：PMP=2 两输入 judge 在本机 190 GiB 下通过有限语义签收（sample0 未接纳，sample1 唯一接纳，148 前态/147 后态寄存器、内存、终态、返回结果与关闭侧、历史模型、前次 lazy 签收逐字段一致）；探索 386.9 秒保存 3935 条路径、恢复 37.8 秒、判定 59.8 秒；**scope 峰值 111.5 GiB**（judge 阶段内存仍随路径数线性，分批恢复任务进行中）；探索 partial（222 条逐路径超时、3 条模型异常），不签全域等价/完整 DAG。无 SMT 2 小时长测的前置条件②已满足。
+    - **无 SMT 开关已移植（分支 `merge/no-smt-20261118`@ae0b582d，已并入 isarch@bd10b9de 的共享历史，未合入 isarch；[result.md「无 SMT 开关移植到 isarch」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)）**：`[execution_limits.region_options]` 的 `skip_branch_checks/skip_bool_proofs/no_smt/no_smt_keep_bool_proofs`＋同名 CLI，默认关闭；区域 120/5 忽略、去重/义务 18、no_smt 定向 10；默认样本逐字节一致；TOML 全关 LOAD 30 秒零真实 check、100 个未认证候选、约 163 终态/分钟、峰值 6.3 GiB；a+b panic 根因已记录未修。**无 SMT 2 小时长测已启动（用户 2026-11-18 要求）**：[brief-nosmt-2h.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-nosmt-2h.md)，本机两路（LOAD、STORE）各 80 GiB scope、T32、程序 7200 秒/外限 7500 秒，RSS≥70 GiB 先取消，数据够判断提前取消；跑完则做离线抽样认证估不可行比例；产物 uncertified，不当验收。
     - **分支图（isla 子仓库）**：
       ```
       isarch ... 1d0f0f62 (区域布尔证明预算，已停止)
