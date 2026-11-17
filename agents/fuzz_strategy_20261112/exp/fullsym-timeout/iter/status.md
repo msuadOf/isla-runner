@@ -95,3 +95,12 @@ perf因缺节点kernel对应工具包不可用，未改权限/安装软件；同
 ## 整条 clause 运行已收尾（2026-11-17）
 
 冻结lazy-scope程序，完整配置、T32/4090；STORE按7200s/7500s提交，226.083s触32GiB scope OOM；LOAD首档600s/900s，数据足够后取消，195.651s退出。各32次完整64轮目标提交，正常终态均0、无完整DAG。PMP后明确慢点为PMA的range_subset（core/range_util.sail:22）；已返回查询中位65.634/47.492s。get_X/split_misaligned必需查询拒绝仍在，pt_walk预算失败本窗口未重现。2项全退出/清理确认，无本路在途；不升档、不改源码/基础配置、不提交。下一步仍是PMA真实查询与内存增长及完整DAG，不能继承局部性能PASS。[完整结果](result.md#整条-clause-运行)。
+
+
+## STORE 64GiB 原 4090 预检（2026-11-17，历史）
+
+按 brief 停止在提交前：4090 物理内存 62.460 GiB，小于单任务 64 GiB，可用 47.439 GiB。未提交／未执行，无本轮在途；64 GiB 内存收敛、PMA 后续推进与完整 DAG 均未验证。须有充足物理内存的 4090，或先修订实验条件；不改默认、不提交 Git。[预检证据与后续选项](result.md#store-64gib-整条运行)。
+
+## STORE 64GiB 本机运行已收尾（2026-11-17）
+
+依最新节点变更在 `public-Super-Server` 实际执行一次，T32／程序7200s／外限7500s／64GiB；约125秒触线，scope 181.767s OOM，scheduler 188.841s确认退出137。32次PMP64完整提交，正常终态0、SailException9，无DAG；PMA两处已返回查询占T32时间容量33.35%，活动执行帧逻辑净增长2.173GiB，未能归属全部RSS。新增观测到pmaCheck／phys_access_check必需查询拒绝。两项前置启动失败未进入STORE；三请求全退出、无在途，临时任务资源覆盖已清除。未改源码／基础配置，不提交Git；完整clause、全部内存归因与judge仍未验收，跨节点不计算加速比。[本机报告与证据](result.md#store-64gib-整条运行本机)。
