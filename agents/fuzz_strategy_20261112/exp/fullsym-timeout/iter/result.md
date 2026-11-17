@@ -3160,3 +3160,184 @@ scope 每秒采样，有 393 份可读内存记录；记录开始时有尚未发
 本轮只新增原始数据、分析与报告/状态，保留已有未提交内容；未修改源码、基础配置、模型或 gitlink，无 Git 提交、合并或 push。有限两输入签收已完成；开关迁移、合并以及完整探索属于后续任务。
 
 证据：[任务](raw/lazy-judge-signoff-20261118/attempt2-15m/task.json)、[包装](raw/lazy-judge-signoff-20261118/attempt2-15m/launch.sh)、[资源覆盖](raw/lazy-judge-signoff-20261118/attempt2-15m/resource-policy.json)、[scope 曲线](raw/lazy-judge-signoff-20261118/attempt2-15m/scope-memory.csv)、[关键点](raw/lazy-judge-signoff-20261118/attempt2-15m/curve-points.json)、[逻辑快照](raw/lazy-judge-signoff-20261118/attempt2-15m/memory-stats.json)、[scheduler 结果](raw/lazy-judge-signoff-20261118/attempt2-15m/scheduler-result.json)、[退出审计](raw/lazy-judge-signoff-20261118/attempt2-15m/exit-audit.json)、[scope 日志](raw/lazy-judge-signoff-20261118/attempt2-15m/scope-journal.txt)。完整 raw.log、judged.jsonl、探索摘要及 scheduler 原始记录均在本次子目录。
+
+## 无 SMT 生成 DAG
+
+**结论：全关模式实际做到了零 check，并生成正常候选；但修订版 LOAD 在 115.489 秒触发 64 GiB scope OOM，仍无完整 DAG。第三种“只保留恒值证明”也已实现并完成 LOAD／STORE 各一次 30 秒对照，其证明查询耗时明显增加，尚未推进到目标 PMA 查询。本轮按内存停止条件收尾，不升 5／10 分钟或 30–60 分钟；完整 DAG、全域语义与不可行比例均未验收。**
+
+执行日期：2026-11-17 至 18。对应 [brief](brief-no-smt.md) 及用户追加的第三种；依据 [solver-free 评估](angr-solverfree-eval.md)、[三项阻塞](three-blockers.md) 和已有整条运行／64GiB报告。原结论与其它任务记录保留。
+
+### 实现、选择与有限验证
+
+源码仅在 `.worktree/isla-no-smt-20261117`，分支 `fix/fullsym-no-smt-20261117`，基线 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f`。未合并兄弟 no-budget 分支，未改预算、IR、Sail 或基础配置；未提交／合并／push。最终源码及新模块均包含于 [final.patch](raw/no-smt-20261117/final.patch)。
+
+| CLI（默认关闭） | 行为 |
+| --- | --- |
+| `--skip-branch-checks`（a） | 两臂均为候选，保留守卫；底层未检查返回 Unknown，不登记为已证 SAT。其它检查保留。 |
+| `--skip-bool-proofs`（b） | 只屏蔽可选 BooleanProof；保留表达式，General／RangeProof 与 defer 拒绝契约不变。 |
+| `--no-smt` | 停止全部 check、臂／出口／断言义务／终态验证。必需安全检查先做常量、已知位和有界无回绕范围推理，仍未证明则加入显式安全前提并计数；宿主形状／具体值无法取得则终止该路径。 |
+| `--no-smt --no-smt-keep-bool-proofs`（第三种） | 只恢复现有 BooleanProof 入口，包括 defer 内的该类证明；不按 `range_subset` 等函数名选查询，不恢复 General／RangeProof 或普通可行性／出口查询。 |
+
+选择 CLI 是为了独立控制单变量且不引入环境变量。第三种按用户字面解释为恢复 BooleanProof，包含其内部为恒值判定所需的正反侧查询；当前基线 defer 本来会延迟这些证明，所以第三种在区域内也可能比基线多做查询。全关仍使用 Z3 AST 构造／化简／原生作用域，不等于完全去掉 Z3 后端。
+
+符号断言保留失败义务而不验证，常量假断言仍走死臂／AssertionFailure。正常候选和异常候选日志都带 `uncertified`；摘要带该标记并为 partial，manifest 另标 `certification=uncertified`，普通缓存读回入口拒绝它。现有 complete 公式未放宽。全局模式限定 `solve-state --path-cache-only --path-cache-write`，不生成可信具体样例。
+
+TDD 红测先于相应实现；真实运行首次暴露的构造子标签遗漏另由红测复现后修补，并同步补齐写寄存器向量检查，均为通用原语处理。最终：8 项定向、区域 **118 通过／5 忽略**、去重／义务 **18 通过**、双格式未认证缓存 **1 通过**、摘要 **2 通过**，fmt／diff 检查与 release 构建通过。忽略项仍是原有真实IR／压力测试条件，未扩大 PASS。详见 [验证命令](raw/no-smt-20261117/final-check-commands.sh)、各 `final-*.log` 和 [增量自审](raw/no-smt-20261117/review.md)。未运行最终功能验收 `make solve`，不宣称全模型功能 PASS。
+
+### 冻结条件与统计口径
+
+全部实际执行在 `public-Super-Server`，T32、64GiB scope、禁止 swap；沿用整条 clause 的 `rv64d.ir`、`raw/merge-iterate-20261116/inputs/current.toml`、defer／见证快路／lazy scope及原诊断、`--memory-stats`，不加 SMT timeout。IR 来源记录 SHA256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91` 只作来源，不作有效性门槛。
+
+每个条件每个冻结版本执行一次；阶段一、初版全局、修订版分别冻结新构建二进制，组内均用同一二进制。构建为 `cargo build --release --bin isarch -j 8`，独立 `target-no-smt`，官方 Z3 5.4.0／d6c9b4fbb，测试栈64MiB；见 [来源](raw/no-smt-20261117/provenance.json) 和任务 JSON。30秒档为逐路径30s／包装35s／scheduler45s；2分钟档为120s／125s／135s。包装124、scheduler0表示观察窗结束，不是clause成功。
+
+共享 daemon 因别的任务 JSON 缺失退出125后，保留前三项证据，其余用既有 scheduler 入口接续；修订版前三项复用仍活动的本机队列，后续回到本任务原生 watch-queue＋`max_jobs=1`。只为本任务添加资源覆盖并已清除，不重启或取消其它任务。见 [调度变更](raw/no-smt-20261117/scheduler-change.md)、[共享队列接续](raw/no-smt-20261117/shared-final-scheduler.md)。存在同机外部负载且工作窃取／路径次序不同，不跨版本算加速比，不以一次样本签稳定性能。
+
+表中终态/分钟以 scheduler 执行墙钟作分母，含包装收尾、排除排队；查询秒为已返回查询的线程秒，不是串行墙钟。未返回查询不计；RSS时间关联最近探针事件，为近似。全关／第三种的正常、异常终态均未认证，不能直接当作覆盖或可用 corpus entry。
+
+### 阶段一：独立 a／b 的 30 秒数据
+
+| clause／模式 | 正常／异常终态 | 终态/分钟 | 最远轮／64轮提交 | RSS峰 GiB | 已返回check数／线程秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／基线 | 0／15 | 24.7 | 64／23 | 9.515 | 1355／9.219 |
+| LOAD／仅 a | 0／15 | 22.7 | 64／24 | 9.539 | 706／14.830 |
+| LOAD／仅 b | 0／14 | 22.5 | 64／21 | 9.525 | 1124／80.475 |
+| LOAD／a+b | 0／5 | 9.7 | 64／3 | 4.051 | 14880／5.034 |
+| STORE／基线 | 0／16 | 26.0 | 64／22 | 9.491 | 1376／38.856 |
+| STORE／仅 a | 0／17 | 28.0 | 64／22 | 9.531 | 729／6.849 |
+| STORE／仅 b | 5／21 | 43.0 | 64／11 | 8.727 | 1303／55.440 |
+| STORE／a+b | 1／3 | 7.9 | 64／3 | 4.088 | 15345／2.595 |
+
+a 降低了查询次数，但未见正常终态改善；b 的 STORE 有5个经既有终态检查的正常返回，但仍未完成clause。a+b 两线均缺少 SMT 符号声明而 panic134，不是有效提速；本轮未修该缺声明不变量问题的因果链，组合开关仍是已知失败的实验条件。8项全部退出后才进入全局模式，未对本阶段升档。
+
+### 修订版全关与第三种：30 秒对照
+
+| clause／模式 | 正常／异常终态 | 终态/分钟 | 最远轮／64轮提交 | RSS峰 GiB | 已返回check数／线程秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／基线 | 0／7 | 11.7 | 35／0 | 3.242 | 993／14.007 |
+| LOAD／全关 | 6／79 | 142.0 | 33／0 | 3.010 | 0／0.000 |
+| LOAD／第三种 | 12／5 | 28.2 | 15／0 | 4.131 | 3028／449.505 |
+| STORE／基线 | 12／29 | 68.2 | 59／0 | 6.350 | 1873／46.499 |
+| STORE／全关 | 54／62 | 193.9 | 56／0 | 5.690 | 0／0.000 |
+| STORE／第三种 | 16／4 | 33.1 | 16／0 | 2.601 | 2035／284.891 |
+
+### 第三种：只保留恒值证明
+
+第三种 LOAD／STORE 只有15／16轮，基线35／59轮，全关33／56轮；它的真实查询累计449.505／284.891线程秒，基线14.007／46.499秒，全关均0。终态所属情况和认证状态不同，不能从总数推出速度或语义覆盖排名。此档目标64轮提交全部0，`range_subset` 已返回查询全部0，故其耗时是**尚无到达样本**，不是整条clause的耗时为零。
+
+### LOAD 2 分钟：查询消失，内存先失败
+
+| clause／模式 | 正常／异常终态 | 终态/分钟 | 最远轮／64轮提交 | RSS峰 GiB | 已返回check数／线程秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／基线 | 0／10 | 4.7 | 64／32 | 30.165 | 1129／1591.270 |
+| LOAD／全关 | 4／78 | 42.6 | 64／32 | 63.081 | 0／0.000 |
+
+基线实际128.917s（包含收尾），正常0／异常10；全关在115.489s失败，正常候选4／异常候选78。两侧各32次完整PMP64提交。基线已返回1129次真实查询、1591.270线程秒；其中 `core/range_util.sail:22:2` 为32次／1137.658线程秒／中位33.887s／最大72.209s，`sys/pma.sail:112:6` 为12次／407.084线程秒。全关真实check总数0，臂／出口／义务验证事件0，但最终仍无完整DAG。
+
+基线RSS峰30.165GiB，近似OLS斜率15.360GiB/min；全关采样峰63.081GiB、斜率42.071GiB/min，scope峰精确64GiB、`Result=oom-kill`、swap上限0。进程返回143不能单独解释成OOM，本结论另有 [scope属性](raw/no-smt-20261117/oom-scope-final.txt) 和 [journal](raw/no-smt-20261117/oom-scope-journal.txt) 支持。不同截止时间、在途查询删失及外部负载限制比较，不能把这两个斜率称作已确定的整体加速／减速比，也未证明RSS全部属于Z3。
+
+已触发简报“RSS撑爆”停止条件；随后第三种LOAD及STORE三项120s任务均取消且未启动。未做5／10分钟、30–60分钟或2小时，不扩大内存、不更改完整性标准。不能给第三种长档／完整PMA成本或STORE长档补造结果。
+
+### 假定安全、无法继续、规模与离线认证
+
+最终全关 LOAD30s／STORE30s／LOAD120s 的假定安全已记录下界分别119／138／116；第三种LOAD／STORE30s为30／34。对应结构证明下界为141／249／138和64／75；本窗口未记录符号断言义务，不能据此说模型不存在此类断言。按源码及类别的完整计数、已结束根区域的success／solver_unknown／region_escaped等分布和RSS曲线见 [tables.md](raw/no-smt-20261117/tables.md)、[comparison.json](raw/no-smt-20261117/comparison.json)、逐项 `*-extra.json`／CSV；[最终RSS图](raw/no-smt-20261117/final-rss.png) 同时标出观察预算。
+
+最终STORE30s的全关／第三种分别有24／6条“无法继续”收尾事件，均为 `subrange_internal`，Sail位置 `sys/vmem_utils.sail:224:30`，需要具体切片形状。它们以NoSmt错误退出，不伪造值；LOAD30s及120s本窗口该计数为0。初版全局曾把 `sys/vmem.sail:212:11` 的构造子标签检查误归为必需查询阻塞，已用通用显式安全前提修补；修补前六项数据和二进制仍保留，不能改署最终结果，见 [初版数据](raw/no-smt-20261117/stage2-initial-data.json)。
+
+最终各条件 path cache 字节均0、无manifest，因此无法给完整DAG节点数。最大已观察局部64轮片段：基线／全关分别12,165／12,228个缓冲事件，9,778／10,451个保存声明项，原始断言表达式树均6,678节点；声明包含保存点重复，表达式树未展开定义，均不是唯一Z3 DAG节点或完整候选图大小。初版第三种STORE曾留下4,909,280字节的3份JSON／bin碎片（JSON可读，4条异常路径、30个分段），缺manifest，不作为已发布缓存。
+
+不可行比例的粗估办法：在独立离线工具中，使用现有 `TraceReader::new(...).restore(...)` 从已发布缓存恢复checkpoint，固定随机选取N条终态（例如N=64），以普通求解配置逐条查询guard，分别报SAT／UNSAT／Unknown及时间；只在已判定项中估UNSAT比例，并给抽样误差。不能去掉未认证标记让普通fuzz入口直接接纳。成功域SAT比例不验证“假定安全”前的原始输入域或失败义务，后两者需独立核对；本轮最终无可读完整缓存，**未实现／执行该抽查，不可行比例未知**。
+
+### 收尾与剩余阻塞
+
+26项请求中22项实际执行、4项启动前取消，全部有最终状态；OOM1，a+b panic2，所有本任务进程组／scope已无在途进程，资源覆盖已移除、队列已关闭。见 [退出审计](raw/no-smt-20261117/exit-audit.json)。完整原始记录在 [raw/no-smt-20261117](raw/no-smt-20261117/)。
+
+保留默认关闭候选供review；已完成本轮实施与内存停止条件内的实验。剩余工作是减少未剪枝关系／保存状态的内存、表示动态切片形状、调查a+b缺声明不变量，再决定是否允许新的长档；本轮不自行扩大后端范围或资源。LOAD／STORE各≤2h完整DAG的目标仍开放。
+
+
+## 延迟作用域移植到 isarch
+
+**结论（2026-11-18）：已在指定 `isarch@e2a2fe08` 工作树完成移植，限定审阅未发现致命问题，可交 Claude 按单个特性提交。** 开关已改为 TOML／CLI，默认关闭，源码不再读取 `ISLA_REGION_LAZY_Z3_SCOPE`。区域 **118 通过／5 忽略**、去重／义务 **14**、转储 **7** 通过；默认小编码样本 **1 条、48948 字节逐字节一致**。单次 PMP=2／本机／T32 探针的目标 274 条轮次记录中，native scope 层数、调用数和耗时全为 0；35 秒包装退出 124，**不是完整探索或新版本 judge 通过**。
+
+### 实施范围、配置与选择
+
+只在 `.worktree/isla-lazy-scope-port-20261118`、分支 `merge/lazy-scope-20261118` 修改8个跟踪文件，HEAD保持 `e2a2fe08235b2dc24f1a2ff59241d7069d601acd`。仅手工应用 `96549e16` 的延迟作用域增量；`smt/transaction.rs` 相对原候选的差异仅是开关读取。现有预算、慢查询导出、异常过滤和分段去重配置保留，不带入其他分支。
+
+```toml
+[execution_limits.region_options]
+defer_exit_check = true
+lazy_z3_scope = true
+```
+
+对应 CLI 为 `--region-lazy-z3-scope=true/false`，沿用现有逐字段覆盖：未传 CLI 保留 TOML，传 false 可关闭 TOML 已开启值，非法布尔报错。`RegionOptions::configure/current` 及架构初始化前的进程内冻结接口直接复用。核对旧版后保留原语义：**未开启 defer 时，单独开启 lazy 静默无效**；仅 `deferred_region_queries=true` 时延迟临时条件作用域，不新增报错或 fallback。
+
+延迟条件保存创建时绑定的 AST；关闭按创建记录决定是否 pop，不能按关闭时是否位于 defer 来猜。真实查询收集完整活动 guard 和缓冲断言；提交、回滚、模型失效、死臂和异常清理沿用原实现。通用代码没有模型／函数／位置特判。README 和 `specs/isarch-cli.md` 已补默认值、依赖及内存代价：历史 STORE 两分钟峰约10.4GiB对关闭侧8.9GiB，有限 PMP=2 judge 峰约68.8GiB；62GiB上限不足，这些测量不代表任意规模的上界。
+
+按 brief 不提交、不 merge、不 push，不改主工作区源码、基础配置、Sail、其他工作树或 gitlink；根仓仅追加本节，不修改其他任务的共享状态页。[执行计划](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/plan.md)、[限定审阅](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/review.md)、[与原候选的生产代码差异](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/production-vs-96549e16.diff)。
+
+### TDD、测试数目与构建
+
+先移植 T1–T5／配置测试，旧版因缺 `lazy_z3_scope` 字段而编译失败；接入字段及只读 native scope 诊断后，T1/T2/T4及配置测试通过，**T3/T5在开启侧实际1层、预期0层而失败**；随后移植生产实现，T1–T5三种配置全部通过。子进程环境变量只作测试通信，功能值通过 RegionOptions 安装；复用死臂测试的两处配置保留当前 lazy 值，避免重新设默认掩盖开启侧。
+
+| 分组 | 本轮结果与范围 |
+| --- | --- |
+| 区域 | 118通过、0失败、5忽略；相对brief基线113通过／5忽略，新增T1–T5共5项，未新增忽略 |
+| T1／T2 | 三轮匹配、提前返回完整守卫的返回关系及输入域等价，并要求实际合并 |
+| T3 | defer内必需查询仍拒绝；离开defer查询保留活动guard与缓冲断言；提交后不遗留无条件guard |
+| T4／T5 | 写出／义务边界不变；native创建关闭跨defer配对、创建时符号绑定、回滚及嵌套panic清理；额外明确defer外仍建native scope |
+| 去重／义务 `smt::dedup` | 14通过，与brief基线一致 |
+| 转储 `smt::dump` | 7通过，与brief基线一致，含完整公式／活动guard／缓冲断言 |
+| 配置 `config::` | 59通过；新增TOML默认false、开启／显式关闭、未开defer合法、错误类型拒绝 |
+| CLI `region_options_cli` | 3通过；新增TOML保留／CLI覆盖及字段保留、合法true/false、非法值拒绝；原逐字段遍历也覆盖新开关 |
+| isarch bin | 27通过 |
+| 指定 exec 缺IR回归 | 0通过、7失败，均仍为工作树根 `rv64d.ir` NotFound；未补文件、未改忽略 |
+| fmt／diff检查／release | 通过；既有编译告警保留 |
+
+T1–T5每项均在独立子进程比较默认、显式false、true，避免进程冻结配置互相污染。已知 `smt_savepoint_restores_model_and_check_state` 基线失败不在本轮修复范围，**没有运行事务全套，也不宣称事务全套通过**。
+
+工具链 rustc／Cargo 1.93.1，默认features，`RUST_MIN_STACK=67108864`，独立 `CARGO_TARGET_DIR=target-lazy-scope-port`，官方Z3 d6c9b4fbb／5.4；链接和运行使用同一官方库，ldd已确认。先用未修改源码构建并冻结基线程序，再构建移植版。核心命令在指定树执行：
+
+```sh
+cargo test -j 8 -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dedup -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dump -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib config:: -- --test-threads=1
+cargo test -j 8 -p isla --lib region_options_cli -- --test-threads=1
+cargo test -j 8 -p isla --bin isarch -- --test-threads=1
+cargo test -j 8 -p isla --lib encdec_guard_ -- --test-threads=1
+cargo fmt --check
+git diff --check
+cargo build -j 8 --release --bin isarch
+```
+
+证据：[缺字段红测](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/red-config.log)、[native scope红测](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/red-native.log)、[区域回归](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/region.log)、[其余实际命令与状态](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/checks.json)、[执行脚本](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/verify.py)。
+
+### 默认样本对照
+
+同一冻结 `exp/cache/inputs/rv64d.ir` 和原 `lazy-pmp2-judge` 输入目录的 `base-frozen.toml`，`ITYPE`／编码 `0x00000013`／T32／default tactic／path-merging；两个新功能默认关闭，功能环境变量清空。两侧均逐路径30秒，**外限20秒、TERM后最多5秒收尾**，实际1.634／1.515秒退出0。各导出1条48948字节样本，直接按字节比较完全相等，没有重算输入哈希或用二进制身份作有效性门槛。完整主JSON含路径／耗时等运行记录，不宣称主JSON逐字节一致；该结果不推广为全输入域证明。[默认对照命令](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/default-compare.py)、[字节比较结果](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/default-comparison.json)。
+
+### scheduler单次短探针与停止点
+
+**提交前已声明：本机 `nodes:["public-Super-Server"]`，T32，逐路径30秒，包装35秒（TERM后5秒），scheduler外限60秒。** 使用新release、原PMP=2 LOAD配置和冻结完整IR／基础配置，固定编码 `0x00008103`；只在任务配置副本添加lazy/defer及原开启侧诊断，不改产品配置、不减少数组条目、不加SMT限时、不重复judge。新功能全部走TOML，无旧功能环境变量。独立scope和worker RSS上限均96GiB，swap上限0；运行中确认实际 `MemoryMax=103079215104`、`MemorySwapMax=0`。经既有 `run_remote.py` 有限批次运行，未启动后台进程或自写队列，未重启共享daemon；一台机器仅一次实际模型执行。
+
+| 观测 | 结果 |
+| --- | --- |
+| scheduler job／attempt | `a164a43d76804dec8b3163d3abceab22`／`ab123b74ddb64705be3f4d751d960a89` |
+| 目标 | `pmpCheck@76`，274条回边记录，全部在defer内，目标轮内真实查询0 |
+| 实际轮次 | 仅1／2轮，各137条记录；PMP=2没有长轮次窗口 |
+| native scope | 274条记录的层数、调用数、ns全为0；早期轮次拟合斜率0 |
+| 单轮均值 | 第1轮23.645ms，第2轮141.102ms |
+| 共同早期轮号1–2的墙钟拟合 | 本轮117.457ms/轮，旧冻结开启侧173.731ms/轮，同量级；只用两个点，不作加速比或长轮次趋势 |
+| 内存 | GNU time记录子树最大RSS约3.257GiB；运行中scope峰已采到约3.161GiB，二者口径／采样时点不同，不作完整内存曲线 |
+| 退出 | 35.942秒收尾、子返回124／outcome=timeout，探索未完整；scheduler driver返回0仅表示收尾 |
+
+历史冻结30秒开启侧是PMP=64、4090、未固定LOAD编码，其第2–26轮墙钟斜率38.638ms/轮；本轮PMP=2／本机／固定编码只核对机制与早期成本量级，**不足以复验原长轮次斜率或签性能非退化**。没有因窗口短而增加第二次任务、升档或重新做judge。
+
+scheduler确认 `execution_confirmed=true`、`retrieval=in_place`、`remaining_group_cleanup=false`，未发送SIGKILL；目标进程组为空，scope inactive且ControlGroup为空，所有节点本批预约0、未确认attempt为空，driver已退出。`progress.json`停在完成前最后一次active=1，按终态results／status及进程审计判定已收尾，未把旧快照当在途。无本任务遗留进程；solver_errors和resource_problems均0。
+
+证据：[任务](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/task.json)、[批次](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/batch.json)、[scope包装](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/launch.sh)、[运行中资源限制](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/scope-during.txt)、[轮次分析](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/analysis.json)、[scheduler终态](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/scheduler-result.json)、[退出审计](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/exit-audit.json)。完整raw.log及GNU time记录保留在本轮probe/run目录。
+
+### 单提交补丁与未验证项
+
+[0001：延迟Z3作用域配置单特性补丁](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/0001-lazy-z3-scope.patch)包括8个跟踪文件，构建目录和运行产物不在补丁中；建议提交说明“为defer推演接入默认关闭的延迟Z3作用域配置”。[交付说明](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/delivery.md)列明边界。没有创建提交、暂存补丁、合并或push，正式Git操作留给Claude。
+
+本轮未验证：移植版真实PMP两输入judge、全域语义／sample0全域排除、完整DAG／整条clause性能、长轮次斜率、任意规模内存上界。原96549e16的有限语义签收仍按第二次15分钟窗口及2810条已完成路径理解，不改署为移植版完整探索PASS；本次依据机械移植、T1–T5、配置测试、默认字节对照和单次短探针交付，到此停止。
