@@ -17,3 +17,7 @@
 ## E2 配置修正与未完成尝试
 
 旧 E2 副本缺少 cur_privilege.allowed；LOAD 第323号 mutant 为 VirtualSupervisor，被 worker 拒绝。主动取消后 Rust 保留512条记录：465 agree、1 worker-error、46 cancelled，原件在 attempt-legacy-e2/，不并入新正式结果。任务目录 E2-campaign.toml 复用原配置，仅删除具体 cur_privilege 默认值并增加 allowed=[User,Supervisor]；不改 Isla 或 Sail 源码。首次加载时检测到默认值与符号域冲突，失败日志在 attempt-config-conflict/；删除副本中的具体默认值后重新导出。新冒烟用 smoke-corrected/，通过后重新跑四场景各1000例。正式命令使用独立 inputs/ 快照，避免后续元数据更新影响运行记录。
+
+## 执行结论（2026-11-12）
+
+四场景预算均完成，正式 3998 agree、2 次远端超时，独立本机重放 2/2 agree；无语义分歧，R-XS-001 为 0。原 LOAD 接管后完成，其退出码未知；其余三场景由接续驱动取得退出码 0。具体命令、来源、历史失败、资源偏差与模型探索 partial 见 [报告](report.md)，本方案不替代逐次证据。

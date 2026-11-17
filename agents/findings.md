@@ -4,6 +4,19 @@
 
 适用父仓库 `a14ed548`：`QueueState.normalize` 校验 `nodes` 的非空字符串数组及配置名称；模板不隐式继承该字段。`Controller.schedule` 每次预约读取最新等待项的白名单，`QoS.reserve` 先限制候选，再沿用核数、资源暂停、冷却、max_jobs、节点优先级与权重；无候选保持等待，不外派。默认队首阻塞仍保留，全局 `--node` 与逐项白名单取交集。在途任务不迁移，节点继续用原 `node` 字段。daemon 使用启动时冻结代码，合入不会让运行实例即时获得新字段语义。[实现及74项限定验证](fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
 
+## 2026-11-13 seg修复：空操作打印与宽整数算术
+
+- 冻结round9继承源码中的`print*`、`prerr*`、`sail_putchar`及同实现的`sleep_request`／`wakeup_request`只返回Unit，没有输出、trace或状态访问。原语效应可按此实际实现归Pure；不能据此放行真实RAM写、设备回调或屏障。R7 debug／release正向分类及无事件测试通过，函数地址别名碰撞仍取最大保守效应。候选不按模型函数名判断。
+- Sail整数在IR中常经过128位幂、截取为64位、再扩展；识别顶层shl不足以覆盖这种形状。低位截取和零扩展保持“零或单置位”性质，负数符号扩展不保持，不能只凭来源为幂就套位掩码余数。小位宽无额外前提的原生等价证明及负数保护见候选回归；哈希仅为来源，不作为语义门槛。
+- `region_merge.rs`的全局重复读取、全局两臂合并及旧模式两臂合并，都把相同读取条件G重新构造成G∨G。两臂继承同一前缀时，顺序k轮会深复制2^k份前缀；12轮回归确认旧实现保留4096份。R9在三处共用幂等并集函数，相同条件保留原式，不同条件仍Or；不依赖ISA或路径假设。此局部增长已确认，整体RSS与2h收益仍待实际结果。
+- 条件RAM写需要同时合并回调状态和带条件事件，不能仅放行写原语。R11以默认关闭的MemoryCallbacks契约合并SeqMemory当前数组，保留初始数组／位宽／区域不变量，真实外效仍拒绝；ReadMem和WriteMem的guard共同进入样本、缓存及终值过滤。完整库915、实际数组35及输出过滤回归通过，不能据此记九项目标PASS。
+- 仅做G∨G幂等不能阻止不同条件共享前缀的深复制；R11沿已有solver.define_const将读取并集保存成布尔符号，不增加check_sat，定义和事务一起回滚／提交。无额外前提的Or等价检查、完整库及缓存往返通过。R6真实IR静态检查显示vmem读写剩余拒绝为MemoryWrite，支持完整符号状态合并的回调可处理，不需宽泛延后其他副作用。
+- R11 whole-store实际失败查询（615行Ok(true)匹配）仍带valid_whole_register的128位srem：操作数是5位寄存器号与形式nf，nf虽有1／2／4／8类型约束，AST仍为符号扩展64位变量，纯语法幂识别不能凭约束放行。模型该函数类型nfields_pow2允许把对齐检查严格等价成5位位掩码；完整128输入组合相等。R12严格IR／性能待验，不把移除一处算术当成全查询提速已证。
+- R7在实际原语前拒绝不可回滚效应，Atomic宿主回调验证推演调用0次、普通执行仅实际路径调用1次；但九项T16及五项T4均在32GiB RSS保护下结束，不能把语义安全当作资源可行。恢复静态调用入口拒绝的R8仍需独立全项验证，不能将内存上涨单独归因成已量化结论。
+
+适用版本、候选补丁与每项结果见[seg修复报告](pathmerge_remote_20261110/seg-fix-results.md)。
+
+
 ## 2026-11-03 符号执行路径策略四组对比实验与架构边界（Sv39 全符号页表）
 
 - **四组基准实测数据（60秒硬时限，Sv39 全符号页表 LOAD 负载，单线程）**：
@@ -2352,6 +2365,221 @@ VLXSEGTYPE在新诊断中实际记录9条执行SMT错误和1次最终收集超�
 2026-11-12第83轮原生本机进度取证：监督器收到终止信号后仍可能刷新progress，RSS降为残余进程值且problem清空；VXMTYPE收尾progress仅0.023666GiB，但触线problem.json／resource-termination.json及metrics保存32.113022GiB。取峰值不能只读最后progress，须结合触发证据与持续采样。四次单项32GiB触线都成功接续；后续VVMSTYPE仅27.723240GiB时，节点MemAvailable19.922230GiB触用户保留的全局20GiB规则，二者作用域不同。原生连接恢复审计计数也不是任务失败数；本轮实际段65事件、最终基础设施失败0、求解错误0。详见[第83轮报告](pathmerge_remote_20261110/round83-int-vector-results.md)。
 
 2026-11-12 scheduler 热重载候选：运行代码快照须同时固定已导入的 scheduler.native／scripts 等包搜索路径，不能只改顶层路径，否则惰性导入仍可能混入新源码。动态CPU准入先从总占用扣本轮进程树，再减max(预约,本轮实测)，避免重复扣除；原始/proc/stat及回退／迟滞单测已覆盖。候选未合入根仓；适用版本、并行通用命令合流及限制见[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+## 2026-11-12：campaign 的特权域与超时统计
+
+- 本轮 E2 副本只有 mstatus 位限制时，仍能导出 VirtualSupervisor；旧正式尝试第 323 例被 U/S worker 拒绝。任务副本删除 `registers.defaults.cur_privilege` 具体默认值，再显式指定 `cur_privilege.allowed=[User,Supervisor]` 后，重新导出与模型认证通过；只添加 allowed 而保留冲突默认值会在配置加载时被拒绝。证据与适用版本见 [配置修正记录](rust_testcase_20261112/campaign-20261112/plan.md)。
+- 当前远端包装内部 100 秒外限返回 124，历史 worker 会将没有 cause 的运行归入 `other-failure`，不能仅按 bucket 名称漏掉超时。Sv48 STORE 的 797/798 例属于这种情况，独立本机重放均为 15/15/15 agree；正式超时仍保留。见 [报告](rust_testcase_20261112/campaign-20261112/report.md)。
+
+## 2026-11-12：通用查表、共享前缀和辅助SMT域
+
+候选模型da73b441的三张256项字节表及32项CK表采用`lookup_bits(~x, table)`；Sail字面量按高下标到低下标存储，因此反转索引严格对应旧255-x／31-x。通用K层平衡ITE避免整数转换和索引范围查询；表仍在模型。VIOTA的`prefix_popcount(mask & vs2, SEW)`为exclusive前缀，只在活动位置写回，非活动位置保留旧值；窄前缀累加宽度为ceil(log2(N+1))。模型800项及实际IR布局核对通过，数学等价范围见[报告](pathmerge_remote_20261110/primitive-impl-results.md)。
+
+完整执行保存点可含大量只供终态取值的定义。辅助编码和纯可满足性检查无需重建全部定义：已退役实验的`smt_for_inputs`保留全部断言及其传递依赖、所有类型／声明，并由调用者显式给出指令、初始寄存器（含relaxed备份）和let符号作为额外根；只用于不读取历史事件的临时域。最终取值仍使用原完整保存点加编码后缀。定义重放省去重复化简与此投影为两项独立策略，923库／241顶层及附带测试通过，但deps版KF1仍在preston触32GiB；不能据单测宣称内存问题已解决。随后deps版DM也触32GiB，重放／依赖投影改动已从最终候选撤回，仅归档于`step34/retired-engine-deps/`；保留候选中没有此API。
+
+
+## 2026-11-12：路径缓存的跳过探索与初始 corpus 导出是两个入口
+
+集成 R9 缓存适配与现行原语树相关六文件核对一致：`src/isarch/exec.rs` 的读取分支在创建探索任务前恢复路径和 Target、调用 fuzz 后返回，源码确认跳过探索；但 `SampleOptions::validate` 要求读缓存走 fuzz，fuzz 强制加载非空已有 corpus。`classifier.rs` 认证该 corpus，`Directory::reconfirm` 的类目录也来自该输入；读取分支不调用正常终态收集器的 `enumerate_merges_output_with`。因此当前可以认证已有输入，不能用缓存独立生成 `class_cap=1` 的初始 corpus。R9 与时间更新但已退役的 deps 程序实际缺 corpus 负例均退出1；未执行真实缓存恢复，不宣称运行验证。该限制补充此前缓存写出与跳过探索的发现，不推翻已有写出证据。Sv39 可用 `[symbolic_registers.satp]` 仅固定MODE，不能把整套默认配置称为全符号。见[本轮报告与最小方案](fuzz_strategy_20261112/exp/cache-v2/result.md)。
+
+
+## 2026-11-12：自由 x1 的路径缓存验证边界
+
+只读复用集成 R9，沿用 campaign Sv39 / 固定 ld、sd 编码但去掉 x1 固定值，关闭代表样本枚举后，两个 clause 各保存 148 条完成路径、365 个共享段；各有 68 个排除内容区域错误，manifest 均 partial。二进制 / JSON 交叉检查、DTO 重建及静态事实重算通过；LOAD 的 12 个既有检查输入在现场、缓存、public-4090server 的类身份与后态逐字段相同。
+
+STORE 的同一检查输入 sample_id=21 在三个独立探索／恢复结果中的路径签名分别为 214823850352480523（导出标记）、17102370135455046763（缓存侧接纳）、16003517050656401394（现场侧接纳）；两侧均在 fuzz/corpus.rs 的路径身份断言失败，不能将其解释为已证明的缓存损坏或已认证样本。148 个路径签名集合相同也不足以证明各签名的完整公式相同：两个 clause 各有 126 个同签名 DAG 的 definitions 不同，完整语义等价未证明。源码中 monomorphize 分叉只把当前值／剩余值的布尔分支写入签名，具体值来自求解模型，是需排查的稳定性风险，未确立为全部根因。完整类数未验证。见[原 cache 轮次报告、配置与实际命令](fuzz_strategy_20261112/exp/cache/result.md)，不外推到 cache-v2 全符号配置。
+
+2026-11-12保留版原语验收补充：最终仅lookup／prefix及慢SMT日志，七目标完整，888份旧输入全部接纳且后态一致。DM的完整分阶段日志显示探索1504.301秒、fast_facts375.235秒（Z3重放374.088秒）、缓存写出6.676秒；110条≥1秒查询最长2.186秒位于zvk_utils.sail19，不能把整体耗时简单归于单次慢SMT或GF8。KF1仍32GiB，不宣称已解决；所有实际数字和证明范围见[报告](pathmerge_remote_20261110/primitive-impl-results.md)。
+
+## 2026-11-12 cache-fuzz：缓存独立枚举所需元数据与共用入口
+
+仅适用于 `.worktree/isla-cachefuzz-20261112`（R9 dirty 基线加本次未提交增量，未合入主线）：
+
+- `pure_definitions` 不能从缓存 trace 任意等式可靠推断；纯原语的 DeclareConst/等式需要现场帧保存的符号编号范围。本次在 ResidentPath/CachedPath 保存该范围，缓存schema升至2；格式1缺必要信息而明确拒绝读取，不以二进制或文件哈希拒绝已有 corpus。
+- `MergeEnumeration` 只借用真实路径的 records、pure_definitions、signature；现场 LocalFrame 和恢复路径共用原枚举算法，不伪造 LocalFrame。规范守卫排序沿父记录链，非活动守卫统一false；不可按JSON对象键顺序拼守卫向量。
+- `path-cache-read` 分支在建立探索任务前恢复Target与路径并返回。fuzz省略`--fuzz-corpus`时通过SampleOutputs生成class_cap=1代表，再走原完整judge认证；显式提供corpus则复用。普通缓存solve-state也可导出/检查。
+- 小模型夹具只提供不可执行的IR函数，完成2类现场/缓存枚举一致、完整judge2/2和普通缓存样本检查。相关24项测试通过；真实Sv39 LOAD/STORE与远端验收另见[实验状态](fuzz_strategy_20261112/exp/cache-fuzz/status.md)，不由夹具外推完整覆盖。
+
+
+2026-11-12 WMVVTYPE第80轮1912行慢点已由原始SMT核实为有符号32位乘积的128→64整数范围证明，非向量乘加本身存在无限执行。Sail IR将signed输入转整数、mult_int后再窄化；default化简把符号扩展变成重复符号位concat和嵌套寄存器选择ITE，使宽乘积的恒真范围条件仍需昂贵求解。复用R9扩展来源重建与AST严格比较，按来源n+m位计算完整乘积，再按有／无符号扩回原宽度，可保留全部位且直接化简范围条件，不跳过原转换检查。独立候选4090/default/T32/原IR配置完整117.351秒、60条、错误与未完成均0；生产增量仅smt.rs与arithmetic.rs，未并入冻结R9。详见[报告](pathmerge_remote_20261110/wmvv-results.md)。
+
+2026-11-13两远端scope检查：4090／preston当前用户会话下，systemd-run --user --scope的MemoryMax与MemorySwapMax实际生效；MemoryOOMGroup属性不支持，不能把该属性加入启动命令。两节点Linger=no，必须记录无人登录时user manager生命周期风险。OOM归因应使用本scope memory.events／Result，不用全机计数或裸137退出；scope只包裹payload，监督器留在外侧保留退出证明。[报告](pathmerge_remote_20261110/scheduler-memguard-report.md)。
+
+## 第84轮：通用任务队列与热队列环境（2026-11-13）
+
+- 独立复制集成dirty基线（31a36d2f＋记录补丁）的MultiRuntime待执行队列为push_back／pop_front。6层布尔分叉、64条完整赋值fixture中，改成pop_back后单线程队列峰值23→6，四线程峰值14，两种模式无遗漏／重复；不能据此断言真实整数向量内存已解决。候选与受测基线见[第84轮报告](pathmerge_remote_20261110/round84-int-vector-results.md)。
+- scheduler fdfbf6ca的LiveController.sync_queue_job用entry.environment（缺省空字典）覆盖proxy环境；仅在driver设置ISLA_STATS不足以保证远端有统计。本轮原R9的VXCMPTYPE最终双manifest都缺统计，1809秒触停写，不能计作SMT卡死。可在暂停时通过本轮queue-policy热配置恢复环境，接受后再派发；不改scheduler源码。
+
+- 第84轮进一步核实：向量carry的`if bit==1 then 1 else 0`在旧round2 IR被编译成两臂写不同值的%i64临时量；executor::merge_states仅对I128普通帧槽允许ITE，primop_util::merge_val对不同I64常量拒绝，因此历史5项的incompatible_state热点均对应此数据转换。10处改`unsigned(bit)`通过全域等价SMT与严格Sail编译，IR保留2056函数、执行函数少10个jump；完整clause收益待测。未改mask／异常／架构写回分支。
+
+## 2026-11-13：原语重放内存与保序打包
+
+- 在原语候选的VAESKF1_VI中，仅裁剪辅助编码域并共享同线程Context仍未解除32GiB：R4实际9493→114个辅助事件后依然scope OOM。保持同一Rust生产代码，把模型Rcon的十路常量match换成`lookup_bits`（保留`r<10`断言、普通match及十个有效值）后，R5在preston完整29.849秒、6条、采样RSS0.627GiB；完整保存点仍达18582事件。因此事件总数不足以解释峰值，循环内常量选择形成的控制流／化简表达式形状是关键因素。节点不同，不给严格加速比；没有逐堆对象归因。
+- 辅助SMT可从所有可访问初始值和全部断言反向保留定义依赖；最终返回的执行保存点必须完整，不能将这种裁剪用于最终状态求值。新的Solver可共享同线程Context的AST管理器，断言仍各自独立；别名、let／寄存器初值和完整事件有永久测试。
+- 通用`stable_pack(q,source,old)`可把相邻块表示为零填充的`(packed,count,width)`，按`left | (right << (left_count*W))`归并，最后保留old的尾部。定义数线性，避免符号下标驱动的N²次更新。实际22种N/W归并不变量、任意64位vl活动mask和小N符号对照均已证明；最大128×8构造单测0.61秒／48176KiB，整条MVVCOMPRESS在preston完整9.363秒／18条／0.876GiB。证明范围、版本与日志见[原语报告](pathmerge_remote_20261110/primitive-impl-results.md)，不以代表路径数变化断定语义变化。
+
+- 第84轮carry-v1完整实测：6个进位／借位项在preston／dfs-v1下全部finished，29.103–339.955秒、采样RSS1.443–3.621GiB，32GiB上限未提高；其中旧轮RSS越32的4项及VVMTYPE均已完成，VVMSTYPE旧节点保护问题也不再复现。最后快照的待执行队列峰均0，不能把本组收益归于FIFO→LIFO换序；直接数据转换已避开%i64的0／1合并拒绝。与旧轮不是严格单因素A/B，完整来源和所有基线限制见[第84轮报告](pathmerge_remote_20261110/round84-int-vector-results.md)。
+
+
+## 2026-11-13 cache-fuzz：现场终态枚举会推迟缓存写出
+
+适用于 `.worktree/isla-cachefuzz-20261112` 的R9 dirty基线＋本次未提交增量：`src/isarch/exec.rs`约2023行在collector中调用 `enumerate_merges_output_with`；约2735行 `start_multi` 等待collector结束，约2820行才调用 `path_cache::save`。因此在缓存写出命令中同时开启终态类枚举，会让缓存落盘等待枚举结束；整项超时可在尚未写缓存时发生，不能据此断言纯符号执行必然超时或缓存格式不支持。
+
+本轮PMP全许可LOAD的7200.254秒预算包含枚举，最后已完成子集164条路径、11,045个类，退出124且无缓存。`truncated_paths=0`不代表整项完成，`truncated_classes`是class_cap=1的类内数值截断，合并拒绝数也不是模型错误数。依用户决定已停止后续任务；未调整流程或补跑。完整命令和证据见[未完成报告](fuzz_strategy_20261112/exp/cache-fuzz/result.md)。
+
+
+## 2026-11-13 cache-fuzz：E-cfg真实LOAD的恢复与退出码边界
+
+适用独立R9 dirty基线＋缓存schema2增量、E-cfg／ecfg4b IR、固定LOAD形态、class_cap=1／path_cap=4。真实LOAD现场与缓存各582类，规范身份集合完全一致，生成的582份初始corpus全部judge认证，50/50 mutant接纳且完整认证；证明pure_definitions范围及共用枚举入口足以支持本轮已捕获子集，不外推全Sv39或未截断的所有类。证据见[本轮报告](fuzz_strategy_20261112/exp/cache-fuzz/result.md)和[完整类对照](fuzz_strategy_20261112/exp/cache-fuzz/inputs/load-ecfg-class-comparison.json)。
+
+来源探索含68条排除内容区错误、manifest partial、CLI退出1；缓存fuzz完成全部认证后退出0，且timing.exploration_seconds=0。exec.rs读取分支返回恢复的summary但error=None；外层在fuzz场景不会把来源错误变成CLI失败。故不能从fuzz退出0推出缓存来源完整，也不能因来源partial便预期成功fuzz退出1；来源完整性、恢复语义检查和退出状态须分别记录。
+
+缓存阶段至DTO恢复1.293秒，但当前bootstrap在classifier.rs中逐路径串行导出，首次corpus枚举2912.126秒、认证286.625秒，到loop内部计时3204.349秒。现场带代表导出的探索903.652秒，因此本轮不能宣称首次缓存启动全流程加速；缓存恢复、corpus生成、judge和loop要分阶段计时。复用已有corpus可跳过生成，但仍要认证，不能把来源哈希当有效性门槛。本轮未做该复用分支的真实IR性能测试。
+
+
+2026-11-13 E-cfg收尾补充：STORE同样完成584类现场／缓存／judge一致、584份corpus全部认证、50/50 mutant接纳且完整认证；缓存执行退出0、无新探索。远端正式 `--fuzz-corpus` 复用分支也实测完成：582类一致、全部corpus认证、1个认证mutant，717.895秒／退出0；跳过初始生成，但仍执行完整judge（reconfirm约691.964秒）。此前远端冗余全量生成尝试主动取消，未计成功或超时。两项均仅签已捕获子集，manifest仍partial／68条来源错误；完整原始指标和版本见[最终报告](fuzz_strategy_20261112/exp/cache-fuzz/result.md)。
+
+
+## 2026-11-13 seg：联合类型标签集合的约束规模
+
+R12实际失败查询已无除法、余数或select/store，仍含5972个文本等式；其中70组联合类型标签集合贡献5754个，均为连续段。`primop_util::symbolic_from_typedefs`及`executor/region_merge::assert_initial_type`当前逐项生成`tag == constructor`的OR。标签为Name的32位无符号编号，完整连续段可等价表示为上下界，并保留段间缺口；这减少公式表示，不减少合法取值。来源统计见[本轮报告](pathmerge_remote_20261110/seg-fix-results.md)；截至此条仅确认编码规模，未确认整项墙钟收益。
+
+- 第84轮复用WMVV专线通用乘法降宽后，原IR下WVVTYPE／WVXTYPE／WMVXTYPE／MVVTYPE分别完整90.153／76.758／47.850／931.680秒，采样RSS5.817／5.696／4.231／10.139GiB。旧WVV在vext_arith_insts.sail1766行的两次真实60秒SMT错误不再出现；仅依赖符号／零扩展结构、完整乘积位宽，不依赖模型函数名。此次实际4乘法与5除法回归通过，未重复专线906整库测试；不外推全347。完整来源及最终15/15结果见[第84轮报告](pathmerge_remote_20261110/round84-int-vector-results.md)。
+
+
+## 2026-11-13 fflags独立R7：条件分类与安全作用域
+
+`Solver::DefineConst`会保存经Z3 simplify化简的AST；原始“1位值等于1”可能变成大布尔选择树，所以只在Jump检查AST根的1位等式不能保证普通位循环继续走旧流程。独立R7的真实TDD复现大选择树被成本门误选；普通BooleanProof的256节点/边查询路由与延迟入口选择应分别讨论，不能把公式节点多直接当作应跳过分支查询的证据。
+
+延迟候选Candidate尚未开始免可行性检查的两臂推演；把未检查臂专用的部分原语门应用于Candidate，会拒绝普通父区域的合法具体位访问。独立嵌套反例结果关系仍等价，但合并路径由1变2；只在Active使用该门后恢复1条，已有lazy父区仍每条指令强制Active。P1最外出口完整前缀SAT仍需保留。以上为源码/TDD事实，不是五目标性能PASS；候选未并入。来源见[逐轮报告](pathmerge_remote_20261110/fflags-isla-report.md)及独立round7/delta.patch。
+
+
+## 2026-11-13 seg：函数出口的旧死亡槽仍可触发联合载荷拒绝
+
+冻结R12 IR的vmem_read_addr在153行错误臂直接返回，成功臂稍后赋值分支前声明的动态位向量联合槽zz419再返回。旧Region.local_variables只纳入区域内声明；merge_states还排除base中已有槽，因而出口前仍试图合并这些不再读取的临时槽。未初始化union会按全部构造子初始化，动态位向量载荷为Poison，和实际bits无法严格合并。R13实际2h末次1023个union_payload拒绝集中在此结构，但未证明每个拒绝对象或墙钟占比。
+
+独立小IR以相同结构复现2条而非1条的红灯；R14只在FunctionExit放宽死亡槽的声明位置，并沿原活跃性／取地址排除规则删除旧槽，保持RETURN、let、寄存器和union载荷严格类型规则。返回关系及全输入覆盖等价、取地址保留和普通join活跃槽保护通过，完整库919／8忽略通过。来源见[报告](pathmerge_remote_20261110/seg-fix-results.md)，真实性能未签收。
+
+- 第84轮原语基线合并实测：3779c1b2＋继承dirty＋DFS／诊断／一份通用乘法降宽、模型12ce9bba，在同一严格IR下30目标全部≤2h完整，888旧输入接纳且后态一致。VVTYPE旧16条smt_error合并拒绝不再出现，代表718→712、断言过滤仍2；非单因素／同节点A/B，不作独立速度归因。37任务均preston、各1个attempt，RPC波动后原attempt恢复、无重派。scope正常退出可能在exists/read之间移除memory.events并留下ENOENT历史诊断，须结合Result=success、退出0与已观测OOM计数区分；短项未采到计数不能补0。本地CURRENT已接纳，详见[最终追加报告](pathmerge_remote_20261110/round84-int-vector-results.md)。
+
+
+## 2026-11-13 VISG的有限立即数数据选择
+
+已接纳12ce9bba模型中VISG的立即数为5位，共32值；原IR先将其转Sail整数再转%i64动态访问向量。现有lookup_bits接受任意同宽符号表项，故可先按全部32立即数构造数据结果再选取，模型保留滑移／gather合法性、mask、vl/vstart及写回。候选17fa16e8对任意抽象元素数组、有效n/vmax/i、全部立即数和mask证明三操作等价，并证明表项访问安全；双严格检查通过。该事实仅说明表示等价，尚无本候选整clause性能结论。[证明与在办状态](pathmerge_remote_20261110/unconfirmed-list.md)。
+
+
+2026-11-13上述出口规则修订：R14实际VLX仍888次union_payload拒绝，2h未完成；R14只识别虚拟FunctionExit，而冻结IR的正式CFG明确为147号分支→254号共用End。R15将直接End识别为同一返回边界。静态正式解析确认zz419已纳入死亡槽、RETURN排除；共用End小IR旧版红灯、新版全输入返回与覆盖等价，919库／9忽略通过。保守旧测试改为带后续读取以保留实际活跃槽保护；不放宽载荷规则。仍没有真实九项性能通过，详见[报告](pathmerge_remote_20261110/seg-fix-results.md)。
+
+
+2026-11-13 seg推演步骤预算边界：TaskState.region_step_budget默认8192，每次根区域创建共享AtomicUsize，两臂、调用及嵌套区域共同消费；耗尽只返回StepBudget拒绝并回退普通符号执行，不截断普通路径。R15 VSRE2h末次3980次拒绝全为该类，VLX为320次；无单次成功查询耗时账，不能据计数断言墙钟占比。R16独立将优化预算放宽65536，两臂各5000纯赋值回归由2条变1条，返回关系和全输入覆盖等价；零／小显式预算仍过。920库／9忽略通过，只准备单VSRE代表，性能和资源仍未验。见[报告](pathmerge_remote_20261110/seg-fix-results.md)。
+
+### 2026-11-14 全符号 LOAD／STORE：合并障碍、求解成本与路径数口径
+
+适用于 ladder 的 v7／v11 历史运行，以及 `.worktree/isla-fullsym-diag-20261114` 复制的 v13 dirty 起点（Isla HEAD 31a36d2f）；IR 为 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`。本轮新增诊断矩阵受原 scheduler 三节点准入阻塞，十项均启动前取消，以下事实来自注明版本的历史日志与当前源码，不是新性能验收。
+
+- v7 全符号 LOAD 最后380,833次合并尝试，323,715成功、57,115拒绝，3次尚在进行。state_effect占拒绝83.27%；普通fork前十占全部fork88.78%，集中于pagewalk、PMA、CLINT，PMP未进前十。这些是尝试／分叉事件比例，不是可消除终态或墙钟比例。旧fork统计按函数＋SourceLoc聚合，不含pc；新只读打点补pc、逐区域成本和真实SMT计数，但本轮未取得实际模型运行数据。
+- 指定IR中 `plat_enable_dirty_update` 在11031–11035行为let=false；`translate_TLB_miss` 写PTE臂受此值控制。v13常量摘要只识别直接返回布尔字面量的函数，未传播该let，故不可达的 `write_pte → … → clint_store/htif_store` 仍能污染静态callee效应。日志中的拒绝调用链不能证明真实执行了页表／设备写入。这是通用常量与效应分析缺口，不应通过按模型函数名绕过检查解决。
+- v13 E-cfg减少死打印拒绝后，state_effect从v7的150降至8，但incompatible_state从0变78，其中72次入口为pmaCheck pc3。该树仍保留区域入口前已有的局部槽；没有逐次槽／载荷日志，不能把全部不兼容或历史union_payload都确认成同一个死亡槽问题。
+- v13已继承v11选择性的完整事务断言前缀复用与布尔单侧模型见证；普通小BV查询原本就增量执行。它不做跨Solver／线程的全局学习共享，也不能保证被pop后缀的学习全部保留。因此不应把“第一次增加公共前缀缓存”写作尚未尝试的改进。
+- 具体后态值基数、粗异常标签、守卫类、解释器路径是不同对象。合法ld从自由64位mtime取值可承载至少2^64种正常后态，却可由一个符号BV表示；它不是必需路径下界。完整全符号DAG尚无，不能以ExecutionResult的11种构造子、PTW的7错误＋成功或PMP的16项推算真实全类数，也不能由拒绝率推算可省路径比例。
+
+定位、原始统计解析、只读补丁与调度收尾见[诊断报告](fuzz_strategy_20261112/exp/fullsym-diag/result.md)及[源码调查](fuzz_strategy_20261112/exp/fullsym-diag/source-analysis.md)。
+
+- 2026-11-14全符号诊断接续01仅提交1次，原scheduler完成自身恢复后仍因三节点不可用取消全部10项，实际启动0，不能更新模型性能或五维归因结论。ladder结束不代表T1已释放节点：本轮由原生ready/status/preflight/progress及进程启动身份确认，本机为T1共享队列的fflags-regression-VCPOP_V（PID1545010），4090为seg R15 LOAD（PID2140930），preston为seg R15 STORE（PID846483）。本机worker的Errno11对应排他资源不可得，不能笼统归为CPU／内存不足；占用身份须按当时活动主控状态核对，不能从上一批负责人推断。详见[接续01记录](fuzz_strategy_20261112/exp/fullsym-diag/result.md#2026-11-14-接续01已提交明确阻塞于三个t1-controller)与[身份快照](fuzz_strategy_20261112/exp/fullsym-diag/inputs/resume-01-live-controllers.json)。
+
+
+## 2026-11-14 fflags R8：总函数准入与查询来源
+
+`float_decompose`的原IR pc5是具体宽度类型假设，其中`@eq(I64,I64)`由`eq_anything`直接计算。R7安全门仅接纳I128相等，误拒该具体表达式；实际TDD恢复成4次查询，补I64同类型相等后仅最外完整前缀1查。不能因此把机器整数加减一律当全函数。
+
+FP原语的已有`fp_arg/rm_arg/bv_arg`可用于只读、无查询的实际类型准入。FP→BV及ToIEEE的SMT未指定域仍构造原Z3函数项；`DefineConst`保存表达式而非向输入增加断言，死臂多构造函数项不约束活臂输入。`vector_update_subrange`另有具体边界也执行的范围查询，所以本轮只扩宽extract、不扩宽update。R8实际整项性能仍待验，不能由这两个源码事实签性能PASS。
+
+共享R7的RFW与VFUNARY1超时dump尾部均为普通check-sat，冷官方Z3为6.67秒SAT和0.60秒SAT；日志operation=CheckSatAssuming并不能说明重放文本仍是check-sat-assuming，也不能仅由两者差值把根因归到assumption字面量。需区分原Context状态与快照查询形态，完整证据见fflags-isla-report。
+
+
+2026-11-14预算对照结果修订：R16 VSRE在同一preston完整7200.205秒外限未完成／error0／无summary，末次544拒绝全step_budget、fork1054。相比R15的3980拒绝／5138fork，下降不足以证明完成或独立墙钟收益；不可用“fork较少”签收。工作源码恢复R15／8192默认，R16产物完整保留。参见[实际结果](pathmerge_remote_20261110/seg-fix-results.md)。
+
+
+2026-11-14 seg完整范围核对：R15九个目标各仅在所属远端实际执行一次，全部给满2h后外限未完成，error_count均0且无完整summary，不能补记未完成数为0。R16放宽推演预算单代表也未达标，工作默认值恢复R15；PMA／标签／死亡槽的局部改进不能外推为整组性能通过。所有自有主控／等待器退出、预约0，逐项目标及来源见[最终报告](pathmerge_remote_20261110/seg-fix-results.md)。
+
+- 2026-11-14全符号诊断接续02–11核实：原scheduler的节点owner按controller排他持有，节点`reserved=0`不能推出可供其他controller准入。窗口内T1共享队列FWVVTYPE（PID4170516）持有本机、4090、preston，只在本机预约32核；其结束后VFUNARY0（PID2903058）接续持有三节点，另两个节点仍预约0。故“seg退出／远端没有预约核”并不证明节点owner空出。十项声明在约60分钟内经原入口提交10次仍全部启动前取消（前9次125、末次到上限原生stop后130），没有新增模型性能数据；禁止把这类排队阻塞计入SMT耗时或路径数。预算截止23:51:19、最后轮询／取消至23:52:01，实际收尾晚42秒有据记录。详见[本轮报告](fuzz_strategy_20261112/exp/fullsym-diag/result.md#2026-11-14-接续02–1160分钟准入观察与收尾)与[观察窗口](fuzz_strategy_20261112/exp/fullsym-diag/inputs/resume-window.json)。
+
+
+### seg R17：实际SMT调用统计必须独立于路径快照（2026-11-14）
+
+`PATH_SMT_STATS`会随worker路径恢复和推演事务回滚恢复；其中逻辑累计时间不能直接充当全进程CPU开销。seg独立树R15＋观测版在同一Z3 wrapper的调用完成处另记默认关闭的`ISLA_PROFILE_SMT=1`进程累计，复用`SmtCallStats`，每15秒输出调用点／次数／累计墙钟。路径恢复回归确认两次已发生调用在恢复后仍累计2次／18ms，包含一次超时；不改变求解入口、断言、模型或预算。
+
+该累计墙钟跨线程可以重叠，仍须用独立CPU采样衡量CPU比例。Sail热点由冻结IR文件表解析SourceLoc。scheduler远端输入是指向cache对象的链接，`/proc/maps`中的模块名称可能只有digest；CPU符号解析需按本任务输入的真实路径关联模块，再用ELF PT_LOAD的文件偏移／虚拟地址换算。普通C夹具已覆盖非PIE非零虚拟地址和opaque cache链接，不能按basename猜binary，也不能直接把映射内偏移当ELF地址。[本轮记录](pathmerge_remote_20261110/seg-fix-results.md)。
+
+
+### 2026-11-14 全符号诊断本机T32：主要障碍已转为状态合流，查询成本由大量调用累积
+
+适用v13 dirty复制起点、Isla HEAD `31a36d2f`＋已有只读打点、原cache/inputs/rv64d.ir、default、DAG-only。用户本批例外允许本机T32／最多2并发／外层360秒；十项已执行完，6 complete、3外限、1固定译码启动失败。T4中止轮、旧scheduler未准入轮不计此结果，未改生产源码或模型。
+
+- 全符号LOAD最后完整快照：38,786次成功、8,836次拒绝、74次在途；拒绝80.79%为incompatible_state，7.67%为state_effect。STORE为59,667成功、11,832拒绝、65在途，不兼容占71.74%。因此旧v7“拒绝83.27%为state_effect”不能用于当前v13排序；它仍是旧版本事实。LOAD实际不兼容位置集中pmaCheck@3的2,400次与clint_load@128/@146的2,395/2,221次，具体失败槽和值未记录，不能全称死亡槽。
+- TLB向量符号索引重试不进入区域合并：完整E-cfg LOAD的add_to_TLB@141有63次普通fork／0次区域调用，占145次fork的43.45%；指令单维该处567次。IR第57131行映射通用vector_update<option<TLB_Entry>>，build_vector_ite拒绝不同联合构造子／SymbolicCtor，不能承载时由SymbolicLength索引重试提交普通任务。它不是try_region拒绝计数的一部分；具体哪对元素导致每次退回仍需独立日志。
+- 全符号LOAD／STORE分别完成240,090／367,688次真实查询，累计8,317.845／8,150.049线程秒，最长完成查询1.234／1.045秒；p50均10–100ms、p99均100–1000ms。成功区域平均7.24／6.92次查询，失败区域平均19.82／21.59次（区域含嵌套，禁止总和当独占成本）。任意20个已完成成功区域内查询计时并集至多占全进程已完成SMT计时的1.42%／1.31%，由20×最大成功区域包含SMT计时给上界；不约束在途尝试，也不是墙钟或CPU占比。证据支持大量中等查询累积，不能只归于少数极慢成功合并。
+- 已成功测完的单维中，指令字段结构增量最大：正常路径146→1,312，查询10,562→99,653。satp ASID／根PPN、PMP、CLINT单独分别147／146／146正常路径；不能推出组合成本很小。priv固定ld独立译码在get_xLPE的Hypervisor异常处启动失败，0个接纳终态不代表该域没有路径。combined5和fullsym还存在额外配置差异，不能据本矩阵给特权级独立贡献或超加性比例。
+- 最终日志部分终态为combined5 LOAD正常2318／异常153、全符号LOAD2332／132、STORE3736／173，异常占已收集终态6.19%／5.36%／4.43%。仅保存共同throw位置，没有逐异常消息；不能给非法satp／privilege等原因占比。具体后态、粗标签、守卫类、解释器路径仍是不同对象；没有完整全符号DAG和类枚举，(c)不可避免类数、(a)可省终态份额、(a)/(b)因果耗时百分比均未知。
+
+完整命令、来源、快照／最终终态口径、五维数据及按当前证据重排的通用改进见 [本机诊断报告](fuzz_strategy_20261112/exp/fullsym-diag/result.md)、[处理后证据表](fuzz_strategy_20261112/exp/fullsym-diag/local-evidence.md)。所有本批payload已退出；共享机负载与打点开销不作独立因果归因。
+
+
+### seg三个实际CPU窗口：正常SMT累积为主（2026-11-14）
+
+冻结R17／R12 IR、T16／default／path-merging：VLSEG、VSSEG、VLRE的求解调用内Z3样本分别98.792%／95.867%／90.773%；含其他Z3库工作后全部SMT或Z3栈分别99.736%／98.518%／98.831%。包含try_region与之重叠，不能相加，也不能用不同节点的样本数当CPU秒比较。Sail热点均range_util.sail:22、pma.sail:112。VLSEG完整给满7200.284秒仍未完成，实际自身采样峰值仅3.193GiB，error0；这份证据不支持把未完成主要归因于内存爆炸或解释器复制。原独立快照路径由ELF调用返回地址核实；选择性公共前缀复用R18仅组件／MRET旧4输入通过，真实完整加速尚待在途VLSEG代表，不提前签九项性能。
+
+[三窗口与增长证据](pathmerge_remote_20261110/seg-fix-results.md)。所有预算与标准Sail行为保持；最新实验派发入口是已合并6adba182常驻daemon，旧手工进程继续收结果，不重新执行。
+
+
+### 2026-11-14 第 2b 块：跨 DAG 复认证与符号下标合并
+
+适用genmerge第2块／第1块后baseline、旧cache-fuzz E-cfg LOAD配置。旧582份 corpus entry 在新20路径DAG全部接纳且后态一致，命中78类；8类各接纳来自64条旧路径的64份代表，具体TLB更新槽位0–63全有见证，另70类各1份。新path_cap4导出71类，余7类集中于同一新路径，已被旧输入命中并完整认证；新71份亦全部通过旧baseline judge。路径数146→20及导出类数变化不能直接判语义丢失；本轮只按双向见证与DAG成员检查判据签收，不是全输入域证明。
+
+现有普通 `--path-cache-read`＋`--check-samples-judge` 分支按路径串行调用完整judge，不会因T32自动并行。要用已有32线程判定，可用Rust `fuzz --fuzz-mode judge-only --fuzz-certify-all`：corpus使用当前DAG自身代表以满足Directory::reconfirm的路径身份要求，跨DAG旧输入放 `--fuzz-inputs`，再逐字段比较判出结果和旧期望。classifier对多路径重复接纳报错。目录外 `new` 类只表示该次有限导出未列出，不表示新增模型语义。本轮该入口582/582，105.957秒完成；未修改生产代码。[证据与执行调整](fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
+
+- 2026-11-14 fflags R10的daemon取证：排队取消的result可为`execution_confirmed=true`而未实际启动。实际启动应核对完整事件是否经过RESERVED/STAGING/STARTING/RUNNING、node与worker证据；本轮四项只有PREPARING→WAITING→CANCELLED、node=null，实际isarch=0。UNKNOWN125且`execution_confirmed=false`也不能因summary的unresolved_attempts为空就宣称远端已退出。证据见fflags报告及独立目录`round10/daemon-20261114/execution-history-evidence.json`。
+
+## 2026-11-14：常量不可达边必须同步到活跃性图，真实资源验收仍须独立
+
+适用 `.worktree/isla-genmerge-20261114/` 的第3a dirty基线与第3b候选，HEAD `31a36d2f`。`FunctionRegions::analysis` 的常量分支事实来自保留异常边的完整图；将同一映射同时用于区域图和 `full_cfg.retain_constant_branches`，即可使 `future_reads` 与 `compute_region` 额外出口不再重新引入已证明不可达的读取，无须放宽入口已有槽或修改缓存schema。合成IR已验证false读取可死亡、true／符号条件／异常出口／回边读取保留，未知调用与冲突常量不剪边，return／取地址／入口已有槽保留；真实执行差分确认缺臂槽可合并且返回关系／覆盖等价。
+
+这不代表真实场景验收通过：同配置E-cfg旧程序50.791秒完成，新候选名义355秒未完成、最终137，未取得DAG，已保存运行中VmHWM51.69GiB；旧582份双向语义检查被阻塞，后续全符号运行未启动。少了拒绝可能让后续更大范围的推演继续，具体成本来源尚未剖析，不能把零missing_arm快照作为全局收益。[报告与独立补丁](fuzz_strategy_20261112/exp/fullsym-diag/impl-3b-result.md)。
+
+
+## 2026-11-14：共同读取条件须共享定义，避免连续汇合复制前缀
+
+适用于genmerge第3b／3c dirty候选（HEAD31a36d2f）。`merge_states`在两种读取记录模式中都会把两臂继承的同一读取条件拼成`Or`。`Exp`用Box持有子树，连续汇合即使没有新读取也会指数复制；原步数／嵌套预算不能限制这种树展开。gdb实测命中`Exp::clone → merge_states`原1162行与`AccessLog::clone`原1138行，合成8次汇合已有511节点；第3b受保护复现触及24GiB并有cgroup oom_kill=1。复用`Solver::define_const`后AccessLog保留Var引用，每次共同读取汇合只追加一个定义；真实E-cfg153.245秒完整，RSS约0.38GiB。放行原先pmaCheck缺臂槽拒绝会让pt_walk继续内嵌区域推演，是暴露条件，不能把增长误认作普通fork爆炸。
+
+`Sample.ret_val`在当前`samples.rs`中来自`self.result.to_string(shared)`，是未具体化的符号显示；`Sample.result`来自`materialized`，由最终求解模型具体化SymbolicCtor及全部载荷。跨DAG合并后可出现“ret_val文本不同、完整result和所有前后态相同”。第3c旧582份／新67份双向judge具体语义全部一致，但分别有15／4份ret_val显示差异。原显示差异必须单列保留，不能据显示文本直接判语义反例，也不能省略完整result与后态唯一性检查。[实测、补丁与判据说明](fuzz_strategy_20261112/exp/fullsym-diag/impl-3c-result.md)。
+
+第3c全符号收尾补充：LOAD／STORE的末完整周期missing_arm均0，但两项均在295秒名义外限退出124，无完整DAG；步数预算拒绝1019／850，不能以fork或直接拒绝减少推出整体性能改善。当前证据只确认已探索部分的旧缺臂热点解除，下一阶段成本已转向更大区域推演及其他保护拒绝。
+
+
+## 2026-11-14 seg：循环内提前返回扩大全函数合并边界
+
+正式DefParser／FunctionRegions对冻结R12 IR核实：VLSEG活动mask与vmem结果分支、VSSEG同类分支、VLRE访存结果分支，其静态立即后支配点都是对应函数End且区域含回边。提前返回使一个局部分支的区域包含后续循环，查询前缀／见证复用本身不会改变此边界。R18完整2h未完成，末次4716次拒绝中4644为step_budget；这不是墙钟占比。独立模型首故障累积改写的首版严格IR通过后，同接口确认改为元素内／单次访存后的局部join，尚无真实性能通过。相关结构表与语义范围见[seg报告](pathmerge_remote_20261110/seg-fix-results.md)。
+
+
+## 2026-11-14 seg循环边界结论修订：必须带真实终止摘要
+
+前述“首故障改写后store也已局部join”只来自terminal_calls=[]的简化图，现撤回store部分。与执行器一致的配置／insert_primops／25个不返回调用摘要显示R20 load已局部join，store仍FunctionExit。Isla通用候选把不返回调用视为正常死端并在到达时沿原preflight回滚，才得到store局部join；完整活跃性图须保留调用后继，仅本次成功区域内已排除的死端不贡献区域出口活跃槽。三项回归与927项库测试通过，性能未验收。[修订证据与范围](pathmerge_remote_20261110/seg-fix-results.md)。
+
+## 2026-11-14：第3d块全符号完整性与缓存抽查边界
+
+适用于genmerge HEAD31a36d2f的3a／3c冻结dirty程序及本轮原fullsym场景。3c LOAD／STORE分别2759.081／1028.869秒完成DAG，3193＋342／2059＋152终态，直接missing_arm均0；3a LOAD在32GiB RSS保护下未完成，3a STORE完整31363＋1512终态。跨节点实际耗时不能当纯版本加速比；3c剩余region_escaped与step_budget分别3402／1512、3321／1476，完成并不代表这些拒绝消失。3c各三份新代表完整judge通过；3a STORE交叉judge25分钟未完成，不外推全域等价。
+
+`path_cache::load`即使选bin编码，也先检查manifest列出的所有数据文件存在。用于读回的Bin声明视图可以只保留原manifest的Bin格式条目，但必须保留完整路径／分段、签名、名称与前态；原始双格式缓存不改，原生加载器仍做完整DTO往返检查。本轮3a STORE视图已通过加载，随后三份judge仍超时。旧E-cfg corpus样本缺少fullsym所需mip前态，不能据同一clause直接拿来认证新场景，也不能补造未测寄存器；本轮改从新DAG由Rust导出代表。完整输入、失败与结果见[第3d报告](fuzz_strategy_20261112/exp/fullsym-diag/impl-3d-result.md)。
+
+
+## 2026-11-14 完整状态模式的普通寄存器终值提交
+
+区域GlobalState已有接口先按各臂原序执行，仅在最外提交每普通寄存器的一个最终SMT值，明示不承诺逐条精确寄存器事件序。因此跨不同普通寄存器的终值映射更新可交换；项中读取依赖已在臂内绑定，提交不会重新读取。R22仅在该模式写偏序成环时稳定发布并集，acyclic顺序／非GlobalState拒绝／relaxed及旧写保护保持。跨寄存器符号前态与值依赖关系差分回归、库929通过；性能未验收。[适用边界与证据](pathmerge_remote_20261110/seg-fix-results.md)。
+
+
+## 2026-11-14 区域查询：完整前提与临时目标的边界
+
+R18的RegionQuery前缀含主solver断言、事务缓冲和临时目标；换目标需pop末层。R23候选把完整前提继续逐项保留，仅将明确的临时目标后缀交给既有check_assumptions，避免把目标层作为prefix。事务外冷快照和普通增量路径保持；不削弱P∧T、seed、超时或缓存模型有效性条件。新目标／完整前提／回滚回归及930库通过，两个代表性能待原次结束。[范围与证据](pathmerge_remote_20261110/seg-fix-results.md)。
 
 
 ## 2026-11-14：通用合并已合入isarch，四块实现的现行入口

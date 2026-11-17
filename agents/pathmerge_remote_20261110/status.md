@@ -1,10 +1,26 @@
-# 当前状态（2026-11-12，第83轮资源全停，已收尾）
+# 当前状态（2026-11-13，第84轮合并验收已接纳）
 
-第83轮因4090可用内存19.922230GiB触20GiB底线全停，已收尾。VVCMPTYPE完成204条，累计286/347；4项RSS资源终止均独立接续，随后1项节点资源终止、1项取消、2项适配器提前终止、7项未派发。两项补跑尚未执行；新STOP保留。17项测试通过，50次terra完成；本批三节点isarch0、预约0、未确认旧attempt0。[逐项报告](round83-int-vector-results.md)。
+**新版33项复跑（2026-11-14，已入队）**：冻结4c3557c4及各线原IR／配置；只追加现有daemon，默认32GiB／内外120m，不动T2。[计划](newbin-4c3557c4-plan.md)。
 
-## 原语步骤3–4独立候选（2026-11-12，验收中）
+已在原语3779c1b2／模型bc5aa9a2上合入整数向量、DFS／诊断与一份WMVV通用乘法降宽，模型自有12ce9bba。30/30目标均≤7200秒完整，7组888旧输入全部接纳且后态一致；37任务正常结束，无执行错误／超时／未完成／遗漏。最长1473.662秒，最大采样RSS21.386GiB。已接纳本地CURRENT，主确认313→314/347，仅新增WMVVTYPE；原语资产／旧证据保留，未push、未改gitlink或提交继承dirty。本线全部退出、预约0、残留0。[最终追加报告](round84-int-vector-results.md)。
 
-新增通用lookup_bits／prefix_popcount，5项TDD、919库单测及模型普通／SYMBOLIC严格检查通过；模型da73b441，新isarch-primop34，r3严格IR生成中。7项密码clause基线三节点各一controller，已完成VAESDF3443.920秒／33条、VAESEF1151.612秒／33条；新整项尚未验收，不合入。MVVCOMPRESS未改，terra每5分钟常驻。详见[追加报告](primitive-impl-results.md)。
+## 第84轮独立候选（历史）
+
+第84轮15/15均在7200秒内完整完成，原16项含第83轮VVCMPTYPE已齐；最终错误／超时／未完成／遗漏均0。进位数据转换等价改写使6项以29.103–339.955秒／采样RSS1.443–3.621GiB完成，32GiB上限未提高；复用通用乘法降宽后最后4项完整。最长VVTYPE5754.406秒，最大采样RSS21.957GiB。累计313/347（本线新增15、并行线新增12），候选未并入、未全347复测。本线全部退出、预约0、远端无残留；没有本机新isarch或scheduler源码修改。[报告](round84-int-vector-results.md)。
+
+## seg／整寄存器修复（2026-11-14，R24单代表入队）
+
+R20两代表均自然2h未完成；R21 VSRE在4623.301秒实际SMT错误、error1。R21 load／R22 load／R23两项被共享control取消，均未满2h，不作性能判断、不重放。R24整寄存器直接坐标模型3825组关系、严格IR78.642秒、MRET8.165秒通过；仅新的VSRE已追加daemon，旧4 VSRE后态仍待检查。预算不变，无新九项PASS。[报告](seg-fix-results.md)。
+
+## 原语A/B/C（2026-11-13，已接纳本地基线）
+
+KF1以模型Rcon精确查表解除循环内控制流／重放化简膨胀，完整29.849秒／6条／采样0.627GiB；MVVCOMPRESS的通用stable_pack完整9.363秒／18条／0.876GiB。合并后指定11条全过，25任务按预期退出、888旧输入全部接纳且后态一致；新增12，主确认286→298/347。Isla本地3779c1b2、模型bc5aa9a2，该轮基线isarch-current／ir-current／model-current曾指向原语候选及严格R5；原语内容现已保留在上述整数向量合并版中，primitive-baseline.json保存来源和旧确认的语义继承范围。未重跑全347、不push或改gitlink；本线controller退出、预约0，主STOP／他人队列不改。[逐项结果、证明范围与瓶颈](primitive-impl-results.md)。
+
+以下步骤0–4段落保留交付时历史；其中“KF1未完成／MVVCOMPRESS不做／未合入”已由本次A/B/C结果更新。
+
+## 原语步骤3–4独立候选（2026-11-12，已收尾／待局部接纳）
+
+保留lookup／prefix、Pure及慢SMT日志，模型da73b441／严格R3／isarch-primop34。七目标完整，KF1仍32GiB未完成；919库／241顶层及附带测试、15项旧回归与888旧样本通过，可局部接纳，未合入。额外引擎实验撤回；旧VSM4K1808.491秒日志停写保护取消，未完成而非2h超时。全部本任务运行结束，常驻关闭；MVVCOMPRESS不做。[逐项结论与证据](primitive-impl-results.md)。
 
 ## 第82轮记录（历史，适用当轮）
 
@@ -110,3 +126,25 @@ Claude最新要求官方default批量优先，atomic不阻塞：已将已知／�
 
 
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](scheduler-hotreload-report.md)。
+
+
+## WMVVTYPE 专线（2026-11-12，完成，未并入）
+
+第80轮1912行是有符号32位乘积的128→64范围证明；通用乘法降宽后，独立 `.worktree/wmvv-20261112` 候选在4090完整117.351秒、60条（54正常退役／6非法），错误／超时／未完成／遗漏均0。新增4项及整库906项通过，集成补丁只读check通过。原模型／IR／配置／SMT60秒不变，未并入冻结R9，不改主批次286/347。owner释放，本次进程与预约归零。[报告](wmvv-results.md)。
+
+
+## scheduler 单任务内存保护（2026-11-13，已提交）
+
+master fdfbf6ca 取消节点可用内存／全机OOM计数导致的全局内存停止，纯RSS／scope OOM只结束该job；4090／preston用户scope实测并启用，Linger=no限制已记录。全量193项通过，收尾核心5项通过；只提交scheduler。[报告](scheduler-memguard-report.md)。
+
+
+## 未确认33项及VISG候选（2026-11-14，新daemon排队）
+
+主基线314/347；float18已追加master6adba182的常驻共享daemon，明确id为float18-CLAUSE-r1，18项当前queued、实际结果0。保持原R84二进制／IR／FD配置／T32／default／path-merging／120m，显式携带glibc与atomic Z3；实际完整summary再签T1。原R7五目标0/5完整，VISG未测；旧共享与手工证据保留，不碰fflags／seg手工任务。详见[本线报告及结果位置](unconfirmed-list.md)。
+
+
+## 2026-11-13 未确认项只读核对：33项清单完成，VISG候选待远端
+
+主progress314/347与final-status逐项对齐，未确认33项、无遗漏或重复；24 timeout／7 interrupted／2 error是基线状态。初始认领seg9／fflags5／无人19，本线接手VISG后无人18项浮点。33项均有历史实跑；取消不当未跑，R75约1145秒不冒充满2h，末次RSS不冒充峰值。21:09补充seg三项最新已结束结果。
+
+VISG模型17fa16e8复用32项lookup_bits，四份SMT证明及普通／SYMBOLIC严格检查通过；复用原基线二进制。38任务（31目标＋888旧输入）热队列已建立，但两远端连续被seg批次持有，本线实际执行0，不记性能PASS或新增确认。driver不重启；文件事件观察、全过才接纳的自动收尾已独立后台运行，结束将追加实测。未push、未改gitlink或生产主工作区源码。[逐项清单及证据](unconfirmed-list.md)。

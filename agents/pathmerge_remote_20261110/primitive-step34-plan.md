@@ -6,7 +6,7 @@
 
 ## 步骤
 
-1. 用步骤0–2候选逐项独立测VAESDF/DM/EF/EM、VSM4K_VI、ZVKSM4RTYPE、VAESKF1_VI。default/T32、默认SMT、外限7200秒，保留32GiB／20GiB可用内存／OOM保护。小于40GiB可用内存不启动大任务。第82轮及节点owner先只读核对。
+1. 用步骤0–2候选逐项独立测VAESDF/DM/EF/EM、VSM4K_VI、ZVKSM4RTYPE、VAESKF1_VI。default/T32、默认SMT、外限7200秒，保留32GiB／20GiB可用内存／OOM保护。后续任何新isarch实验仅在远端启动，4090 priority=100优先，忙时preston；两者忙则等待。节点owner先只读核对，本机仅编译、Rust标准单测和IR生成。
 2. 记录完整退出状态、路径／用例、RSS、SMT超时及源码位置；在有界调试栈中区分查表、循环、GF或求解／公式构造。成功SMT慢调用需补足通用诊断，不能以整项耗时代替单查询。
 3. 依据实际证据选择通用查表编码；表数据保留模型，不在Isla注册密码指令名。若采用lookup_bits，先做通用小表穷举、边界和符号等价，再核对模型三张256表和32项CK。
 4. prefix_popcount使用共享窄前缀，p_0=0、p_(i+1)=p_i+bit(q_i)。模型令q=mask & vs2，只在活动位置写p_i的SEW位结果；其余旧值、非法检查和写回仍在模型。普通构建保留旧算法。

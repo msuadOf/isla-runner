@@ -157,3 +157,163 @@ lookup候选的KF1仍未完成：496.744秒时采样RSS32.221GiB触线，503.448
 两项先红后绿的单测验证别名、约束、位向量属性及原事件后缀组合；4项编码回归通过，新增寄存器／let别名两种模式，确保不能漏掉初始状态的间接定义，普通／压缩拒绝与完整执行域过滤保持。最新实现还在完整Rust检查和新命名二进制构建中，尚无该版本整clause结论。
 
 候选默认`rv64d.ir`忽略链接已从R2切到R3，原文件不覆盖。此前921库／241顶层通过时，少量真实IR单测读取R2；下一轮完整检查将读取R3。实际整clause一直用显式IR路径，不因链接变动改署旧结果。通用前缀输出宽度须为具体或当前路径可证明唯一的正整数；未承诺直接支持任意未定长度。
+
+### 恢复后deps构建与远端接续（验收中）
+
+最新`isarch-primop34-deps`已完成：923库测试／7忽略、241顶层及附带测试、文档测试通过，默认测试IR为R3；release构建退出0，日志为`step34/deps-{library,top,release}.log`。本轮增量范围现为5份现有生产文件和4份新增原语／测试文件，其他tracked dirty与开工基线相同。
+
+该版本KF1在preston131.342秒触32GiB保护退出143，执行错误0、无完整summary；最后采样120.553秒RSS30.780GiB，采样未必捕获触线瞬时峰值，保护事件为触线依据。辅助域裁剪也未解决KF1，不推断根因已经完全排除。停止重复调参，独立远端驱动继续其余密码／VIOTA及限定旧回归；4090被其他controller占用时用preston，不在本机新启isarch。
+
+### 撤回额外引擎实验，恢复最小原语候选
+
+`isarch-primop34-deps`的DM在preston1534.691秒触32GiB保护退出143，错误0，无完整summary；持续采样峰值31.840GiB，保护检查捕获超过32GiB。这与旧基线DM7201.130秒外限、采样9.557GiB的结果不构成同机速度比较，但已足以否定本轮将额外引擎改动作为已解决方案交付。
+
+最终候选恢复为原`isarch-primop34`：候选`smt.rs`和`src/isarch/encoding.rs`精确复制回本轮开工快照，额外新增重放／依赖投影测试和实现移至`step34/retired-engine-deps/`归档；原语、Pure、慢SMT日志与模型da73b441／严格R3保持。最终增量仅3份现有生产文件及2份新增原语／测试文件，其他tracked内容与开工基线一致，格式检查通过。919库测试及原附带测试属于这个保留版本；923库／241顶层属于已退役deps版，不冒充最终版通过数。正在补最终版R3顶层检查。
+
+后续验收目录为`step34/lookup-final-remote/`。同一lookup版已经完整结束的EF／SM4R／VIOTA不重复；KF1的503.448秒32GiB未完成结果保留。仅补缺少完整结果的DF／DM／EM／SM4K、旧VSM4K被中断基线和限定旧回归／888旧样本。退役deps版DF115.035秒／33条仅属于该版本，不能改署为保留候选完成。
+
+### 保留候选的验收接续
+
+最终保留版R3顶层241项及附带测试全部通过，日志`step34/lookup-final-top.log`，退出标记0；库919项／7忽略及原数学与文档测试不重跑。VAESDF在preston506.777秒／33条完整，采样峰值4.707GiB，无执行／SMT超时或未完成路径。VAESDM派4090、VAESEM接续preston；同版EF／SM4R／VIOTA已有完整结果，不重复。旧基线DF节点不同，不据此计算加速比。
+
+### 保留候选验收结论（旧VSM4K基线对照仍在运行）
+
+**七个目标完整完成，KF1仍未完成；最终保留通用查表／前缀的最小改动。888份旧样本全部接纳且后态一致。** 新候选整项及限定回归已收齐，旧VSM4K的补充基线对照尚在4090运行；不把它提前记为完成。额外重放／依赖裁剪实验已撤回，最终建议只针对下面的保留候选。
+
+最终产物为`isarch-primop34`、模型`da73b441`、严格R3 IR（前述cd3675c9…）；Isla相对步骤3–4开工基线仅3份现有生产文件及2份新增原语／测试文件，`smt.rs`、`src/isarch/encoding.rs`已精确恢复。增量及完整源快照分别在`step34/isla-step34.patch`、`step34/source/`，`scope-check.json`的unexpected为空。旧二进制、IR、实验版本和失败记录全部保留；没有更新父仓gitlink、推送或切换集成基线。
+
+以下均为path-merging／default／T32、默认SMT超时（未传`--smt-timeout`）、7200秒外限。无execution limit；32GiB任务RSS、20GiB节点可用内存及OOM保护保持。新启动的验收仅远端；VIOTA与KF1的本机记录发生在用户新增禁止本机实验规则之前，按原受测版本保留。
+
+| clause | 保留候选结果 | 秒 | 缓存路径／用例 | 采样RSS峰值GiB | 节点 |
+| --- | --- | ---: | ---: | ---: | --- |
+| VAESDF | 完整finished | 506.777 | 33／33 | 4.707 | preston |
+| VAESDM | 完整finished | 1894.718 | 48／48 | 6.161 | public-4090server |
+| VAESEF | 完整finished | 520.845 | 33／33 | 4.612 | preston |
+| VAESEM | 完整finished | 600.752 | 39／39 | 5.170 | preston |
+| VSM4K_VI | 完整finished | 525.832 | 9／9 | 1.019 | preston |
+| ZVKSM4RTYPE | 完整finished | 1866.737 | 33／33 | 4.927 | preston |
+| VIOTA_M | 完整finished | 148.338 | 34／34 | 2.685 | public-Super-Server |
+| VAESKF1_VI | 32GiB保护取消，未完成 | 503.448 | 未完整产出 | 32.220 | public-Super-Server |
+
+七项完成记录均退出0、execution_confirmed=true，errors／execution-timeouts／smt-timeouts／unfinished-paths／omitted-cases／model-query-timeouts／pending-batches／sampled-paths均为0；缓存路径与用例数逐项核对相同。model-coverage仍为not-measured，这些数字不是全架构情况覆盖证明。RSS是持续采样峰值，可能漏过瞬时值；VIOTA另有内核VmHWM2.779GiB证据。KF1约496.744秒时触32GiB，503.448秒退出；其余目标没有32GiB保护事件。
+
+证据汇总：`step34/retained-targets.json`；新接续运行的`lookup-final-remote/summary.json`、每项`task.json`／`batch.json`／`record.json`／`resources.json`／`remote-analysis.json`；先前同版EF／SM4R／VIOTA保留在`acceptance/`与`step34/summary.json`。已完成的同版本任务未重复。
+
+#### 瓶颈判断及证明范围
+
+- 查表仍是精确ITE选择：256项表仍需最多255个选择节点，优化为8层按位选择，并移除128位整数转换、范围查询和旧线性选择链；不是用未解释函数近似。表及SBox／CK数学内容仍在模型，CK为32项轮常量。旧DF的栈实际处于unsigned／vector_access范围查询，而DF／EF没有MixColumns，不能把这两项收益归给GF8。
+
+- 新DF／EF／EM／SM4K的完整日志没有≥1秒SLOW_SMT；这不表示没有SMT／AST成本。新EF有界栈仍看到lookup_bits里的Z3_simplify、vext_control425／433元素写回及vext_regs244寄存器处理；没有量化各部分比例。
+
+- DM完整记录有110条≥1秒SMT，最长2.186秒，位于zvk_utils.sail19的合法性条件，18行另有19条。分阶段为探索1504.301秒、fast_facts375.235秒（其中Z3重放374.088秒）、缓存写出6.676秒。剩余成本包含重放与外围组／元素展开；没有充分证据把1504秒探索全部归为GF8、查表或某一个循环。
+
+- SM4R完整记录1条慢查询，4.096秒，zvk_utils.sail19:62–84；整项仍有1602.978秒探索、258.024秒fast_facts。SM4K完整记录无≥1秒查询，探索484.642秒、fast_facts38.589秒。不能用慢查询计数解释全部耗时。
+
+- VIOTA完整记录106条慢查询，最长7.433秒在vext_control.sail139；外层活动mask的vext_mask_insts.sail335最高4.198秒。前缀已由通用原语共享，剩余活动判定／写回仍在模型。
+
+- KF1没有GF8／MixColumns调用。完整旧栈把重开辅助编码上下文／完整验证定位到Solver::replay/from_checkpoint内的Z3_simplify，同时还能看到Rcon条件查询；查表原语没有解除32GiB。暂不能把Rcon表、256项SBox或循环中的任一项断定为唯一根因。两项额外引擎实验的失败和撤回见上节；它们不是最终交付的一部分。
+
+lookup的全域符号等价、800项模型及实际IR布局核对，prefix的小N全枚举／实际N和M逐输出UNSAT、活动mask及inactive旧值证明均见本节前面的等价范围。保留版Rust库919通过／7忽略，顶层最终R3为241通过／0失败，附带测试及文档测试通过，格式检查通过；普通／SYMBOLIC严格检查、原语声明／宽度／函数体消失及实际小IR调用均已验证。没有用退役deps版的923项代替保留版结果。
+
+#### 限定回归与合入范围
+
+新接续批次共19项：四个目标及15项旧回归，18项finished、C_FLW不适用，全部已确认退出。旧回归为CLMUL、CPOP、AES64IM、AES64ES、SM4ED、VCPOP_M、VBREV_V、CSRReg、RTYPE、C_LD、JALR、C_FLW、FLI_S、VSETVLI、MRET。七组旧输入合计888份，所有报告completed，无未接纳、无不一致；CSRReg847个新用例接纳858份旧输入，其余六组合计30份。最终MRET是T32直接入口2条；步骤0–2旧Make烟测是T4／R2的4条，不能以代表数相同替代语义检查，也不把本次直接入口改称Make验收。
+
+保留的lookup／prefix数学与模型接线、七目标完整、限定回归和888旧输入支持将**本次最小原语增量作为局部改动接纳**；仍未实际合入。KF1保持未确认，不能声称“整批八项已修复”。合入须同时带模型da73b441的五文件增量和Isla三文件注册／日志增量、两份新模块，并保留步骤0–2和冻结SYMBOLIC基线；不要带入retired-engine-deps或覆盖集成树其他dirty内容。未覆盖其他VLEN／ELEN整项、全部347项、完整AES密钥扩展组以及大规模浮点／访存回归；步骤5完全未做。
+
+### 步骤3–4收尾与基线对照
+
+**最终保留候选七目标完整、KF1未完成；最小原语增量可局部接纳，尚未合入。** 888旧样本一致及919库／241顶层结论保持。所有本任务整项运行已结束；没有继续试验引擎变体，也没有实施步骤5。
+
+旧VSM4K补跑在4090于1808.491秒退出143，execution_confirmed=true、cancelled=true、执行错误0、OOM0；原因是默认“日志超过30分钟未更新”保护，采样峰值1.712GiB，未触32GiB或20GiB线。这不是7200秒外限超时，也没有完整summary／路径数，不能写PASS。旧第一次4454.920秒退出143是会话中断，两次原因分别保留；不再重复该已取得保护结论的对照。
+
+| 步骤0–2候选＋R2基线 | 节点 | 结果 | 秒 | 完整路径／用例 | 采样RSS峰值GiB |
+| --- | --- | --- | ---: | ---: | ---: |
+| VAESDF | 本机 | 完整 | 3443.920 | 33 | 5.637 |
+| VAESDM | 4090 | 7200秒外限，未完成 | 7201.130 | 无 | 9.557 |
+| VAESEF | preston | 完整 | 1151.612 | 33 | 4.946 |
+| VAESEM | 本机 | 7200秒外限，未完成 | 7201.451 | 无 | 6.920 |
+| VSM4K_VI补跑 | 4090 | 日志停写保护，未完成 | 1808.491 | 无 | 1.712 |
+| ZVKSM4RTYPE | preston | 完整 | 4151.038 | 33 | 6.057 |
+| VAESKF1_VI | 本机 | 32GiB保护，未完成 | 300.865 | 无 | 触32GiB |
+
+基线二进制没有本轮新增的成功慢查询日志，不能把无SLOW_SMT行解释为不存在慢查询。基线取栈位置及新候选慢查询／阶段耗时见前文；基线与新候选节点不同者不计算加速比。VSM4K没有完整旧基线耗时，不能给出完整加速倍数。
+
+最终证据为`step34/final-acceptance.json`、`retained-targets.json`和`lookup-final-remote/summary.json`；汇总明确all_eight_targets_complete=false、baseline_VSM4K_complete=false及888旧样本通过。基线任务的“已执行完调查”与“clause完整”已分列，原自动done清单另留快照，不将保护中止混进完成清单。每五分钟terra只读复核追加monitor.log；全部运行结束后关闭本任务守护，最终只读复核继续写同一日志。未修改主STOP／progress／remote_driver或其预约，不覆盖根子模块、集成树或冻结产物。
+
+最终terra只读复核确认三份结果一致，结论已追加monitor.log；常驻2230301、协调器2728885及末次复核3625624均已观察到退出，独立远端预约0。收尾记录`step34/monitor-closure.json`。
+
+## A/B/C接续（2026-11-13，尚在验收）
+
+本地实现、数学证明和严格IR完成，整项尚未实际启动，不能记性能PASS或更新主进度。当前主progress.json为286/347；正式round83使用冻结round9与round2 IR，而isarch-current是旧shared-initial入口。已逐文件核对当前集成与原语树，除本次数学原语／辅助SMT改动外，tracked及untracked生产源码一致。
+
+自己的Isla本地分支为primitive/abc-20261112，提交d8e02043只暂存相对round9的原语增量及本轮SMT修改，未提交继承dirty；模型分支primitive/abc-model-20261112，b88854b1在da73b441上增加stable_pack。没有推送、更新gitlink或覆盖冻结源码。来源与完整增量在abc/integration-before.patch、integration-primitive.patch、integration-baseline-sources/及implementation.json。
+
+A保留正常Z3化简，辅助编码只重建指令／初始寄存器（包括relaxed备份）／let及断言的传递依赖，纯SAT域保留全部断言依赖，返回的完整执行保存点不删定义和事件；终态具体化复用当前线程Context中的AST，新的Solver断言仍独立。先红后绿的依赖、别名和共享Context测试，以及4项编码回归通过。旧栈定位为多次完整replay/from_checkpoint中的Z3_simplify；尚待新整项确认内存根因是否完全解除，不把局部测试当作修好KF1。
+
+B采用分块稳定打包：每块低count*W位连续有效，其余为零；右块左移left_count*W后与左块合并，最后按总数量保留old尾部。定义数线性，移位网络避免N²个动态vector_update。小N全部mask穷举、N=1/2/3/4/8任意符号mask／src／old与旧scatter一致；22种实际N/W拼接形态对任意左右count、数据和输出下标均UNSAT，形成递归归纳证明。实际N=1/2/4/8/16/32/64/128的活动mask逐位对任意64位vl与旧i<=vl-1条件均UNSAT，包括vl=0和超大vl。最大128×8位构造的独立Rust单测0.61秒、峰值48176KiB；这不是整clause的RSS预测。最大形态、全0／全1／最后一位／交替mask及old尾部测试通过。
+
+普通Sail保留条件scatter／尾部循环，SYMBOLIC仅有stable_pack通用extern；MVVCOMPRESS非法检查及寄存器写回保持，q=vs1 & ~(ones << vl)逐位等价于旧循环的活动条件。数学表仍在模型。旧mvvcompress局部限制文件随其SYMBOLIC循环退役删除，仅mvxmatype／mvxtype的后续源码坐标平移；本轮命令完全不加载workaround。78份遗留配置、129区域、22锚点仅作源码位置校验，不能称为执行验收。
+
+新严格R4 IR为9aebe944ee546035765fa6560d796c456ca4adf8cdf285639d9831d8bb83ebe8，352.366秒／退出0；普通严格检查退出0，10项extern／函数体消失及实际调用、800表项实际IR布局通过。库925通过／7忽略，顶层241及附带／文档测试通过；这轮顶层少量真实IR单测默认仍为R3，整项将显式用R4。两项追加的归纳／活动mask证明分别另有通过日志，不冒充同次完整库计数。
+
+首次scheduler --watch-queue因其他controller占用而未通过准入，jobs实际未启动、无节点attempt／elapsed，记录在abc/remote-unstarted-001/；不是KF1性能失败。等待owner的辅助SSH命令首稿引用错误，已修复，未启动isarch。现以阻塞锁释放事件等待4090或preston，未修改其他controller／主STOP，未采用定时轮询。整项结果及合入进度稍后追加。
+
+A首个实际运行：V1／R4在4090运行475.315秒，32GiB scope OOM退出143，execution_confirmed=true、执行错误0、无完整summary。原生systemd memory.events确认oom=1/oom_kill=1；保护没有放宽。SMT_REPLAY_SCOPE显示辅助域118→107、255→109、3103→114、5167→114、9493→114及1761→114事件，说明裁剪确实执行，但不能解释全部峰值。主计数未改，11项未派；当前在同节点做一次240秒定时停止的GDB诊断，属于有界取证，不是整项验收。
+
+并行准备的第二个模型改动bc5aa9a2：Rcon十个常量分支在SYMBOLIC中用同一lookup_bits表达，普通match及r<10断言保持。对十个有效r逐项核对原match，六个填充值处于断言排除域；四位索引／32位任意符号表项与旧选择的UNSAT检查通过，普通严格检查通过，正在生成R5。此项尚未取得整项性能结论。首次GDB诊断因loader符号定位及脚本换行问题未取得有效Rust栈，未计验收；已修复后在同节点仅重做有界诊断。
+
+R5／同一V1引擎在preston的KF1完整完成：29.849秒／6条，采样RSS0.627GiB；exploration21.225秒、fast_facts6.130秒（重放6.115秒），summary所有错误／超时／未完成／遗漏／pending／sampled均0。R4的辅助域虽然已有效裁剪却仍OOM，R5保持同一Rust生产代码，仅把Rcon模型的十路控制流选择换成精确数据查表，最大完整保存点仍有18582事件，内存却保持低位；瓶颈不是事件总数，主要是数值选择进入循环中的控制流合并后形成的重写负担。不同节点不计算严格速度比，也未做逐堆对象归因。修正后的有界GDB诊断又因其他controller竞争而未实际启动，没有新有效栈或性能结论，不再重复该诊断。
+
+B整项MVVCOMPRESS在同一preston完整完成：9.363秒／18条，采样RSS0.876GiB，错误／超时／未完成均0，32GiB／20GiB／OOM保护保持。已放行同一合并候选的11目标复验及限定旧回归／888旧输入检查；主基线计数暂不修改，等待整组通过。
+
+### A/B/C最终验收与本地基线接纳（2026-11-13）
+
+**A已修复，B值得实施且已完成，C指定11条全部复验通过；本地集成入口已接纳，主确认由286/347增至298/347。** KF1原已确认，仅更新复验记录；新增数为11目标加MVVCOMPRESS共12，不重复计数。整批25项退出0：24项finished，C_FLW按模型not-applicable。七组888旧输入全部接纳、后态一致，所有错误／执行与SMT超时／模型查询超时／未完成／遗漏／pending／sampled均0。
+
+| clause | 结果 | 秒 | 完整路径／用例 | 采样RSS峰值GiB |
+| --- | --- | ---: | ---: | ---: |
+| VAESKF1_VI | 完整finished | 29.849 | 6 | 0.627 |
+| MVVCOMPRESS | 完整finished | 9.363 | 18 | 0.876 |
+| VCPOP_M | 完整finished | 7.940 | 4 | 0.438 |
+| VBREV_V | 完整finished | 36.962 | 34 | 2.600 |
+| VGMUL_VV | 完整finished | 124.482 | 6 | 0.697 |
+| VGHSH_VV | 完整finished | 159.217 | 7 | 0.637 |
+| VAESDF | 完整finished | 135.136 | 33 | 3.637 |
+| VAESDM | 完整finished | 216.134 | 48 | 4.679 |
+| VAESEF | 完整finished | 136.715 | 33 | 3.696 |
+| VAESEM | 完整finished | 166.523 | 39 | 4.149 |
+| VSM4K_VI | 完整finished | 138.731 | 9 | 0.640 |
+| ZVKSM4RTYPE | 完整finished | 458.289 | 33 | 3.053 |
+| VIOTA_M | 完整finished | 29.962 | 34 | 2.631 |
+
+全部在preston唯一运行，4090当时由其他controller占用；通过scheduler `run_remote.py --watch-queue`派发，T32／path-merging／default／默认SMT／外限7200秒，无执行次数限制、workaround、ordered_symbolic_retries、PPN绕过或固定x1。32GiB单任务scope、20GiB底线及OOM保护保留，最终版无保护触发。RSS为采样峰值，极短回归未必捕获真实峰值；不把0或约6MiB的短采样解释成实际内存需求。
+
+#### 瓶颈结论与剩余成本
+
+- KF1：R4裁剪辅助域后仍OOM，R5保留同一Rust生产代码、正常化简、完整执行保存点，仅将模型Rcon十路match改为精确查表后完整完成。旧有效栈与这一改动前后证据指向循环内常量选择引起的控制流合并／重放化简膨胀。没有逐堆对象归因，不把跨节点耗时当严格加速比。十个有效值、断言排除域及K4/W32符号查表等价均已检查。
+
+- AES/SM4：本轮DF探索68.044秒／fast_facts62.909秒，DM83.887／127.434，EF68.589／63.819，EM74.029／87.996，SM4K96.929／38.691，SM4R216.430／236.637。fast_facts主要为Z3重放；它是剩余成本，不能从这些阶段数字把全部探索归给查表、GF8或某个循环。所见日志这六项无≥1秒SLOW_SMT；这不表示没有AST构造／化简成本。
+
+- GHASH两项：VGMUL探索85.248秒／fast_facts36.523秒，VGHSH117.229／39.411；GF128逐位执行循环已由精确数学原语替换，外围组处理仍在模型。
+
+- VBREV：所见2条≥1秒SMT，最长1.493秒在vext_control.sail139:5–19；VIOTA所见6条，最长2.858秒在同处，另有vext_utils_insts.sail393:11–36。共享前缀后探索26.142秒、fast_facts1.701秒；剩余为外围活动判断／元素与寄存器处理，未量化每一部分。VCPOP探索1.524秒、fast_facts0.092秒，另有4.884秒缓存写出。
+
+- MVVCOMPRESS：stable_pack消除了符号scatter／尾部起点循环，探索6.047秒、fast_facts1.930秒。小N独立对照与实际22形态归并不变量组成完整数学证明；实际活动mask对任意64位vl等价，包括0和超大vl。最大支持128×8构造资源和整项实测均支持采用；普通Sail算法及非法规则保持。18个新代表与旧workaround下340路径不作同覆盖数量比较。
+
+慢SMT计数来自主控保留的stream／tail去重日志，未额外fetch整份远端缓存；缺失记录不写成全日志证明。全域数学证明适用于本报告列出的位宽／参数域；整条运行仅RV64D、VLEN128，未全347项重跑，也未证明全部架构情况覆盖。
+
+#### 采用位置与复现证据
+
+本地Isla分支`primitive/abc-20261112`的生产增量提交为`d8e02043`，HEAD `3779c1b2`另补K4/W32查表等价测试。继承round9 dirty未被冒充为自己的提交，完整来源快照与增量在`abc/integration-baseline-sources/`、`integration-before.patch`、`integration-primitive.patch`。模型分支`primitive/abc-model-20261112`的步骤5提交`b88854b1`、Rcon提交`bc5aa9a2`叠于既有步骤0–4及冻结SYMBOLIC模型基线。模型clean，无push／gitlink变更；冻结集成树、根两个子模块和既有二进制未覆盖。
+
+新二进制`.worktree/primop-bin-20261112/isarch-primop-abc-v1`生产代码与d8e02043一致；实际IR `.worktree/primop-ir-20261112-r5/rv64d.ir`来源bc5aa9a2，SHA `d21ee2ffe04b28aa5dafed9494b88fd9cc04a237a7d0f4853978733ce5dc7af5`，严格生成348.489秒／退出0，普通严格检查退出0。925库／7忽略、241顶层及附带／文档测试通过，另追加的两个证明独立通过；不冒充一次927全库。顶层少量真实IR单测默认R3，整项全部显式R5。
+
+本次登记前重新核对：主progress为286、final-status逐项计数286、无新的已采用基线；第84轮独立候选元数据完整保留。本地基线的`isarch-current`、`ir-current`、`model-current`现分别指向上述二进制、R5及自己的模型树；`primitive-baseline.json`记录采用来源、备份与语义继承范围，`progress.json`和`final-status.json`均298。旧round9与round2入口继续保留，主STOP／remote_driver／他人队列没有改动，不自动恢复主队列。第84轮等其他线仍使用其各自冻结候选，不能把本线确认误说成它们已接纳原语。
+
+旧回归CLMUL、CPOP、AES64ES、AES64KS1I、SM4ED及CSRReg／RTYPE／C_LD／JALR／C_FLW／FLI_S／VSETVLI均按预期结束；CSRReg847个新代表接纳858个旧输入，其余六组30份，共888。旧确认按数学语义与成员检查继承，不因哈希变化作废，也不宣称所有旧条目均在新版本重跑。
+
+最终机器证据在`.worktree/primop-run-20261112/abc/remote-v2/`：`final-summary.json`、`scheduler/results.jsonl`、`resource-peaks.json`、`queue.json`、`remote-exit.json`；IR来源见`.worktree/primop-ir-20261112-r5/generation.json`。登记脚本`abc/promote_baseline.py`先生成提案、全部门禁通过后apply；备份位于`abc/adoption-before-1794518875/`，`adoption-proposal.json`最终applied=true。只查本次致命问题，未发现未关闭项，记录`abc/review-final.json`。
+
+
+本批controller退出0、25项SUCCEEDED、自己的远端预约0，各项remaining_group_cleanup=false；三个旧事件监听器均按明确PID停止，收尾记录`abc/closure.json`。依据最新“长任务不轮询”规则，本轮由结果／退出事件接续，未恢复定期terra轮询；最终结论追加原monitor.log。本线任务结束。

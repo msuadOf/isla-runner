@@ -2,11 +2,15 @@
 
 - 2026-11-14 [通用合并审查与合入](fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)：Isla isarch@4c3557c4，父gitlink同步；111项定向测试、fmt和release通过；3d LOAD46分钟／STORE17分钟完整，跨节点不算纯加速比；3e原二进制及worktree保留，未push。
 
+- 2026-11-14 [通用合并第2块语义补验](fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)：旧582份在新DAG全接纳且后态一致，新71类代表双向judge通过；按限定判据验收，146条路径口径作废，未推广为全输入域证明。
+
 - 2026-11-12 [Verilator 翻译并行测速](verilate_jobs_20261112/status.md)：独立目录依次比较默认／16／32，保留主构建，仅作本地配置修改。
 
-- 2026-11-10 [三节点 path merge 实测](pathmerge_remote_20261110/status.md)：第83轮节点20GiB保护全停，已收尾，确认286/347；未派发及补跑项待资源安排。通用scheduler入口和逐项证据见专题。
+- 2026-11-10 [三节点 path merge 实测](pathmerge_remote_20261110/status.md)：主确认314/347；第84轮整数向量／WMVV已在原语新基线去重合并并接纳，30目标和888旧输入全过。本线退出、预约0；逐项数据与当前入口见专题。
 
 # Agents Overview
+
+- 2026-11-12 [LOAD / STORE 缓存 v2](fuzz_strategy_20261112/exp/cache-v2/result.md)：按 brief 停止；二进制读写已有，读后独立枚举初始 corpus 的 Rust 入口缺失，未启动长探索或远端验证，最小修改方案已交付。
 - 2026-11-10 [Isla 两分支合并前审查与当轮修复](isla_premerge_review_20261110/status.md)：限相对 `daf61c04` 审查并完成修复；无新增失败，缺 IR 七项原失败保留，合并树待验证。
 
 - 2026-11-10 [221 个 clause 的路径合并与写缓存实测](pathmerge_cache_all_clauses_20261110/status.md)：主轮继续运行；新增第二轮等待脚本，环境错误补跑、Poison 改 default，主轮收尾后自动接续，保留两轮记录。
@@ -202,10 +206,20 @@
 
 - 2026-11-12 scheduler 网络恢复独立候选：148项通过、补丁 --check 通过，生产未替换，待第82轮后合入。见[报告](pathmerge_remote_20261110/scheduler-resilience-report.md)与[设计清单](pathmerge_remote_20261110/scheduler-resilience-plan.md)。
 
-- 2026-11-12 [修复版 emu 大规模 campaign](rust_testcase_20261112/campaign-20261112/plan.md)：随机 corpus、Rust A/B 变异、本机冒烟与远端分发，进度在 [campaign-progress.md](rust_testcase_20261112/campaign-progress.md)。
+- 2026-11-12 [修复版 emu campaign 报告](rust_testcase_20261112/campaign-20261112/report.md)：四场景各 1000 mutant，正式 3998 agree、2 次远端超时，独立重放 2/2 agree；语义分歧与 R-XS-001 均为 0。模型探索仍 partial；历史失败、节点分担与耗时见报告。
 
 
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。
+
+- 2026-11-12 [原 LOAD / STORE 路径缓存实验](fuzz_strategy_20261112/exp/cache/result.md)：双格式 partial 快照已生成；LOAD 子集／单远端通过，STORE 路径身份认证失败，全类集合未验证，按 brief 不改 Rust；不作 cache-v2 验收。
+
+- 2026-11-13 [缓存独立启动 fuzz](fuzz_strategy_20261112/exp/cache-fuzz/status.md)：E-cfg双缓存及限定检查完成，582／584类三份身份一致，初始corpus全部judge，各50/50 mutant认证，4090复用加载完成。来源partial／68条排除区错误及全开未收敛局限保留，未Git提交。
+
+- 2026-11-14 [通用合并第3b块](fuzz_strategy_20261112/exp/fullsym-diag/impl-3b-result.md)：活跃性同步常量剪边，测试与release通过；E-cfg改后超时／137、无完整DAG，语义验证及后续全符号运行停止，待定位资源增长。
+
+- 2026-11-14 [通用合并第3c块](fuzz_strategy_20261112/exp/fullsym-diag/impl-3c-result.md)：读取条件指数复制已定位并修复；E-cfg完整及582／67双向语义认证通过。全符号LOAD／STORE各一次超时，仍未完成，不宣称整体性能收益；未提交。
+
+- 2026-11-14 [全符号第3d块两小时对照](fuzz_strategy_20261112/exp/fullsym-diag/impl-3d-result.md)：3c LOAD／STORE均complete、各3/3新代表judge通过；3a LOAD触发RSS保护，STORE完整。基线STORE交叉抽查25分钟未完成，跨节点不推加速比；本轮请求全退，不改源码、不提交。
 
 - 2026-11-15 [PMA 第1、2步合入](fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)：`isarch@1205968e`，单一根表、target归属及旧编码／缓存兼容完成；44项定向、fmt、release和真实启动通过，指定工作树已删除，不push。先前候选说明仅指合入前状态。
 

@@ -4,6 +4,8 @@
 
 **通用合并第3步（2026-11-14，已合入本地主线）**：Isla `isarch@4c3557c4`，父gitlink随本轮更新；111项定向测试、fmt、独立target的完整release构建通过。第3d冻结候选LOAD 2759.081秒／45.98分钟、STORE 1028.869秒／17.15分钟均complete，各3/3新代表judge通过；3a LOAD触发32GiB RSS保护、无DAG，基线STORE交叉judge25分钟未完成。不同节点不算纯版本加速比，历史第3b资源失败及第3c短预算未完成不代表当前阻塞。3e抽检与跨版本全域等价仍单列；原worktree及原二进制保留，不push。[合并与验证](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。
 
+**新版33项复跑（2026-11-14，已入队）**：4c3557c4，沿各线原IR／非workaround配置，默认32GiB／内外120m；仅追加现有daemon，不取消T2。[计划](../agents/pathmerge_remote_20261110/newbin-4c3557c4-plan.md)。
+
 **第 2 块语义补验（2026-11-14，按限定判据通过）**：旧582/582份 corpus entry 被新DAG接纳且后态一致，新71/71类代表自认证及baseline反向认证通过。旧代表命中新78类，8类各承载64个具体更新位置；新导出的71类之外7类仍在DAG内并已认证。146条路径口径追加作废；不推广为全输入域／全符号等价。只读程序、全部退出、无Git提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
 
 **未确认项与VISG（2026-11-14，新daemon已提交）**：float18共18项已用append_queue追加常驻daemon，id为float18-CLAUSE-r1，timeout120m／T32／当前基线，初始queued18。标准command_task携带原glibc/atomic Z3，实际summary再验收；不动fflags/seg手工任务和占位。主确认314/347，旧R7不能并入，VISG未测。[证据](../agents/pathmerge_remote_20261110/unconfirmed-list.md)。
@@ -12,7 +14,7 @@
 
 **第84轮独立候选（2026-11-13，历史初次验收）**：第84轮15/15均在7200秒内完整完成，原16项含第83轮VVCMPTYPE已齐；最终错误／超时／未完成／遗漏均0。进位数据转换等价改写使6项以29.103–339.955秒／采样RSS1.443–3.621GiB完成，32GiB上限未提高；复用通用乘法降宽后最后4项完整。最长VVTYPE5754.406秒，最大采样RSS21.957GiB。当时累计313/347（本线新增15、并行线新增12），当时候选未并入；后续接纳见上条，未全347复测。本线全部退出、预约0、远端无残留；没有本机新isarch或scheduler源码修改。[报告](../agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
 
-**seg／整寄存器修复（2026-11-14，三CPU样本已齐／R18实测中）**：三代表CPU主要在SMT／Z3（98.5%–99.7%样本，包含比例），热点range_util:22／pma:112。R17 VLSEG原次2h未完成、error0、采样峰值RSS3.193GiB；另两诊断原次手工运行中。R18查询前缀复用已通过组件与MRET旧4输入，VLSEG代表手工在途；其余8项未盲跑。旧自动器已停，新任务改用6adba182常驻daemon，不重放旧进程；所有预算保持，尚无新9项PASS。[报告](../agents/pathmerge_remote_20261110/seg-fix-results.md)。
+**seg／整寄存器修复（2026-11-14，R24单代表入队）**：R20两代表均自然2h未完成；R21 VSRE在4623.301秒实际SMT错误、error1。R21 load／R22 load／R23两项被共享control取消，均未满2h，不作性能判断、不重放。R24整寄存器直接坐标模型3825组关系、严格IR78.642秒、MRET8.165秒通过；仅新的VSRE已追加daemon，旧4 VSRE后态仍待检查。预算不变，无新九项PASS。[报告](../agents/pathmerge_remote_20261110/seg-fix-results.md)。
 
 **LOAD / STORE 缓存 v2（2026-11-12，按 brief 停止，待 Rust 入口）**：六程序帮助核查与两次有效 CLI 负例完成；R9／最新原语 deps 支持双格式缓存且读取分支跳过探索，但只能带已有 corpus 进入 fuzz，没有从缓存独立枚举初始 corpus 的入口。需要改 Rust，按禁止自行实施的条件停止；LOAD/STORE、类身份集合、judge、远端加载均未测。见 [报告与最小实现方案](../agents/fuzz_strategy_20261112/exp/cache-v2/result.md)。
 
@@ -515,6 +517,17 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 
 
 **scheduler 单任务内存保护（2026-11-13，已提交）**：master fdfbf6ca，纯RSS／scope OOM只结束job，取消节点内存底线全停；193项全量及5项收尾核心通过，4090／preston用户scope已验证并启用。[报告](../agents/pathmerge_remote_20261110/scheduler-memguard-report.md)。
+
+
+<!-- impl-3c-current -->
+**通用合并第3c块（限定验收完成，全符号性能未验证）**：读取条件改用SMT定义共享，94项相关测试经分组及定向复验通过，一次release；E-cfg153.245秒／19路径／complete／RSS约0.38GiB，旧582份和新67份双向具体语义一致。ret_val符号显示差异保留。全符号LOAD／STORE各一次295秒名义外限均124、无完整DAG，RSS约3.62／3.67GiB，末周期missing_arm均0，步数预算拒绝1019／850；下一步须单独判断大区域成本，不能宣称整体提速。进程全退、不提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-3c-result.md)。
+
+<!-- impl-3d-current -->
+**全符号第3d块（完成，限定结论）**：共享daemon四项各跑一次，3c LOAD／STORE 2759.081／1028.869秒均complete、3193+342／2059+152终态，各3/3新代表judge通过；3a LOAD 5822.697秒触发32GiB RSS保护、无DAG，STORE 5024.726秒complete、31363+1512终态。3a STORE交叉judge 1503.198秒／124未完成，不签收跨版本全域一致性；跨节点不算版本加速比。剩余3c拒绝region_escaped 3402／1512、step_budget 3321／1476，只记录、不实现。全部本轮请求退出已确认，不改源码、不提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-3d-result.md)。
+
+
+<!-- impl-4-current -->
+**全符号第4块（实施中）**：以Isla `4c3557c4` 建立 `.worktree/isla-timing-20261114`，正在增加逐区域／真实SMT耗时诊断；先取得原fullsym LOAD／STORE数据再选通用优化。独立target、不提交，保留主线、3e程序与已有修改。[计划](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-4-evidence/plan.md)。
 
 **2026-11-15 PMA 第1、2步已合入本地主线**：`isarch@1205968e`，父gitlink同步。只使用永久兼容的 `[[pma_regions]]`，atomic／backing只记录；九段旧编码逐字段一致，44项定向、fmt、独立release和真实配置目录查询全部通过。审查修正本次通用枚举夹具的模型名残留及过时注释，指定工作树已清理；第3–6步、AMO／SC／非对齐模型缺口未实施，无长实验、不push。此前候选／namespace说明限合入前版本，用户已取消namespace。[本轮命令、证据和边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
 
