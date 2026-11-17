@@ -189,6 +189,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
   - 2026-11-17 见证求值（isla 分支 fix/fullsym-segment-dedup-20261116@26f76c97，默认关闭，未合主线）：误报 SAT 为 0，但 2 分钟 LOAD/STORE 只到 19/20 轮，未达 64 轮，性能门槛未过。剩余 Z3 成本 87% 仍是 SAT，73% 集中在 pmpRangeMatch@4 与 pmpReadAddrReg@39。下一步（brief-witness-local-complete.md）：核对 Z3 模型是否回写见证、拆分漏证、做"局部补全求解"；30 秒＋1 分钟阶梯最远轮数提升不到 1.5 倍即停。
   - 2026-11-17 后续两条均无性能收益、默认关闭、未合主线：局部补全诊断（c9aa36f6）显示热点漏证 490 项里"只补新变量即可成立"为 0，方向停止；区域布尔证明资源上限（1d0f0f62）30 秒短测每轮 SMT 曲线未变平，且下游分支查询膨胀，停止。下一步待 advisor 判断是否转"PMP 条目循环"结构性摘要。
   - 2026-11-17 长阶梯（26f76c97 见证快路，T32）：10 分钟 STORE 到 32 轮、LOAD 到 33 轮，每轮 SMT 秒第10轮约3秒→第32轮约60秒仍未变平，RSS 约 5 GiB；外推单次 pmpCheck 37–172 分钟（外推非实测），一个 clause 需串行多次调用，达不到每 clause ≤2h，必须改结构。下一步：区域内不发可行性查询、出口统一检查（brief-defer-exit-check.md）。
+  - 2026-11-17 出口统一检查（defer 补丁，26f76c97 之上未提交，默认关闭）：区域内查询降为 0，但遇 pmpMatchAddr@15 的 NA4 断言（约 930 次）整段回滚，终态吞吐 LOAD 48→16、STORE 32→14/分钟，不接纳。下一步：断言记为带守卫的待检义务，出口统一查（brief-defer-assert-obligation.md）；同时核对基线 26f76c97 区域回归 3 项失败（nested_conditional_write_then_outer_read、base_slot_survives_even_when_statically_dead、crossing_loop_budget_rejection_preserves_complete_execution）是否本分支引入，合并前必须弄清。
 - 消融：v3两探针及64例四臂门槛已通过，正式32000例已冻结并提交，每任务12h；用户直接改为seed42限定4090、seed314159限定preston，禁止改nodes或重复提交，本回合等结果，不提交／合并。旧数据独立保留。[最新结论](agents/fuzz_strategy_20261112/exp/ablation/result.md)。
 - Codex 插件已改为固定单个 broker 并接入托管 app-server，补丁见 `tools/codex-plugin-patch/`。
 
@@ -211,3 +212,6 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 - 2026-11-17 全符号合并话题最新：69a12005仅加同Context诊断，短测确认原区域solver增量/搜索状态是主要放大器（同AST第8轮2.72→0.65秒），一律fresh仍有慢反例。6项回归/fmt/release通过，7项探针退出；未改生产策略，完整DAG目标仍在。[状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
 
 - 2026-11-17 全符号合并话题：a8051515仅保留默认关闭的迭代前缀固化；LOAD同第9轮约少44%累计SMT秒，STORE未改善。10项回归/fmt/release及6/6旧PMP OFF judge通过，11项短任务收尾；未改生产策略，完整DAG和通用非退化待验。[当前状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+
+
+2026-11-17 出口统一验证：独立26f候选保持默认关闭，T32同二进制30秒LOAD/STORE吞吐48→16／32→14，查询回退区域外，无完整轮次改善；6/6旧judge通过，但PMP五份短测未完成，语义门未过。区域回归仅复现基线同3失败，未新增失败；7任务已退出，不提交、不合入，clause≤2h仍待解决。 [证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
