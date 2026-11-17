@@ -74,6 +74,10 @@
 
 ## T2 fuzzing 策略探索
 
+**每轮耗时归因（2026-11-17，已收尾）**：STORE 30秒同二进制/T32/4090，native scope占增长65%（尾段53%）；CPU样本定位Z3 push的内部化/位爆破，非check。分账残余11%，保存点克隆增长3%；达到停止门槛，不追加LOAD/2分钟、不实施方案。2项全退出，诊断未提交。[证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#每轮耗时归因)。
+
+**死臂候选2分钟对照（2026-11-17，已收尾）**：同二进制4项T32/4090、2m/130s/3m全部退出；候选LOAD/STORE均52轮，目标出口/完整64轮提交0。零查询单轮成本随轮号增长，RSS约8GiB；未到出口，目标下游未知，不升5/10分钟。默认关闭日志未提交，未干预条目数诊断/C原型。[证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2-分钟对照)。
+
 **常量假断言死臂（2026-11-17，已按停止条件收尾）**：默认关闭候选完成T1–T4及111/14项回归；完整配置30秒仍无64轮提交，不升级。pmp2候选judge未完成，语义门与目标下游查询分布尚未验证；9项任务全退出、无本路在途，未提交/合并/push。[当前状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
 
 **scheduler 指定节点（2026-11-16，代码已合入）**：`a14ed548` 支持队列项 `nodes:["preston"]`，白名单无余量时等待、不外派；13项新测试及相关回归共74项通过，临时工作树和分支已删，未push。共享daemon已于2026-11-16重启，功能已生效。[交付记录](agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
@@ -202,6 +206,24 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **约束切片离线分析**（iter/codex-slicing.log）：按变量连通分量切片，92份循环查询总耗时 +2%（中位加速0.95×），晚轮未验证；结论：在线切片原型停止。
     - **问题区块（Sail 源码）**：pmp_control.sail:99 pmpCheck、:118–131 的64轮循环（每轮都在"前面各轮 NoMatch"条件下执行，addr 贯穿各轮）；:50/:52 pmpRangeMatch 的边界比较；pmp_regs.sail:70–90 pmpReadAddrReg；NA4 断言 :75–77。IR 位置 @4/@39 只是指令偏移，未逐行核对到源码行。
     - **进行中（后台 Codex）**：PMP 条目数 0/2/4 诊断（brief-pmp-small-count.md，仅诊断）；C 原型（brief-pure-summary-proto.md，工作树 .worktree/isla-summary-reuse-20261117，分支 exp/pure-summary-20261117）；2 分钟死臂对照（brief-2min-pair.md）。结果出齐后决定改循环处理方式：64轮提交成功且下游可接受→转 C；零查询下每轮仍增长→先改守卫表示（把"继续守卫"命名一次引用，不改循环结构）；被 get_X/split_misaligned 必需查询挡住→单独处理；F 只在区域内查询无法延后时才值得。
+  - 2026-11-17 晚 本批结果（均为默认关闭的诊断，未合主线、未 push）：
+    - **2 分钟对照**：defer+死臂零查询下展开到第 52 轮，64 轮提交仍 0；单轮耗时仍随轮号线性增长（约 0.04+0.085×轮号 秒），外推单次 pmpCheck 约 3 分钟（粗外推，不含出口/下游）；下游查询成本未测。基线 2 分钟只到约 16 轮。
+    - **PMP 条目数 0/2/4**（仅诊断，120 秒档，24 项）：无任何 clause 完整完成。count=0 时页表遍历 pt_walk@157 仍大量预算失败，PMP 不是唯一阻塞；get_X、split_misaligned 有必需查询被拒。部分 DAG 终态含 `Error_internal_error: sys/vmem.sail:214: invalid translation mode in satp`（satp.MODE 取保留值 1/2，全符号前态绕过写入端合法化，与 NA4 同类，普通模式应丢弃，待核实为何仍进 DAG）。
+    - **C 原型**（exp/pure-summary-20261117@3ed85282）：合成 IR 上 2–4 轮摘要等价且失效正确，真实 pmpCheck 读集与人工核对一致；真实 64 轮未做、循环终止性未证明。
+    - **每轮耗时归因**（STORE 30 秒，第 2–25 轮拟合，result.md「每轮耗时归因」）：增长约 65% 来自 `Z3_solver_push` 触发的公式内部化/位爆破（无 check 也发生），Frame 克隆/读集合并等约 23%，保存点整表克隆约 3%，守卫构造约 0.3%。热点：isla-lib/src/smt/transaction.rs:154/243（start_transaction_with_guard）、:329/349/380（with_transaction_condition）。
+    - **下一步（用户已定）**：实现「defer 推演里延迟 Z3 作用域到真有查询/出口时再建立」，TDD→pmp2 小配置 judge→STORE 30 秒对照（brief-lazy-z3-scope.md，Codex 在 `.worktree/isla-lazy-z3-scope-20261117` 做）。
+  - **分支图（isla 子仓库，全部默认关闭候选，均未合主线）**：
+    ```
+    isarch ... 1d0f0f62 (区域布尔证明预算，已停止)
+      └ fix/fullsym-segment-dedup-20261116  [.worktree/isla-timeout-iter-segment-dedup]
+          516b4608 死臂候选 + 查询计时诊断
+          ├ exp/pure-summary-20261117  [.worktree/isla-summary-reuse-20261117]
+          │    3ed85282 纯函数摘要原型（旁支，不依赖后面的诊断）
+          └ f3cf4715 每轮耗时/断言节点诊断
+              a286b00c 每轮成本分账诊断
+              └ fix/fullsym-lazy-z3-scope-20261117  [.worktree/isla-lazy-z3-scope-20261117]  ← 在做：延迟 Z3 作用域
+    ```
+    规则：实验改动沿"依赖它的分支"开新分支和工作树，旁支（如 C 原型）从共同祖先分出；合并时 a09fff93/33b85a89（槽位删除修复）单独带，不带 defer 实验代码。删工作树前先确认 scheduler 队列未引用。
 - 消融：v3两探针及64例四臂门槛已通过，正式32000例已冻结并提交，每任务12h；用户直接改为seed42限定4090、seed314159限定preston，禁止改nodes或重复提交，本回合等结果，不提交／合并。旧数据独立保留。[最新结论](agents/fuzz_strategy_20261112/exp/ablation/result.md)。
 - Codex 插件已改为固定单个 broker 并接入托管 app-server，补丁见 `tools/codex-plugin-patch/`。
 
@@ -236,3 +258,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 
 
 2026-11-17 纯函数摘要原型按简报收尾：指定独立树基于 Isla `516b4608`，通用分析器确认真实闭包五项读集；2–4 轮合成摘要完整返回／正常域／读取守卫等价及失效通过。24 项定向、真实 IR 1 项、区域 111 项（5 忽略）、查询义务 14 项通过；默认关闭、未提交、无在途。真实 64 轮仅留下一步方案，未做构造／性能／judge。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#纯函数摘要原型)。
+
+
+<!-- pmp-small-count-20261117 -->
+- 2026-11-17 PMP小条目诊断已收尾：仅诊断count=0/2/4，24项30s/120s探索均未完整；count=0仍有pt_walk预算失败，64条目目标未达。部分DAG读回成功，resident因缺字段/截断未完成成对核对。29项全退出、OOM0，未改源码/模型/基础配置、不提交。[诊断结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)、[当前状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
