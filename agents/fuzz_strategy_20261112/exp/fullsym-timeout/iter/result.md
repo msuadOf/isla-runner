@@ -2949,3 +2949,214 @@ scheduler job `76983d39dbf74d35bbc7b43b7fed9272`、attempt `91f88e3e46394ec2b3e5
 依据是指定基线的源码核对，不是动态反例或性能结果；上例是控制流说明。[29 处带行号源码证据](raw/eager-join-20261118/source-audit.json)；[执行记录、后续选项与待执行预算](raw/eager-join-20261118/plan.md)。推荐另立授权提交／恢复契约的实现简报，再做 TDD；仅优化现有根级分段可保持旧契约，但不足以签收本任务目标。
 
 步骤 2–4 全部未执行：无新 flag／TOML、无候选构建、无 fmt／118 区域／14 去重义务复验；无 LOAD／STORE 开关对照，无根拒绝分布、作废线程秒、PMP64 提交、终态速率、查询时间或 RSS 数据；PMP=2 两份输入的关开 judge 未验证，不作签收。没有 scheduler 请求、排队或在途进程；仅追加本章节及本路 raw，未动基础配置、模型、其他工作树或共享状态页。
+
+
+## 延迟作用域语义签收
+
+**2026-11-18：本机 96GiB 开启侧仅执行一次，311.451秒因310秒包装墙钟到期退出124；仍在探索，没有进入路径恢复或 judge，因此两输入语义签收未完成。scope峰5.340GiB、采样RSS峰5.307GiB、OOM为0，不能把本轮失败记成96GiB仍OOM，也不能证明提高内存已经解决历史judge OOM。** 已按简报“判不出”分支完成只读内存分析和最小通用方案描述；没有实施源码改动或新增重跑。
+
+### 版本、输入、限时与执行选择
+
+原冻结程序 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`、完整IR、原 `pmp2.toml` / `base-frozen.toml`、两份实际r4输入及功能环境全部沿用历史开启侧任务；程序argv逐项相同，defer=1、lazy=1、T32、Default、LOAD编码0x00008103，不加`--smt-timeout`，没有具体化探索前态、关闭PMP或减少数组条目。两份实际输入按JSON逐字段与原副本相同。只读源码工作树HEAD仍`96549e16`；冻结程序来源沿用原记录，不重新构建或重算哈希。[输入/程序/环境来源核对](raw/lazy-judge-signoff-20261118/provenance.json)记录了本轮边界。
+
+提交前已在 [计划](raw/lazy-judge-signoff-20261118/plan.md) 写明：**逐路径30秒、包装310秒（TERM后5秒）、scheduler外限360秒**；固定`nodes:["public-Super-Server"]`，内存`MemoryMax=103079215104`、`MemorySwapMax=0`，不设`MemoryOOMGroup`。scope与worker RSS轮询上限均已核实96GiB，覆盖只针对本任务，不改scheduler默认或基础模型配置。本机预检物理247.444GiB、可用约198.900GiB。
+
+共享daemon已有退出125的记录，故使用现有 `scheduler/scripts/run_remote.py` 前台有限批次，不重启daemon、不自行排队。启动前本机owner/worker预检短暂报告资源暂不可用，scheduler自动恢复后仅启动一次isarch；预检不算额外探索。本机scope北京时间00:07:12至00:12:23运行。关闭侧没有重跑；其它会话任务未修改或取消。
+
+简报允许按需放宽到10分钟，同时限定只重跑开启侧一次。本轮选择先用明确要求的310秒硬包装；到期退出后，延长需要第二次探索，因此保守地保留本次失败证据，不再运行。没有改动监督器以延长已启动任务，也没有把这项选择描述为触发96GiB OOM停止判据。后续更长窗口须另立单次任务；本轮结束在“判不出则只读分析”的分支。
+
+### 观测结果与未签收项
+
+日志只有`JUDGE_RESIDENT_INPUT`，没有`SAVED`、`RESTORED`、`MEASUREMENTS`、`REPORT`；`judged.jsonl`为0行，也没有完整探索summary。末次`--memory-stats`记录保留2853条路径、活动任务42、队列7项（队列普查年龄7.835秒）；这些是退出前采样，并非最终完整路径集合。保留路径比历史开启侧1923条多，不说明输入域已改或语义不一致；逐路径预算下运行次序和限时会影响完成集合，本轮未进一步归因。
+
+| 签收项 | 本轮结论 |
+| --- | --- |
+| sample0 未接纳 | 未判定；0行输出不能作为拒绝证明 |
+| sample1 接纳一次，guard_unique/post_unique为真 | 未判定 |
+| 147个后态寄存器、前后内存、返回结果与关闭侧/历史模型一致 | 实际比较0份，未验证 |
+| 开启/关闭成对语义 | 未签收；历史关闭侧结论仍只按原版本/已完成路径成立 |
+| 96GiB是否足以完成resident judge | 未验证；本轮没有进入该阶段 |
+| 完整DAG、全域语义/性能与覆盖 | 未验证；不得转署此前有限测试或性能结果 |
+
+### 内存曲线与逻辑分账
+
+scope每秒采样，保存302条观察，其中292条有可读scope内存；中间更换采样段有约14秒空档，曲线不作连续无缺口声明。scope的`memory.peak`覆盖本次scope生命期，最终可读峰5.340GiB；进程VmRSS采样峰5.307GiB，`oom`/`oom_kill`始终0。scope退出后inactive、ControlGroup为空，systemd记录正常撤销而非OOM。
+
+| 实际经过秒 | scope GiB | 采样RSS GiB |
+| ---: | ---: | ---: |
+| 14.592 | 2.867 | 2.842 |
+| 59.646 | 3.971 | 3.972 |
+| 119.953 | 4.259 | 4.254 |
+| 180.317 | 4.632 | 4.629 |
+| 240.474 | 4.929 | 4.921 |
+| 299.722 | 5.125 | 5.086 |
+| 309.986 | 5.243 | 5.236 |
+
+末次逻辑分账：resident保留1823.970MiB，活动帧19.307MiB、活动checkpoint54.115MiB、活动solver容器2.264MiB，队列帧3.047MiB、队列checkpoint6.404MiB。类别可能重叠，且排除Z3不透明solver/AST/model、分配器、IR等，不能相加当RSS，也不能把差额直接称作Z3占用。所有21份快照与原始排除项保留在 [memory-stats.json](raw/lazy-judge-signoff-20261118/memory-stats.json)。
+
+### resident内存分析与最小后续方案（未实施）
+
+受测源码`exec.rs`保存`ResidentPath`时只有checkpoint/样本路径/区域记录；checkpoint由共享Arc执行记录构成，不携带活动solver、延迟guard AST栈或未提交事务。`checkpoint()`要求事务深度0。`resident.rs`进入后，每worker建一个Context，再为分配到的每条路径恢复一个独立native solver，并把全部solver保留到两份输入判完。因此历史1923条路径会同时持有1923个恢复solver，T32只限制Context/worker数。恢复的新solver事务栈为空、deferred关闭，普通judge也不启用lazy条件作用域；不能说OOM已证明是复制了尚未提交的lazy guard栈。详细源码位置和边界见 [只读分析](raw/lazy-judge-signoff-20261118/memory-analysis.md)。
+
+历史全进程已采峰均摊为关闭侧23.810760GiB/1419=**17.183MiB/路径**，开启侧28.041336GiB/1923=**14.932MiB/路径**；开启侧约少2.251MiB/路径，而非多占。此均摊包含共享存储，开启侧OOM前采样被截断、两侧阶段进度不同，不能视作单路径真实大小或内存效率收益。resident逻辑量均摊分别539.713/587.164KiB，只能说明所计Rust载荷不同，不能解释native内存全部归属。[历史计算](raw/lazy-judge-signoff-20261118/historical-memory-comparison.json)保存未舍入数据。
+
+推荐最小通用方向是**每个worker每次恢复一条或有界小批路径，判完两份输入即释放solver**，继续遍历全部路径，保留共享SampleChecker的全局接纳计数、重复接纳拒绝与原guard/post唯一性检查；必要时批末连Context一起释放。这样恢复solver同时存活量可从全部N条降至约T32条；必须相应调整原逐输入屏障及计时汇总，不能削减判定或靠近似特征跳过路径。该方案只描述、不实施；实际内存收益、吞吐影响及批次释放后的RSS行为均未测。
+
+### 退出与证据
+
+scheduler本项`execution_confirmed=true`、`retrieval=in_place`、`remaining_group_cleanup=false`，返回124、`outcome=timeout`；driver退出0只表示调度收尾，不能作语义PASS。采样器及scheduler均已结束，原isarch PID和进程组无残留，scope为空、未确认attempt为空，本路排队/在途0。只新增原始数据、分析与追加报告/状态；源码、模型、基础配置及gitlink未改，无Git提交/合并/push，也不重复Cargo测试。
+
+证据：[任务](raw/lazy-judge-signoff-20261118/task.json)、[批次](raw/lazy-judge-signoff-20261118/batch.json)、[scope包装](raw/lazy-judge-signoff-20261118/launch.sh)、[scope曲线](raw/lazy-judge-signoff-20261118/scope-memory.csv)、[逻辑曲线](raw/lazy-judge-signoff-20261118/logical-memory.csv)、[汇总](raw/lazy-judge-signoff-20261118/summary.json)、[逐字段比较记录（0份）](raw/lazy-judge-signoff-20261118/field-comparison.json)、[scheduler结果](raw/lazy-judge-signoff-20261118/scheduler-result.json)、[scope日志](raw/lazy-judge-signoff-20261118/scope-journal.txt)、[退出审计](raw/lazy-judge-signoff-20261118/exit-audit.json)。完整raw.log、空judge输出及scheduler运行记录均保留在本轮raw目录。
+
+
+## 预算与慢查询导出移植到 isarch
+
+**结论（2026-11-18）：两个特性已在指定 `isarch@4ad4cc2f` 基线上完成移植，本次限定审阅未发现致命问题，可交给 Claude 分两次提交。** 区域 **113 通过／5 忽略**、去重／义务 **14 通过**、转储 **7 通过**，配置、CLI、fmt、release 通过；同冻结输入的默认 **1 行、48948 字节样本逐字节一致**，导出关闭时没有新增慢查询消息。未带入延迟 Z3 作用域，未合入 PMP 验证分支；不将本次结果转署整条 clause、完整 DAG、PMP judge 或全域性能。
+
+### 范围、选择与交付
+
+仅修改 `.worktree/isla-budget-slowdump-20261118`（分支 `merge/budget-slowdump-20261118`，HEAD 始终 `4ad4cc2f`）和本报告。本轮按简报更具体的“Git 写操作由 Claude 做”执行，**未提交、merge、push 或修改索引／分支引用**，也没有动基础配置、Sail 或其它工作树。先预算、后导出的两份补丁已经准备；在本工作树的临时基线文件副本顺序应用后，12 个文件与最终源码逐字节一致。两份分别是预算 10 文件、182 行新增／24 行删除，及慢查询 5 文件、324 行新增（其中 310 行为源特性、14 行为用法文档）。构建缓存和原始日志不应加入提交。
+
+- [预算补丁](../../../../../.worktree/isla-budget-slowdump-20261118/output/budget-slowdump/01-budget.patch)
+- [相对预算的慢查询补丁](../../../../../.worktree/isla-budget-slowdump-20261118/output/budget-slowdump/02-slowdump.patch)
+- [计划与当前状态](../../../../../.worktree/isla-budget-slowdump-20261118/agents/budget_slowdump_port_20261118/status.md)、[验证数据](../../../../../.worktree/isla-budget-slowdump-20261118/agents/budget_slowdump_port_20261118/verification.json)、[本次增量审阅](../../../../../.worktree/isla-budget-slowdump-20261118/agents/budget_slowdump_port_20261118/review.md)
+
+预算字段放在 `[execution_limits] region_step_budget`，与现有 `region_options`、异常过滤集合并存；对外只有这一个预算配置项。沿用 `--region-step-budget=-1` 覆盖 TOML，缺省 8192、正整数有限、-1 关闭、0／其它负数和非整数报错，`enabled=false` 与 CLI 预算冲突明确报错。内部 `TaskState::with_region_step_budget(0)` 仍只用于立即拒绝推演的测试。
+
+慢查询沿用 `--slow-query-dump-dir`／`--slow-query-threshold`／`--slow-query-dump-limit`，默认关闭；开启后的阈值／上限缺省 20s／5。这是区域内外都适用的 solver 诊断，故保留独立 CLI，不放进区域候选专用的 `region_options`；没有增加环境变量。复用既有完整 checkpoint、命名及 statistics，记录身份、断言来源／依赖和 DAG／树大小。只导出已返回的真实检查；缓存命中不导出，中断错误仍走原 timeout SMT 输出。不同进程使用独立目录；份数上限按进程计算。README／CLI 规范已同步。
+
+### 预算站点与延迟作用域边界
+
+以下路径相对指定 Isla 工作树，行号为最终源码。基线相对预算源提交的父版本，`region_merge.rs` 只有现有 defer 开关从环境变量改读 `RegionOptions` 的差异；预算站点本身没有迁移，移植保留这项最新配置接线。
+
+| 站点 | 处理与核对 |
+| --- | --- |
+| `isla-lib/src/config.rs:1575`、`:1856`、`:2216` | 有符号 DTO、TOML／CLI 共用校验、读取；保留最新配置与过滤字段。 |
+| `src/isarch_main.rs:433`、`:603`、`:680` | CLI 声明／校验，最后覆盖 TOML；明确拒绝 disabled 冲突。 |
+| `isla-lib/src/executor/execution_limits.rs:122`、`:149`、`:274`；`executor/task.rs:112` | 运行时 Some(8192) 为默认，None 为无限；内部显式有限预算优先。 |
+| `isla-lib/src/executor/region_merge.rs:759`、`:763`、`:768` | 根区域与可折叠循环各自创建计数器，普通嵌套继承父计数器；无限时都不创建。 |
+| 同文件 `:237`、`:255` | 仅有限时扣步／续配；无限时不会返回 StepBudget。 |
+| 同文件 `:1831`、`:1912`、`:1943` | 无限时不进行预算近耗尽切段，逐轮预算步数为 null，明确 unlimited；实际步数仍由原 region_progress 统计。 |
+| `isla-lib/src/smt.rs:3098`、`:3121`、`:3189`、`:3214`；`smt/dump.rs:529` 起 | 只增加慢查询诊断接点与导出器；`smt/transaction.rs` 零改动，无 lazy scope 入口或其条件 AST 改动。 |
+
+### 与 ae69da1c 的差异（只读对齐，未合入）
+
+| 内容 | PMP 验证线 ae69da1c | 本轮统一行为 |
+| --- | --- | --- |
+| 对外类型和值域 | DTO `Option<usize>`；0 合法、-1 非法 | DTO `Option<i64>`；正整数或 -1，0／其它负数报错 |
+| 运行时 None | 未指定，沿用 TaskState 原预算 | 关闭共享与逐轮预算；缺省显式 Some(8192) |
+| 安装时机／内部覆盖 | `with_execution_limits` 将值复制到 TaskState，与显式测试预算的调用顺序有关 | TaskState 按需读 limits；显式内部预算稳定优先，保留源特性行为 |
+| CLI 与循环无限语义 | 无预算 CLI；无关闭预算及相应计数器／诊断改造 | CLI 覆盖 TOML；关闭扣步、续配及预算切段 |
+| 分段测试 | `segment_paths` 改为配置入口，包括 0 | 本轮保留最新内部测试接口；以后迁入该测试变更时，0 必须继续走内部接口 |
+
+两者本来就使用同一个字段名，不新增别名。其正整数用法可沿用；依赖用户配置 0 的测试／脚本须改用内部测试接口或按实际目的修订，不能直接合并其类型和零值规则。
+
+### 验证与证据
+
+本轮自己先跑基线区域 111／5 忽略和去重／义务 14，再冻结本轮构建的基线 release 程序；没有把旧程序称为本轮基线。TDD 先加源预算配置测试，旧版拒绝 8192 而失败；再移植预算，新增的长区域／长单轮语义测试和区域 113／5 忽略通过。导出先加源测试，因新导出 API 尚未实现而编译失败；移植后 7 项通过。红测日志保留。
+
+| 最终分组 | 结果 |
+| --- | --- |
+| 区域（111 原有＋2 新增） | 113 通过、0 失败、5 忽略；没有新增忽略项 |
+| 去重／义务 | 14 通过 |
+| 查询 | 32 通过 |
+| 配置读取 `config::` | 58 通过，含新增预算测试及原 region_options／异常过滤测试 |
+| 转储 `smt::dump`（5 原有＋2 新增） | 7 通过，包含完整公式重放、活动守卫、缓冲断言、临时条件、阈值与上限 |
+| region_options CLI／isarch bin 单测 | 2／27 通过 |
+| 新 CLI 进程检查 | 20 项符合预期：非法预算、非法阈值／上限、依赖目录、合法值、TOML 共存／覆盖入口、disabled 冲突、导出默认值 |
+| 指定的 exec 缺 IR 回归 | 0 通过、7 失败，全部仍为读取工作树根 `rv64d.ir` 时 NotFound；未补文件、未改忽略，未重跑其余 exec 全套 |
+| `cargo fmt`、`cargo fmt --check`、`git diff --check`、release | 全部完成／通过；原有编译告警保留 |
+
+长区域每臂一万步：默认／8192 拒绝合并但保留普通执行；32768／-1 成功合并；长单轮默认失败而 -1 成功。两项都用已有 Z3 等价检查验证返回关系与输入域，不只数路径。
+
+统一环境是 rustc 1.93.1、Cargo 1.93.1、默认 features、`RUST_MIN_STACK=67108864`、独立 `CARGO_TARGET_DIR=target-budget-slowdump`、官方 Z3 d6c9b4fbb／5.4 动态库；`LIBRARY_PATH`／`LD_LIBRARY_PATH` 指向既有官方前缀的 lib，ldd 已核对。核心命令在指定树运行：
+
+```sh
+cargo test -j 8 -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dedup -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::query -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib config:: -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dump -- --test-threads=1
+cargo test -j 8 -p isla --lib region_options_cli -- --test-threads=1
+cargo test -j 8 -p isla --lib encdec_guard_ -- --test-threads=1
+cargo test -j 8 -p isla --bin isarch -- --test-threads=1
+cargo build -j 8 --release --bin isarch
+cargo fmt --check
+git diff --check
+```
+
+完整实际命令、状态和日志在指定树 `output/budget-slowdump/` 的 `baseline.py`／`baseline-checks.json`、`verify.py`／`final-checks.json`、`cli-check.py`／`cli-checks.json`。`encdec_guard_` 非零状态单独保留，没有包装成整体测试全绿。
+
+### 默认输出对照、未验证项与停止点
+
+复用上一轮冻结 IR／基础配置，`ITYPE`、编码 `0x00000013`、T32、default tactic、path-merging，两个新特性保持默认。**程序逐路径限时 30s；每侧外限 20s＋最多 5s 收尾**，实际 2.692／1.985 秒退出 0。输出各 1 行、48948 字节且逐字节相同，gen／diagnostics／state-domain 相同，慢查询导出消息均 0；完整主 JSON 仍有程序路径／耗时等运行记录差异，不声称整个主 JSON 逐字节相同，也不由两次耗时推断加速比。
+
+冻结输入路径沿用 `.worktree/isla-segdedup-flags-20261117/output/segdedup-flags/experiment/before/` 的 `rv64d.ir` 与 `base-frozen.toml`。来源标识直接取本轮程序已有 provenance，未为核对额外重算：IR `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`；配置 `1a877e0ad1c86f0fc31888d0d8a6bec12ab9bce2f40619e2a03ffb9c930b08a8`。它们只记来源，不作为已有 corpus entry 语义有效性的门槛。对照命令与结果见 `output/budget-slowdump/default-compare.py`、`default-comparison.json` 和 `default-before/`／`default-after/`。
+
+未运行长实验或 scheduler，没有本路遗留任务；未重新生成 IR、未跑完整 make solve、全 exec／事务套件、真实慢查询采集／性能实验或 PMP judge。默认关闭输出等价只适用于这份小编码输入。到此停止，不扩大预算、不替延迟作用域补签语义；正式两次提交与合入由 Claude 按上述补丁处理。
+
+
+## 延迟作用域语义签收（第二次，15 分钟窗口）
+
+**结论：本轮两份输入的成对语义签收 PASS，范围限于本次完成探索的 2810 条路径。开启侧 sample0 未接纳，sample1 接纳一次，guard_unique/post_unique 均为 true；148 个前态寄存器、147 个后态寄存器、前后内存、终态与返回结果，均与历史关闭侧及普通模型逐字段一致。** 本机 96 GiB scope 足以完成这一次 judge，scope 峰值 68.816 GiB、采样 RSS 峰值 68.586 GiB，OOM 为 0。首次 310 秒窗口的报告和数据完整保留。
+
+**探索仍为 partial：394 条逐路径超时、3 条模型异常，子程序退出 1。** 因此 sample0 未接纳仅针对已完成路径，全域排除、全域等价、完整 DAG 和整条 clause 性能仍未验证；不能把本轮有限签收改写成整体通过。此次没有迁移 lazy 开关、改源码或合并分支。
+
+### 冻结输入、资源与执行选择
+
+复用原冻结 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`（来源记录对应独立候选 96549e16）、完整 `exp/cache/inputs/rv64d.ir`、原 `pmp2.toml` / `base-frozen.toml` 和完整 r4 两份实际输入。沿用原 Z3 库和全部功能环境，defer=1、lazy=1、T32、Default、LOAD 编码 0x00008103，不加 `--smt-timeout`。本轮 argv、环境和模型输入来源与第一次相同；实际输入按 JSON 逐字段相等，两个 PMP 数组仍各 64 项。sample0 首项 cfg=0x10；sample1 首项 cfg=0x1b、第二项 cfg=0x10，未改前态域、减少条目或关闭 PMP。[来源核对](raw/lazy-judge-signoff-20261118/attempt2-15m/provenance.json)及[输入与签收检查](raw/lazy-judge-signoff-20261118/attempt2-15m/semantic-signoff.json)。
+
+提交前在[计划](raw/lazy-judge-signoff-20261118/attempt2-15m/plan.md)固定 **逐路径 30 秒、包装 `timeout --signal=TERM --kill-after=5s 900s`、scheduler 外限 1000 秒**；只执行开启侧一次，关闭侧不重跑。节点白名单仅 `public-Super-Server`；`MemoryMax=103079215104`、RSS 轮询上限同为 96 GiB，`MemorySwapMax=0`，不设 `MemoryOOMGroup`。scope 采样和 worker control-policy 均核实资源限制已生效。
+
+CPU 预检为 128 个逻辑核，2 秒差分约忙 50.13 核、空闲 77.87 核，可用内存约 198 GiB，满足 T32 启动条件；仍交由 scheduler 管理准入，未降线程数。共享 daemon 已退出 125，因此沿用已有 `run_remote.py` 的前台有限批次，未重启 daemon 或编写排队脚本。最初一次入口因独立 cwd 尚未建立而在准备检查退出 125，未创建运行目录、未进入模型；补建目录与输入链接后，实际模型仅执行一次。其它会话后来向同一 scheduler 追加独立探针，它们不计入本次签收，不干预其队列；本轮耗时不作为独占节点性能对照。
+
+执行命令（仓库根目录）：
+
+```bash
+python3 scheduler/scripts/run_remote.py \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/lazy-judge-signoff-20261118/attempt2-15m/batch.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/lazy-judge-signoff-20261118/attempt2-15m/scheduler-run \
+  --node public-Super-Server --continue-on-error --continue-on-timeout
+```
+
+### 阶段结果与逐字段比较
+
+| 项目 | 本次实测 |
+| --- | --- |
+| scheduler 本任务墙钟 | 403.234 秒，未到 900 秒包装期限 |
+| 探索 | 332.617 秒，保存 2810 条路径 |
+| 恢复 | 17.845 秒，2810 条全部恢复 |
+| 两输入 judge | 25.547 秒；每份输入都遍历 2810 条路径 |
+| 完整阶段标记 | INPUT、SAVED、RESTORED、MEASUREMENTS、REPORT 全部存在 |
+| sample0 | accepted_paths=0，unaccepted_sample_ids=[0] |
+| sample1 | accepted_paths=1，输出恰好 1 行，guard_unique/post_unique=true |
+| 语义字段比较 | 与关闭侧、历史模型各比较 1 份，所有字段相等，无差异键 |
+| 探索摘要 | partial；execution-timeouts=394、errors=394、model-exception-paths=3；smt-timeouts/unfinished-paths/pending-batches 均 0 |
+
+关闭侧参照为 `raw/lazy-pmp2-judge-20261117/lazypmp2-20261117-off-5m-r3/judged.jsonl`；普通模型参照为 `raw/const-false-dead-arm-20261117/deadarm-20261117-judge-load-off-30s-r4/judged.jsonl`，即既有 `off-vs-historical-model.json` 使用的结果。三者输出 sample_id 集合均为 [1]，终态 Normal、结果 Retire_Success。实际比较包括 terminal、pre_registers、post_registers、pre_memory、post_memory、result、ret_val；不以路径签名或类编号代替语义。
+
+REPORT 的 inconsistent=[]，但 judge_only 不读期望后态，consistent_paths=0 本身不能证明与历史结果一致；本轮签收依据是另行完成的逐字段比较。[完整汇总](raw/lazy-judge-signoff-20261118/attempt2-15m/summary.json)与[字段比较](raw/lazy-judge-signoff-20261118/attempt2-15m/field-comparison.json)保存细节。关闭侧历史 1419 条路径、本轮 2810 条路径的差别不用于推断全域等价或不等价。
+
+### 内存曲线及验证边界
+
+scope 每秒采样，有 393 份可读内存记录；记录开始时有尚未发布 scheduler started 的采样，因此部分 elapsed 为空，有时间的连续采样最大间隔约 1.085 秒。`memory.peak` 可读峰 68.816 GiB、进程采样 RSS 峰 68.586 GiB；`memory.events` 的 max、oom、oom_kill 全程为 0。下表时间以 scheduler 本任务 started 为起点，阶段用上述程序标记判定，不将两种时钟强行对齐。
+
+| 实际经过秒 | scope GiB | 采样 RSS GiB |
+| ---: | ---: | ---: |
+| 29.812 | 3.466 | 3.476 |
+| 119.873 | 4.194 | 4.204 |
+| 240.414 | 4.693 | 4.704 |
+| 332.876 | 5.178 | 5.191 |
+| 360.327 | 18.913 | 18.919 |
+| 379.804 | 67.221 | 67.097 |
+| 400.207 | 13.034 | 12.996 |
+
+探索末保留路径的 Rust 逻辑载荷为 1766.491 MiB，活动/队列已清空；两输入判完后 resident_paths/resident_bytes 均降为 0。28 份 `--memory-stats` 快照全部保留；逻辑载荷不含 Z3 不透明对象等，不能用其与 RSS 的差额直接归因。本次判定完成且未触发 OOM，无需重复第一次的逐对象调查；[第一次内存分析与分批恢复方案](raw/lazy-judge-signoff-20261118/memory-analysis.md)仍保留，未实施。96 GiB 足够仅适用于这次完整两输入与已完成路径集合，不代表任意规模的内存保证。
+
+### 退出与交付
+
+本项 scheduler 状态 FAILED、子返回 1，与探索 partial/394 条逐路径超时一并记录；driver 返回 0 仅表示调度收尾。监督器确认 `execution_confirmed=true`、`remaining_group_cleanup=false`、无终止信号或 SIGKILL；原进程组为空，scope inactive/ControlGroup 为空，本签收任务在途与预约已释放。采样器及本次 scheduler 均已退出，未扩大预算或重新执行。
+
+本轮只新增原始数据、分析与报告/状态，保留已有未提交内容；未修改源码、基础配置、模型或 gitlink，无 Git 提交、合并或 push。有限两输入签收已完成；开关迁移、合并以及完整探索属于后续任务。
+
+证据：[任务](raw/lazy-judge-signoff-20261118/attempt2-15m/task.json)、[包装](raw/lazy-judge-signoff-20261118/attempt2-15m/launch.sh)、[资源覆盖](raw/lazy-judge-signoff-20261118/attempt2-15m/resource-policy.json)、[scope 曲线](raw/lazy-judge-signoff-20261118/attempt2-15m/scope-memory.csv)、[关键点](raw/lazy-judge-signoff-20261118/attempt2-15m/curve-points.json)、[逻辑快照](raw/lazy-judge-signoff-20261118/attempt2-15m/memory-stats.json)、[scheduler 结果](raw/lazy-judge-signoff-20261118/attempt2-15m/scheduler-result.json)、[退出审计](raw/lazy-judge-signoff-20261118/attempt2-15m/exit-audit.json)、[scope 日志](raw/lazy-judge-signoff-20261118/attempt2-15m/scope-journal.txt)。完整 raw.log、judged.jsonl、探索摘要及 scheduler 原始记录均在本次子目录。
