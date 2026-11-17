@@ -68,7 +68,6 @@
 
 | 会话 | 做什么 | 可写范围 |
 | --- | --- | --- |
-| 延迟 Z3 作用域 Codex `01a1e9ae-911f-7f61-a68d-6becee500722` | T1 超时攻坚：defer 推演延迟 push/assert/pop | 只写 `.worktree/isla-lazy-z3-scope-20261117`，不提交 |
 
 **待用户决定**：第79轮单次SMT默认值是否推广仍由Claude与用户决定。第83轮未完成整数向量已由第84轮全部补齐；旧STOP及资源／环境失败证据保留。
 
@@ -195,7 +194,8 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
   - **全符号 LOAD/STORE 超时攻坚现状（2026-11-17 晚；逐条历史见 [status-history-20261117.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status-history-20261117.md)，各实验数据见 [iter/result.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)）**：
     - 目标未变：前态全符号，LOAD/STORE 每个 ≤2h、无 error/panic/未完成路径，不用 workaround；Isla 保持模型通用。所有候选均默认关闭、未合主线、未 push。
     - **已确立**：①NA4 断言失败路径普通模式本来就丢弃，defer 里常量假断言按死臂（带完整到达守卫的否定）处理；②sys_pmp_grain=10 对照香山 PlatformGrain=12/PMPOffBits=2 成立；③1 分钟 SMT 上限在长测里未执行（实验二进制无 smt-thread-interrupt、命令无 --smt-timeout），按需启用；④defer+死臂零查询展开到第 52 轮/2 分钟，单轮耗时仍线性增长（约 0.04+0.085×轮号 秒），64 轮提交仍 0；⑤PMP 条目 0/2/4：无 clause 完整完成，pt_walk@157/@210、get_X、split_misaligned 是独立阻塞；⑥每轮耗时增长约 65% 来自 Z3_solver_push 触发的内部化/位爆破（无 check 也发生），Frame 克隆/读集合并约 23%，保存点整表克隆约 3%；⑦约束切片离线无收益；⑧C（纯函数摘要）原型在合成 IR 通过，真实 64 轮未做；F 备选。
-    - **在做**：Codex「延迟 Z3 作用域」（会话 `01a1e9ae-911f-7f61-a68d-6becee500722`，简报 [brief-lazy-z3-scope.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-lazy-z3-scope.md)，工作树 `.worktree/isla-lazy-z3-scope-20261117`）：TDD→pmp2 judge→STORE/LOAD 30 秒对照，斜率明显下降才升 2 分钟档。
+    - **延迟 Z3 作用域已出结果**（isla 分支 `fix/fullsym-lazy-z3-scope-20261117`@本次提交，开关 `ISLA_REGION_LAZY_Z3_SCOPE=1`，默认关闭，需同时开 defer；[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)「延迟 Z3 作用域」）：T1–T5、区域 116、查询/义务 14 通过；30 秒单轮墙钟斜率 STORE/LOAD 下降 43.5%/42.0%，推演内 native scope 降为 0；**2 分钟档首次出现完整 64 轮目标提交 STORE 30 次/LOAD 29 次（关闭侧 0）**，出口检查中位约 24 ms、提交约 150 ms。未解决：①目标提交后下游已返回查询 22–26 秒（STORE），LOAD 无样本；②RSS 峰约 10.4–10.5 GiB（关闭侧 8.8–8.9）；③2 分钟候选剩余增长约 62% 在 Frame 克隆与 state_merge；④PMP=2 两份具体输入开/关两侧都没进 judge，语义未签收；⑤事务测试 `smt_savepoint_restores_model_and_check_state` 在原基线 a286b00c 上同样失败（transaction_tests.rs:189），非本次引入。整 clause 完成、≤2h、DAG 均未达成。
+    - **在做**：无 Codex 在跑；下一步候选：先补 PMP=2 judge 语义门，再处理下游慢查询与 Frame 克隆。
     - **已完成待汇报决定**：保留值/NA4 只读核查 [reserved-values-audit.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/reserved-values-audit.md)。
     - **待用户决定（2026-11-17）**：(1)模型内部异常终态的过滤策略：建议过滤 `Error_internal_error` 与 `Error_reserved_behavior`（后者即手册"保留/未定义"，对应用户原则"未定义→assert 去掉"），保留 `Error_not_implemented` 并报告；做成通用配置 `model_exception_policy`，按异常构造子匹配、不写模型名；现状是 exec.rs:1926-1941/2025-2044 把任何带异常状态的完成路径存为 SailException 进 DAG，只有 ExecError::AssertionFailure 被丢弃（exec.rs:2778）。(2)NA4：G=10 时 Sail 写 A=NA4 得 OFF，香山得 NAPOT（`A==2?3:A`），均合法 WARL，不是 Sail 缺标准行为；若要精确复现香山，让 pmpWriteCfg 可配置成 NAPOT（平台对齐，会影响 PMP 相关结果）。(3)satp 保留值（MODE=1/2）：手册规定写入不支持 MODE 整次无效，真实状态到不了；4 份 DAG 终态来自 `raw/pmp-small-count-20261117` 的 PMP=2 STORE 基线不完整 DAG。
     - **用户原则（2026-11-17）**：手册明确的行为都用 Sail 描述（正常行为、允许的异常如页错误/访问错误都要有）；保留值——手册明确为非法指令的表现为非法指令；手册说未定义的去掉并用 assert 处理。
@@ -251,3 +251,9 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 
 <!-- pmp-small-count-20261117 -->
 - 2026-11-17 PMP小条目诊断已收尾：仅诊断count=0/2/4，24项30s/120s探索均未完整；count=0仍有pt_walk预算失败，64条目目标未达。部分DAG读回成功，resident因缺字段/截断未完成成对核对。29项全退出、OOM0，未改源码/模型/基础配置、不提交。[诊断结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)、[当前状态](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+
+
+### 延迟 Z3 作用域候选待办（2026-11-17）
+
+- 补齐PMP=2两份输入的judge接纳/过滤及后态一致认证；当前两侧均未进入判定阶段。
+- 核对64轮提交后的慢查询、固定工作量RSS与完整DAG；候选默认关闭，不提交/合并/push，本路10项已退出无在途。[本轮边界](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟-z3-作用域)。
