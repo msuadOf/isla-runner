@@ -2646,3 +2646,197 @@ git diff --check
 - 未运行完整 clause、`make solve`／MRET smoke、性能对照、release 构建或真实 DUT；真实缓存读回未验证其余 31 个正常终态的样本 judge／完整 DAG 导出，定向测试不代表这些项目通过。
 - fuzz 仍要求至少一个保留终态，外部 corpus 仍须完整认证。若过滤后无路径，或旧 corpus entry 被排除，原有显式拒绝／认证失败保留；本轮没有自动迁移外部 corpus，也没有回退到被过滤的终态。读缓存自动生成的初始 corpus 只取保留路径。
 - scheduler 提交 1 项，`execution_confirmed=true`、`retrieval=complete`、`remaining_group_cleanup=false`，scope OOM=false；已显式取回现有 attempt 的输出。构建、测试与该任务均已结束，无遗留计算任务。只修改指定工作树，并向本共享报告追加本章节；没有修改其他工作树、基础配置、Sail 或执行 Git 写操作。
+
+# 区域预算可配置（-1 关闭）
+
+**配置与实现已完成，默认仍为8192，`-1` 同时关闭普通区域共享预算和循环独立/逐轮预算。合成IR验证了长区域在默认预算下拒绝、关闭后合并且返回关系/输入覆盖与逐路径枚举等价。真实LOAD短档没有重现预算耗尽，不能据本轮终态数差异宣称性能收益。**
+
+2026-11-17，执行 [简报](brief-no-budget.md)。指定 `.worktree/isla-no-budget-20261117`，分支 `fix/fullsym-no-budget-20261117`，基线 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f` 加本轮未提交差异。未修改模型、IR、基础配置、其它工作树，未commit/merge/push。[计划及选择理由](raw/no-budget-20261117/plan.md)、[代码差异](raw/no-budget-20261117/source.patch)、[本次审查](raw/no-budget-20261117/review.md)。
+
+## 配置入口与预算站点
+
+```toml
+[execution_limits]
+path_merging = true
+region_step_budget = -1
+```
+
+对应 `--region-step-budget=-1`，CLI覆盖TOML。缺省8192；正整数为有限预算；0、其他负数、非整数及超出类型范围的输入明确报错。没有预算环境变量。内部测试用的 `TaskState::with_region_step_budget(0)` 保留原拒绝行为，不作为用户配置入口。
+
+下表源码路径均相对指定Isla工作树；完整工作树路径见上文。
+
+| 站点 | 本轮处理 |
+| --- | --- |
+| `isla-lib/src/config.rs:1570`、`:1849`、`:2181` | DTO字段、共用校验与TOML读取；无效值不回退。 |
+| `src/isarch_main.rs:432`、`:593`、`:636` | CLI声明、读取校验、最后覆盖TOML；`enabled=false` 与CLI预算冲突时报错。 |
+| `isla-lib/src/executor/execution_limits.rs:122`、`:149`、`:273`；`executor/task.rs:112` | 运行时默认Some(8192)，-1转为None；TaskState读取策略，保留原内部显式有限预算接口与调用顺序。 |
+| `isla-lib/src/executor/region_merge.rs:761`、`:765`、`:766` | 根区域/可按轮折叠区域创建独立计数器，普通嵌套区域继承同一Arc；无限时均为None，不用最大整数冒充无限。 |
+| 同文件`:237` | 只有Some计数器才扣步或返回StepBudget；None直接继续正常推演。 |
+| 同文件`:250`、`:255`、`:770` | 逐轮预算仅有限时登记、在实际回边续配；无限时不扣步也不续配。 |
+| 同文件`:1833`、`:1914`、`:1945` | 有限时仍按剩余预算记录步数并判断近耗尽切段；无限时不触发预算切段，`steps_since_budget_renewal=null`、`step_budget_unlimited=true`，不伪报0步或耗尽。 |
+| `isla-lib/src/executor.rs:2003`；`executor/stats/region_progress.rs:252`、`:285` | 实际步数继续由原独立计数器统计；仅真实StepBudget拒绝写入exhausted，无限时保持null。注释改为“步数含嵌套区域”。 |
+
+不改变其它合并拒绝、证明义务、最大合并深度或路径限时。关闭步数预算不保证区域终止；实验仍由原限时收尾，没有新增workaround。用法同步到指定工作树README与[CLI说明](../../../../../.worktree/isla-no-budget-20261117/specs/isarch-cli.md)。
+
+## TDD、验证与构建
+
+先运行配置失败测试，原实现对8192配置返回错误；接入配置结构后，长区域测试仍因运行时未采用32768而失败，均保留原日志。再接入全部预算站点，获得最终绿测。
+
+- 长区域每臂10000条赋值，总推演超过8192：缺省与显式8192均为一次StepBudget拒绝/两条普通路径；32768及-1均成功合成一条带合并记录的路径。Z3分别验证返回关系与全输入覆盖等价。
+- 独立循环每轮追加10000条赋值：默认触发StepBudget；-1无预算拒绝并成功合并，结果/覆盖与普通枚举等价。
+- 最终区域套件 **118通过、0失败、5忽略**（既有116 + 新增2）；查询去重/义务 **14通过**；配置 **1通过**；CLI非法输入 **6项均退出1**；fmt、diff检查和release构建通过。没有为本轮新增测试禁用项。
+- 初轮默认线程栈运行溢出；使用项目既有 `RUST_MIN_STACK=67108864` 后重跑。并行运行时既有诊断测试的started/finished断言受其它测试影响，最终用 `--test-threads=1` 全套通过，未修改该测试。首版新增循环夹具没有触发目标预算，已改用既有可按轮折叠夹具再拉长单轮。原失败保留，不改署PASS。
+
+在指定工作树执行：
+
+```sh
+export RUST_MIN_STACK=67108864
+
+# LIBRARY_PATH设置为既有official Z3库目录，实际值见provenance.json
+export LD_LIBRARY_PATH="$LIBRARY_PATH"
+export CARGO_TARGET_DIR=target-no-budget
+cargo test -p isla-lib execution_limits_region_step_budget_values
+cargo test -p isla-lib region_merge_tests -- --test-threads=1
+target-no-budget/debug/deps/isla_lib-36d87c5a4a773f4c smt::dedup::tests --test-threads=1
+cargo fmt
+cargo fmt --check
+git diff --check
+cargo build --release --bin isarch
+```
+
+可迁移使用方式以CLI说明为准。受测Z3为既有official d6c9b4fbb/5.4，构建环境与Rust/Cargo版本见 [provenance](raw/no-budget-20261117/provenance.json)。冻结本工作树新release程序到本轮inputs，两侧任务引用同一个冻结程序；没有重新生成IR，也不以哈希作为语义有效门槛。
+
+日志：[配置红测](raw/no-budget-20261117/tdd-config-red.log)、[区域红测](raw/no-budget-20261117/tdd-region-red.log)、[最终区域套件](raw/no-budget-20261117/region-tests-serial.log)、[14项去重/义务](raw/no-budget-20261117/dedup-obligations-final.log)、[配置绿测](raw/no-budget-20261117/config-green.log)、[CLI拒绝](raw/no-budget-20261117/cli-invalid.json)、[最终release构建](raw/no-budget-20261117/build-release-final.log)。
+
+## LOAD、PMP=0 的scheduler对照
+
+复用整条clause任务模板的全部开关与T32，配置取PMP条目数0的冻结n0副本：defer、见证快路、lazy scope及诊断全开。仅改程序/外部限时、预算参数和本轮资产路径；逐项断言其余argv及environment相同，见 [任务审计](raw/no-budget-20261117/task-audit.json)。配置副本只覆盖sys_pmp_count=0，未具体化其它前态。
+
+程序逐路径预算与整进程墙钟均先30秒，TERM后最多5秒，scheduler外限45秒；双方没有预算耗尽，按简报再跑120秒，TERM后最多5秒，scheduler外限135秒。所有正式比较均为同一4090、同一冻结二进制和T32，沿用32GiB默认scope限制。
+
+| 程序时限 / 预算 | StepBudget（全部/根） | pt_walk根成功 / 作废 | 全部已结束根成功 | 采样RSS峰 GiB | 终态：正常 + 模型异常 |
+| --- | --- | --- | --- | --- | --- |
+| 30s / 默认8192 | 0 / 0 | 79 / 134 | 889 | 2.241 | 397 + 13 |
+| 30s / -1 | 0 / 0 | 111 / 168 | 1077 | 2.261 | 487 + 10 |
+| 120s / 默认8192 | 0 / 0 | 246 / 367 | 2477 | 5.342 | 919 + 13 |
+| 120s / -1 | 0 / 0 | 193 / 261 | 1971 | 5.170 | 709 + 13 |
+
+指标取最后完整的merge_timing快照：StepBudget同时核对inclusive及root，表中作废为所有非success的已结束根尝试。`pt_walk` 包含该函数不同pc起点的根区域，**不表示整次页表遍历成功返回**；逐站点及所有拒绝标签见 [机器汇总](raw/no-budget-20261117/comparison.json)。终态分正常与模型异常，异常未过滤，也没有在本轮judge认证。RSS是程序周期采样峰值，不能当作连续监控精确峰值。
+
+两分钟默认侧的pt_walk作废为solver_unknown=299、region_escaped=68；-1侧为202、59。各侧最后完整快照中StepBudget均为0，真实预算热点未重现。已输出的region_progress步数最大均为898、exhausted非null均为0；该日志只输出满足步数/回边条件的根尝试，不用它代替完整计时计数。pt_walk@157的已结束根记录未在本轮快照中出现，不能把其它pc成功当成该热点已完成。
+
+30秒正常终态397→487，两分钟919→709，变化方向不同；共享负载和并行探索顺序没有冻结，且默认侧未发生预算耗尽，不能归因为预算开关的收益或退化。本机额外30秒默认档为根成功1480、pt_walk成功167/作废217、RSS3.853GiB、正常613+异常13，仅作调度恢复后的独立观察。所有有效短档都是包装墙钟124结束（包装按模板映射scheduler退出0），不是clause完整完成；尚在途的根尝试/慢查询没有完整返回耗时，不把其缺席当作已成功或已作废。
+
+## 调度异常、退出与未验证项
+
+- 共享daemon初次-1派到本机时缺少本轮启动脚本，退出127，isarch未启动；补齐显式输入链接后重跑。随后共享daemon因另一队列项的任务JSON路径不存在而退出125，本轮r2随失联取消；local-result确认已取消、execution_confirmed=true，本轮旧队列项已单独标记cancel以免重启重放，未改他人队列项。
+- 后续仍用既有scheduler的独立前台批次。30秒另多跑一次本机默认档，结果单列，不作跨节点性能比较。第一次120秒等待节点owner锁时请求取消，恰逢准入而实跑7.89秒后取消，排除正式比较。最终120秒按根规则允许的队列nodes形式固定4090串行，原因和全部任务ID见计划；不解除锁、不重启共享daemon、不改基础配置。
+- 全部8个请求的执行退出均已确认：5个有效短档、1个未启动程序的127、1个7.89秒取消、1个daemon失联取消。所有带监督器证据的请求remaining_group_cleanup=false，scope OOM=0；失联r2的主控快照仍为COLLECTING，但local-result确认取消且proxy已不存在。没有把该旧快照写成SUCCEEDED，无本轮在途。见 [退出审计](raw/no-budget-20261117/exit-audit.json)。
+- 未验证完整LOAD/STORE DAG、真实StepBudget热点消除、全域性能/非退化、真实样本judge、DUT差分、`make solve`/MRET及其它预算值在真实模型上的长期行为。两分钟内已结束尝试未触及目标预算瓶颈，按小实验范围到此停，不再升5/10分钟，不外推更长窗口。合成IR的正确性证据与真实模型性能结论分开；没有签整体PASS。
+
+
+## PMA 范围查询重放
+
+**结论：PMP=0 时同一位置仍然是一个带页表、内存和 PMA 前缀的真实查询，不能把它理解成“没有 PMP，就只比较两个地址”。本轮 n0 两份目标没有记录到 PMP 来源定义或 PMP 寄存器读取，但仍有 56–59 条前缀断言。PMP 开启的代表公式，完整离线 check 的 CPU 样本主要落在搜索／传播／理论检查，约 84–86%；内部化／位爆破约 10–12%。删掉全部 65 条 PMP 来源断言后，两份公式都降到约 0.013 秒，说明 PMP 整体前缀会显著增加这两份公式的搜索负担。**
+
+PMP=0 两份目标在原进程耗时 34.054／10.838 秒，导出的完整公式在干净进程中只需约 0.48／0.27 秒。**这说明几十秒不是这份公式在干净进程中的必需成本；原进程与离线进程的差额尚未精确分摊。不能把这几十秒全部记成内部化、搜索或 PMP 成本。** 下面的百分比属于完整离线 check 的 CPU 采样，不能直接乘回原进程的 20–34 秒。历史“PMP=0、同位置 20 多秒”没有留下公式，本轮不声称恢复了历史那一条逐字相同的查询。
+
+### 实施与受测边界
+
+源码只改指定 `.worktree/isla-pma-query-20261117`，分支 `fix/fullsym-pma-query-20261117`，基线／最终 HEAD 均为 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f`，三个文件未提交：`isla-lib/src/smt.rs`、`isla-lib/src/smt/dump.rs`、`src/isarch_main.rs`。没有 Git 写操作、合并／push、模型／基础配置修改或在线策略优化。
+
+只读结论：原 `SmtDumpRequest`／`timeout_dump_from_checkpoint`（基线 `smt/dump.rs:265`）能完整重放已发布及缓冲断言、活动守卫、临时条件，并解决枚举命名冲突；原调用点只覆盖 timeout 或预选位置，不能直接按实际返回耗时导出。最小扩展复用该完整 checkpoint 和已有统计读取，在真实 `check_sat_with_strategy`／`check_sat` 前后取统计，返回后过阈值才占用原子名额并导出。默认关闭，不改变查询返回。没有模型／函数／源码位置特判，没有新环境变量或 fallback。
+
+新 CLI：`--slow-query-dump-dir queries --slow-query-threshold 20s --slow-query-dump-limit 5`。每份 SMT 保存逐条完整前缀及临时目标，JSON 记录结果、源位置、主／独立 solver、solver／Context 地址与线程、检查前后 Z3 statistics、断言数、展开定义后的共享 DAG／展开树大小及导出耗时。n0 程序另补声明／定义依赖及寄存器／内存读事件。展开树计数不是实际分配节点数；饱和有单独标记。
+
+完整配置、IR、原有环境与 `raw/whole-clause-20261117/*-task.json` 保持一致：T32、4090、Default、defer 与 lazy scope 开启，不加 `--smt-timeout`。n0 沿用 `raw/pmp-small-count-20261117/inputs/pmp0.toml`，其 `base-frozen.toml` 与完整配置逐项相同，唯一输入域差异为 `sys_pmp_count=0`；64 项数组与其它域保留。它只用于本次诊断，没有作为 workaround 改入基础配置。[配置核对](raw/pma-query-20261117/config-audit.json)。
+
+| 取样项 | 提交前逐路径／包装／scheduler 预算 | 通用导出阈值／上限 | 实际结束 | 导出／其中目标 |
+| --- | --- | --- | --- | --- |
+| PMP 开 LOAD | 180／190／240 秒 | 20 秒／5 | 174.303 秒，够样取消 | 5／4 |
+| PMP 开 STORE | 同上 | 20 秒／5 | 166.283 秒，够样取消 | 5／3 |
+| PMP=0 LOAD | 同上 | 20 秒／5 | 177.124 秒，名额用完取消 | 5／0 |
+| PMP=0 STORE | 同上 | 10 秒／32 | 190.664 秒，包装收尾 | 32／2 |
+
+`--timeout` 是逐路径预算，190 秒才是整进程包装限时。n0 LOAD 的同位置已返回查询最大约 19.67 秒，未达到最初 20 秒门槛；前五份被页表／内存检查占满。因此 n0 STORE 使用更低通用阈值与更多名额，事后筛目标，没有源码位置筛选。四项都只跑一次；共 47 份导出、9 份 `core/range_util.sail:22`，原生结果共 33 SAT／14 UNSAT。取样没有完成整条 clause，不以包装返回 0 签 DAG PASS。
+
+PMP 开使用冻结 `inputs/isarch-pma-query`，n0 使用仅补来源字段的 `inputs/isarch-pma-query-v2`。取样后又修正了四份**非目标**无条件 check 的虚拟 `true` 元数据索引，最终程序只做有限回归与 release 构建，没有重跑探索；旧 SMT 与原元数据均保留，不把旧运行改署最终字节版本。[源码边界](raw/pma-query-20261117/source.json)、[最终补丁](raw/pma-query-20261117/candidate.patch)、[47 份清单](raw/pma-query-20261117/samples.csv)。
+
+### PMP=0 的前缀究竟包含什么
+
+以下是 n0 STORE 的 `query-010`／`query-019`，不是两份任意 n0 页面查询：两者都在冻结 IR 的 `range_subset:22` 返回 SAT，使用**独立 solver**。冻结 IR 中该位置是访问范围相对 PMA 范围的 unsigned 比较；地址已经携带前面的转换与内存读关系。
+
+| 内容 | query-010 | query-019 |
+| --- | ---: | ---: |
+| 原进程 check | 34.054 秒 | 10.838 秒 |
+| 前缀断言＋本次条件 | 59＋1 | 56＋1 |
+| SMT 实际自由声明 | 57 | 59 |
+| 记录的表达式定义／仍被整次查询引用 | 1745／990 | 1650／968 |
+| 共享 DAG 节点／展开树节点 | 1553／1,083,777 | 1463／200,453 |
+| 已记录的内存读 | 1 次 × 8 字节 | 3 次 × 8 字节 |
+| 公式中 `select` 出现次数 | 8 | 24 |
+| PMP 来源定义／PMP 寄存器读 | 0／0 | 0／0 |
+
+定义是纯表达式绑定，**不是额外 1745 条断言**。215／217 个前态声明记录也没有全部进入公式，实际 SMT 只保留上表 57／59 个自由声明。对全部断言与当前目标递归展开原始符号依赖后，仍活跃的定义来源如下：
+
+| 定义来源 | query-010 | query-019 |
+| --- | ---: | ---: |
+| `sys/vmem_pte.sail`：PTE 处理 | 192 | 197 |
+| `sys/vmem.sail`：地址转换 | 32 | 32 |
+| `sys/pma.sail` | 96 | 96 |
+| `core/range_util.sail` | 289 | 289 |
+| `sys/mem.sail`／`sys/platform.sail` | 42／60 | 48／36 |
+| 未携带源码位置的定义 | 133 | 131 |
+| 其它具名来源 | 146 | 139 |
+
+此前页表转换的 8 字节读、PTE 字段与权限约束、PMA／范围判断以及 `satp`、`mstatus` 等寄存器的符号值仍在。按**每条断言的传递依赖**统计，010 的 59 条前缀中，23 条依赖 PTE 定义、33 条依赖 `sys/vmem.sail` 定义、10 条依赖 PMA／范围工具定义；019 对应为 22／32／8 条。分类可重叠，不把它们相加当作独立条数。PMP 依赖均为 0。
+
+必须保留来源限制：这些前缀断言的直接 `SourceLoc` 全是 unknown，不能把“之前最近一个有位置的事件”冒充断言生成行。上表定义来源与依赖是直接记录的事实；断言 JSON 同时保留原 unknown、最近事件位置和完整依赖计数。[010 逐断言与依赖](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-010/assertions.json)、[010 全部定义](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-010/definitions.json)、[010 读事件](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-010/reads.json)、[019 对应记录](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-019/assertions.json)、[完整原公式及原生统计](raw/pma-query-20261117/pmaquery-20261117-n0-store-3m-r1/queries/)。
+
+### 离线重放与 CPU 分账
+
+所有求解均走 scheduler、同一台 4090，只读导出 SMT，不重启 isarch。通过 Python 标准库 ctypes 调用相同官方 Z3 `d6c9b4fbb`／5.4.0，不更换库。全部 47 份完成原公式、变量连通分量、其余分量、同 solver 再次 check，以及仅两个参数候选 `smt.bv.solver=2`／`smt.phase_selection=0`；7 份含循环 PMP 前缀的公式另做删循环断言。共 242 组、484 次 check，每次先限 2 秒；原样 94 次中 52 SAT、7 UNSAT、35 超时 Unknown，**59 次明确结果与原生结果无冲突，不把 35 次 Unknown 算通过**。移出分量 94／94 次 SAT，支持本组分量切片的可满足性等价；没有直接丢弃未验证分量。[汇总](raw/pma-query-20261117/offline-summary.json)、[全部前后 statistics 与时间](raw/pma-query-20261117/offline-effective-results.json)、[分量／删除断言清单](raw/pma-query-20261117/offline-manifest.json)。
+
+2 秒不够的代表依次放宽到 10／30 秒，没有长时间扫参数。以下原公式时间来自与生产相同 `mk_context_rc` 的完整 CPU 采样核对；切片和删除组来自各自完整对照。单元格为同 solver 第一次／第二次 check，单位秒：
+
+| 查询 | 全部断言 | 仅变量分量 | 删除循环 64 条、保留最终 PMP 条件 |
+| --- | --- | --- | --- |
+| PMP 开 LOAD-001 | 9.958／10.879 | 5.243／5.556（83→66 条） | 14.220／10.889（83→19 条） |
+| PMP 开 STORE-002 | 13.337／10.015 | 10.152／11.964（86→67 条） | 9.735／12.873（86→22 条） |
+| PMP=0 STORE-010 | 0.479／0.506 | 0.198／0.176（60→45 条） | 不适用 |
+| PMP=0 STORE-019 | 0.272／0.190 | 0.104／0.133（57→43 条） | 不适用 |
+
+PMP 组按相邻事件位置及公式结构定位，原断言的直接 SourceLoc 仍为 unknown。本批实测是 **64 条循环断言＋1 条最终匹配条件**；不把旧记录中的 63 条硬套本批。删除 64 条只量这组断言的贡献，留下的最终条件仍含完整 PMP 匹配表达式，所以“断言少了 64 条仍慢”不能推出“PMP 总贡献很小”。这些删除组只作诊断，会弱化公式，不能用于在线求解。
+
+补全 PMP 来源后，删全部 **65 条**的短重放，LOAD 为 **0.0127／0.0134 秒**，STORE 为 **0.0137／0.0117 秒**；仅删最终 **1 条**、留下 64 条循环前提，两者仍在 2 秒内 Unknown。因而这两份 PMP 开启公式的整体 PMP 前缀确实带来很大的搜索负担，循环前提与最终匹配条件都不能忽略；其作用不是按断言条数线性相加，不能据弱化公式的时间差写成精确 CPU 百分比。[全部／最终 PMP 条件删除对照](raw/pma-query-20261117/pmaquery-20261117-offline-pmp-total-2s-r1/results.json)。
+
+Z3 统计直接记录布尔变量、子句、冲突、传播和决策等计数，没有独立的“内部化秒数”。因此使用已有 gperftools，通过 `ProfilerStart/Stop` API **只在 check 期间**采 CPU 栈，没有用环境变量控制新诊断。分类互斥，优先内部化／位爆破，再搜索／传播／理论检查，再预处理／化简，余项另列；完整符号映射和未解析比例保留。与生产相同 RC Context 的完整 check 如下，四舍五入到整数：
+
+| 查询 | 样本数 | 内部化／位爆破 | 搜索／传播／理论检查 | 预处理／化简 | 其它 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PMP 开 LOAD-001 | 2082 | 12% | 84% | 2% | 2% |
+| PMP 开 STORE-002 | 2334 | 10% | 86% | 2% | 2% |
+| PMP=0 STORE-010 | 97 | 10% | 23% | 65% | 2% |
+| PMP=0 STORE-019 | 45 | 18% | 49% | 27% | 7% |
+
+n0 的 RC 单次采样数少，只作粗比例；五个独立普通 Context 进程合计 529／241 样本，010 为内部化 7.6%／搜索 25.1%／预处理 62.8%，019 为 17.4%／46.9%／27.8%，方向一致。RC 完整采样未解析叶约 0–3.1%；普通 Context 核对也复现 n0 亚秒完成。**PMP 开只采前 2 秒时会看到内部化约 64–66%，但完整 check 中搜索才占 84–86%；前期占比不能替代全程占比。** [RC 完整分账](raw/pma-query-20261117/cpu-rc-summary.json)、[五次短采样](raw/pma-query-20261117/cpu-summary.json)、[普通 Context 完整核对](raw/pma-query-20261117/cpu-long-summary.json)。
+
+原生统计也证实两类成本都发生：LOAD-001 本次新增约 45.8 万布尔变量、67.2 万普通子句与 30.5 万二元子句、1230 次冲突；n0-010 新增 24,747 个布尔变量、31,273 普通／29,119 二元子句、76 次冲突与 20,994 次决策。这些计数不是时间比例；`mk-clause` 也不能直接叫“纯位爆破子句数”。内存／分配计数含进程全局影响，没有拿来分摊单 solver RSS。
+
+两个参数没有提供通用收益：7 份 PMP 开目标在 2 秒内均未因参数而完成，两个代表的首次 check 到 10 秒仍未返回；n0 原公式本可亚秒完成，`bv.solver=2` 却到 10 秒仍 Unknown，`phase_selection=0` 也没有稳定改善。第二次 check 不保证更快；10 秒首查超时后有一次二查受益，但完整首次返回的 RC 对照仍约 10–13 秒，不能声称内部化只需支付一次。
+
+### 验证、收尾与尚未验证项
+
+TDD 先复现缺少阈值导出，再补实现；真实数据发现无条件 check 的索引问题后又先红测复现（实际 1 条、元数据 2 条），修复后最终 **7 项转储测试、116 项区域回归（另 5 忽略）、14 项查询去重／义务、release、fmt／diff 检查通过**。最终只改诊断默认关闭的路径。四份旧无条件导出保留原样，离线明确补一个逻辑恒真的虚拟目标，并对无条件 check 保留全部前缀，不作静默删断言。[初始红测](raw/pma-query-20261117/red.log)、[索引红测](raw/pma-query-20261117/red-unconditional.log)、[最终转储](raw/pma-query-20261117/fixed-dump-tests.log)、[区域](raw/pma-query-20261117/fixed-region.log)、[去重义务](raw/pma-query-20261117/fixed-dedup.log)、[release](raw/pma-query-20261117/fixed-build.log)、[审查](raw/pma-query-20261117/review.md)。
+
+运行中遇到的准备失败没有记成求解性能：前两批子 Python 加载 Z3 失败，第二批还因 scheduler 输入快照复用拿到旧脚本；核对实际内容后改用独立冻结输入路径。全量重放先因索引问题停止、再因**其它任务缺失输入使共享 daemon 退出 125**而被取消，已完成部分保留；用现有 `run_remote.py` 的独立 run 补齐本路缺口，没有修改或重启共享 scheduler，没有干预其它计算。所有预算、精确 argv、库输入、部分失败与修复过程见[计划](raw/pma-query-20261117/plan.md)及各 `*-task.json`／`*-scheduler.json`。
+
+17 项逻辑请求已全部收尾：15 项由 scheduler 确认退出、retrieval complete、无清理残留；共享 daemon 中断的 all-r2 另以远端 result、worker／supervisor PID 已消失及手工取回确认退出（143，非 OOM）；旧前缀项未启动，其队列项已取消。共 16 项实际运行、1 项未启动，OOM 0，无本路在途或排队。最后两轮独立 scheduler 均正常退出、unresolved attempts 为空，不触及其它 controller。[逐项退出审计](raw/pma-query-20261117/exit-audit.json)、[中断项进程审计](raw/pma-query-20261117/orphan-process-audit.json)。
+
+下一步只建议通用方向，**本轮不实施在线优化**：
+
+1. 按变量依赖分量求解，并保留其它分量的 SAT 证明或独立判定；断言变化必须使对应证明失效。当前样本支持 n0 0.1–0.2 秒、LOAD 约 5 秒，但 STORE 仍约 10–12 秒，不签全域收益。
+2. 围绕完整公式的搜索与约束组织做下一轮实验；PMP 循环断言数、共享 DAG 大小、最后匹配条件必须分开。删除 PMP 条件只诊断，不能作为修复，也不能按模型名／位置挑策略。
+3. 原进程与干净进程之间的 n0 差额，需额外记录原线程 CPU／等待或做同 Context、同 AST、同调用形态的配对，才可区分共享资源竞争、AST 管理器状态、增量历史、断言装配及序列化命名／AST 建立顺序的影响。独立 solver 地址本身不代表独立 Context／进程。本轮没有量清这部分，**旧 20 多秒与本次 34 秒的逐项墙钟分账仍未验证**。
+
+完整 LOAD／STORE DAG、前态全符号各 ≤2 小时、RSS 增长所有者和全域在线收益仍未验证；没有用短回放或有限回归代替这些验收。按简报边界只更新本章节与本路 raw，不改其它共享状态文档。
