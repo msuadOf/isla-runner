@@ -1,0 +1,76 @@
+# 延迟 Z3 作用域正在验证
+
+指定独立树 a286b00c 加默认关闭 `ISLA_REGION_LAZY_Z3_SCOPE`：T1–T5、区域116（5忽略）与去重义务14通过。额外事务模型缓存测试1项失败正在基线复核；judge、性能短档尚未开始。本路不提交/合并/push。
+
+[实施与证据](result.md#延迟-z3-作用域) · [计划](raw/lazy-z3-scope-20261117/plan.md)
+
+---
+
+# 每轮耗时归因收尾：Z3 push的内部化主导增长，短档已过停止门槛
+
+2026-11-17执行brief-per-round-cost，指定segment-dedup@f3cf4715只加默认关闭诊断；同冻结isarch-round-cost、defer+死臂均开、T32/4090，STORE诊断关/开各30s/包装35s/scheduler1m。新增分账TDD1项、111区域（5忽略）/14去重义务、fmt/release通过。
+
+780条目标回边的互斥分项/墙钟中位1.00000059，未归因总时间10.95%。增长份额：native push/pop/assert约65.27%，保存点整表克隆3.19%，guard构造0.30%，Frame克隆11.36%；第16–25轮独立窗口native仍53.03%。两侧最远25轮、轮内check0；不能由零check排除Z3成本。
+
+perf因缺节点kernel对应工具包不可用，未改权限/安装软件；同项libprofiler约31秒CPU采样成功，不换分配器。循环调用栈内约73.2%样本经过Z3_solver_push→internalize_assertions→位向量内部化/位爆破，pop另约9.2%，基线也一致。叶符号未解析约8.5%，不猜测隐藏malloc/free。
+
+已写仅缓冲的defer事务、延迟native scope的通用方案及必须保留的guard/rollback/查询/模型引用边界，**未实施**。数据达到增长>=50%停止判据，因此不追加LOAD或2分钟；结论只限本次STORE，不能转署LOAD。
+
+两项任务都退出确认，无OOM/清理残留/本路在途；未提交/合并/push，未动模型/基础配置/其它任务。LOAD、64轮出口/下游、优化后收益和语义、广义分配/释放分账与RSS所有者仍未验证。
+
+[结果章节](result.md#每轮耗时归因)、[成本及CPU汇总](raw/per-round-cost-20261117/comparison.json)、[循环栈Top](raw/per-round-cost-20261117/roundcost-20261117-store-on-30s-r1-loop-hotspots.txt)、[退出审计](raw/per-round-cost-20261117/exit-audit.json)。
+
+---
+
+# 死臂候选2分钟对照收尾：展开仍随轮号变慢，未到出口
+
+2026-11-17执行brief-2min-pair，指定segment-dedup@516b4608仅加默认关闭日志，6文件未提交。新增只读快照1项、111区域（5忽略）/14去重义务、fmt/diff与release通过；同源码冻结isarch-deadarm2，守卫/死臂/查询策略未改。
+
+四项T32/4090，程序120秒/包装130秒/scheduler180秒，不加smt-timeout：基线STORE/LOAD最远17/16轮，候选均52轮，完整64轮提交0。目标出口check和commit开始/结束均0；已结束目标仅timeout，未结束仍在execute，不能归为get_X/窄化拒绝或出口查询慢。
+
+候选单轮中位从1–8轮约0.43秒升到41–48轮约3.8秒，轮内Z3 check均0。线性粗外推展开64轮STORE约179–186秒、LOAD约174–178秒，未实测、不含出口/下游，不能作为性能承诺。RSS峰8.018/8.059GiB，90–120秒斜率3228/3268MiB/min，不将收尾释放误读成负增长。
+
+新增断言raw树线性3×轮号+7，旧断言按事件位置保持；本测点未展开定义或待提交外层守卫，旧离线+37口径未对齐，不能宣称复现。保存声明表项同步增长，不能由相关性断定具体瓶颈。
+
+已记录普通区域后第一批查询及同task提交序列；64轮目标后样本0，P50/P90/P95/P99/MAX与提交耗时仍NA。四项全部退出确认，无OOM/清理残留/本路在途；不符合申请5–10分钟的前提，按简报不升级，未提交/合并/push，未动其他会话。上轮PMP语义门与完整DAG未验收的限制保留。
+
+[结果章节](result.md#2-分钟对照)、[全数据](raw/deadarm-2min-20261117/comparison.json)、[退出审计](raw/deadarm-2min-20261117/exit-audit.json)。下方保留其它会话的PMP条目数诊断与历史状态。
+
+---
+
+# PMP 条目数0/2/4诊断收尾：PMP之外仍有阻塞
+
+2026-11-17仅诊断，count=0/2/4；冻结witness-fast/defer关与deadarm/defer开，T32/4090。24项探索均先30s再120s，均未完整完成；未升5/10分钟。count=0的120s基线LOAD/STORE在pt_walk@157仍有36/26次根预算失败，PMP之外的页表阻塞已独立复现。count=2/4有PMP局部区域成功，不代表整clause完成。
+
+可读部分DAG仅count=2 STORE基线30s（31正常+4模型异常），读回8s退出0。4份模型异常均为非法SATP.MODE的Error_internal_error。count=4 STORE30s留下无manifest碎片。四项resident尝试成对后态比较0，一项缺pmpaddr_n panic134，其余包装124；不称一致或不一致，不补写前态。
+
+最大已返回SMT77.582s、采样RSS峰5.536GiB；日志超时行会重复，未完成路径总数不能闭合。每路径PMP调用分布、完整完成时间形状、64条目性能和全域语义均未验证。完整64条目目标仍开放。
+
+全部29项退出已确认、scope OOM=0、无本路在途或待确认清理。只读使用冻结程序/IR，配置副本仅覆盖count；未改源码、模型或基础配置，未commit/merge/push，未干预其他任务。
+
+详见[result.md的PMP条目数诊断章节](result.md)、[24项表格](raw/pmp-small-count-20261117/tables.md)、[参数核对](raw/pmp-small-count-20261117/pair-audit.json)、[退出审计](raw/pmp-small-count-20261117/exit-audit.json)。后续可另行处理页表长区域、必需查询回退、完整judge输入和调用关联诊断；本轮未实施。
+
+<details>
+<summary>上轮常量假断言死臂状态（历史，原文保留）</summary>
+
+### 死臂候选2分钟对照已收尾
+
+当前结论与证据见文件开头；此前进行中记录对应本轮准备阶段。
+
+---
+
+# 纯函数摘要原型：步骤 1–3 限定通过，真实 64 轮仅留方案
+
+2026-11-17 执行 `brief-pure-summary-proto.md`。源码只在 `.worktree/isla-summary-reuse-20261117`，分支 `exp/pure-summary-20261117`，基线 `516b4608`；默认关闭、未提交／合并／push，不接入默认调用路径。
+
+通用分析器在指定真实 IR／count=64／grain=10 下得到相同五项传递读集，19 个加载后函数无纯度拒绝；原始 20 个中的通用比较函数被加载器改写为原语。具体 false 断言已分类，真实循环终止性仍未证明。
+
+2／3／4 轮合成循环的完整返回关系、正常域和三个寄存器读取守卫差异均 UNSAT；早返回、重叠优先级、默认返回与死臂同时覆盖。读集写入后重建，实例内部符号不串用，构造子／向量长度及枚举载荷验证通过。原型写入通知由调用者提供，尚未连接正式执行帧，不能用于生产跳过调用。
+
+24 项定向（含 13 项新增）／真实 IR 1 项／区域 111 项（5 忽略）／去重与义务 14 项及 fmt／diff 检查通过。官方 Z3 5.4.0、64MiB 测试栈、独立数据盘 target。真实 64 轮、完整 DAG、性能和 PMP judge 未测；步骤 4 仅写方案，不运行。全部本轮进程已退出，无在途任务。
+
+前轮常量假断言死臂、defer 与性能结果仍按原版本成立，详见 result.md 原章节；本轮不扩大其验收范围。
+
+[完整结果与下一步](result.md#纯函数摘要原型) · [实施计划](raw/pure-summary-20261117/plan.md) · [逐函数分析](raw/pure-summary-20261117/analysis.json) · [验证](raw/pure-summary-20261117/verification.md)
+
+</details>

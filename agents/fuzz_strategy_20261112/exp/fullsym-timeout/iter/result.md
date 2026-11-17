@@ -2161,3 +2161,64 @@ STORE候选第1/16/32/48/52轮保存点数均约2，保存点中的声明表项�
 任务文件就地更正后，队列内容相同的重试被热更新摘要去重，driver没有重读。使用仓库queue_lock/atomic_json仅将本路未执行条目的command_task换成新的绝对入口任务文件；其余条目原样保留。没有创建新调度器或重启daemon。预算仍程序30s/包装35s/外限1m。
 
 提交前roundcost-20261117-store-on-30s-r1：同冻结二进制/defer候选/T32/CPU采样，打开ISLA_PROBE_ROUND_COST；程序30秒、包装35秒、scheduler外限1分钟，nodes=[public-4090server]，不加--smt-timeout。基线已退出，只有本项待运行。
+
+
+## 延迟 Z3 作用域
+
+### 只读定位与设计（实施前）
+
+基线 a286b00c，指定独立树干净。下面行号均相对该树，未改默认行为。
+
+| 站点 | 当前行为与延迟边界 |
+| --- | --- |
+| `isla-lib/src/smt/transaction.rs:154`、243、249 | 创建保存点、push、断言臂 guard；defer 内可延迟 native 操作，仍保存完整 guard、符号表与模型引用。创建时翻译的 AST 必须持有，避免 Sym 改绑后改变 guard 含义。 |
+| `transaction.rs:283`、421 | rollback/commit 的 pop；只按本条件创建时记录配对，不能检查关闭时的 defer 开关。 |
+| `transaction.rs:329`、349、358、380 | 临时条件 push/z3_assert/pop，包含 panic/内层回滚清理；同样可延迟，但事件包装、完整条件栈、模型失效不变。 |
+| `transaction.rs:495`、524 | 事件 guard 与断言 g→c 包装；必须保留，不能省略。 |
+| `transaction.rs:467` | 死臂先回滚，再 assert 完整保存点 guard 的否定；保留原实现。 |
+| `isla-lib/src/smt.rs:2586`、2631 | z3_assert 与无保存点的普通断言；普通行为不变。活动事务断言原已缓冲，不能当作 native assert。 |
+| `transaction.rs:448`、461 | 最外层提交重放缓冲断言；保留，一次性发布，不重放内层 native scope。 |
+| `transaction.rs:535`；`smt.rs:3010`、3167、3297 | 现有查询在 defer 内返回 Unknown 并登记必需查询，继续沿用拒绝；defer 外查询将延迟 guard AST 与全部缓冲断言一并传既有 assumptions 接口，生命周期跨越 check。 |
+| `isla-lib/src/smt/query.rs:149`、157 | 真实查询的 RegionQuery scope/前缀复用依赖 Z3 状态；不延迟、不改变。 |
+| `isla-lib/src/smt/deferred_assertions.rs:169` | 独立义务 verifier 重放入口/定义/类型域；不能注入正常出口断言，以免循环证明；保持。 |
+| `isla-lib/src/executor/region_merge.rs:573`、589、610 | 义务检查、最外层出口查询与提交；保持顺序，出口经现有完整缓冲物化路径。 |
+
+选择：复用已有 `transaction_assertions`/assumptions 批量物化接口，而非新建另一套求解器或延迟定义。定义、事件读取足迹、完整守卫和保存点保留；只消除无查询推演中的临时 native scope。开关 `ISLA_REGION_LAZY_Z3_SCOPE=1` 默认关闭，且必须同时位于 defer 内才生效。
+
+### TDD 与实现进度
+
+红测先确认 T1/T2/T4 通过、T3/T5 在开关=1 时仍有1层 native scope（预期0）而失败；加入只读 Z3 scope 数诊断后再次确认，见 `raw/lazy-z3-scope-20261117/red-native.log`。未加诊断字段的首轮 Null 失败仅为测试准备记录，不当作语义红测。
+
+实现只改 `smt.rs` 的条件 scope 栈及 `smt/transaction.rs` 的创建/关闭/查询收集；`region_merge.rs` 与死臂提交没有修改。与条件栈对齐的 `Option<Ast>` 在创建时记录：None 表示已 push，Some 保有延迟 guard AST；结束据该记录配对。查询复用 `transaction_assertions` 返回有引用所有权的 AST，现有主 solver/独立查询/RegionQuery 均接收同一完整 assumptions。defer 内 General/RangeProof/模型查询仍拒绝为 Unknown，不新增绕过。
+
+T1–T5 三种模式（未设置/0/1）通过；区域116通过（5忽略），去重/义务14通过。额外事务32项中31通过、1项 `smt_savepoint_restores_model_and_check_state` 失败，正在原基线生产文件下单项复核；不把未复核的失败称为本次引入或已修复。
+
+额外失败已在 a286b00c 的两个原始生产文件下单项复现（新测试未执行），同为 `transaction_tests.rs:189` 的 `!solver.has_stashed_model()` 断言失败；测试要求与既有纯定义条件退出恢复调用者模型的行为矛盾。生产文件随后原样恢复到本轮候选。本轮不扩展修改旧测试或模型策略；区域/查询义务套件仍全过。日志：`baseline-transaction-failure.log`。
+
+提交前 `lazyscope-20261117-judge-load-off-30s-r1`：同二进制、新开关off，defer均开，PMP=2固定两输入；T32/4090，程序30s/包装45s/scheduler1m，无 smt-timeout。
+
+提交前 `lazyscope-20261117-judge-load-on-30s-r1`：同二进制、新开关on，defer均开，PMP=2固定两输入；T32/4090，程序30s/包装45s/scheduler1m，无 smt-timeout。
+
+### PMP=2 judge短档
+
+同一最终二进制、冻结两份具体输入和配置，新开关 off/on，defer均开，T32/4090，30s/45s/1m。两侧都在包装结束前未进入 resident judge，judged.jsonl 均0行，因此第0项NA4过滤、第0项匹配/第1项NA4接纳及后态一致均**未验证**；不能把空输出当成过滤成功。保留原输入/配置，不以具体化探索输入绕开。继续简报规定的30秒性能诊断，语义未签收，不默认启用。
+
+提交前 `lazyscope-20261117-probe-store-off-30s-r1`：同二进制、defer均开，仅lazy=off；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+提交前 `lazyscope-20261117-probe-store-on-30s-r1`：同二进制、defer均开，仅lazy=on；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+提交前 `lazyscope-20261117-probe-load-off-30s-r1`：同二进制、defer均开，仅lazy=off；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+提交前 `lazyscope-20261117-probe-load-on-30s-r1`：同二进制、defer均开，仅lazy=on；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+### 30秒门槛与2分钟升档
+
+共同轮号区间：STORE第2–25轮、LOAD第2–26轮，每轮至少4条，以逐轮均值拟合；STORE墙钟斜率69.263→39.101ms/轮（下降43.55%），LOAD66.642→38.638ms/轮（下降42.02%）。native_scope斜率44.865/42.859→0ms/轮，候选轮内native操作及check均0。最远26→34/35轮，30秒完整64轮提交均0。达到简报“斜率明显下降且native份额大减”，仅升规定2分钟档；PMP judge仍未签收，升档仅定位出口和下游成本。见 `gate-30s.json`。
+
+提交前 `lazyscope-20261117-probe-store-off-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=off，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+提交前 `lazyscope-20261117-probe-store-on-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=on，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+提交前 `lazyscope-20261117-probe-load-off-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=off，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+提交前 `lazyscope-20261117-probe-load-on-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=on，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
