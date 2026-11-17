@@ -139,3 +139,8 @@ perf因缺节点kernel对应工具包不可用，未改权限/安装软件；同
 
 <!-- nosmt-memory-attribution-20261118 -->
 2026-11-18 无 SMT 内存归因完成：bf1ef7a2／原 isarch-final，本机 T32／64GiB；精确60s开销过大后用100s存活分配采样。91.63s RSS32.959GiB，Rust31.002／Z3约0.579GiB，记录载荷深复制24.569GiB；返回前沿记录随折叠序号二次增长，64轮后下游继续复制。最小方向是共享不可变历史与读取载荷（未实施）。未取64GiB时刻堆快照、未验证STORE／完整DAG／judge；4请求全退出、无scope OOM或遗留，不改源码／配置，不做Git写操作。[报告](result.md#无-smt-内存归因)。[对账数据](raw/nosmt-memory-20261118/summary.json)。
+
+
+## 合并历史共享候选（2026-11-18，按OOM停止）
+
+2026-11-18 合并历史共享候选按OOM停止：指定caa1b084独立树11文件／661行，4项新TDD及118区域／14去重义务／7转储／59配置／3 CLI通过，原7缺IR失败保持。100秒LOAD末次RSS11.082→7.852GiB、记录clone采样22.03%→未观察到；正常终态0、无完整DAG。关键PMP=2两输入judge恢复3683路径后触96GiB scope OOM，0行输出、语义未验收；8请求全退出无遗留，不提交／合并／push。后续推荐单独处理resident按路径／有界批次恢复判完释放，再复验。 [结果](result.md#合并历史共享)／[交付状态](raw/shared-merge-history-20261118/status.md)。

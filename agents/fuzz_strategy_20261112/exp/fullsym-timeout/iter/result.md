@@ -3444,13 +3444,13 @@ RSS 对活动数／resident 数的线性系数在本窗口不可识别，因为�
 
 ## 合并历史共享
 
-**当前结论：通用共享表示与有限回归已完成；最终100秒LOAD对照的末次快照RSS从11.08降至7.85GiB，记录载荷深复制栈由2.319GiB／22.03%降至采样未观察到。PMP=2两输入judge正在等待终态，尚不签最终语义门。** 正常终态仍为0，没有完整DAG，不宣称LOAD／STORE两小时目标已达。
+**结论：通用共享表示与LOAD内存对照已完成，但关键PMP=2两输入judge触及96GiB scope OOM；按brief停止，语义门未过，候选尚不具备合入验收条件。** 最终100秒LOAD的末次快照RSS从11.08降至7.85GiB，记录载荷深复制栈由2.319GiB／22.03%降至采样未观察到。正常终态仍为0，没有完整DAG，不宣称LOAD／STORE两小时目标已达。
 
 ### 设计与源码范围
 
 仅修改指定 `.worktree/isla-shared-merge-history-20261118`、`perf/shared-merge-history-20261118`，基线 `caa1b084`，共11文件／661行增删（含新增测试），不改事务语义，不新增开关。按brief不提交、合并、push或移动gitlink，模型、基础配置和其它工作树保持原状。[实施前一页设计](raw/shared-merge-history-20261118/plan.md)、[本轮补丁](raw/shared-merge-history-20261118/shared-merge-history.patch)、[限定自审](raw/shared-merge-history-20261118/review.md)。
 
-- `MergeHistory` 是由 `Arc` 持有的不可变叶段、连接与区间。帧／freeze／unfreeze／循环前沿克隆只复制根引用；两臂合并直接连接各自相对base的后缀。修改编号、父记录或臂时，仅重建变化后缀，未变前缀继续共享。
+- `MergeHistory` 是由 `Arc` 持有的不可变叶段、连接与区间。在帧／freeze／unfreeze／循环前沿的克隆中，合并历史只复制根引用；两臂合并直接连接各自相对base的后缀。修改编号、父记录或臂时，仅重建变化后缀，未变前缀继续共享。
 - `value_symbols`、`input_symbols`、整段 `single_arm_reads` 和 `memory_reads` 分别共享。读取值、访问路径和守卫保留原字段及顺序；重命名记录不会深复制读取载荷。需要写根符号集合时只复制该集合。
 - 连续切片只在原枚举／resident／path-cache消费边界建立并缓存，执行和统计走分段迭代。缓存镜像字段及顺序未变；ExecuteAs携带新的历史根。事务保存与回滚仍使用原帧快照，不改Solver／作用域／条件逻辑。
 - 逻辑出现次数继续增长，不能去重或丢弃。本轮证明历史根克隆O(1)、唯一读取载荷线性及稀疏位置修改的容量线性；重命名所需的位置元数据仍可以随逻辑出现次数增长，未宣称所有物理内存线性或完整DAG已经收敛。
@@ -3472,7 +3472,7 @@ RSS 对活动数／resident 数的线性系数在本窗口不可识别，因为�
 | 新共享测试 | 原克隆红测失败 | 4通过 |
 | root path-cache定向 | 未额外运行 | 7通过 |
 
-四项新测试覆盖帧克隆修改隔离与冻结恢复、32轮折叠对旧Vec参考逐字段／逐顺序一致（528逻辑出现、32份唯一读取载荷）、8字节历史根及2048前缀的共享、稀疏修改容量。事务回滚同时由原118项中的内层提交／外层回滚和拒绝恢复检查覆盖。未用新增忽略绕过失败。
+四项新测试覆盖帧克隆修改隔离与冻结恢复、32轮模拟后缀折叠对旧Vec参考逐字段／逐顺序一致（528逻辑出现、32份唯一读取载荷）、8字节历史根及2048前缀的共享、稀疏修改容量。实际64轮前沿的关系、ID唯一性及父记录存在，以及内层提交／外层回滚和拒绝恢复，由原118项回归覆盖。未用新增忽略绕过失败。
 
 `cargo fmt --check`、`git diff --check`、最终release构建通过；限定自审发现的大容量保留问题在同轮修复。工具链Rust／Cargo 1.93.1、64MiB测试栈、官方Z3 d6c9b4fbb／5.4.0、独立target。实际命令及版本见 [verify-final.py](raw/shared-merge-history-20261118/verify-final.py)、[最终检查](raw/shared-merge-history-20261118/final-checks.json)、[前后计数与失败名核对](raw/shared-merge-history-20261118/regression-comparison.json)、[来源记录](raw/shared-merge-history-20261118/provenance.json)。7项失败均为工作树缺 `rv64d.ir` 的既有失败，未把整组记为全通过。
 
@@ -3504,11 +3504,21 @@ RSS 对活动数／resident 数的线性系数在本窗口不可识别，因为�
 
 ### PMP=2语义门
 
-待最终judge终态后补入，不用探索进度或空输出签PASS。
+最终源码只运行了一项开启侧judge：本机T32／96GiB、逐路径30秒、包装900秒／scheduler外限1000秒，默认allocator；两输入、PMP=2配置及defer／lazy／witness与指定历史签收一致，功能改用CLI。
+
+407.608秒保存3683条路径，31.332秒完成全部求解器恢复，随后在判定阶段迅速增长并触及**96GiB scope上限**。systemd记录约484.822秒墙钟及 `Result=oom-kill`；scheduler任务485.837秒确认退出143，controller约500秒收尾。这不是900秒墙钟到期。恢复后的常驻求解器和后续判定仍存在大内存压力，本轮没有堆采样，不能把96GiB全部归给Z3或某个Rust字段，也不能仅由3683比历史2810更多路径解释全部增量。
+
+`judged.jsonl` **0行**，没有 `JUDGE_RESIDENT_REPORT`。因此不能说sample0已确认未接纳，也不能说sample1已唯一接纳或后态一致；没有得到可比较的后态或语义反例。比较状态明确为“未完成／scope OOM”，不把缺行当成语义不一致反例，也不签PASS。探索保留路径不等于完整DAG，OOM没有生成最终探索summary。
+
+证据：[本轮任务](raw/shared-merge-history-20261118/final-judge-15m-task.json)、[有限语义门状态](raw/shared-merge-history-20261118/semantic-comparison.json)、[scope journal](raw/shared-merge-history-20261118/judge-scope-journal.txt)、[scope逐点数据](raw/shared-merge-history-20261118/final-judge-15m-scope.jsonl)。本轮在原简报规定的96GiB条件下实际尝试了必需语义门；因明确OOM停止条件，不再加内存、延时或追加judge。
+
+后续推荐单独处理resident按路径或有界批次恢复、判完释放，只常驻并行度内的solver，同时保留全路径扫描、接纳计数及唯一性判定；再按原两输入复验。也可先保留候选不合入，待该资源问题解决。本轮不实施这项调度改变。
 
 ### 交付与剩余范围
 
-最终源码、补丁及小结交Claude处理Git。完整DAG／STORE／无SMT长档／两小时收敛、全输入域等价以及默认allocator下的长跑收益均未验证；本轮只运行brief要求的LOAD内存窗口和两输入语义门。PMA／必需查询拒绝仍存在，不删守卫或路径来降低资源。
+本轮8项scheduler请求均已有终态，进程组为空、scope inactive／ControlGroup为空，无本路在途或待确认清理；7项非judge请求无OOM，judge有1次scope OOM。首个错误启动只作为准备失败，其余6项LOAD窗口均实际运行；所有窗口均按预算结束，不把124或143写成完整DAG成功。详见[退出审计](raw/shared-merge-history-20261118/exit-audit.json)。
+
+最终源码、补丁及小结保留交Claude处理Git；未提交、合并或push。补丁反向 `git apply --check`通过；当前因语义门资源失败，不建议直接合入。完整DAG／STORE／无SMT长档／两小时收敛、全输入域等价以及默认allocator下的长跑收益均未验证；本轮只运行brief要求的LOAD内存窗口和两输入语义门。PMA／必需查询拒绝仍存在，不删守卫或路径来降低资源。
 
 
 ## PMA 查询原进程与离线差距
