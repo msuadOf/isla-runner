@@ -216,6 +216,8 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **合并准则（用户 2026-11-17）**：只因"开关仍是环境变量"而没合并、且无其他异议的分支，把环境变量改成 flag/TOML 后合并。符合者：分段＋去重＋defer/死臂线（`fix/fullsym-segment-dedup-20261116`@a286b00c）→ 正在做（[brief-segdedup-flags-merge.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-segdedup-flags-merge.md)，工作树 `.worktree/isla-segdedup-flags-20261117`，分支 `merge/segdedup-flags-20261117`；先合 isarch、清点本分支新增环境变量、转 TOML/flag、默认行为不变、回归+小配置 judge；通过后由 Claude 快进合入 isarch 并更新 gitlink）。不符合：延迟 Z3 作用域线（开启侧 judge OOM，语义未签收）及其派生分支，将来集成时再转开关。已合入：模型异常终态过滤（isarch@dbfc6e70）。
     - **步数预算 -1 已完成**（分支 `fix/fullsym-no-budget-20261117`@本次提交，未合入；[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)「区域预算可配置（-1 关闭）」）：TOML `[execution_limits] region_step_budget = -1` / `--region-step-budget=-1`，默认 8192 不变，0/其它负数报错；-1 同时关闭共享预算和逐轮独立预算；合成 IR 验证长区域默认拒绝、-1 合并且与逐路径枚举等价；区域 118、去重/义务 14 通过。**真实 LOAD 30 秒/2 分钟（延迟作用域候选）均未出现 StepBudget 耗尽，无法证实性能收益**（旧基线上 pt_walk@157 的预算失败在 defer 候选窗口里没有重现）；因此"每个汇合点立即合并"实验的动机（预算作废）在当前候选下被弱化，待用户定是否仍做。
     - **PMA 查询重放已完成**（分支 `fix/fullsym-pma-query-20261117`@ef1fc4e1，未合入；[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)「PMA 范围查询重放」）：新增默认关闭的慢查询导出（`--slow-query-dump-dir/--slow-query-threshold/--slow-query-dump-limit`）；47 份导出。**PMP 开**：PMA 比较的完整离线 check 约 10–13 秒，CPU 采样 84–86% 在搜索、10–12% 内部化/位爆破；删掉 65 条 PMP 来源断言后降到 0.013 秒；变量连通分量切片只快约 2 倍（83→66 条）；Z3 参数（bv.solver/phase_selection）无收益。**PMP=0**：同位置查询仍带页表转换/PTE/内存读/PMA 前缀（56–59 条断言，PMP 依赖 0），**原进程 34.054/10.838 秒，干净进程重放仅 0.48/0.27 秒（约 70 倍差距，未归因）**。派出"原进程与离线差距"诊断（[brief-pma-inprocess-gap.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pma-inprocess-gap.md)：线程 CPU 时间对照、32 线程并发/内存压力/分配器/solver 增量状态重放）。
+    - **汇合点立即合并（2026-11-18 用户同意去试，Codex 新开）**：[brief-eager-join.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-eager-join.md)，工作树 `.worktree/isla-eager-join-20261118`，分支 `fix/fullsym-eager-join-20261118`，基于 no-budget@8c2aef57。动机改为"区域被拒/回滚时内层已完成合并成果被一并撤销"（已结束根区域里 solver_unknown 35、region_escaped 81 等），不再只盯步数预算；先只读设计（大范围重构则停下等用户），再 TDD 默认关闭开关，LOAD/STORE 开关对照与 PMP=2 judge。
+    - **可合并性盘点（2026-11-18）**：isarch 已含模型异常过滤。现无可立即合并的分支：no-budget（8c2aef57）与 pma-query（ef1fc4e1）都叠在延迟作用域线上（lazy 开关仍是环境变量、开启侧 judge OOM），要等分段去重线（`merge/segdedup-flags-20261117`，环境变量改 flag/TOML 中）合入 isarch 后，把 no-budget 与 pma-query 各自的提交 cherry-pick/rebase 到新 isarch 再合；Sail 分级（1b0d520e）等用户审核；`fix/pmp-judge-samples-20261117`@ae69da1c 含"配置区域推演步数预算"，**与 no-budget 的 region_step_budget 功能重叠，合并时要二选一/对齐**。
     - **分支图（isla 子仓库）**：
       ```
       isarch ... 1d0f0f62 (区域布尔证明预算，已停止)
@@ -228,7 +230,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
                 └ fix/fullsym-lazy-z3-scope-20261117@96549e16  [.worktree/isla-lazy-z3-scope-20261117]
                     ├ fix/fullsym-pma-query-20261117  [.worktree/isla-pma-query-20261117]  ← 在做
                     ├ fix/fullsym-no-budget-20261117  [.worktree/isla-no-budget-20261117]  ← 在做（预算 -1）
-                    │    └（待派生）每个汇合点立即合并
+                    │    └ fix/fullsym-eager-join-20261118  [.worktree/isla-eager-join-20261118]  ← 在做（汇合点立即合并）
                     └ fix/fullsym-no-smt-20261117  [.worktree/isla-no-smt-20261117]  ← 在做（无 SMT）
       ```
       规则：实验改动沿"依赖它的分支"开新分支和工作树，旁支从共同祖先分出；合并时 a09fff93/33b85a89（槽位删除修复）单独带，不带 defer 实验代码；删工作树前先确认 scheduler 队列未引用。
