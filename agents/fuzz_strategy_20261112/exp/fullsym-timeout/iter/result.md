@@ -2165,6 +2165,13 @@ STORE候选第1/16/32/48/52轮保存点数均约2，保存点中的声明表项�
 
 ## 延迟 Z3 作用域
 
+### 最终结论：已消除推演内 native scope，并首次在本轮窗口完成64轮提交；整条验证仍未完成
+
+**默认关闭候选实现及 T1–T5 通过。30秒同二进制对照，STORE/LOAD 的共同轮号墙钟斜率下降43.5%/42.0%，native_scope斜率均降到0；2分钟档候选分别完成30/29次完整64轮目标提交，关闭侧均0。** 出口检查/提交中位约24ms/148–151ms，短窗内未见出口阶段吞掉展开收益。但STORE目标提交后两条已返回查询为22.069/26.352秒，LOAD该关联口径没有已返回样本；RSS约10.4–10.5GiB，完整clause/DAG未完成，不能签整体非退化或≤2小时。
+
+**PMP=2的两份具体输入在开/关两侧都未进入resident judge，接纳/过滤与后态一致尚未验证。** 不把空输出算过滤成功；因此保留默认关闭，不提交/合并/push。本路10项任务均退出确认、无清理残留/OOM/在途；不再延长到5/10分钟，不增加机制。下方保留按顺序执行的定位、红测与准入记录。
+
+
 ### 只读定位与设计（实施前）
 
 基线 a286b00c，指定独立树干净。下面行号均相对该树，未改默认行为。
@@ -2222,3 +2229,43 @@ T1–T5 三种模式（未设置/0/1）通过；区域116通过（5忽略），�
 提交前 `lazyscope-20261117-probe-load-off-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=off，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
 
 提交前 `lazyscope-20261117-probe-load-on-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=on，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+### 最终数据与适用范围
+受测代码为指定独立树 `.worktree/isla-lazy-z3-scope-20261117` 的 a286b00c 加本轮三文件修改，冻结 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`；官方Z3 d6c9b4fbb（5.4.0），Default后端。性能实验沿用完整IR及 `raw/merge-iterate-20261116/inputs/current.toml`，PMP/非对齐/字段域不改；两侧defer、见证快路、查询与成本探针均开，唯一差异为新开关0/1。所有性能项T32，nodes=[public-4090server]，不加smt-timeout。
+30秒档为程序30s/包装35s/scheduler1m；2分钟档为程序120s/包装130s/scheduler3m。以下均为整个日志窗口、**包含收尾**，不是严格按程序deadline截断的吞吐或完整clause结果。STORE的30次64轮提交含1次探针时间戳121.19s，其余29次≤120s；LOAD29次均≤120s。探针时钟与程序超时起点未做绝对对齐。
+| clause | 档位 | lazy | 最远轮号 | 完整64轮提交 | 终态数 | RSS峰GiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| STORE | 30s | off | 26 | 0 | 16 | 3.639 |
+| STORE | 30s | on | 34 | 0 | 25 | 3.323 |
+| LOAD | 30s | off | 26 | 0 | 25 | 3.639 |
+| LOAD | 30s | on | 35 | 0 | 30 | 3.414 |
+| STORE | 2m | off | 56 | 0 | 17 | 8.891 |
+| STORE | 2m | on | 64 | 30 | 12 | 10.381 |
+| LOAD | 2m | off | 56 | 0 | 31 | 8.756 |
+| LOAD | 2m | on | 64 | 29 | 10 | 10.515 |
+
+2分钟候选的终态数反而减少（STORE17→12、LOAD31→10），RSS峰升高；它们推进了更深区域，并不证明整体吞吐或固定工作量内存改善。每臂仅一次实验，无独立重复或置信区间，不把局部斜率转成整clause加速比。
+
+| clause/档位 | 共同拟合轮号 | 墙钟斜率off→on（ms/轮） | native_scope斜率off→on（ms/轮） | 墙钟斜率下降 |
+| --- | --- | ---: | ---: | ---: |
+| store-30s | 2–25 | 69.263→39.101 | 44.865→0.000 | 43.55% |
+| load-30s | 2–26 | 66.642→38.638 | 42.859→0.000 | 42.02% |
+| store-2m | 2–55 | 76.493→43.746 | 48.813→0.000 | 42.81% |
+| load-2m | 2–55 | 76.253→44.103 | 48.701→0.000 | 42.16% |
+
+拟合采用每轮均值且各侧每轮至少4条，以共同区间比较。每轮NativeScope计时与原生scope计数确实为0，不只是零check；关闭侧回边仍有1层native条件。候选2分钟剩余增长约62%落在Frame克隆与state_merge，本轮只记录，不实现新优化。候选分账残余约13%，不声称全量归因。
+
+| 2分钟候选 | 首次64轮提交（探针秒） | 出口检查N／P50／MAX（ms） | 提交P50／MAX（ms） | 目标提交后已返回查询 |
+| --- | ---: | --- | --- | --- |
+| STORE | 96.665 | 30／23.779／54.579 | 147.918／215.514 | N=2，P50=24.211s，MAX=26.352s |
+| LOAD | 97.176 | 29／24.450／53.538 | 150.859／199.990 | N=0，耗时NA |
+
+出口相位包含缓冲断言翻译及既有见证/求解路径，不等于每次都发出原生Z3 check；提交相位包含原生assert登记，其内部化成本可能留到以后查询。**不能由出口24ms断言后续Z3成本已消失。** 上表下游沿用既有口径：同线程最近提交为目标区域，直到task_restore或下一次区域提交为止，仅计已返回真实check；LOAD没有这种关联样本，不等于后续没有查询。全部已返回check的最大值STORE44.417s、LOAD45.449s，未完成check受窗口删失；未测完整下游链路和最终clause耗时。
+
+### 验证与收尾
+T1/T2复用三轮合成IR，与逐路径枚举的输入域及返回关系比较；T2固定第0轮匹配/第1轮死臂前态保留。T3对活跃延迟guard和缓冲断言做UNSAT差异检查，defer内必需查询继续Unknown、离开defer后查询仍见到guard；臂提交后guard不泄漏。T4可执行写出继续拒绝，符号断言义务不变。T5覆盖创建/关闭时defer状态不同、Sym重新定义时guard绑定、嵌套回滚、异常清理。三种独立进程模式（未设置/0/1）全过。
+区域116通过、5忽略；查询去重/义务14通过；fmt/diff/release通过。额外事务套件31通过、1失败，已用a286b00c原始两份生产文件单项复现同一失败，随后恢复候选文件；不称事务全套PASS，也未改旧行为迎合该测试。验证命令及环境见 verification-commands.json；初次测试语法括号错误修正后才得到有效红测，没有删去测试语义。
+PMP小配置judge复用原pmp2.toml、base-frozen.toml及完整r4两份输入（mtime/mip编码保持），仅更换冻结程序及本轮开关；30s/45s/1m两侧judged.jsonl均0行、未见resident开始，无成对后态结果。此处确实未能完成所要求的语义judge；不扩大预算或改变输入域冒充完成，后续需优先单独补齐两输入认证。
+10项均由既有scheduler完成并确认退出，execution_confirmed=true、retrieval=complete、remaining_group_cleanup=false、scope OOM=0。scheduler返回0表示有界包装收尾，不是完整clause PASS。没有本路在途、排队项或待确认清理，未干预其他任务；未作Git提交/合并/push，未移动gitlink或改基础配置/模型。按简报止于2分钟档，未增加机制。仍开放：两输入PMP judge、完整DAG/全域语义、目标下游慢查询与固定工作量RSS、整clause≤2小时。
+
+证据：[计划](raw/lazy-z3-scope-20261117/plan.md)、[源码与配置边界](raw/lazy-z3-scope-20261117/source.json)、[候选补丁](raw/lazy-z3-scope-20261117/candidate.patch)、[红测](raw/lazy-z3-scope-20261117/red-native.log)、[绿测](raw/lazy-z3-scope-20261117/green.log)、[区域](raw/lazy-z3-scope-20261117/region.log)、[去重义务](raw/lazy-z3-scope-20261117/dedup.log)、[基线失败复核](raw/lazy-z3-scope-20261117/baseline-transaction-failure.log)、[审查](raw/lazy-z3-scope-20261117/review.md)、[完整数据](raw/lazy-z3-scope-20261117/comparison.json)、[scope计数](raw/lazy-z3-scope-20261117/scope-count-audit.json)、[退出审计](raw/lazy-z3-scope-20261117/exit-audit.json)。逐项raw.log、逐轮CSV、阶段明细、任务定义及scheduler结果均在同一raw目录。

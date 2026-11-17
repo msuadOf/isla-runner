@@ -1,8 +1,12 @@
-# 延迟 Z3 作用域正在验证
+# 延迟 Z3 作用域收尾：64轮可提交，PMP judge及整clause仍开放
 
-指定独立树 a286b00c 加默认关闭 `ISLA_REGION_LAZY_Z3_SCOPE`：T1–T5、区域116（5忽略）与去重义务14通过。额外事务模型缓存测试1项失败正在基线复核；judge、性能短档尚未开始。本路不提交/合并/push。
+2026-11-17执行指定简报，独立a286b00c树加默认关闭 ISLA_REGION_LAZY_Z3_SCOPE，只改变defer内临时native scope；创建时guard AST、完整到达守卫、读取足迹及原查询拒绝语义保留。T1–T5、区域116（5忽略）/去重义务14、fmt/release通过；额外事务31过1失败，原基线同项复现。
 
-[实施与证据](result.md#延迟-z3-作用域) · [计划](raw/lazy-z3-scope-20261117/plan.md)
+同二进制T32/4090，30秒共同轮号斜率STORE/LOAD下降43.5%/42.0%，native斜率0；按门槛升程序2m/包装130s/scheduler3m。候选64轮提交30/29次（含收尾），基线0/0；出口检查约24ms、提交148–151ms。STORE目标下游仅2条返回22.069/26.352s，LOAD关联样本0；RSS峰10.38/10.51GiB，终态数下降，未签整体非退化或完整DAG。
+
+PMP=2两输入开/关均未进入resident judge，过滤/接纳与后态一致未验证。10项全部退出、OOM0、无在途/清理残留；按brief止于2分钟，不加机制、不提交/合并/push，不改模型/基础配置。待补两输入认证、下游慢查询与RSS及完整clause。
+
+[结果](result.md#延迟-z3-作用域) · [数据](raw/lazy-z3-scope-20261117/comparison.json) · [退出审计](raw/lazy-z3-scope-20261117/exit-audit.json)
 
 ---
 
