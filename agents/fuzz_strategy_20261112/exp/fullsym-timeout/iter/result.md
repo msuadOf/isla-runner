@@ -2286,3 +2286,136 @@ PMP小配置judge复用原pmp2.toml、base-frozen.toml及完整r4两份输入（
 2分钟档两侧均未进入resident，仍仅INPUT标记、0行接纳，RSS峰3.903/3.991GiB、无OOM。已从关闭侧远端input.jsonl解引用取回并按JSON逐字段比较，和原冻结两输入相同；首次rsync保留远端符号链接导致本机读不到，只修正取证为rsync -L，不影响任务输入。
 
 提交前lazypmp2-20261117-off/on-5m-r3：保留原逐路径--timeout30s，程序观察墙钟5分钟、包装310秒（TERM后最多5秒）、scheduler外限6分钟；T32、固定4090，defer均开，lazy=0/1，同程序/IR/配置/输入，无smt-timeout。前档无判定数据才升本档。
+
+### 最终结论：短档未进 judge 的原因已查清；关闭侧完成，开启侧在 judge 阶段 OOM，按停止条件收尾
+
+**上轮没进 judge 是包装墙钟不足：`--timeout=30s` 限制单路径累计执行时间，resident 必须等整个探索队列清空才开始。本轮只放宽墙钟窗口后，两侧都进入了 resident。** 两份实际远端输入与冻结 r4 逐字段相同，mtime 存在、mip 编码正确，没有重现旧输入缓存问题。没有改输入值、前态符号域、PMP/非对齐配置、Isla 源码、模型或 scheduler。
+
+**关闭侧完成两输入判定：sample_id=0 未接纳；sample_id=1 接纳一次，guard_unique/post_unique 均 true，147 个后态寄存器、前后内存、返回结果与此前普通执行的模型结果逐字段一致。开启侧恢复完路径后触发 32GiB scope OOM，判定输出 0 行，双方一致性仍未验证。** 空输出不算开启侧过滤成功，也没有证据称双方结果不一致。命中简报“RSS 撑爆”停止判据，不升 10 分钟、不提高内存上限、不加 workaround。默认关闭候选没有通过本轮成对语义门。
+
+### 输入、版本和预算选择
+
+工作树 `.worktree/isla-lazy-z3-scope-20261117`，分支 `fix/fullsym-lazy-z3-scope-20261117`，HEAD `96549e16`；生产源码无本轮修改。程序仍是原 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`，IR 沿用 `exp/cache/inputs/rv64d.ir`，Z3 沿用该程序原冻结库，不重编译、不重算哈希。配置复用原 pmp2.toml/base-frozen.toml：原小配置 count=2、usable_count=32、grain=10，64 项数组及其它全部域保留，没有为本轮减条目。两侧 defer=1，唯一功能开关差异为 ISLA_REGION_LAZY_Z3_SCOPE=0/1；诊断与其它环境值一致。所有任务 T32、nodes=[public-4090server]，不加 --smt-timeout。
+
+sample_id=0（简报输入1）为 User、x1=0x80000040，第0项 cfg=0x10（A=NA4）；sample_id=1（简报输入2）第0项 cfg=0x1b（NAPOT、读写允许）、addr=0x200001ff，覆盖该地址，第1项 cfg=0x10。后者已在关闭侧接纳结果中保留这两项及完整64项数组，未无条件排除后续 NA4。冻结 IR 的 pmpMatchAddr 在 NA4 臂断言 grain<1；当前 grain=10，首项走该臂会失败，而首项已匹配返回的路径不应受第二项限制。该静态解释不替代尚未完成的开启侧 judge。
+
+第一档使用逐路径60秒/包装90秒/外限2分钟；发现逐路径预算增加同时扩大工作量后，回到原逐路径30秒，仅将进程观察窗口依次升为2分钟（包装130秒/外限3分钟）及5分钟（包装310秒/外限6分钟）。这是隔离原短档墙钟问题的保守选择；没有缩短原30秒路径预算或改变可接受前态域。每次提交前已在上方记录预算。
+
+| 任务后缀 | 逐路径预算 | 包装/外限 | 实际墙钟秒 | resident路径数 | 完成judge | 输出行 | 采样RSS峰GiB | scope OOM |
+| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
+| off-60s-r1 | 60s | 90s/2m | 90.620 | 未开始 | 否 | 0 | 3.867 | 0 |
+| on-60s-r1 | 60s | 90s/2m | 90.653 | 未开始 | 否 | 0 | 3.771 | 0 |
+| off-2m-r2 | 30s | 130s/3m | 130.646 | 未开始 | 否 | 0 | 3.903 | 0 |
+| on-2m-r2 | 30s | 130s/3m | 130.608 | 未开始 | 否 | 0 | 3.991 | 0 |
+| off-5m-r3 | 30s | 310s/6m | 228.796 | 1419 | 是 | 1 | 23.811 | 0 |
+| on-5m-r3 | 30s | 310s/6m | 301.548 | 1923 | 否 | 0 | 28.041 | 1 |
+
+实际墙钟包含包装/清理。RSS为程序日志采样所得 VmHWM；开启侧最后可读峰28.041GiB不是实际峰上界，scope在32GiB限制下记录max=506、oom=1、oom_kill=1，明确属于本任务OOM，不能归因于310秒包装期限。受测版本/配置/逐项命令详见本目录任务JSON与原 source.json；哈希仅沿用既有来源记录，不作有效性门槛。
+
+### 阶段与语义证据
+
+- 60秒和2分钟档均只有 JUDGE_RESIDENT_INPUT（加载输入）标记，没有 SAVED/RESTORED/REPORT；末尾仍有执行器 query/region 事件，队列非空。不是缺字段、输入无法读取或先在 judge 内卡住。
+- 关闭侧5分钟档：探索172.127秒，队列0；JUDGE_RESIDENT_SAVED paths=1419，恢复12.646秒，两输入批判定32.078秒，随后出现 REPORT。报告 sample0 accepted_paths=0、sample1=1，unaccepted_sample_ids=[0]，inconsistent=[]。judge_only 不读期望后态，故 consistent_paths=0 不能当成“已核对期望”；本轮另将它的输出与历史普通执行结果逐字段比对，全部相同，详见 off-vs-historical-model.json。
+- 历史对照是 `raw/const-false-dead-arm-20261117/deadarm-20261117-judge-load-off-30s-r4/judged.jsonl`。相同部分为148个导出前态寄存器、147个后态寄存器、前后内存、terminal=Normal、result=Retire_Success、ret_val；不比较路径身份/类编号来代替语义。
+- 开启侧5分钟档：探索231.677秒，1923条保留路径，恢复18.178秒，已有 SAVED 和 RESTORED；无 MEASUREMENTS/REPORT。约301.55秒由scope OOM结束，judged.jsonl为0行，双方后态比较数0。数据只支持“内存阻塞发生在 resident 判定阶段”；尚未逐对象归因Z3、路径保存和恢复solver的内存，不能说它们各占多少。
+- 关闭侧探索仍为 partial：261 execution-timeouts、3 model-exception-paths、0 smt-timeouts、0 unfinished-paths，子程序返回1。报告中的未接纳只针对已完成路径，不是全域不可达证明；开启侧完整探索摘要未写出。两侧保留路径数不同也不足以证明语义不一致。完整DAG、全域等价、开启侧输入1过滤/输入2接纳及双方后态一致均未验收。
+
+### 退出、范围和后续选项
+
+6项请求均已确认退出、retrieval=complete、remaining_group_cleanup=false；本路排队/运行项0。5项包装正常收尾，开启侧5分钟项 CANCELLED/143、scope OOM=1；队列显示finished仅表示终态，不算全部成功。没有干预其它会话或重启daemon。没有Git写操作、源码修改、额外构建或回归测试；本轮只修改实验输入来源副本、任务配置、取证分析和文档，故不重复上轮Cargo验证。
+
+已按停止条件结束，不能交付成对语义PASS。后续选项是独立任务降低resident内存：例如保持T32和完整输入/判定语义，分批恢复路径并在判完两输入后释放solver，仍累计全部接纳与重复接纳检查；也可另行评估专用资源预算。两者本轮都未实施、未绕过当前停止条件。上轮完整64轮下游查询、RSS和整clause目标仍开放。
+
+证据：[输入审计](raw/lazy-pmp2-judge-20261117/input-audit.json)、[远端实际输入核对](raw/lazy-pmp2-judge-20261117/remote-input-audit.json)、[阶段汇总](raw/lazy-pmp2-judge-20261117/summary.json)、[关闭侧与模型结果比较](raw/lazy-pmp2-judge-20261117/off-vs-historical-model.json)、[退出和OOM证据](raw/lazy-pmp2-judge-20261117/exit-audit.json)、[计划](raw/lazy-pmp2-judge-20261117/plan.md)。逐项完整raw.log、stdout.log（5分钟档）、judged.jsonl、任务JSON和scheduler结果保存在同一目录。
+
+
+## 整条 clause 运行
+
+**结论：PMP 通过后，本轮明确观测到的下一个慢点是 PMA 范围匹配的真实查询，首先卡在 `range_subset`（`sail-riscv/model/core/range_util.sail:22`），随后也有 `matching_pma_bits_range`（`sys/pma.sail:112`）的慢查询。STORE 约 226 秒触发 32 GiB scope OOM；LOAD 数据足够后提前取消。两者各完成 32 次 PMP 的完整 64 轮提交，但正常终态均为 0，没有完整 DAG，不能签收整 clause ≤2h。**
+
+### 输入、命令与停止选择
+
+沿用冻结程序 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`、完整 IR `../../cache/inputs/rv64d.ir`（以上路径以本报告位置为准，实际文件清单见 provenance）及 `raw/merge-iterate-20261116/inputs/current.toml`，不改 PMP、非对齐或字段域。历史 `source.json` 将该程序记为 `a286b00c` 加候选补丁；本轮只读确认候选工作树 HEAD 为 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f`。没有重新构建或把当前 HEAD 当作二进制一致性的独立证明。Z3 沿用冻结的官方 d6c9b4fbb/5.4.0 库。下文源码行号均来自受测 IR 的文件表和 SourceLoc，并用 IR 内函数归属核对；当前 Sail HEAD 为 bddb0d29，`vmem_utils.sail` 已有后续变动，不能把冻结 IR 的行号直接当作当前 checkout 的同一段文本。
+
+两条线都是 T32、`nodes:["public-4090server"]`、Default、defer/见证快路/lazy scope 开启，`ISLA_STATS`、`ISLA_PROFILE_SMT`、`ISLA_REGION_PROGRESS`、`ISLA_PROBE_ROUND_COST`、`ISLA_PROBE_QUERY_TIMINGS` 均为 1，启用 `--verbose -D s --merge-diagnostics summary --memory-stats`。请求 `--path-cache-write cache/{STORE,LOAD} --path-cache-format both --path-cache-only`，不加 `--smt-timeout`。共享 daemon 已有 `--continue-on-timeout --continue-on-error`；只通过既有 `append_queue.py` 追加两项，由 scheduler 串行调度到同一台 4090，未抢占或修改 PMP judge 的任务。
+
+| clause | 提交前程序预算／scheduler 外限 | 实际 scheduler 墙钟 | 结束原因 |
+| --- | --- | ---: | --- |
+| STORE | 7200s／7500s | 226.083s | 原 32 GiB scope 内存保护，`oom=1, oom_kill=1` |
+| LOAD | 首档 600s／900s | 195.651s | 178.090s 数据快照已能定位，定向取消，含调度及收尾 |
+
+`--timeout` 是逐路径预算，因此包装另用 `/usr/bin/timeout --signal=TERM --kill-after=5s {7200,600}s` 限制整个进程。两种限时都在提交前记入 [计划](raw/whole-clause-20261117/plan.md)及任务 JSON。STORE 保持原内存保护，OOM 后不抬上限、不重跑；LOAD 取消前已得到 32 次目标提交、27 次同位置下游查询，按“数据够就停”不升 30/60 分钟。两线均仅在该节点执行一次，没有修改生产源码、基础配置或模型，也未执行 Git 写操作。
+
+提交命令为 `python3 scheduler/scripts/append_queue.py --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/whole-clause-20261117/batch.json`。准确 argv、全部环境变量和库输入见 [STORE 任务](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-task.json)、[LOAD 任务](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-task.json)；[停止选择](raw/whole-clause-20261117/stop-decisions.json)保留取消命令与依据。
+
+### 推进与结束情况
+
+| clause | 最远轮号 | 完整 64 轮目标提交 | 首次／末次提交（探针秒） | 正常终态 | SailException 终态 | 完整 DAG |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| STORE | 64 | 32 | 81.811／122.180 | 0 | 9 | 无 |
+| LOAD | 64 | 32 | 79.793／116.488 | 0 | 7 | 无 |
+
+64 轮提交指 `pmpCheck@76` 的回边计数到 64 且随后出现 `region_commit`，不是只到第 64 轮。整条 clause 有模型异常终态，但没有正常完成的路径；异常构造子未逐条解析，不能拿这 9/7 个终态代表有效正常吞吐。最终观测的根区域结果为 STORE：success 183、solver_unknown 24、region_escaped 71、state_effect 8、未结束 4；LOAD：176、23、81、4、未结束 1。它们是**区域尝试**，不是 clause 的完整根路径。末尾未结束区域均为 `matching_pma_bits_range@22`。
+
+32 次目标提交的出口检查中位 STORE/LOAD 为 22.195/20.423ms，提交中位 120.854/123.813ms；全部目标出口检查共 0.769/0.727 线程秒、提交共 3.899/3.942 线程秒。PMP 推演自身仍需时间，但出口检查和提交不是本轮下游等待的主要部分。
+
+### 耗时分账
+
+下表以逐线程事件区间重建，同一线程的重叠区间只计一次；分母为 `T32 × 实际 scheduler 墙钟`，再除 32 得到等效墙钟秒。**这表示 32 个 worker 的时间容量分配，不是串行阶段相加的实际经过时间。** 已返回查询按其开始/结束时间归属；退出、收尾、未返回调用、未观测的 solver 操作等留在“其余／未观测”，不能把它们全部称作 Z3 check。入口准备成本按首轮/尾段计时补入，属于近似时间重建，细小差异不解释为性能差异。
+
+| 归属 | STORE 等效秒／占比 | LOAD 等效秒／占比 |
+| --- | ---: | ---: |
+| 区域内展开及入口准备 | 83.157／36.78% | 75.429／38.55% |
+| 出口义务、检查与提交 | 0.166／0.07% | 0.163／0.08% |
+| PMP 提交后、同执行上下文已返回的真实查询 | 63.948／28.29% | 43.634／22.30% |
+| 其它已返回真实查询 | 24.571／10.87% | 8.308／4.25% |
+| step_budget 失败 | 0／0%（本窗口未观测到） | 0／0%（本窗口未观测到） |
+| 必需查询被拒的区域尝试 | 0.550／0.24% | 1.235／0.63% |
+| 其余／未观测／未返回 | 53.691／23.75% | 66.882／34.18% |
+
+PMP 后同上下文的查询位置全部是 `range_subset`。仅这些**已返回**查询的实际墙钟区间并集，STORE 为 123.663 秒，占整次 226.083 秒的 **54.70%**；LOAD 为 96.209 秒，占 195.651 秒的 **49.17%**。区间并集表示“至少一个 worker 在查询”的实际经过时间，与上表的容量占比口径不同。
+
+| 查询位置（Sail 函数／源码） | STORE 次数／累计线程秒／最大秒 | LOAD 次数／累计线程秒／最大秒 |
+| --- | ---: | ---: |
+| `range_subset`，`sail-riscv/model/core/range_util.sail:22:2` | 31／2046.337／117.110 | 27／1396.298／92.774 |
+| `matching_pma_bits_range`，`sail-riscv/model/sys/pma.sail:112:6` | 9／659.097／97.068 | 1／72.118／72.118 |
+| `vmem_write_addr`，`sail-riscv/model/sys/vmem_utils.sail:191:28` | 3／49.636／29.371 | 0 |
+| `vmem_write_addr`，`sail-riscv/model/sys/vmem_utils.sail:189:21` | 6／30.538／21.173 | 0 |
+| `vmem_read_addr`，`sail-riscv/model/sys/vmem_utils.sail:141:28` | 0 | 5／95.019／32.980 |
+| `vmem_read_addr`，`sail-riscv/model/sys/vmem_utils.sail:138:21` | 0 | 10／47.408／20.897 |
+
+表内后五行取全日志已返回查询，不冒称它们都有跨 fork 的 PMP 提交身份关联；同上下文标记在 `task_restore` 时清空。两处 PMA 查询合计 STORE/LOAD 2705.434/1468.416 线程秒，占各自 T32 时间容量 37.40%/23.45%，包含于前一张表，不重复相加。`range_subset` 的返回样本中位为 **65.634/47.492 秒**，且均没有 SMT timeout；全量逐次位置、起止时间、耗时和关联标记在 [STORE checks.csv](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-checks.csv)、[LOAD checks.csv](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-checks.csv)。
+
+冻结 IR 中 `matching_pma_bits_range` 在 `sys/pma.sail:112` 调用 `range_subset`；后者在 `core/range_util.sail:22` 比较访问范围与 PMA 范围。这解释了位置所属的操作；本轮没有证明慢查询内部究竟多少时间花在位爆破、搜索或其它 Z3 工作上。
+
+### 预算失败与必需查询拒绝的位置
+
+本窗口两线均未记录到已结束的 `step_budget` 根区域，`pt_walk@157/@210/@226` 的预算失败计数均为 0；冻结 IR 将这三个起点分别映射到 `sail-riscv/model/sys/vmem.sail:104:4`、`:116:6`、`:124:8`。不能把它解释为页表阻塞被修复：本轮在 PMA 链路已受内存/观察窗口限制，没有完整跑到所有后续工作。
+
+| 必需查询拒绝位置 | STORE 次数／本类占比／根线程秒 | LOAD 次数／本类占比／根线程秒 |
+| --- | ---: | ---: |
+| `get_X`：实际阻塞 `sail-riscv/model/core/regs.sail:283:9`（区域起点 @16，281 行） | 12／50.00%／17.411 | 9／39.13%／39.267 |
+| `split_misaligned`：实际阻塞 `sail-riscv/model/sys/vmem_utils.sail:87:31`（区域起点 @11，84 行） | 12／50.00%／0.188 | 14／60.87%／0.238 |
+
+分别记录 General 请求 12/9 次、RangeProof 请求 12/14 次。`solver_unknown` 在这里是 defer 主动拒绝必需查询，不能记成 Z3 超时。计数分母为各自 24/23 次必需查询拒绝；根线程秒来自最后完整 timing snapshot，与逐事件重建有亚毫秒级差异。[失败位置明细](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-failures.csv)及 LOAD 同名文件包含 IR 指令和源码位置。
+
+### RSS 与保护
+
+| clause | RSS 采样趋势（近似探针秒 → GiB） | 已采样 HWM | 保护结果 |
+| --- | --- | ---: | --- |
+| STORE | 15.8→2.114，76.0→7.511，131.5→13.796，181.1→20.543，211.3→29.908 | 29.908 GiB | 226.083s，32 GiB scope OOM，oom_kill=1 |
+| LOAD | 15.8→2.459，76.0→7.695，120.4→11.994，151.1→18.855，178.1→21.213 | 21.213 GiB | 主动取消，scope OOM=0 |
+
+STORE 后段 RSS 增长加快。采样峰低于保护上限是因为两次采样之间触发 OOM，不能据此否定保护证据；scope 也不等同于单进程 VmRSS。内存记录没有独立时钟，表中时间关联到最近探针事件，故仅为近似；没有用它精确拟合增长斜率。全部 `--memory-stats` 分账保留在原始日志；这些逻辑容量估计排除了 Z3 opaque storage 等项目，不能加总成 RSS，也不能据此断言增长全部属于 Z3。
+
+### 判断、未验证项与收尾
+
+此前“PMP 提交后有 22–26 秒查询”的方向得到确认，并在本轮扩大为几十至上百秒；位置现在明确到 PMA 范围匹配。`get_X`/`split_misaligned` 的必需查询拒绝也仍存在。此前 `pt_walk` 预算失败没有在本轮窗口重现，仍是未解决且本轮不足以重新评定的后续问题。
+
+LOAD 的目标推演和已返回下游查询样本比 STORE 短，STORE 先触发内存保护，与“暂把 STORE 当复杂线”的粗判相容；但正常终态都为 0，截止时间不同、查询有删失，也没有重复试验，**不能据此确认整 clause 的复杂度排序或加速比**。没有更换两条线的预算。
+
+两项退出码均为 143，分别来自 scope OOM 与定向取消。未观测到 panic、执行错误行或路径超时行，不等于无未完成路径：强制结束已明确留下未完成工作。请求了双格式路径缓存，但结束后没有缓存文件或 manifest，因此无 DAG 可用于完整性检查；没有执行 judge，也不替并行语义任务签收。probe 三类上限均未触发 truncation；最后 timing snapshot 早于最终退出，未返回查询仍存在，分账保留 23.75%/34.18% 的未知项。
+
+本轮只新增报告、任务与分析/采集文件，不提交、不合并、不 push、不移动 gitlink。scheduler 已逐项确认 `execution_confirmed=true`、`retrieval=complete`、`remaining_group_cleanup=false`，本轮两项无在途或排队。未删除远端目录，未干预其他任务。[退出审计](raw/whole-clause-20261117/exit-audit.json)、[STORE scheduler 结果](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-scheduler.json)、[LOAD scheduler 结果](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-scheduler.json)保存 OOM/取消证据。
+
+完整数据见 [汇总表](raw/whole-clause-20261117/tables.json)、[STORE 汇总](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-summary.json)、[LOAD 汇总](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-summary.json)；原始日志、RSS CSV、任务定义和取回/分析脚本均在 `raw/whole-clause-20261117/`。后续聚焦对象是带完整 PMP 前提的 PMA 真实查询及其内存增长；本轮不实施新机制。

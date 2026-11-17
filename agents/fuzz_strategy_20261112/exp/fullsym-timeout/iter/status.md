@@ -1,8 +1,12 @@
-# 延迟 Z3 作用域 PMP=2 judge补验进行中
+# 延迟 Z3 作用域 PMP=2 judge：关闭侧完成，开启侧OOM，按停止条件收尾
 
-指定96549e16树只读、源码未改；已核对完整r4输入的mtime/mip。上轮30秒参数是逐路径预算，45秒包装在探索阶段结束。已按程序60秒/包装90秒/scheduler2分钟提交开关两侧，T32/4090；等待本回合取得resident结果。仅改本轮任务配置，不改变输入域或PMP条目。
+2026-11-17，指定96549e16树，源码未改。短档未进judge是墙钟不足：--timeout30s为逐路径预算，resident等待探索队列清空；两侧远端完整r4输入逐字段一致，mtime/mip正确。程序路径预算保留30秒，墙钟逐级至5分钟后双方均进入resident。
 
-[计划](raw/lazy-pmp2-judge-20261117/plan.md) · [记录](result.md#延迟-z3-作用域-pmp2-judge)
+关闭侧1419条保留路径、228.80秒完成两输入判定：sample0未接纳、sample1接纳一次，guard/post唯一，147后态寄存器及内存/返回与历史普通执行模型逐字段相同。开启侧1923路径已恢复，301.55秒触发32GiB scope OOM，输出0行，无成对后态证据；命中停止条件，不升10分钟或加内存，不签成对语义PASS。关闭侧探索仍partial/261路径超时，零接纳不是全域排除证明。
+
+6项全部退出确认、retrieval complete、无清理残留/本路在途；OOM1。只改实验配置、取证与记录，无Git写操作，不动源码、模型、基础配置或scheduler。后续需先降低resident内存或另议资源，完整DAG/全域语义及上轮下游/RSS仍开放。
+
+[完整结果](result.md#延迟-z3-作用域-pmp2-judge) · [阶段汇总](raw/lazy-pmp2-judge-20261117/summary.json) · [退出审计](raw/lazy-pmp2-judge-20261117/exit-audit.json)
 
 ---
 
@@ -86,3 +90,8 @@ perf因缺节点kernel对应工具包不可用，未改权限/安装软件；同
 [完整结果与下一步](result.md#纯函数摘要原型) · [实施计划](raw/pure-summary-20261117/plan.md) · [逐函数分析](raw/pure-summary-20261117/analysis.json) · [验证](raw/pure-summary-20261117/verification.md)
 
 </details>
+
+
+## 整条 clause 运行已收尾（2026-11-17）
+
+冻结lazy-scope程序，完整配置、T32/4090；STORE按7200s/7500s提交，226.083s触32GiB scope OOM；LOAD首档600s/900s，数据足够后取消，195.651s退出。各32次完整64轮目标提交，正常终态均0、无完整DAG。PMP后明确慢点为PMA的range_subset（core/range_util.sail:22）；已返回查询中位65.634/47.492s。get_X/split_misaligned必需查询拒绝仍在，pt_walk预算失败本窗口未重现。2项全退出/清理确认，无本路在途；不升档、不改源码/基础配置、不提交。下一步仍是PMA真实查询与内存增长及完整DAG，不能继承局部性能PASS。[完整结果](result.md#整条-clause-运行)。

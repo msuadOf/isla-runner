@@ -46,6 +46,8 @@
 
 **汇合点条件候选（fflags R10旧输入714全过，首目标失联，未并入）**：六回归完整、714全部接纳且后态一致；TDD28/库940/原缺IR七/fmt/release/独审过。五目标交现有daemon后仅RFW/4090实际启动，末次约695秒无SMT错误、RSS至少40.9GiB，之后SSH失联，结束UNKNOWN；本线单job取消，daemon按基础设施策略自行退出，另四目标未启动。旧监督3786614/isarch3786618是否退出未确认，不重放、不自行起controller；五目标与18附测未验收，不改CURRENT。[报告](agents/pathmerge_remote_20261110/fflags-isla-report.md)。
 
+**延迟Z3作用域PMP=2补验（2026-11-17，已收尾）**：原30秒逐路径预算下需放宽墙钟才能进入resident；关闭侧两输入判定完成，开启侧在resident触发32GiB scope OOM。已按停止条件停，不升档、不改源码；双方后态一致仍未验证，后续先处理resident内存。6项全退出，无本路在途。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟-z3-作用域-pmp2-judge)。
+
 **待办**
 
 - [ ] 全符号基础配置已合入（Isla 78a2f132/a9c1181a/T2的56bae3f2，说明[fullsym-base-config.md](agents/pathmerge_remote_20261110/fullsym-base-config.md)）。33项重跑：1过/19超时/13错（[结果](agents/pathmerge_remote_20261110/fullsym-rerun33-results.md)，热点 fdext_regs.sail:523、softfloat_symbolic.sail:27）。T2实测基础配置下LOAD/STORE也超时（PMP检查pmpCheck占根成本59–76%，非对齐终态CheckSat单次60s超时触发panic，见 agents/fuzz_strategy_20261112/exp/fullsym-plat/result.md），超时攻坚优先处理PMP检查与非对齐终态求解。
@@ -202,6 +204,8 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **想法暂存**：①位爆破优化（用户说要考虑）：少触发（即延迟作用域）、让内部化公式更小、Z3 位向量策略/参数调优（未试，无数据）；②每次 Z3 查询前精简约束项（切片离线无收益，晚轮未验证）；③`--smt-timeout` 按需启用需重编 `--features smt-thread-interrupt`；④真实 64 轮单函数 C 摘要先补写入通知、30 秒起步；⑤satp 前态域外状态与同类寄存器字段（mstatus.MPP/SXL/UXL、mtvec.MODE、pmpcfg.A、TLB PTE）见 reserved-values-audit.md A4 清单；⑥未做：satp 终态为何进 DAG 的逐路径回放（只静态读码核对）。
     - **用户要求（2026-11-17）**：Isla 的功能/实验开关不用环境变量，改 TOML 配置或 CLI flag（Makefile 里写 flag 可以）。现有实验开关 `ISLA_REGION_LAZY_Z3_SCOPE`、`ISLA_REGION_DEFER_EXIT_CHECK`、`ISLA_PROBE_ROUND_COST`、`ISLA_PROBE_QUERY_TIMINGS` 等合入前都要改掉；新开关直接做 flag/TOML。
     - **保留值调查结论（[reserved-behavior-solvable.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/reserved-behavior-solvable.md)）**：reserved_behavior 实际 6 处调用（非 9），当前冻结 IR 的六项策略都不是 Fatal，基本不触发；Fatal 终态保存的是抛出点中间状态，不是陷阱后态，不能当"应触发非法指令"的期望。动态 FRM 保留值应保留 Illegal（香山即非法指令）。发现 Sail WARL 缺口：medeleg 位 16 未屏蔽、无 S 时 SPELP 可写、无 F 无 S 时 FS 可写。satp 保留值终态应丢弃（域外）；实现方式（改 Sail 为 assert，或 isarch 按异常构造子配置过滤并分站点统计）待用户定。
+    - **2026-11-17 晚 三项结果**：①PMP=2 judge（result.md「延迟 Z3 作用域 PMP=2 judge」）：上次没进 judge 是 `--timeout` 为逐路径预算、judge 要等探索队列清空；关闭侧完成（sample0 未接纳，sample1 接纳一次，147 后态寄存器+内存与历史模型结果逐字段一致），**开启侧在 judge 阶段 OOM（32 GiB，28 GiB 采样），成对语义门未通过**；②三阻塞调查（[three-blockers.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/three-blockers.md)）：提交后慢查询=PMA 范围比较 `core/range_util.sail:22`（调用 `sys/pma.sail:108-114`），PMP=0 旧基线同位置也慢；pt_walk 预算失败=区域 8192 步额度被多层页表+PMA 检查用尽，作废占已结束根区域线程时间 LOAD 18.7%/STORE 16.8%（IR@157/@210/@226=`sys/vmem.sail:104/116/124`）；必需查询被拒=`get_X`（`core/regs.sail:283`）/`split_misaligned`（`sys/vmem_utils.sail:87`），仅约 1% 作废成本；③整条 clause 运行（[result.md「整条 clause 运行」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)）：STORE/LOAD 各完成 32 次 PMP 64 轮提交，**下一个主瓶颈是 PMP 之后的 PMA `range_subset` 真实查询（STORE 31 次中位 65.6 秒最大 117 秒，LOAD 27 次中位 47.5 秒），已返回查询的墙钟并集占窗口 49–55%**；STORE 226 秒触 32 GiB OOM（RSS 约 13 GiB/2 分钟线性增），LOAD 178 秒数据够取消；正常终态 0，无完整 DAG。
+    - **在做**：PMA 范围查询重放（[brief-pma-query-replay.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pma-query-replay.md)，工作树 `.worktree/isla-pma-query-20261117`，分支 `fix/fullsym-pma-query-20261117`，基于 lazy-z3-scope@96549e16）：导出慢查询、离线重放拆开内部化/搜索/PMP 前缀贡献。**待解**：开启侧 judge OOM（RSS 内存增长，STORE 2h 目标的首要风险）；pt_walk 预算失败；satp 保留值丢弃方案待用户定。
     - **分支图（isla 子仓库）**：
       ```
       isarch ... 1d0f0f62 (区域布尔证明预算，已停止)
@@ -211,7 +215,8 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
             │    3ed85282 纯函数摘要原型（旁支）
             └ f3cf4715 每轮耗时/断言节点诊断
                 a286b00c 每轮成本分账诊断
-                └ fix/fullsym-lazy-z3-scope-20261117  [.worktree/isla-lazy-z3-scope-20261117]  ← 在做
+                └ fix/fullsym-lazy-z3-scope-20261117@96549e16  [.worktree/isla-lazy-z3-scope-20261117]
+                    └ fix/fullsym-pma-query-20261117  [.worktree/isla-pma-query-20261117]  ← 在做
       ```
       规则：实验改动沿"依赖它的分支"开新分支和工作树，旁支从共同祖先分出；合并时 a09fff93/33b85a89（槽位删除修复）单独带，不带 defer 实验代码；删工作树前先确认 scheduler 队列未引用。
     - 其他未了：pmp2 judge 对死臂候选未完成；PMP 验证线 `fix/pmp-judge-samples-20261117`（ae69da1c）待 cherry-pick；父仓库未提交项（AGENTS.md 改动、scheduler/nodes.conf、agents/findings.md、iter 未跟踪文档）要按具体路径提交；不再使用 Fable，二次意见用 advisor。
@@ -259,3 +264,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 
 - 补齐PMP=2两份输入的judge接纳/过滤及后态一致认证；当前两侧均未进入判定阶段。
 - 核对64轮提交后的慢查询、固定工作量RSS与完整DAG；候选默认关闭，不提交/合并/push，本路10项已退出无在途。[本轮边界](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟-z3-作用域)。
+
+
+<!-- whole-clause-20261117-current -->
+2026-11-17 整条clause运行已收尾（更新上文第③项）：两线各32次PMP64轮提交，后续明确卡在PMA范围查询（中位STORE65.6s/LOAD47.5s）；STORE226s触32GiB scope OOM，LOAD数据足够后取消。正常终态均0、无完整DAG；2项全退出、无本路在途，不升档、不提交。剩余PMA查询及内存优化、完整clause验收。[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#整条-clause-运行)。
