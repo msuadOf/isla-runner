@@ -135,3 +135,7 @@ perf因缺节点kernel对应工具包不可用，未改权限/安装软件；同
 ## 2026-11-18 无 SMT 生成 DAG
 
 2026-11-18 无 SMT 候选实验已按内存停止条件收尾：96549e16独立树未提交，两个单变量开关及全关／第三种均默认关闭；8定向、118区域（5忽略）、18去重义务、双格式缓存1与摘要2及fmt/release通过。T32本机64GiB：全关LOAD115.489s零check仍scope OOM，无完整DAG；第三种仅30s，长档未测。26请求中22执行、4启动前取消，全退出无残留。剩余关系／状态内存、动态切片形状与a+b缺声明问题；完整clause目标仍开放。正常候选不等于已认证路径；最终未发布缓存。第三种在defer内恢复BooleanProof，30s真实查询耗时更高，未测长档或完整PMA成本。[结果](result.md#无-smt-生成-dag) · [全数据](raw/no-smt-20261117/comparison.json) · [退出审计](raw/no-smt-20261117/exit-audit.json)。
+
+
+<!-- nosmt-memory-attribution-20261118 -->
+2026-11-18 无 SMT 内存归因完成：bf1ef7a2／原 isarch-final，本机 T32／64GiB；精确60s开销过大后用100s存活分配采样。91.63s RSS32.959GiB，Rust31.002／Z3约0.579GiB，记录载荷深复制24.569GiB；返回前沿记录随折叠序号二次增长，64轮后下游继续复制。最小方向是共享不可变历史与读取载荷（未实施）。未取64GiB时刻堆快照、未验证STORE／完整DAG／judge；4请求全退出、无scope OOM或遗留，不改源码／配置，不做Git写操作。[报告](result.md#无-smt-内存归因)。[对账数据](raw/nosmt-memory-20261118/summary.json)。
