@@ -191,6 +191,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
   - 2026-11-17 长阶梯（26f76c97 见证快路，T32）：10 分钟 STORE 到 32 轮、LOAD 到 33 轮，每轮 SMT 秒第10轮约3秒→第32轮约60秒仍未变平，RSS 约 5 GiB；外推单次 pmpCheck 37–172 分钟（外推非实测），一个 clause 需串行多次调用，达不到每 clause ≤2h，必须改结构。下一步：区域内不发可行性查询、出口统一检查（brief-defer-exit-check.md）。
   - 2026-11-17 出口统一检查（defer 补丁，26f76c97 之上未提交，默认关闭）：区域内查询降为 0，但遇 pmpMatchAddr@15 的 NA4 断言（约 930 次）整段回滚，终态吞吐 LOAD 48→16、STORE 32→14/分钟，不接纳。下一步：断言记为带守卫的待检义务，出口统一查（brief-defer-assert-obligation.md）；同时核对基线 26f76c97 区域回归 3 项失败（nested_conditional_write_then_outer_read、base_slot_survives_even_when_statically_dead、crossing_loop_budget_rejection_preserves_complete_execution）是否本分支引入，合并前必须弄清。
   - 2026-11-17 断言义务（isla 分支 fix/fullsym-segment-dedup-20261116 上 fc470df1/a09fff93/33b85a89 + 未提交实验，默认关闭）：区域内零查询，STORE 2 分钟回边序列推到 64 轮（此前 10 分钟只到 32 轮），但出口验证已完成的约 1000 次检查全部 SAT、没有区域提交；判断为验证域缺约束（假反例），下一步离线求 unsat core 并按"先断言后假设"修正（brief-obligation-domain.md）。基线 3 个失败测试确认是本分支引入（e37858ba 槽位删除过宽等），已修，区域套件 107 通过；合并时须单独带 a09fff93、33b85a89。
+  - 2026-11-17 验证域修正（brief-obligation-domain.md，未提交默认关闭）：4 份补采的出口义务离线核对，唯一被排除的断言"成功"约束加回才 UNSAT（循环证明），固定模型后仍 SAT——当前符号入口域允许 pmp 配置字节 0x10（A=NA4）且 grain=10，pmpMatchAddr 的 NA4 断言确实可失败。因此出口"全部错误守卫不可达"不成立，需要"错误前沿保留为普通路径"这类设计，待用户决定。离线回放：dump 第 2/4/6/8 轮目标 DAG 持平、前提每轮 +4 项（Fable 判断成立）；长测命令/二进制未启用 --smt-timeout（73 秒记录不含装配）。Fable 与 AGY Carbon 意见见 advice-brief-3.md 与 agy/carbon-advice-3.txt。
 - 消融：v3两探针及64例四臂门槛已通过，正式32000例已冻结并提交，每任务12h；用户直接改为seed42限定4090、seed314159限定preston，禁止改nodes或重复提交，本回合等结果，不提交／合并。旧数据独立保留。[最新结论](agents/fuzz_strategy_20261112/exp/ablation/result.md)。
 - Codex 插件已改为固定单个 broker 并接入托管 app-server，补丁见 `tools/codex-plugin-patch/`。
 
@@ -219,3 +220,6 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 
 
 2026-11-17 断言义务收尾：修好本分支3项回归（96c41a82均通过），最终区域107/107、查询去重11项及6份旧judge通过；T32短测推进到64轮展开但未完成出口提交，五份PMP输入仍未完成验证。12项任务已退出，保留默认关闭候选；未push/合入，后续选项见报告。 [证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+
+2026-11-17 义务域修订停止：4份补采检查在入口/前序/类型域下cfg=0x10、A=NA4反例仍SAT，固定模型复核通过；加回自身成功条件才UNSAT。按停止条件停STORE30秒，T32终态/分钟32→14，目标完整提交0；107区域/14查询义务/2诊断回归通过，2探针均退出，默认关闭未提交。 [证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
