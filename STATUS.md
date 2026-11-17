@@ -73,6 +73,8 @@
 
 **待用户决定**：第79轮单次SMT默认值是否推广仍由Claude与用户决定。第83轮未完成整数向量已由第84轮全部补齐；旧STOP及资源／环境失败证据保留。
 
+**2026-11-17 区域预算候选收尾**：96549e16独立树完成TOML/CLI，默认8192、-1关闭；118区域/14去重义务等有限验证通过。LOAD/PMP=0短档与2分钟均未触发StepBudget，真实热点收益/完整DAG未验收；8请求执行退出确认，无在途，不提交/合并/push。[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域预算可配置-1-关闭)。
+
 ## T2 fuzzing 策略探索
 
 **每轮耗时归因（2026-11-17，已收尾）**：STORE 30秒同二进制/T32/4090，native scope占增长65%（尾段53%）；CPU样本定位Z3 push的内部化/位爆破，非check。分账残余11%，保存点克隆增长3%；达到停止门槛，不追加LOAD/2分钟、不实施方案。2项全退出，诊断未提交。[证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#每轮耗时归因)。
@@ -212,6 +214,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **Sail 分级修改已完成待用户审核**（分支 `fix/sail-reserved-classify-20261117`@1b0d520e，工作树 `.worktree/sail-reserved-classify-20261117`，**不合并**；[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/sail-reserved-classify.md)）：分类清单定稿（A 非法指令/B assert/C WARL/D 未实现，约 30 处）；已落四项：`sys/vmem.sail:214` satp 保留 MODE 的 internal_error→`assert(false)`、`medeleg` 位 16 只读零、`SPELP` 无 S 时只读零、无 F 无 S 时 FS 只读零；Sail 编译、7 项单测、14 项定向检查通过；**未重生成 IR、未跑 isarch**。其余（六处 reserved_behavior、H 扩展 internal_error→not_implemented、Bare 且其余字段非零的 UNSPECIFIED 等）只出清单待确认。注意：模型改动后 Isla 用的 IR 需重新生成才生效。
     - **模型异常终态过滤已完成**（**已于 2026-11-17 快进合入 isla `isarch`@dbfc6e70，父仓库 gitlink ddc7c712，未 push，工作树与分支已删**；[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)「模型异常终态过滤」）：默认关闭；TOML `[execution_limits] filter_model_exceptions = ["Error_internal_error","Error_reserved_behavior"]` 或 CLI `--filter-model-exception <构造子>`（可多次，CLI 覆盖 TOML），按完整构造子名匹配，`Error_not_implemented` 仅显式列入才过滤；被排除终态不进 DAG/样本/judge；summary 与 `[MODEL_EXCEPTION_FILTER]` 输出按"构造子+完整消息"计数；缓存读回同样过滤（旧 schema=3 可读）。合成 IR 五场景、真实 PMP=2 缓存读回通过（4 份 satp 终态全过滤，`sys/vmem.sail:214` 计数 4，41 条执行超时保留）。
     - **合并准则（用户 2026-11-17）**：只因"开关仍是环境变量"而没合并、且无其他异议的分支，把环境变量改成 flag/TOML 后合并。符合者：分段＋去重＋defer/死臂线（`fix/fullsym-segment-dedup-20261116`@a286b00c）→ 正在做（[brief-segdedup-flags-merge.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-segdedup-flags-merge.md)，工作树 `.worktree/isla-segdedup-flags-20261117`，分支 `merge/segdedup-flags-20261117`；先合 isarch、清点本分支新增环境变量、转 TOML/flag、默认行为不变、回归+小配置 judge；通过后由 Claude 快进合入 isarch 并更新 gitlink）。不符合：延迟 Z3 作用域线（开启侧 judge OOM，语义未签收）及其派生分支，将来集成时再转开关。已合入：模型异常终态过滤（isarch@dbfc6e70）。
+    - **步数预算 -1 已完成**（分支 `fix/fullsym-no-budget-20261117`@本次提交，未合入；[结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)「区域预算可配置（-1 关闭）」）：TOML `[execution_limits] region_step_budget = -1` / `--region-step-budget=-1`，默认 8192 不变，0/其它负数报错；-1 同时关闭共享预算和逐轮独立预算；合成 IR 验证长区域默认拒绝、-1 合并且与逐路径枚举等价；区域 118、去重/义务 14 通过。**真实 LOAD 30 秒/2 分钟（延迟作用域候选）均未出现 StepBudget 耗尽，无法证实性能收益**（旧基线上 pt_walk@157 的预算失败在 defer 候选窗口里没有重现）；因此"每个汇合点立即合并"实验的动机（预算作废）在当前候选下被弱化，待用户定是否仍做。
     - **分支图（isla 子仓库）**：
       ```
       isarch ... 1d0f0f62 (区域布尔证明预算，已停止)
