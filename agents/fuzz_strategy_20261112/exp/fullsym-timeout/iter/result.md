@@ -2269,3 +2269,20 @@ PMP小配置judge复用原pmp2.toml、base-frozen.toml及完整r4两份输入（
 10项均由既有scheduler完成并确认退出，execution_confirmed=true、retrieval=complete、remaining_group_cleanup=false、scope OOM=0。scheduler返回0表示有界包装收尾，不是完整clause PASS。没有本路在途、排队项或待确认清理，未干预其他任务；未作Git提交/合并/push，未移动gitlink或改基础配置/模型。按简报止于2分钟档，未增加机制。仍开放：两输入PMP judge、完整DAG/全域语义、目标下游慢查询与固定工作量RSS、整clause≤2小时。
 
 证据：[计划](raw/lazy-z3-scope-20261117/plan.md)、[源码与配置边界](raw/lazy-z3-scope-20261117/source.json)、[候选补丁](raw/lazy-z3-scope-20261117/candidate.patch)、[红测](raw/lazy-z3-scope-20261117/red-native.log)、[绿测](raw/lazy-z3-scope-20261117/green.log)、[区域](raw/lazy-z3-scope-20261117/region.log)、[去重义务](raw/lazy-z3-scope-20261117/dedup.log)、[基线失败复核](raw/lazy-z3-scope-20261117/baseline-transaction-failure.log)、[审查](raw/lazy-z3-scope-20261117/review.md)、[完整数据](raw/lazy-z3-scope-20261117/comparison.json)、[scope计数](raw/lazy-z3-scope-20261117/scope-count-audit.json)、[退出审计](raw/lazy-z3-scope-20261117/exit-audit.json)。逐项raw.log、逐轮CSV、阶段明细、任务定义及scheduler结果均在同一raw目录。
+
+
+## 延迟 Z3 作用域 PMP=2 judge
+
+### 执行准备
+
+指定96549e16工作树无生产源码修改，沿用原冻结程序及两份完整r4输入。已核对两份mtime存在、mip为struct.bits.bits对象；本轮输入复制到独立来源路径避免旧缓存复用，语义不改。源码exec.rs在start_multi返回后才调用resident::run；executor.rs和path_timing.rs确认--timeout是逐路径累计预算，不是探索墙钟期限。上轮45秒仍有region/query事件、没有JUDGE_RESIDENT_SAVED，证明结束在探索阶段；不能仅从30秒参数推断已到judge。
+
+提交前lazypmp2-20261117-off/on-60s-r1：同冻结程序/IR/两输入、defer开，唯一差异lazy=0/1；T32、nodes=[public-4090server]，程序路径预算60秒、包装90秒（TERM后最多5秒）、scheduler外限2分钟，不加--smt-timeout。批次包装将程序1或124记录后返回0便于收尾，语义结论只看子返回、resident报告和实际输出。
+
+60秒路径预算两侧均运行至90秒包装结束，resident仅有INPUT读取标记，无SAVED/RESTORED/REPORT；输出0行。关闭侧末次已返回查询89.045秒、最近采样585条完成路径/114排队，开启侧89.014秒、555条完成路径/97排队；RSS峰约3.87/3.77GiB，无OOM。这是仍在探索而非输入读取失败。
+
+预算修正选择：单纯增大逐路径预算会同时扩大允许探索的工作量，不能隔离“原30秒探索能否收尾”。后续固定原--timeout=30s，仅增加整进程墙钟预算；不改变模型输入域、查询结果或路径语义。提交前lazypmp2-20261117-off/on-2m-r2：程序逐路径30秒（保留原参数）、整进程观察2分钟+10秒包装收尾（timeout130s）、scheduler外限3分钟，T32/4090，其余同上；无数据才继续5/10分钟。此处“2分钟档”指整进程墙钟，不把它误称逐路径限时。
+
+2分钟档两侧均未进入resident，仍仅INPUT标记、0行接纳，RSS峰3.903/3.991GiB、无OOM。已从关闭侧远端input.jsonl解引用取回并按JSON逐字段比较，和原冻结两输入相同；首次rsync保留远端符号链接导致本机读不到，只修正取证为rsync -L，不影响任务输入。
+
+提交前lazypmp2-20261117-off/on-5m-r3：保留原逐路径--timeout30s，程序观察墙钟5分钟、包装310秒（TERM后最多5秒）、scheduler外限6分钟；T32、固定4090，defer均开，lazy=0/1，同程序/IR/配置/输入，无smt-timeout。前档无判定数据才升本档。

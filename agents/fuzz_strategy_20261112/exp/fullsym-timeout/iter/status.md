@@ -1,3 +1,11 @@
+# 延迟 Z3 作用域 PMP=2 judge补验进行中
+
+指定96549e16树只读、源码未改；已核对完整r4输入的mtime/mip。上轮30秒参数是逐路径预算，45秒包装在探索阶段结束。已按程序60秒/包装90秒/scheduler2分钟提交开关两侧，T32/4090；等待本回合取得resident结果。仅改本轮任务配置，不改变输入域或PMP条目。
+
+[计划](raw/lazy-pmp2-judge-20261117/plan.md) · [记录](result.md#延迟-z3-作用域-pmp2-judge)
+
+---
+
 # 延迟 Z3 作用域收尾：64轮可提交，PMP judge及整clause仍开放
 
 2026-11-17执行指定简报，独立a286b00c树加默认关闭 ISLA_REGION_LAZY_Z3_SCOPE，只改变defer内临时native scope；创建时guard AST、完整到达守卫、读取足迹及原查询拒绝语义保留。T1–T5、区域116（5忽略）/去重义务14、fmt/release通过；额外事务31过1失败，原基线同项复现。
