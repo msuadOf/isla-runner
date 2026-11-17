@@ -2840,3 +2840,112 @@ TDD 先复现缺少阈值导出，再补实现；真实数据发现无条件 che
 3. 原进程与干净进程之间的 n0 差额，需额外记录原线程 CPU／等待或做同 Context、同 AST、同调用形态的配对，才可区分共享资源竞争、AST 管理器状态、增量历史、断言装配及序列化命名／AST 建立顺序的影响。独立 solver 地址本身不代表独立 Context／进程。本轮没有量清这部分，**旧 20 多秒与本次 34 秒的逐项墙钟分账仍未验证**。
 
 完整 LOAD／STORE DAG、前态全符号各 ≤2 小时、RSS 增长所有者和全域在线收益仍未验证；没有用短回放或有限回归代替这些验收。按简报边界只更新本章节与本路 raw，不改其它共享状态文档。
+
+
+## 分段去重线环境变量改配置
+
+2026-11-17开始、11-18收尾。**16项功能／诊断环境变量已经迁移为TOML＋CLI，默认行为对照和限定回归完成；PMP=2本机语义复验在310秒墙钟结束时仍在探索，未进入resident，不能签整体合入PASS。** 未提交、未Git merge、未push，无本路在途。
+
+### 版本、选择与交付边界
+
+指定工作树 `.worktree/isla-segdedup-flags-20261117`，分支 `merge/segdedup-flags-20261117`，HEAD保持 `a286b00ca077f6edaadb9152b600d03eefe216b5`；目标isarch保持 `dbfc6e70d2233ceb4057268a3ab41b17010eac3c`。两者共同基线为96c41a82，isarch只有一项新增模型异常过滤提交。简报步骤要求merge，规则又明确“git写操作（commit/merge/push）由Claude做”；无人值守下选择**仅在指定工作目录应用该提交的源码差异，保留Git引用和索引不动**。干运行及工作目录整合无冲突。正式Git merge仍需Claude完成，不能称已经合入isarch。
+
+代码在 `isla-lib/src/config/region_options.rs` 定义进程内冻结配置，由现有 `initialize_architecture` 在创建架构共享状态之前安装；`src/isarch/region_options.rs` 注册CLI并逐字段覆盖配置。只替换读取来源，不改变分段、去重、事务、见证或死臂算法。没有旧环境变量兼容路径，没有模型／函数／位置特判。未改基础配置、Sail、其他工作树、lazy Z3 scope分支或历史task JSON。
+
+### 环境变量→flag／TOML清点
+
+原位置以a286b00c为准。下表字段统一位于 `[execution_limits.region_options]`；布尔CLI显式传 `true/false`，未指定时保留TOML。数值0可清除资源上限，位置参数空串可清空数组；非法类型／数值、未知字段、空目录、超过两个配对位置及选中导出点但缺目录均报错。
+
+| 原环境变量 | 原读取位置 | 用途 | 默认值 | 类别 | TOML 字段 | CLI |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ISLA_REGION_DEFER_EXIT_CHECK` | isla-lib/src/executor/region_merge.rs:549 | 延迟区域出口检查 | false | 功能开关 | `defer_exit_check` | `--region-defer-exit-check=true/false` |
+| `ISLA_REGION_WITNESS_EVAL` | isla-lib/src/smt/witness_shadow.rs:387 | 完整前提见证求值 | false | 功能开关 | `witness_eval` | `--region-witness-eval=true/false` |
+| `ISLA_REGION_WITNESS_SHADOW` | isla-lib/src/smt/witness_shadow.rs:391 | 见证影子诊断 | false | 诊断 | `witness_shadow` | `--region-witness-shadow=true/false` |
+| `ISLA_REGION_WITNESS_LOCAL_SHADOW` | isla-lib/src/smt/witness_shadow.rs:395 | 局部见证补全影子诊断 | false | 诊断 | `witness_local_shadow` | `--region-witness-local-shadow=true/false` |
+| `ISLA_REGION_PREFIX_COMPACT` | isla-lib/src/smt/query.rs:706 | 迭代边界前缀固化 | false | 功能开关 | `prefix_compact` | `--region-prefix-compact=true/false` |
+| `ISLA_REGION_BOOL_PROOF_PROFILE` | isla-lib/src/smt/proof_budget.rs:16 | 可选布尔证明资源统计 | false | 诊断 | `bool_proof_profile` | `--region-bool-proof-profile=true/false` |
+| `ISLA_REGION_PROGRESS` | isla-lib/src/executor/stats/region_progress.rs:21<br>isla-lib/src/executor/stats/region_progress.rs:94 | 区域步数和查询进度诊断 | false | 诊断 | `progress` | `--region-progress=true/false` |
+| `ISLA_REGION_NATIVE_SNAPSHOT` | isla-lib/src/smt/query.rs:109 | 原生查询快照 | false | 功能开关 | `native_snapshot` | `--region-native-snapshot=true/false` |
+| `ISLA_CALL_CENSUS` | isla-lib/src/executor/stats/call_census.rs:10 | 有界函数调用统计 | false | 诊断 | `call_census` | `--call-census=true/false` |
+| `ISLA_PROBE_ROUND_COST` | isla-lib/src/executor/stats/region_cost.rs:74 | 逐轮成本分账 | false | 诊断 | `probe_round_cost` | `--probe-round-cost=true/false` |
+| `ISLA_PROBE_QUERY_TIMINGS` | isla-lib/src/smt/z3_timeout.rs:85 | 有界逐查询计时 | false | 诊断 | `probe_query_timings` | `--probe-query-timings=true/false` |
+| `ISLA_REGION_BOOL_PROOF_RLIMIT` | isla-lib/src/smt/proof_budget.rs:7 | 可选布尔证明资源上限 | 0（不限） | 功能开关 | `bool_proof_rlimit` | `--region-bool-proof-rlimit=<value>` |
+| `ISLA_QUERY_DUMP_SITES` | isla-lib/src/executor/stats/region_progress.rs:413 | 有界查询导出位置 | [] | 诊断 | `query_dump_sites` | `--query-dump-sites=<value>` |
+| `ISLA_SAME_CONTEXT_SITES` | isla-lib/src/smt/dump.rs:365 | 同 Context 配对位置 | [] | 诊断 | `same_context_sites` | `--same-context-sites=<value>` |
+| `ISLA_QUERY_DUMP_DIR` | isla-lib/src/smt/dump.rs:340 | 查询 SMT2 导出目录 | 未配置 | 诊断 | `query_dump_dir` | `--query-dump-dir=<value>` |
+| `ISLA_OBLIGATION_DUMP_DIR` | isla-lib/src/smt/deferred_assertions.rs:198 | 断言义务诊断目录 | 未配置 | 诊断 | `obligation_dump_dir` | `--obligation-dump-dir=<value>` |
+
+保留的4项**测试内部通信**：`ISLA_EXIT_CHECK_TEST_CHILD`（缺省父进程，子进程0／1选择测试模式）、`ISLA_ASSERT_OBLIGATION_CHILD`（义务子进程标识及被复用测试体）、`ISLA_DEAD_ARM_TEST_CHILD`（死臂子进程标识）均在 `isla-lib/src/executor/tests/region_merge_tests.rs`；`ISLA_REGION_QUERY_LIFETIME_TEST` 在 `isla-lib/src/smt/query.rs`，按测试名标识隔离子进程。功能参数改由子进程调用正式RegionOptions接口，不再设置原功能环境变量。
+
+生产默认：所有11项布尔false，rlimit为0（不限），两个位置数组为空，两个目录未配置。`progress`在cfg(test)下原有自动采集不变。原已存在的 `ISLA_STATS`、`ISLA_REGIONS_IR`、`ISLA_VERSION`、`ISLA_EXPORT_SAMPLES` 等不在迁移范围。现行Makefile、scripts、tools、README和CLI文档中未发现需要替换的旧变量调用；新增用法已补入工作树 `README.md` 和 `specs/isarch-cli.md`。
+
+### TDD与限定回归
+
+配置红测实际为1通过／1失败（未知region_options表）；CLI红测为尚未实现RegionOptions／CLI接口的编译失败。实现后测试覆盖缺省、TOML开启、全部11项布尔CLI分别开启／覆盖TOML关闭、标量／数组／目录覆盖以及非法值。没有重复大规模测试。
+
+| 套件 | 改前a286b00c | 整合dbfc6e70＋迁移后 | 说明 |
+| --- | --- | --- | --- |
+| 区域 | 111通过、5忽略 | 111通过、5忽略 | 数目及忽略项不变 |
+| 查询去重／义务 | 14通过 | 14通过 | 数目不变 |
+| 查询生命周期／候选 | 未额外运行 | 32通过 | 验证改用显式配置的已有隔离测试 |
+| 配置读取 | 红测1通过／1失败 | 3通过 | 包括默认、合法／非法TOML |
+| CLI覆盖 | 迁移接口未实现，编译失败 | 2通过 | 两项测试内部逐一覆盖全部开关 |
+| isarch exec | 75通过、7失败 | 76通过、7失败 | 新增1项通过来自dbfc6e70；相同7项因缺rv64d.ir失败 |
+| isarch samples | 8通过 | 8通过 | 数目不变 |
+| isarch path_cache | 6通过 | 7通过 | 新增1项通过来自dbfc6e70 |
+| release／cargo fmt／diff检查 | release通过 | 全通过 | 不以旧PASS替代新构建 |
+
+exec的7项缺IR失败均为 `encdec_guard_f5_继承策略与固定前置权限`、`encdec_guard_压缩编码回环与构造子校验`、`encdec_guard_向量段store编码回环`、`encdec_guard_回环拒绝amoswapq非法编码`、`encdec_guard_回环拒绝ldu非法编码`、`encdec_guard_回环放行合法load编码`、`encdec_guard_非位向量编码报错`。两侧均报“读rv64d.ir: No such file or directory”；本轮没有补改测试前提或把失败改为忽略。历史额外事务 `smt_savepoint_restores_model_and_check_state` 已有基线失败记录，本轮不扩大跑该套件，不宣称事务全套通过。
+
+受测工具链rustc1.93.1、默认features为空、官方Z3 d6c9b4fbb动态库。执行环境为 `RUST_MIN_STACK=67108864`、独立 `CARGO_TARGET_DIR=target-segdedup-flags`，链接／运行路径指向上述Z3库。实际构建与测试入口：
+
+```bash
+cargo test -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1
+cargo test -p isla-lib --lib region_options -- --test-threads=1
+cargo test -p isla --lib region_options_cli -- --test-threads=1
+cargo test -p isla --lib isarch:: -- --list
+cargo build --release --bin isarch
+cargo fmt --check
+git diff --check
+```
+
+基线／改后其余分组直接调用对应已编译harness，filter为 `smt::dedup`、`smt::query` 或 `isarch::{exec,samples,path_cache}::tests`，统一 `--test-threads=1`。逐项日志在工作树 `output/segdedup-flags/`，完整计数与耗时见下方验证数据。
+
+### 默认输出与PMP=2单次本机验证
+
+**提交前已声明预算**：本机 `nodes:["public-Super-Server"]`、T32、逐路径30秒；默认对照各墙钟20秒，PMP=2 judge墙钟310秒；合并为一次scheduler任务，包装365秒、scheduler外限7分钟。包装同时容纳两次小对照与judge，所以外限比单独judge的6分钟多一分钟。专用scope `MemoryMax=68719476736`、`MemorySwapMax=0`，本任务独立scheduler配置副本也指定64GiB，未更改生产nodes.conf。共享daemon已退出125，本轮用既有run_remote独立run，不重启它或干预其他计算。一台机器只投一次，没有重试或升档。
+
+冻结程序在修改前／最终release构建后分别保存。相同冻结IR、基础配置、`ITYPE`、编码0x00000013、T32、default tactic、path-merging，默认region_options：各1.729／2.029秒退出0；**1行样本48948字节逐字节相同，gen／diagnostics／state-domain相同**。完整主JSON有已解释的差异：整合dbfc6e70新增 `filtered-model-exception-paths=0`、`filtered-model-exception-sites={}`，provenance.command记录before／after程序名称；没有将它们说成整个JSON逐字节相同。本对照只覆盖该小配置和编码，不证明所有指令全域等价。
+
+PMP=2输入使用既有 `judge-input-complete-r4.jsonl` 两份完整输入和原冻结基础配置，只在任务副本添加 `[execution_limits.region_options] defer_exit_check=true`，CLI开启witness_eval、progress、probe_query_timings及probe_round_cost，对应历史关闭lazy侧原来开启的功能／诊断。没有加入lazy Z3 scope。
+
+**实际judge310.884秒、子程序124**，只有JUDGE_RESIDENT_INPUT，无SAVED／RESTORED／REPORT，judged.jsonl为0行。末次快照保留4027条路径，队列普查仍有57项（年龄8.47秒）、活动任务52；采样VmHWM峰值7.360GiB，没有观察到OOM。这是仍在探索的墙钟失败，空输出不能解释为sample0已被拒绝，不能比较sample1或147个后态寄存器。故 `off-vs-historical-model.json` 对应的本轮逐字段复验**未完成**，历史PASS仍只适用于原版本，不转署本轮。
+
+scheduler job `76983d39dbf74d35bbc7b43b7fed9272`、attempt `91f88e3e46394ec2b3e59d37986afb68`，314.945秒收尾，execution_confirmed=true、retrieval=in_place、remaining_group_cleanup=false。包装返回0、scheduler标success表示实验流程收尾；driver已单独记录judge124，不能当语义PASS。核对本任务程序命令行无残留进程，排队／运行项0。
+
+### 审阅、未验证项与下一步
+
+本轮限定审阅未发现配置迁移范围内致命问题；没有扩审历史约20个提交。剩余阻塞是**PMP=2新版本语义复验没有结果，以及正式Git整合尚未由Claude执行**。完整DAG、全域性能／覆盖非退化、两输入接纳与后态一致、额外事务全套及缺IR的7项测试均未签PASS。
+
+已准备独立迁移补丁，以“a286b00c正式merge dbfc6e70后的源码”作为应用基线，dry-run通过；它不携带继承的模型异常过滤提交。Claude可在干净整合工作树完成Git merge后应用该补丁，避免把工作目录整合误当Git历史合并；不要将 `target-segdedup-flags/` 或 `output/` 构建产物加入提交。后续可独立安排更充足墙钟的同输入认证，或由Claude判断已有历史证据是否足以允许合入；本轮遵守一次本机运行的停止点，没有自行重跑或扩大预算。
+
+[状态](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/status.md) · [计划](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/plan.md) · [原变量清点](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/inventory.md) · [验证数据](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/verification.json) · [审阅](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/review.md) · [Git整合后可用迁移补丁](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/migration.patch)。
+
+
+## 汇合点立即合并
+
+**2026-11-18：完成只读设计，按步骤 1“要改事务语义”停止；未实施、未运行实验。** 内层已合并不等于可独立提交：仍有祖先兄弟臂未执行，断言义务和内存读尚未验证。把父回滚点直接移到内层 join 会改变现有完整回滚契约；本轮不越过该边界。未写实现，不声称已证实改动超过约 800 行。指定树 `fix/fullsym-eager-join-20261118@8c2aef57` 保持干净，无 Git 写操作。
+
+### 只读设计（一步骤内的一页摘要）
+
+1. **为何内层成果撤销。** `executor/region_merge.rs:543` 建区域事务，`:810` 建当前臂事务；内层 `:608` 提交只归入父缓冲。后段拒绝先在 `:867` 回滚当前臂，`:651` 再回滚区域；`:710` 将嵌套错误继续上抛，根才恢复普通分叉。`smt/transaction.rs:300` 恢复符号表、义务及事件，`:477` 明定子提交仍可被父回滚。已有区域回归 `region_merge_tests.rs:870` 明确要求记录和事件全部撤销；本轮仅读、未重跑。
+2. **最小正确方向及停止理由。** 需要保存“已验证内层继续帧＋所有祖先待执行／已挂起臂”，而非单个新回滚偏移。例如 `if a { 内层 if b 汇合为 x; 必需查询(x)被拒 } else { 返回7 }`：只保留内层 join 会漏掉 `!a`；从根重跑又会重算内层。推荐独立的已验证片段与前沿集合：先验证完整前缀义务和各前沿到达域，再原子建立可恢复片段，失败只撤销其后工作。它新增“哪些工作可脱离父回滚”的提交／恢复契约，即使保留原 LIFO API 不变，也不是现有子提交的调用调整，触发简报停止条件。`smt.rs:3404` 禁止活动事务建普通检查点；诊断 `smt/dump.rs:81` 虽能复制缓冲和臂条件，却不携带待验证义务及其他臂，不能直接充作安全续跑接口。
+3. **递归与跨帧。** 复用完整 `LocalFrame` 的 `stack_vars`、`stack_call`、backtrace 和内存状态；调用者局部值由 `frame.rs:670` 压栈，返回闭包在 `executor.rs:2848` 恢复并赋返回值。仍在调用中的前沿保留该层所有活跃值；到 callee End 可按同一完整调用语境合并返回，再分别恢复 caller。不同递归层即使同函数同 PC，也不得互合；现有 `region_merge.rs:217` 同时检查调用深度。按层保留不等于递归摘要，也不保证层间求解成本下降。
+4. **已有机制复用及缺口。** `ir/regions.rs:683` 已选最近后支配 join，支持非 End；`:717` 已算出口活跃值。`arms`、`LoopWork` 和 `exit_prefix` 暂存于本次事务内，不是跨拒绝存活的通用 stash。`RegionOutput.continuation` 只承载一个循环继续前沿；分段限根级且限 End／函数出口（`:340`、`:1658`），触发还依赖有限剩余预算（`:1943`），本任务预算 -1 不会触发这一切段条件。按轮折叠仍受外层事务覆盖。segment-dedup 的死亡 I64 出口修补已在当前基线 `:1147`；复用它，但不能将非 End 活跃槽或 caller 的保存值一并删除。
+5. **正确性风险。** 片段必须携带完整守卫、共享初值身份、SMT 定义依赖、寄存器／内存读取足迹、事件顺序及合并记录；已有父臂义务也要先验证。defer 下嵌套 Merged 不运行根级义务／出口检查（`:569`、`:584`），不能据此提前发布内存读。符号断言须按原顺序先证明后假设，不能用自身或后续正常域作证明；必需查询 Unknown 仍是拒绝。只有验证过的片段才能发布，未执行兄弟臂必须保留，禁止放宽现有检查点断言规避这些条件。
+
+### 交付与未验证项
+
+依据是指定基线的源码核对，不是动态反例或性能结果；上例是控制流说明。[29 处带行号源码证据](raw/eager-join-20261118/source-audit.json)；[执行记录、后续选项与待执行预算](raw/eager-join-20261118/plan.md)。推荐另立授权提交／恢复契约的实现简报，再做 TDD；仅优化现有根级分段可保持旧契约，但不足以签收本任务目标。
+
+步骤 2–4 全部未执行：无新 flag／TOML、无候选构建、无 fmt／118 区域／14 去重义务复验；无 LOAD／STORE 开关对照，无根拒绝分布、作废线程秒、PMP64 提交、终态速率、查询时间或 RSS 数据；PMP=2 两份输入的关开 judge 未验证，不作签收。没有 scheduler 请求、排队或在途进程；仅追加本章节及本路 raw，未动基础配置、模型、其他工作树或共享状态页。

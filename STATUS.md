@@ -4,7 +4,7 @@
 
 本文件是"现在要做什么、做到哪、谁在做"的唯一实时看板，可由多个 AI agent 和人共同维护，随 Git 提交，用来表示仓库当前状态并支持随时恢复。规则见文末"维护规则"。长期目标看 [specs/GOAL.md](specs/GOAL.md)；逐次验证结果看 [docs/RESULTS.md](docs/RESULTS.md)；历史过程看各议题 `agents/<topic>/status.md` 和 [specs/TODOs.md](specs/TODOs.md)。
 
-最后更新：2026-11-17 晚（T1 超时攻坚现状整理；保留值/NA4 核查结论入库）
+最后更新：2026-11-18 凌晨（补充分段去重线开关迁移收尾；其他议题状态保留）
 
 ## 话题总览
 
@@ -17,6 +17,8 @@
 话题之间目的不同、互不依赖；每个话题只改自己的段落。新增话题按下面的段落格式追加到总览表和正文。
 
 ## T1 全 clause path merge 符号执行
+
+**分段去重线开关迁移（2026-11-18）**：16项TOML／CLI迁移、默认样本逐字节对照及限定回归完成；本机T32／64GiB的PMP=2 judge到310秒仍在探索、未获语义结果，已退出无在途。工作目录已整合dbfc6e70，正式Git merge／commit依brief留给Claude；当前不签整体合入PASS。[本轮交付](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#分段去重线环境变量改配置)。
 
 **目标与约束**：347个clause在path merge下2h内正常结束；不加execution limit、workaround、ordered_symbolic_retries或已禁PPN绕过，不固定x1，不改模型标准行为。第84轮不新启本机isarch，4090优先、preston补位；使用已提交scheduler的单任务scope／RSS保护，不因旧20GiB节点底线全停。磁盘／缓存与真实基础设施保护保留，单项求解错误按本批授权记录后接续其他未跑项。
 
@@ -219,6 +221,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **汇合点立即合并（2026-11-18 用户同意去试，Codex 新开）**：[brief-eager-join.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-eager-join.md)，工作树 `.worktree/isla-eager-join-20261118`，分支 `fix/fullsym-eager-join-20261118`，基于 no-budget@8c2aef57。动机改为"区域被拒/回滚时内层已完成合并成果被一并撤销"（已结束根区域里 solver_unknown 35、region_escaped 81 等），不再只盯步数预算；先只读设计（大范围重构则停下等用户），再 TDD 默认关闭开关，LOAD/STORE 开关对照与 PMP=2 judge。
     - **可合并性盘点（2026-11-18）**：isarch 已含模型异常过滤。现无可立即合并的分支：no-budget（8c2aef57）与 pma-query（ef1fc4e1）都叠在延迟作用域线上（lazy 开关仍是环境变量、开启侧 judge OOM），要等分段去重线（`merge/segdedup-flags-20261117`，环境变量改 flag/TOML 中）合入 isarch 后，把 no-budget 与 pma-query 各自的提交 cherry-pick/rebase 到新 isarch 再合；Sail 分级（1b0d520e）等用户审核；`fix/pmp-judge-samples-20261117`@ae69da1c 含"配置区域推演步数预算"，**与 no-budget 的 region_step_budget 功能重叠，合并时要二选一/对齐**。
     - **延迟作用域语义签收（2026-11-18 用户要求，Codex 新开）**：[brief-lazy-judge-signoff.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-lazy-judge-signoff.md)：开启侧 judge 在本机（247 GiB）96 GiB scope 下重跑（上次在 4090 32 GiB OOM），目标 sample0 未接纳、sample1 接纳且后态与历史模型/关闭侧一致；仍 OOM 则做 judge 阶段内存归因并给最小降内存方案。通过后才可把 `ISLA_REGION_LAZY_Z3_SCOPE` 转 flag/TOML 并进入合并流程。
+    - **2026-11-18 合并进展**：①分段＋去重＋defer/死臂线**已合入 isla `isarch`@4ad4cc2f**（16 项环境变量迁移为 `[execution_limits.region_options]` TOML＋CLI；默认输出逐字节一致；区域 111、去重/义务 14 通过，exec 7 项缺 `rv64d.ir` 既有失败不变；父仓库 gitlink b826f68d，未 push）。**遗留**：该分支上 PMP=2 judge 复验在 310 秒窗口内仍在探索（本机多任务争用），未进入 judge——合并是机械迁移＋默认行为一致，judge 复验另排；工作树 `.worktree/isla-segdedup-flags-20261117` 与分支 `merge/segdedup-flags-20261117` 暂留（延迟作用域等派生分支以 `fix/fullsym-segment-dedup-20261116`@a286b00c 为基线，将来要 rebase 到新 isarch）。②汇合点立即合并：Codex 做完只读设计即停——保留内层成果需要新增"已验证片段＋前沿集合"的提交/恢复契约（改事务语义），触发简报停止条件，**未实施**，等用户定是否授权（[result.md「汇合点立即合并」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)）。③预算 -1 与慢查询导出移植到新 isarch（`cherry-pick` 在 config.rs/测试/isarch_main.rs 冲突）：Codex 在 `.worktree/isla-budget-slowdump-20261118`（分支 `merge/budget-slowdump-20261118`，基于 isarch@4ad4cc2f）做，并对齐与 `ae69da1c` 重叠的预算配置（[brief-port-budget-slowdump.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-port-budget-slowdump.md)）。
     - **分支图（isla 子仓库）**：
       ```
       isarch ... 1d0f0f62 (区域布尔证明预算，已停止)
