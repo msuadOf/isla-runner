@@ -50,6 +50,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 分支 | 内容 | 建议 | 原因 |
 | --- | --- | --- | --- |
+| Isla／父仓 `fix/no-limits-final-20261119` | 探索限制最终核查 | 待接纳 | 5 组默认遗漏已修。配置 74、区域 257、property 54 通过。 [核查表](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查) |
 | Isla `exp/flat-merge-20261118`（`b0e89796`） | 平铺与递归共用区域策略 | 待用户合入 | 区域测试、ITYPE 字节对照及两种 PMP=2 judge 有限签收通过。 [验收](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#flat-merge3-isarch-sync) |
 | Isla `perf/fold-const-cond-20261118` | 条件恒值折叠 | 合入前复核 | 倾向保留通用剪枝，拟改名 `prune_constant_branches`；先按新性能门和 judge 签收。 [证据][fold] |
 | Isla `perf/arm-error-leaf-20261118` | 保留臂内执行错误叶子 | 合入前复核 | 倾向保留能力，旧窗口未过性能门，judge 未触发。 [证据][error-leaf] |

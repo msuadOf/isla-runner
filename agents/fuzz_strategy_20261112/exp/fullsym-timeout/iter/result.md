@@ -3849,3 +3849,196 @@ python3 scheduler/scripts/run_remote.py \
 按最保守停止口径，保留原始编号与未提交候选，不为追平历史改输出语义，不再提交实验。4090 当时也被其它会话的运行／排队任务占用；本轮未投 4090，因此没有真实 62 GiB 节点完成结论。下一步可固定同一批真实 ResidentPath 做全量／分批精确对照，或另行确定跨探索记录编号的比较口径；这些未在本轮实施。
 
 所有本任务请求、scheduler、观察器均已退出，scope inactive／ControlGroup 为空，观察到的本任务进程无残留，预约／在途均 0。[退出审计](raw/resident-batch-20261118/exit-audit.json)。完整 DAG、所有超时路径、全输入域等价、共享合并历史候选与本优化叠加、fast 模式及 4090／62 GiB 实测均未验证。不提交、合并或 push，Git 操作留 Claude。
+
+
+## 2026-11-19 探索限制最终核查
+
+发现 **5 组遗漏，均已修复**：isarch 单次 Z3 操作的隐式时限、近似计数的隐式分量额度、campaign 的默认变异体总数、scheduler 的默认未完成请求数，以及两处磁盘阈值的默认停机动作。此前撤销的分叉、回跳、区域步数、区域深度、片段数、有限域候选数和样本输出上限，均按当前入口复核。基线为 Isla `6cdce385`、父仓 `cc55a55d`、Sail-RISC-V `8b454ed1`。
+
+| 遗漏 | 基线行为 | 本分支处理及证据 |
+| --- | --- | --- |
+| 单次 Z3 时限 | 线程中断构建中 isarch 省略参数仍取 60 秒。Make 另传 1 分钟 | isarch 省略 `--smt-timeout` 时不限。Make 仅在显式设置 `SMT_TIMEOUT` 时透传。保留显式中断及退出码 66。只有从未调用该配置接口的非 isarch 使用方沿用原线程中断缺省。见 `isla/src/isarch_main.rs:427,600`、`isla/isla-lib/src/smt/z3_timeout.rs:69,230,262`、`isla/scripts/run.mk:118–154` |
+| 预测分量精确计数额度 | 指定 `predict_probes` 即隐式使用 `predict_domain_cap=256`，超过就转近似 | 省略两项时精确计数。显式选择近似时须同时填写两项，单独写其中一项报错。保留显式 256 配方。见 `isla/isla-lib/src/config.rs:2004–2023`、`isla/isla-lib/src/executor/merge_predict.rs:209–219` |
+| campaign 变异体总数 | `--fuzz-budget` 缺省 2000。同时推导无反馈模式的邻类配额 | budget 缺省 `None`，轮转和反馈均可继续取批。有限预算保持原对照顺序。不限时对照比例按每 100 个编号分配，可由 SIGINT／SIGTERM 请求在批次边界收尾。批量仍只控制一轮工作大小。见 `isla/src/isarch/fuzz/options.rs:20,53,130`、`isla/src/isarch/fuzz/campaign.rs:15–100,166–241,512–531`、`isla/src/isarch/fuzz/difftest.rs:39–70` |
+| scheduler 未完成请求数 | 前 16 个请求进入 controller，后续请求可能暂时无法参与优先级选择 | 缺省复用既有不限路径 `--queue-depth=-1`。显式正数仍限制待处理请求，节点并发仍受 QoS 准入。见 `scheduler/scripts/run_remote.py:121,151–153,321`、`scheduler/native/qos.py:16–24` |
+| 磁盘预防阈值 | 节点低于 10 GiB、缓存及输出超过 150 GiB 缺省停机，已有配置可改告警 | controller、local 和远端 worker 缺省告警。显式 `storage_threshold_action="stop"` 可启用原行为。ENOSPC、超配额和真实 I/O 错误仍报告基础设施故障。见 `scheduler/native/worker.py:22–24,59,147–175,758`、`scheduler/native/controller.py:37–44,424–431`、`scheduler/native/live.py:138–141`、`scheduler/native/local.py:60–61` |
+
+### 审计 01 · 区域合并
+
+编号对应[原清单](raw/no-limits-audit-20261118/area-01-region-merge.md)。文件名为 `isla/isla-lib/src/` 下的相对路径。
+
+| 原项 | 核查结论 | 当前证据 |
+| --- | --- | --- |
+| 1 嵌套深度 | 已撤销 16。正数显式限制新区域，省略或 -1 不限 | `config/region_options.rs:60–65,101–104`，`executor/region_merge.rs:551–555` |
+| 2 区域步数 | 已撤销 8192。缺省 `None` | `executor/region_merge.rs:15,249–256`，`executor/execution_limits.rs:165,304–306` |
+| 3 片段数 | 缺省不限，显式额度按新增片段扣减 | `config/path_merge.rs:69,101–108`，`executor/region_engine.rs:204–215,301` |
+| 4 临近预算切段 | 缺省不触发。有限预算运行仍把继续臂带守卫放回队列 | `executor/region_merge.rs:1542–1559,1660–1695` |
+| 5 合并策略 | solve-state 与 fuzz 的 DAG 入口已缺省 Adaptive。Off 和 Force 仍可显式配置 | `executor/execution_limits.rs:179–193,395–408` |
+| 6 循环准入 | DAG 缺省开启循环分析。CFG 仍检查循环出口是否闭合 | `executor/execution_limits.rs:179–193`，`executor/region_merge.rs:350,504`，`ir/regions.rs:700–733` |
+| 7–8 递归折叠限制与形状 | 显式预算才触发相应预算门。循环形状、写入及 continuation 条件为合并资格。拒绝时保留普通分叉执行，由其重新探索守卫 | `executor/region_merge.rs:388–409,782–819,1480–1571` |
+| 9–10 平铺多继续臂、出口 PC | 组织者继续保留多条前沿。合并须匹配真实控制位置，兼容性拒绝交回执行入口 | `executor/region_merge.rs:625–728`，`executor/region_engine.rs:107–131,218–233` |
+| 11 循环退出与最后一组折叠 | 保留折叠策略。折叠失败保留原前沿，循环退出存储可继续增长 | `executor/region_engine.rs:173–201` |
+| 12 已采样路径 | 缺省无抽样来源。显式采样后保留采样来源，合并入口拒绝把它当完整覆盖 | `executor/region_merge.rs:490–497`，`executor/execution_limits.rs:887–925` |
+| 13–15 深度计数不等、回跳历史不等、PC 限额 | 缺省不限，只有显式限制会引入相应合并门 | `executor/region_engine.rs:605–624`，`executor/task.rs:138` |
+| 16 断言重放 | 保留。区域失败撤销未提交状态，在原守卫下普通分叉重放 | `executor/region_merge.rs:224–243,782–819` |
+| 17 局部隔离 | 保留兼容性检查。共享汇合会尝试分组，内层以及多片段根可保留独立片段，普通根拒绝会退回普通探索 | `executor/region_engine.rs:242–320` |
+| 18 Unknown 和根出口认证 | 保留显式求解中断和真正的 Unknown 处理。有、无 Z3 共用守卫处理，无 SMT 的结构未判定不等同实际求解失败。丢弃路径令批次无效并退出 66 | `executor/region_engine.rs:57–101`，`executor/region_merge.rs:787–817`，`isla/src/isarch/solve_summary.rs:106` |
+| 19 异常边、断言失败出口 | 保留 CFG 与 Sail 断言/异常行为。建图时筛选可作为合并候选的边，完整执行仍有其正常控制流与模型错误 | `ir/regions.rs:215–254,690–733`，`executor/region_merge.rs:350–353,1109–1111` |
+| 20 End 非返回 I64 槽 | 保留现有结束帧投影。只适用于两臂均到 End 的非返回、非 let 局部槽。共享执行不会再读取这些槽。审计指出其中也可能有相等具体值，此次未扩大结束帧的数据表示 | `executor/region_engine.rs:628–654` |
+| 补充 CFG、活跃性、宿主栈与整数表示 | 保留闭合性和效应检查，循环与活跃性求不动点，保存点用动态栈。线程栈与 checked 计数是运行时表示边界 | `ir/regions.rs:410–477,647–776`，`smt/transaction.rs:99–168`，`executor/region_merge.rs:260–328` |
+| PathTimeout | 保留时间安全点 | `executor/region_engine.rs:31–50,107–131`，`executor/path_timing.rs:103–125` |
+| 递归/平铺折叠日志、根摘要、位置、回边、轮次、足迹、局部整数、定点导出 | 保留诊断额度。包括 2048 折叠行、256 摘要、512 位置/回边、2048 轮次、4096 足迹和 64 个局部整数 | `executor/region_merge.rs:1604–1615`，`executor/stats/region_progress.rs:87–109,153–181,213–278,407–424` |
+| 函数调用、拒绝键/详情/字段、计时键、两类排行、内存采样与信号、查询/保存点探针 | 保留诊断额度。查询探针的 8192 是 round 日志条数 | `executor/stats/call_census.rs:7–16`，`executor/stats/merge_diagnostics.rs:239–242,680–710,795–875`，`executor/stats/merge_timing.rs:94–102`，`executor/stats.rs:367,388`，`executor/stats/memory_stats.rs:76–97,161–175`，`smt/z3_timeout.rs:86–112`，`smt/transaction.rs:53–74` |
+
+### 审计 02、03 · 执行核心和配置
+
+原项按[执行核心](raw/no-limits-audit-20261118/area-02-executor-core.md)和[配置](raw/no-limits-audit-20261118/area-03-config.md)中的序号标注。以下 `lib/` 代表 `isla/isla-lib/src/`。
+
+| 02／03 原项 | 核查结论 | 当前证据 |
+| --- | --- | --- |
+| 1–6／1–6：每分支／路径 fork、回跳、路径深度、fork 比率及延迟 | 每项缺省 `None` | `lib/executor/execution_limits.rs:146–156,281–299` |
+| 7–9／9–11：`limit_filter`、`branch_limit`、`fork_limit` | 缺省无过滤及局部额度。旧数组键拒绝，局部规则使用 `path_merge.regions` 的显式 kind | `lib/executor/execution_limits.rs:154–156,328–370`，`lib/config/path_merge.rs:140–180`，`lib/config.rs:1817–1855` |
+| 10／7 调用上下文深度 | 缺省使用完整调用上下文。有限深度只影响显式计数划分 | `lib/executor/execution_limits.rs:157,433,510–524` |
+| 11／补表 10 采样随机初值 | 保留确定性初值，须先启用采样 | `lib/executor/execution_limits.rs:158,921–951` |
+| 12／12 采样偏置和方向 | 缺省无局部采样偏置；只用于显式抽样 | `lib/config/path_merge.rs:144–168`，`lib/executor/execution_limits.rs:887–951` |
+| 13／8 到限动作 | 已去除隐式 Truncate。缺省 `None`，显式限额触发且未选动作时报告错误。显式截断和具体化仍可配置 | `lib/executor/execution_limits.rs:172,882–919` |
+| 14–16／15–17 区域步数、片段数、深度 | 缺省 `None`。显式正数和 -1 的配置校验仍覆盖 | `lib/config/path_merge.rs:65–75,101–108`，`lib/config/region_options.rs:60,101`，`lib/executor/region_merge.rs:15` |
+| 17–19／13–14 及补表 9 开关、局部合并、循环分析、IR 严格校验 | DAG 缺省 Adaptive 和循环分析，显式禁用和 Force 保留。IR 严格校验为来源检查 | `lib/executor/execution_limits.rs:179–193,273–279,395–408`，`lib/config.rs:1848–1936` |
+| 20–22 PC 次数、StopConditions、`zero_announce_exit` | isarch 缺省无 PC 限额、无停点、关闭 zero_announce；其他入口见审计 08 | `lib/executor/task.rs:130–164`，`lib/executor.rs:1578–1637,2785–2825` |
+| 23–25 控制流、fork、局部计数及序号 | 已加宽主要运行计数到 u64。溢出显式报内部错误，有限额度只在配置后比较 | `lib/executor/execution_limits.rs:532–605` |
+| 26 Force | 保留显式失败退出 86，用来验证指定位置一定能合并 | `lib/executor/speculation.rs:153–225` |
+| 27／19–21 无 SMT 和跳过判定 | 缺省不开启。显式无 SMT 可因具体值缺少可用证据而报错。合并和守卫用同一执行逻辑 | `lib/config/path_merge.rs:23–36`，`lib/smt/no_smt.rs:39–91`，`lib/executor/symbolic_length.rs:89–139` |
+| 28／23 旧 gen 用例配额 | 缺省 `None`，显式配额仅影响旧 gen 输出 | `lib/config.rs:2059–2075`，`isla/src/isarch/exec.rs:1234–1289` |
+| 补表候选数、枚举支持域与区域多值 | 旧 64 已去除。枚举由可证明的候选和执行者类型决定。具体化继续使用完整约束，区域内不能直接消费时按现行拒绝和普通重试语义 | `lib/smt/finite_domain.rs:243–314`，`lib/executor/symbolic_length.rs:89–139,393–539` |
+| 补表 Unknown／03.18 `bool_proof_rlimit` | 额度缺省 0，即不限。真实 Unknown 遵从 solver.on_unknown 及退出语义 | `lib/config/region_options.rs:146`，`lib/smt/proof_budget.rs:4–7`，`lib/config/path_merge.rs:35–43` |
+| 补表位宽/索引/访问长度、任务中断、Sail 终止和 footprint 投影 | 保留数据类型、IR 控制和非 isarch 工具语义 | `lib/executor/symbolic_length.rs:179–278`，`lib/executor.rs:957–1008,3194–3229,3838–3869` |
+| 补表合并定义收集 | DAG 和类枚举入口收集所需定义。旧 gen 可只输出代表模型，见审计 05 | `lib/executor/frame.rs:562–645`，`lib/executor/merge_record.rs:276` |
+| 03.22 异常过滤 | 缺省空集合。match 失败过滤缺省关 | `lib/executor/execution_limits.rs:162–164` |
+| 03.24–28 类／路径／stride／输出字节／停写 | 1024、65536、25 GB 与停滞终止已去除。stride=1 全写。显式字节预算及操作者 .stop 仍可停止输出 | `lib/config.rs:1650–1655,2024–2056`，`lib/executor/sample_outputs.rs:103–118`，`lib/executor/sample_budget.rs:58–80` |
+| 03.29 分片 case_limit | 缺省 `None`，显式正数才裁掉定向分片旧 gen | `lib/config.rs:552–558`，`isla/src/isarch/exec.rs:2960–2962` |
+| 补表估算、驻留批量、枚举线程、分片时间盒 | 预测额度遗漏已修。两类并发参数只控制同时处理量，分片时限显式设置 | `lib/config.rs:2004–2023`，`isla/src/isarch/resident.rs:50–115`，`lib/executor/merge_parallel.rs:9–16,158`，`isla/src/isarch/exec.rs:1556–1562` |
+| 补表枚举模式、后端格式/路径、组织者、事件顺序、延后判定、前缀和区域坐标 | 保留输出选择和执行组织方式。缺省路径合并忽略读写顺序，查询与见证优化使用共享框架 | `lib/config/path_merge.rs:23–92,140–180`，`lib/executor/execution_limits.rs:159–171`，`lib/config.rs:1950–2056` |
+| 02 外限、RSS、执行限制统计、拒绝和队列统计、超时/转储命名；03 诊断开关、导出地址 | 保留时间、内存保护与诊断。Z3 内部隐式时限另见遗漏表 | `lib/executor.rs:1840–1881,2029,2051–2064`，`lib/executor/speculation.rs:89–110`，`lib/config/path_merge.rs:39–57,85–92` |
+
+### 审计 04 · SMT
+
+以下 `smt/`、`smt.rs` 相对于 `isla/isla-lib/src/`。[原清单](raw/no-limits-audit-20261118/area-04-smt-layer.md)
+
+| 原项 | 核查结论与当前证据 |
+| --- | --- |
+| 布尔证明 rlimit | 缺省 0，无一般求解工作量上限。显式正数只限制可选证明。见 `smt/proof_budget.rs:4–7` 与 `config/region_options.rs:146` |
+| `unsigned_upper` 结构证明 256 次访问 | 已去除。以 AST 为键迭代遍历，缓存每个子式结果。128 位边界属于该证明算法的整数表示。见 `smt/no_smt.rs:164–248` |
+| 无 SMT、保留布尔证明、跳过分支检查、跳过布尔证明、延后出口验证 | 缺省关闭。显式启用改变查询时机或认证状态。见 `config/path_merge.rs:23–36,86–90` 与 `smt/no_smt.rs:39–97` |
+| `finite_domain_max`、`finite_domain_enumeration`、`finite_domain_masked_slices` | 64 上限及字段已去除，开启后由路径约束决定域，旧字段报错。有限域功能和切片推导仍显式开启。见 `smt/finite_domain.rs:168–314`、`config/path_merge.rs:81–83`、`config.rs:2657–2663` |
+| 单次 Z3 与终值重解 | 单次隐式时限本轮修复。此前的终值 30 秒和环境变量入口已撤销，显式 `solver.model_timeout_ms` 缺省无值。见 `smt/z3_timeout.rs:69–82,230–272,390–435`、`config/path_merge.rs:38`、`isla/src/isarch/exec.rs:1422–1424,2420–2435` |
+| 保存点、事务、逻辑臂 | 动态栈，无层数配额。见 `smt/transaction.rs:91–168` 与 `smt/logical_arm.rs:61–95` |
+| 查询策略／缓存，见证缓存／修补候选 | 256 次形状检查会改用带完整前提的快照查询。4 个历史模型是见证复用优化容量，缺少可复用见证仍走正常判定。证明、模型键和事务均无采样式截断。见 `smt/query.rs:12–47,99–152,709–781` 与 `smt/witness_shadow.rs:12–25,128–207,386–449` |
+| 算术化简、BV/enum、无 SMT 标量、非法终态代表、FFI 及标识符 | 保留表达式识别边界、表示和 API 校验。非法终态多样化只服务代表输出。见 `smt/arithmetic.rs:15–55`、`smt/no_smt.rs:100–162`、`smt/transaction.rs:141`、`smt/z3_timeout.rs:371` |
+| 查询探针、结构统计、前缀日志、事务探针、延后验证摘要／导出、慢查询导出、定点导出、同 Context、影子查询、无 SMT 日志、慢调用及路径统计、smtperf、AST 展开统计 | 每项均为诊断观察、输出或附加对照边界。保留其记录数和体积限额。见 `smt/z3_timeout.rs:85–115,155–199`、`smt/query.rs:221–276,773–781`、`smt/transaction.rs:53–74`、`smt/deferred_assertions.rs:40,194–215`、`smt/dump.rs:389–440,529–561,702`、`smt/witness_shadow.rs:441–462`、`smt/no_smt.rs:8–15` |
+
+### 审计 05 · isarch 入口
+
+编号对应[原清单](raw/no-limits-audit-20261118/area-05-isarch.md)。
+
+| 原项 | 核查结论与当前证据 |
+| --- | --- |
+| 01–02 合并默认及局部策略 | 两个 DAG 入口已共享 Adaptive 缺省及显式策略。见 `isla/src/isarch/exec.rs:1294–1297`、`isla/src/isarch/fuzz/classifier.rs:87–98`、`isla/isla-lib/src/executor/execution_limits.rs:179–193` |
+| 03–09 fork、回跳、深度、比率、区域规则、到限 | 逐项缺省均无上限、规则或自动截断。见 `isla/isla-lib/src/executor/execution_limits.rs:146–172,882–919` |
+| 10–14 步数、合并深度、片段数、有限域上限、布尔证明 rlimit | 均缺省不限。旧 64 和 `finite_domain_max` 已撤销，其他额度可显式配置。见 `isla/isla-lib/src/executor/region_merge.rs:15`、`isla/isla-lib/src/config/{path_merge.rs:35–38,65–83,101–108,region_options.rs:60–65}`、`isla/isla-lib/src/config.rs:2657–2663` |
+| 15–18 无 SMT、模型异常过滤、旧 gen 配额、编码分片配额 | 缺省关闭或无额度。见 `isla/isla-lib/src/config/path_merge.rs:23–36`、`isla/isla-lib/src/config.rs:552–558,1934,2059–2075`、`isla/src/isarch/exec.rs:1259–1289,1946,2960–2962` |
+| 19–24 枚举开关、class_cap、path_cap、stride、输出字节、样本检查范围 | 枚举按请求启动，启用后各数量缺省不限，stride 缺省全写，样本检查读到 EOF。见 `isla/isla-lib/src/config.rs:1644–1658`、`isla/src/isarch/samples.rs:140–148,205–250`、`isla/isla-lib/src/executor/samples.rs:792–793` |
+| 25–26 旧 gen 单见证、非法代表、FS/VS 见证偏好 | 保留既有代表输出口径。DAG 保存完整路径约束，投影枚举供请求多见证。见 `isla/src/isarch/exec.rs:1090–1196,2187–2223,2320–2360` |
+| 27 固定编码译码按具体初态取 allowed 首项 | 保留原显式固定指令入口的输入约定。多枚举前态的译码覆盖属于该接口的语义缺口，常规全符号入口不走该具体化。见 `isla/src/isarch/exec.rs:149–215,1849–1886` |
+| 28–29 分片布局和固定操作数、value_hints 代表列表及优先级 | 保留显式定向输入语义。普通入口保留自由批。非法分片/hint 配置仍报告规划错误。见 `isla/src/isarch/encoding_slices.rs:245–288,387–458`、`isla/src/isarch/value_hints.rs:101–163,290–332`、`isla/src/isarch/exec.rs:1447–1524` |
+| 30 缓存单 clause／单探索批 | 保留缓存当前单输入格式约束，目录内容遍历全部完成路径和合并记录。多 clause 可分别使用各自目录。见 `isla/src/isarch/exec.rs:1417,1523`、`isla/src/isarch/path_cache.rs:689–723,898–952` |
+| 31 有界样本停写监控 | 已撤销停滞自动终止，定期刷新与 .stop 文件继续生效。见 `isla/isla-lib/src/executor/sample_outputs.rs:103–118`、`isla/isla-lib/src/executor/sample_budget.rs:58–80` |
+| H1–H5 路径时间、单次 Z3、终态重解、分片期限、进程与内存 | 保留路径/进程时限、RSS 和 scope。单次 Z3 和终态重解期限由配置显式设置。见 `isla/scripts/run.mk:118–154`、`isla/src/isarch/exec.rs:1422–1424,1556–1562`、`scheduler/native/worker.py:156–167,181–201` |
+| D1–D5 慢查询、探针/调用、排行、同 Context/超时转储、预测 | 前四项保留诊断边界。预测显式成对配置，本轮移除 256 回落。见 `isla/src/isarch_main.rs:424–448`、`isla/src/isarch/exec.rs:1933`、`isla/src/isarch/timeout_report.rs:44–97`、`isla/isla-lib/src/executor/merge_predict.rs:209–219` |
+| P1–P3 驻留批量、worker 队列、枚举线程、二进制分块、缓存遍历 | 保留分批、背压及并发。每批和每块完成后可访问下一批。见 `isla/src/isarch/resident.rs:50–115`、`isla/src/isarch/resident_fast.rs:32–76`、`isla/isla-lib/src/executor/merge_parallel.rs:9–16,158`、`isla/isla-lib/src/executor/sample_budget.rs:128–143` |
+| 补项编码域、回环、乐观断言、内存平台、缓存认证、摘要 | 保留模型/输入、认证和格式约定。回环只过滤旧 gen，报告 `model-coverage` 仍未测量。见 `isla/src/isarch/encoding.rs:19–110,138–163`、`isla/src/isarch/exec.rs:354–372,2964–2972`、`isla/src/isarch_main.rs:713–729`、`isla/src/isarch/memory_builder.rs:453–491`、`isla/src/isarch/path_cache.rs:749–769`、`isla/src/isarch/solve_summary.rs:27–54` |
+
+### 审计 06、07 · workaround、Make、scheduler 与差分入口
+
+| 原项目 | 核查结论与当前证据 |
+| --- | --- |
+| 06 的 78 个 TOML 逐文件表，75 个全局 fork、129 个区域 fork、78 个 concretize、2 个旧 gen 配额 | 全部已去除。对照 audit 基线 `d877550e` 到父仓固定模型 `8b454ed1`，`git diff --name-status d877550e 8b454ed1 -- configs/isla` 实得 78 个 D、1 个 README M，`git ls-tree -r 8b454ed1 -- configs/isla` 只剩 README。无文件可注释，原文件位置与每条额度见 [逐文件清单](raw/no-limits-audit-20261118/area-06-workaround-configs.md#逐文件关闭清单) |
+| 06 旧 vexttype／vxtype 两处和 MVVCOMPRESS 三处已去除项；失效 Make 绑定 | 仍为已去除。现行 Make 使用 `-C` 数据，没有自动 workaround 绑定，独立配置只能主动指定。见 `isla/scripts/run.mk:107–109,152–154` |
+| 06 strict、IR 哈希以及无配置的其他限额键 | 原 156 个字段随目录移除。若显式配置独立文件，仍使用来源校验，哈希只表示配置适用来源。见 `isla/isla-lib/src/config.rs:1817–1855` |
+| 07 smoke 两份 TOML 的 TLB 和页表 4096、truncate、path_cap=1000000 | 四条局部规则、两个动作、一条路径上限均已去除。见 `difftest-xiangshan/smoke/isarch-fuzz/campaign.toml:1–5`、`difftest-xiangshan/smoke/isarch-fuzz/export.toml:1–13` |
+| 07 初始 corpus `class_cap=1`、stride 和线程 | 保留显式初始 corpus 配方。每类一份 corpus entry，路径枚举不限。见 `difftest-xiangshan/smoke/isarch-fuzz/export.toml:7–13` |
+| 07 smoke 单次 Z3 5s、Make 1m、自动执行限制配置 | smoke 默认 5s 已删除，参数选填。Make 1m 本次修复，自动限制文件绑定此前已撤销。见 `difftest-xiangshan/smoke/isarch-fuzz/run.py:20,49–54`、`isla/scripts/run.mk:108,118–154` |
+| 07 旧 8192、16 与片段数 | 已去除固定步数和深度，片段缺省不限。见审计 01 第 1–3 行 |
+| 07 日志停写 | A1/B 后缺省为 0；仍记录 idle，可显式配置正数停写终止。见 `scheduler/native/worker.py:150–175` |
+| 07 单项错误、外限后停止批次 | 保留原失败策略。它传播已确认失败，无独立数量额度。独立 clause 批次可显式使用两个 continue 参数，在逐项结果中保留失败证据。全局基础设施状态不明仍停。见 `scheduler/scripts/run_remote.py:57–72,122–126,361–374` 与 `scheduler/native/stop_policy.py:33–40` |
+| 07 磁盘 10 GiB、缓存和输出 150 GiB | 已改缺省告警，见遗漏表 |
+| 07 smoke、Make、scheduler 时间外限，RSS、MemoryMax、MemorySwapMax，租约和失联宽限 | 保留。进程外限及路径活动时间保护执行，内存阈值保护主机，租约保证执行归属。见 `difftest-xiangshan/smoke/isarch-fuzz/run.py:49–54`、`isla/scripts/run.mk:129–154`、`scheduler/scripts/run_remote.py:114`、`scheduler/nodes.conf:5,58–83`、`scheduler/native/worker.py:156–167,181–201,724` |
+| 07 历史 Python judge、emu、count/sample-mode、模板；原生 smoke 20 例 | 历史入口只作清单，保留历史参数。原生 smoke 显式 20 例是验收输入数量。见 `difftest-xiangshan/{paging_fuzz.py:474–521,paging_replay.py:685,pipeline.py:1223,rerun_shard.py:55,smoke/isarch-fuzz/run.py:55–70}` |
+| 07 日志行、错误保留、日志回传、摘要和退出证据、Condor、节点内存诊断 | 保留日志和协议边界，原作业数据不按回传窗口截断。证据超长时按未确认失败处理，低可用内存和全机 OOM 计数只诊断。见 `scheduler/native/worker.py:41–90,157–167,772–802`、`scheduler/nodes.conf:37–38`、`scheduler/scripts/job_runner.py:90` |
+| 07 Make 代理、任务模板资源绑定及未使用的历史环境变量 | 透传任务的显式参数。快照/打包文件不会激活其中的执行配置；旧终值限时变量已无 Isla 读取点。见 `scheduler/integration/solve.mk:4`、`scheduler/integration/make_shell.py:72`、`scheduler/native/inputs.py:91–142` |
+
+[区域 07 原清单](raw/no-limits-audit-20261118/area-07-repo-scripts-make.md)
+
+### 审计 08 · 非 isarch 入口清单
+
+仅核查列项和当前入口。[原清单](raw/no-limits-audit-20261118/area-08-isla-bins-opts.md)
+
+| 原项 | 当前证据和处理 |
+| --- | --- |
+| property 固定回跳 1,000／路径 1,000,000／fork 1,024 | 已由 A2 去除。两种位宽使用 `TaskState::new()`，仅加载显式 `-C` 限制。见 `isla/src/property.rs:79–89`、`isla/src/property129.rs:79–89` |
+| execute-function 路径合并与 Force，公共默认策略 | 非 isarch 入口由显式 CLI 或配置选择。见 `isla/src/execute-function.rs:71–80,109–136,201–217`、`isla/isla-lib/src/executor/execution_limits.rs:146–172` |
+| axiomatic PC 限额及模式、zero_announce、exhaustive/rf、ifetch、remove-uninteresting、merge-translations／split-stages、only-group | 保留原专用入口选项和投影。见 `isla/src/axiomatic.rs:134–178,307–334,410,501–553,654–659`、`isla/isla-axiomatic/src/run_litmus.rs:280–296,364–415,561–570,778–830` |
+| footprint/execute-function 的 kill、stop、断言模式；opts 的 abstract/fun-assumption | 保留显式停点及断言、抽象和假设语义。见 `isla/src/footprint.rs:317–347,496–498,605–612`、`isla/src/execute-function.rs:89–100,158–168,225–234`、`isla/src/opts.rs:95–113,381–404,543–545` |
+| 初始化 let／寄存器收集 | 保留初始化时的结构与确定性校验。见 `isla/isla-lib/src/init.rs:82–183,225–266` |
+| litmus 中断编号、候选笛卡尔积、页表单模型、from-file 解码、符号 opcode 拒绝 | 保留各入口既有格式和执行边界。见 `isla/isla-axiomatic/src/run_litmus.rs:283–290,420–458`、`isla/isla-axiomatic/src/page_table/setup.rs:1002–1037,1071–1101,1312–1315`、`isla/src/footprint.rs:424–471`、`isla/isla-axiomatic/src/footprint_analysis.rs:512–535` |
+| opcode_bytes、litmus 数字/自修改、S 表达式和模型位宽 | 保留表示与解码边界。见 `isla/src/footprint.rs:154–168,472–485`、`isla/isla-axiomatic/src/litmus/exp.rs:627–642`、`isla/isla-axiomatic/src/litmus.rs:770–798`、`isla/isla-axiomatic/src/{sexp.rs:699–701,smt_model.rs:137–150}` |
+| 旧步数 8192、深度 16；公共 max-depth/unroll/rlimit | 两个旧上限已撤销。公共 opts 没有这组通用探索选项；有显式的布尔证明资源额度，缺省不限。见 `isla/isla-lib/src/executor/region_merge.rs:15`、`isla/isla-lib/src/config/region_options.rs:60–65,146`、`isla/src/opts.rs:85–113` |
+| timeout、memory、z3 head | 保留非 isarch 时间及内存边界，查询输入前缀用于协议。见 `isla/src/footprint.rs:364–369,612`、`isla/src/execute-function.rs:138–143,234`、`isla/src/axiomatic.rs:420–426,973,1097` |
+| 图/迹/简化、首个错误、probe/trace、初始化导出、Rocq、sandbox、AArch64/消息、MML/CAT、OCaml 工具、并发/输入/IR 校验 | 按原审计项目保留工具的输出、错误、输入以及表示语义。见 `isla/src/axiomatic.rs:196–234,369–385`、`isla/src/footprint.rs:675–683`、`isla/src/client.rs:61–75,129–151,178–203`、`isla/src/opts.rs:251–268,318–374,532–545`、`isla/src/litmus-dump.rs:240–292,494–501,830–843`、`isla/isla-axiomatic/src/litmus.rs:246–270,319–339`、`isla/isla-elf/src/arch/aarch64.rs:107–118`、`isla/isla-mml/src/accessor.rs:149–168,425–436`、`isla/isla-mml/src/smt.rs:408–423`、`isla/isla-litmus/main.ml:12–31,40–50,65–84` |
+
+### 审计 09、10 · 数值常量、文档和测试夹具
+
+重叠条目仍在以下表中对应一次。原顺序和冻结证据见[数值审计](raw/no-limits-audit-20261118/area-09-hardcoded-caps.md)与[文档及夹具审计](raw/no-limits-audit-20261118/area-10-docs-tests.md)。
+
+| 原项 | 核查结论及当前证据 |
+| --- | --- |
+| 09 property 三项；控制流与 fork 计数 | 固定三项已去除，内部计数已加宽。见审计 02 第 23–25 项及审计 08 第一行 |
+| 09 class_cap、path_cap、输出字节、stride；10.17–20 | 旧 1024／65536／25 GB 已去除。缺省逐样写。见 `isla/isla-lib/src/config.rs:1644–1658` 与 `isla/specs/isarch-cli.md:528–534` |
+| 09 predict_probes、predict_domain_cap、f64 容量；10 预测诊断 | 缺省精确 `BigUint`，超出范围可省略浮点统计。近似两项须显式配对，隐式 256 本轮修复。见 `isla/isla-lib/src/executor/merge_predict.rs:209–219,289–315` |
+| 09 case_limit、case_quota、check-samples-limit、PC limit、旧 gen 单模型；10.16、23–25 | 显式限额保留，缺省不限。旧 gen 仍按代表输出；译码回环约束旧 gen 的见证，DAG 先保存。见审计 05 第 15–29 项及 `isla/isla-lib/src/executor/task.rs:138` |
+| 09 区域步数／深度／片段数、布尔工作量、fork／回跳／比例／采样、策略、有限域上限；10.01–02、04–14 | 已撤销固定数值，缺省不限。CLI/DAG 策略和显式配额行为见审计 01–04 |
+| 09 符号 i128 常见候选；10.03 事务深度 | 固定整数候选表早已换成唯一性证明。保存点动态增长。见 `isla/isla-lib/src/primop.rs:1291–1364`、`isla/isla-lib/src/smt/transaction.rs:99–168` |
+| 09 内部守卫目录、trace 和二进制 u64 容量 | 目录遍历全部守卫类。二进制和迹 ID 受格式和整数表示约束。见 `isla/isla-lib/src/executor/merge_enumeration.rs:425–449`、`isla/isla-lib/src/tracetool/sequence.rs:5–33,72–80`、`isla/isla-lib/src/executor/sample_binary.rs:14–29` |
+| 09 PMA 符号大小区间、BV 容量 | 保留平台可配置域和表示校验。默认区间是该平台的输入策略，改变它会更换被测前态。见 `isla/src/isarch/target/riscv/pma.rs:189–190,243–274,563–569`、`isla/isla-lib/src/bitvector/{b64.rs:161,b129.rs:211}` |
+| 09 初始 corpus、campaign 配额、分批和落盘 | 初始 corpus 每类一个是显式选择。campaign 的 2000 默认配额本轮修复。线程、批大小及队列背压按批继续。见 `isla/src/isarch/fuzz/classifier.rs:87–110`、`isla/src/isarch/fuzz/options.rs:49–58`、`isla/src/isarch/resident.rs:55–100` |
+| 09/10 超时热点、查询/探针限额、慢导出、合并细目、区域进展、分量/粘合诊断、快照、RSS、写停滞、时限 | 保留外部时间与内存及纯诊断边界。样本停滞终止已撤销。粘合诊断显式启用后仅用有界探查报告下界。见 `isla/isla-lib/src/executor/{merge_components.rs:353–372,merge_glue.rs:38,115,242–266,sample_budget.rs:58–80}` 及审计 01、04、05 |
+| 10.15 直接 Z3 rlimit=1；10.21–22 异常过滤和求解开关 | rlimit=1 仅夹具用于制造 Unknown，生产配置省略则不限。过滤和跳过求解默认关闭。见 `isla/isla-lib/src/smt/query_tests.rs:164,275,495,655`、`isla/isla-lib/src/config/path_merge.rs:23–44`、`isla/isla-lib/src/executor/execution_limits.rs:162–164` |
+| 10 长区域 8192 对照、40 层 16/32/64 对照、长单轮/显式片段、深层保存点 | 保留定向夹具，它们验证显式到限及省略不限。见 `isla/isla-lib/src/executor/tests/{region_merge_tests.rs,region_loop_merge_tests.rs,region_loop_segment_tests.rs,flat_region_merge_tests.rs,region_engine_tests.rs}`、`isla/isla-lib/src/smt/transaction_tests.rs:460` |
+| 10 配置 Off/Adaptive/Force、显式有限字段、旧 fork/PC/depth、参考枚举、字节预算、rlimit、有限域、异常过滤及分片 | 保留各自正例/边界夹具。配置测试覆盖无额度缺省、旧位置报错、有限域旧键报错、单个近似字段报错和显式 256 配对。见 `isla/isla-lib/src/config.rs:2657–2663,2865–2937,3092–3140,3280–3438`，`isla/isla-lib/src/executor/tests/{review27_tests.rs,review28_tests.rs,review29_tests.rs,review30_tests.rs,review31_tests.rs,review32_tests.rs,review35_tests.rs,merge_enumeration_reference.rs,symbolic_finite_domain_tests.rs}` |
+| 10 README／CLI 示例、现行工作流、指南和历史报告 | 当前根 README、Isla README、CLI 与 scheduler 文档与实现同步。有限示例标示为显式对照，历史结果按原版本引用。指南仍规定探索缺省不限、有无 Z3 共用逻辑。见 `README.md:68–76`、`specs/ir-workflow.md:6`、`isla/README.md:747–751,790–794`、`isla/specs/isarch-cli.md:420,524–536,575–587`、`scheduler/README.md:29–41`、`isla/agents/guides.md:23–36` |
+
+### 独立检索和取舍
+
+- 在 Isla 的 `isla-lib/src`、`src/isarch`、`src/isarch_main.rs`，以及父仓 scheduler、difftest 配置、README/specs 和测试夹具中重新检索 `max_`、`_max`、`limit`、`cap`、`budget`、`threshold`、`truncate`、`first_n`、`take(`、`.min(` 和分支条件中的硬编码数值。沿默认构造、配置解析、运行入口到停止或写出点核对。只从检查范围截断工作才计为遗漏，磁盘预防阈值的两条停机路径按一个配置策略计。
+- QoS、resident、枚举线程、campaign 批量、差分 worker 的有界通道只约束同时在途的工作。队列会继续处理后续输入。256 行／256 KiB 刷盘只切分记录。旧路径缓存的单 clause/单批次属于接口格式，每个缓存完整遍历自身数据。
+- 新分支采用基线已有的 TOML 和 CLI 布局。近似项留在 `[execution_limits.path_merge.enumeration]`，求解器终值配置留在 `[execution_limits.solver]`。限制机制没有新增环境变量。现有 Z3 的选用仅在查询层决定，模型行为及适用架构没有扩展。
+- 对照与收尾选择。有限 campaign 保留历史对照顺序，不限 campaign 每百个编号安排对照。接收信号后等待当前批次，强杀或 RSS 到限可能中断收尾。节点低水位只报预警，实际 I/O 失败仍按既有证据规则处理。此次未跑长期 campaign、真实远端集群压力或全符号 LOAD/STORE 全量实验。
+
+### 验收与交付
+
+本轮使用 Rust/Cargo 1.93.1，官方 Z3 5.4.0 `d6c9b4fbb`，Sail 0.20.1 `446fb477`。本机使用独立构建目录，区域串行线程栈为 `RUST_MIN_STACK=67108864`。property 使用其小型合成 Sail 夹具，由同版插件生成 IR，B64 与 B129 各 27 个变体。这里的运行属于定向验收，没有提交 4090 或 preston 任务。
+
+| 验证 | 结果 |
+| --- | --- |
+| `cargo test --locked -p isla-lib --lib config:: -- --test-threads=1` | 74 通过 |
+| `cargo test --locked -p isla-lib --lib region -- --test-threads=1` | 257 通过、7 个既有 ignore |
+| `cargo test --locked -p isla-lib --lib nested_merge_failure -- --test-threads=1` | 15 通过，与区域筛选有重叠 |
+| `ruby test/run_tests.rb --property-bin-dir <本分支编译目录> --property-filter '^nested_merge_'` | 54/54，预期错误规格找到反例，XFAIL／XPASS 0 |
+| `cargo test --locked -p isla --lib isarch::fuzz -- --test-threads=1` | 24 通过，包括无默认预算跨过 2000 及原差分执行器取消回归 |
+| `cargo test --locked --features smt-thread-interrupt --test smt_thread_interrupt` | 2 通过。修复前新增断言实测返回 `Some(60s)` |
+| scheduler `test_resource_retry` 与 `test_log_liveness` | 14 通过，测试临时目录在 `/dev/shm`。磁盘默认告警、显式停机、日志停写与实际 I/O 失败各有覆盖 |
+| `make -f scripts/run.mk -n solve-MRET THREADS=32`，再加 `SMT_TIMEOUT=3s` | 默认命令保留 `--timeout 55m`，省略单次 Z3 参数。显式值生成 `--smt-timeout 3s` |
+| `cargo fmt --all --check`、两仓 `git diff --check` | 通过 |
+
+初次 Rust 验收链接到系统 Z3 4.13.3，配置组有 6 项因版本门或其连带初始化失败。指定官方库及独立构建目录后重跑。scheduler 定向测试在数据盘临时目录的重跑达到外限，改用内存文件系统的测试临时目录后完成。Rust 日志保存于 Isla 任务工作树的 `target/final-verify/`。
+
+Isla 提交 `c652949e`，父仓分支更新 Isla gitlink、调度缺省、文档及本报告。两仓分支均为 `fix/no-limits-final-20261119`，按简报留在本地分支。
