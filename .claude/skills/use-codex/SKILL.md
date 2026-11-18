@@ -1,6 +1,6 @@
 ---
 name: use-codex
-description: 调用 Codex（gpt-6.1-sol）做实现、验证或只读调查时使用。给出本项目调用 Codex 的固定命令形态、后台挂载与通知规矩、简报必备条目、resume 规则。每次要启动或续接 Codex 前先读。
+description: 调用 Codex（gpt-6.2-sol）做实现、验证或只读调查时使用。给出本项目调用 Codex 的固定命令形态、后台挂载与通知规矩、简报必备条目、resume 规则。每次要启动或续接 Codex 前先读。
 ---
 
 # 调用 Codex
@@ -10,7 +10,7 @@ description: 调用 Codex（gpt-6.1-sol）做实现、验证或只读调查时�
 ## 命令形态（不得自行改写）
 
 ```
-python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.1-sol --effort high "读 <简报绝对路径> 并完整执行。"
+python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.2-sol --effort high "读 <简报绝对路径> 并完整执行。"
 python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --resume-thread <Codex 会话 id> --write "<指令>"
 ```
 
@@ -57,4 +57,4 @@ companion 连本机常驻的托管 app-server（与 Codex 桌面应用同一个�
 
 ## 简报必备
 
-目标、技术路径、可改/不可改范围、验收命令、硬性规则（输出放数据盘、中文、TDD、`cargo fmt`、git 写操作由 Claude 做）、资源与停止条件（单步 30 分钟无进展停下）、汇报格式（先结论后例子）。详见 USE_CODEX.md 第 3 节。
+目标、技术路径（含**实现细节**：涉及的文件/函数与行号、要复用的现有函数、新数据结构与字段含义、核心算法逐步描述、不变量与边界情形、禁止的做法、测试用例清单与提交点；gpt-6.2-sol 起提示词须详细，2026-11-18 用户要求）、可改/不可改范围、验收命令、硬性规则（输出放数据盘、中文、TDD、`cargo fmt`、git 写操作由 Claude 做）、资源与停止条件（单步 30 分钟无进展停下）、汇报格式（先结论后例子）。详见 USE_CODEX.md 第 3 节。

@@ -4,7 +4,7 @@
 
 ## 1. 分工一句话
 
-Claude 管方案、取舍、与用户沟通和监控；Codex（gpt-6.1-sol high）管写代码、测试和审查。方案不确定时先和用户定下来，再派给 Codex，不让它自选方案。
+Claude 管方案、取舍、与用户沟通和监控；Codex（gpt-6.2-sol high）管写代码、测试和审查。方案不确定时先和用户定下来，再派给 Codex，不让它自选方案。
 
 出点子、设计计划、设计代码、设计架构这类创造性设计工作，交给 Opus 子代理（`Agent` 工具，`model: opus`，按需 `high`）或 advisor，不交给 Codex。Codex 只做两类事：按已定方案实现和验证；只读的事实调查（读代码、查配置、确认现状）。向 Codex 咨询时，只采纳它核实过的事实，不把它给出的设计建议当作方案。2026-11-07 用户确认。
 
@@ -15,7 +15,7 @@ Claude 管方案、取舍、与用户沟通和监控；Codex（gpt-6.1-sol high�
 ```
 Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报告，不做判断）
                            │  node codex-companion.mjs task --resume-thread <会话 id> --write
-                           │       --model gpt-6.1-sol --effort high "<指令>"
+                           │       --model gpt-6.2-sol --effort high "<指令>"
                            ▼
                         Codex（同一线程，保留上下文）
 ```
@@ -57,6 +57,7 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 
 1. 目标：要做成什么，不是怎么想。
 2. 技术路径：用户已确认的做法，写明后 Codex 会照做。
+   **实现细节要写清楚**（2026-11-18 用户要求，gpt-6.2-sol 起提示词要比以前详细）：涉及哪些文件和函数（文件:行号）；要复用哪些现有函数/类型（逐个点名，写“复用、不要复制”）；新增的数据结构和字段含义；核心算法逐步写（必要时给伪代码）；必须保持的不变量与边界情形；明确禁止的做法（例如不得加 `if no_smt {一套}else{另一套}`、不得特判模型名）；测试用例清单（输入、期望输出、哪些先写成红测）；每个阶段的提交点与验收门。只写“实现 X”而不写怎么做，会让 Codex 自行选方案。
 3. 范围：可改的文件、不许改的文件和内容；上一轮已提交的内容不要动。
 4. 验收：具体命令、期望数字、对照基准。
 5. 硬性规则：输出和日志只放数据盘（不放 `/home`）；中文文档；TDD；`cargo fmt`；未使用变量不加下划线；内部不变量违反直接 panic，不做 fallback；不过度封装、复用已有抽象；git 写操作由 Claude 做。
@@ -149,7 +150,7 @@ python3 -u scripts/codex_task_watch.py --thread <会话id> --msg-file <续跑指
 纯工程任务偶尔被误判为“cybersecurity risk”，回合以 `Turn failed` 结束。用 `scripts/codex_guard.py` 包住命令，日志出现该误报时自动用同一会话续跑“继续”（默认最多 8 次）：
 
 ```
-python3 scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.1-sol --effort high "读 <简报> 并完整执行。"
+python3 scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.2-sol --effort high "读 <简报> 并完整执行。"
 ```
 
 整条用 Bash 的 `run_in_background` 挂，末尾不加 `&`。简报尽量切小、聚焦局部文件：每步只列要读的几个文件，不让 Codex 通读仓库（读得越杂越容易被误拦）。

@@ -8,7 +8,7 @@
 用法（整条命令用 Bash 的 run_in_background 挂，末尾不加 &）：
   codex_guard.py --log <日志> [--max-retry 8] [--wait 20] -- <companion 的 task 参数...>
 例：
-  codex_guard.py --log iter/codex.log -- --fresh --write --model gpt-6.1-sol --effort high "读 brief 并执行。"
+  codex_guard.py --log iter/codex.log -- --fresh --write --model gpt-6.2-sol --effort high "读 brief 并执行。"
   codex_guard.py --log iter/codex.log -- --resume-thread <id> --write "指令"
 
 续跑使用的会话 id：首次从日志的 "Thread ready (id)" 取，或来自 --resume-thread 参数。
