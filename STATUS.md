@@ -19,18 +19,18 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 还原宽度写法的 IR 在访存调用内成功 LOAD 310/394、STORE 187/291。后代合并失败占根拒绝 28/84、27/104，首发为 `translateDataAddr` 的 `union_payload` 与 `clint_store` 的 `register_sequence`；局部化可挽回全部此类拒绝时，估计上界为 85.8%／73.5%。 [还原 IR 数据][whole2]
 - 合并能力还有三项待安排：独立保留循环继续臂、允许根区域交付多个片段、承载受守卫的出口。旧分段去重及多条迭代分支的尖端已在 `isarch` 历史中，工作树清理前仍要核对队列。 [合并失败设计][nested] · [旧线归档][history]
 - 完整 PMP 的 PMA 范围查询仍慢；离线等价改写已取得数据，在线收益待验证。 [查询拆解][pma-search]
-- 已合入（11-18）：终态模型异常过滤 `dbfc6e70`、慢查询导出 `e2a2fe08`、resident 分批恢复 `f3621078`、无 SMT 及终态共享历史 `7a22eb73`（父仓）、区域默认不限深度且关闭步数预算 `220d30c1`、区域测试并行隔离 `966486b7`。 [验证记录](docs/RESULTS.md)
+- 已合入（11-18）：终态模型异常过滤 `dbfc6e70`、慢查询导出 `e2a2fe08`、resident 分批恢复 `f3621078`、无 SMT 及终态共享历史 `7a22eb73`（父仓）、区域默认不限深度且关闭步数预算 `220d30c1`、区域测试并行隔离 `966486b7`；共享区域核心与内层合并失败局部化 `0bc1af75`、联合体未激活槽合并 `fe60a503`、去除限制 A1/A2 `41321334`、SMT 等价改写 `bv_rewrite`（缺省关闭；PMA 查询中位耗时 LOAD 59.5→29.4 秒、STORE 62.8→31.9 秒，PMP=2 judge 通过）`77cc26fe`、过滤抛出处与 match 失败出口 `94250843`。 [验证记录](docs/RESULTS.md)
 
 ### 用户决议清单
 
 | 决议 | 现状 | 指针 |
 | --- | --- | --- |
-| 探索限制缺省一律不设，只保留时间和内存 | 进行中。workaround 目录已删除并合入（Sail-RISC-V `8b454ed1`、Isla `bebb68fd`、父仓 `3a801f71`）；A1／A2／B 见下表，随后全面复核 | [目录删除][workaround] |
+| 探索限制缺省一律不设，只保留时间和内存 | 大部分已合入：workaround 目录（Sail `8b454ed1`、Isla `bebb68fd`）、A1 枚举/样本输出缺省不限（`4f3683ab`）、A2 执行核心与 DAG 入口缺省合并（`b8b3a026`）、B 父仓残留（父仓 `92a6fda8`）；仍待：有限域 64 上限（合入前去）、全面复核（找 10 个审计漏掉的）、Z3 超时策略 | [目录删除][workaround] · [A1 报告][a1] · [A2 报告][a2] · [B 报告][b] |
 | 默认只比赋值关系，忽略寄存器和变量访问次序 | 进行中。`ordered_events` 已缺省为 `false`，主线目前由平铺组织者读取，统一任务补齐剩余行为 | [平铺合并][flat] |
 | 平铺与递归共用区域策略，只切换组织者 | 进行中。共享核心已合入 Isla `0bc1af75`，缺省仍为递归 | [共享核心与续测][flat] |
-| 内层合并失败只影响本汇合点 | 已落实 Rust 实现 `ef42b028` 和回归 `ddddefc8`／`9b70967e`，Sail 端到端测试进行中 | [能力测试][nested] |
+| 内层合并失败只影响本汇合点 | 局部保留已合入。Sail 端到端测试（`test/property` 扩展）发现外层**不跨臂归并兼容片段**：S1 为 6 条（预期 2）、S3 9（预期 3）、S4 8（预期 2）、S5 6（预期 2）、S6 4（预期 2），语义全部通过，旧基线同样 6 条；测试分支并入最新 isarch 并加 XFAIL 标记中，缺口待实现 | [能力测试][nested] |
 | 有无 Z3 共用逻辑 | 已合入 Isla `ef5e571b`，20 处判定下沉，候选帧复制保留模式选择 | [统一报告][unify] · [Isla 准则](isla/agents/guides.md) |
-| 被过滤的模型异常在抛出处丢弃 | 进行中。独立可合入分支验证后按用户要求立即合入 | [抛出处过滤][filter] |
+| 被过滤的模型异常在抛出处丢弃 | 已合入 Isla `94250843`（含 match 失败出口 `filter_match_failures`，缺省关闭；PMP=2 judge 通过）；越过后新阻塞 `translateAddr` pc13 的 `smt_error` 待查 | [抛出处过滤][filter] |
 | Z3 超时则当前路径结束，进程最终以专用非零退出码退出，该批结果无效 | 进行中，Isla 与父仓各有工作树 | [任务简报][timeout-brief] |
 | 合并配置归入 `[execution_limits.path_merge]`，求解配置归入 `[execution_limits.solver]`，旧字段报错 | 已合入 Isla `ae8db4b3`，父仓迁移见 `beef846f` | [配置报告][config] |
 | 功能与实验配置走 TOML／CLI | 主线已落实本轮迁移，旧实验分支仍有 `ISLA_*` 开关，取舍见分支表 | [旧线开关迁移][flags] |
@@ -45,14 +45,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 任务 | 分支／工作树 | 做什么 | 状态 | 报告章节 |
 | --- | --- | --- | --- | --- |
-| 去除限制 A1 | `fix/no-limits-enum-20261118` · `.worktree/isla-nolim-enum-20261118` | 枚举和样本输出 | 候选 `4f3683ab` 和定向结果已交付，待合入 | [A1 报告][a1] |
-| 去除限制 A2 | `fix/no-limits-core-20261118` · `.worktree/isla-nolim-core-20261118` | 执行核心及 DAG 入口默认值 | 候选 `b8b3a026` 定向验收通过，待合入 | [A2 报告][a2] |
-| 去除限制 B | `fix/no-limits-parent-20261118` · `.worktree/parent-nolim-20261118` | 父仓残留限制和引用 | Codex 已交付 `b422f8e2`，待合入；smoke 的 `path_cap` 待 A1 接纳后再移除 | [B 报告][b] |
-| 平铺和递归统一 | `exp/flat-merge-20261118` · `.worktree/isla-flat-merge-20261118` | 共用策略及访问次序 | Codex `01a1ed86` 续跑，剩余提交在独立分支 | [续测][flat] |
+| 平铺和递归统一 | `exp/flat-merge-20261118` · `.worktree/isla-flat-merge-20261118` | 共用策略及访问次序 | **统一版 `dc88afe0` 已验收**（`ordered_events` 缺省忽略、同一套测试两种组织者结果一致、两种 PMP=2 judge 通过、ITYPE 逐字节一致）；与最新 isarch 合并有冲突（`region_engine.rs`、`region_merge_tests.rs`），Codex `01a1ed86` 正在并入最新 isarch；之后接"汇合点按兼容性分组合并"（Sail S1 缺口） | [统一完成][flat] |
 | 求解器超时 | Isla `perf/solver-timeout-dead-20261118` · `.worktree/isla-solver-timeout-dead-20261118`；父仓 `fix/solver-timeout-exit-code-20261118` · `.worktree/parent-solver-timeout-20261118` | 丢掉当前路径并传递专用退出码 | Codex 进行中，Isla 有未提交改动，父仓已有候选提交 | [任务简报][timeout-brief] |
-| SMT 等价改写 | `perf/smt-rewrite-20261118` · `.worktree/isla-smt-rewrite-20261118` | 将已离线验证的改写用于在线查询 | 工作树有未提交实现，未确认对应在跑会话 | [查询拆解][pma-search] |
-| 异常抛出处过滤 | `perf/filtered-exception-isarch-20261118` · `.worktree/isla-filtered-exc-isarch-20261118` | 基于当前主线移植抛出与 match 过滤 | 独立分支已有实现，Codex 验证中 | [异常与 match 过滤][filter] |
-| Sail 端到端测试 | `test/sail-nested-merge-20261118` · `.worktree/isla-sail-nested-tests-20261118` | 用 `test/path-merge` 验证内层失败局部化 | 已有测试骨架和扩展审查，Codex 进行中 | [能力测试][nested] · [测试简报][sail-test] |
+| Sail 端到端：内层合并失败不连累外层 | `test/sail-nested-merge-20261118` · `.worktree/isla-sail-nested-tests-20261118` | `test/property` 框架扩展（`--expect-paths`/`--dump-paths`、多配置 `.opts`）及 S1–S6 用例 | 测试已提交（`3aa21c87`/`fbbbc6ba`/`35e05846`）；正在并入最新 isarch 并给已知缺口加 XFAIL，使其可合入 | [验收][sailnested] |
+| 汇合点按兼容性分组合并（待派） | — | 外层汇合点对到达的片段按兼容性分组、组内 n 路合并，修复 Sail S1/S3/S4/S5/S6 的路径数缺口 | 等统一版并入 isarch 后派给 Codex `01a1ed86`；验收＝取消 XFAIL 并全部通过 | [验收][sailnested] |
 
 ### 未合入分支
 
@@ -61,11 +57,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | Isla `perf/fold-const-cond-20261118` | 条件恒值折叠 | 合入前复核 | 倾向保留通用剪枝，拟改名 `prune_constant_branches`；先按新性能门和 judge 签收。 [证据][fold] |
 | Isla `perf/arm-error-leaf-20261118` | 保留臂内执行错误叶子 | 合入前复核 | 倾向保留能力，旧窗口未过性能门，judge 未触发。 [证据][error-leaf] |
 | Isla `perf/finite-domain-enum-20261118` | 有限域枚举 | 合入前复核 | 先取消隐含 64 上限并签收。 [证据][finite] |
-| Isla `perf/region-filtered-exception-20261118` | 抛出处过滤与整合实验 `5e11baee` | 放弃直接合入 | 只取独立移植后的版本。 [证据][filter] |
 | Isla `exp/merge-all-candidates-20261118` | 整合诊断探针 | 放弃整体合入 | 按各候选分别验收与合入。 [证据][whole] |
 | Isla `perf/ctor-unpack-20261118`、`exp/on-demand-solve-20261118` | 构造子解包与按需求解原型 | 放弃 | 解包拟由恒值折叠覆盖；按需求解保留实验结论。 [解包][ctor] · [按需][demand] |
 | Isla `perf/merge-concrete-values-20261118` | 具体值合并 | 暂缓 | 仍需整体性能和语义证据。 [结果][values] |
-| Isla `perf/merge-poison-slots-probe-20261118` | 未激活槽早期探针 | 放弃 | 实现已合入，清理前查队列。 [合入][poison] |
 | Isla `fix/fullsym-{lazy-z3-scope,no-budget,eager-join,no-smt}-*` | 旧限额与作用域候选 | 暂缓 | 主要路径已有新实现，确认分支独有增量和队列引用后再清理。 [归档][history] |
 | Isla `fix/fullsym-{pma-query,defer-exit-check,loop-segment}-*`、`fix/pmp-judge-samples-20261117` | 旧诊断、分段及语义补验 | 待核对 | 先识别尚未进入主线的增量与证据，生产开关迁 TOML／CLI 后再审。 [迁移报告][flags] |
 | Isla `exp/pure-summary-20261117` | 纯函数摘要原型 | 放弃合入 | 保留设计与验证记录。 [归档][history] |
@@ -135,7 +129,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 [whole]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#合并限制全关后的整-clause-合并
 [whole2]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#第二轮并入有限域枚举
 [filter]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域内被过滤的模型异常臂
-[nested]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#内层合并失败不影响外层能力测试
+[nested]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-端到端内层合并失败不连累外层
 [pma-search]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#pma-查询搜索成本拆解
 [workaround]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#workaround-目录删除
 [flat]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#平铺合并第三轮续测与签收
@@ -171,6 +165,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 [lazy]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟-z3-作用域
 [shared]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#合并历史共享
 
+PMP64 缺省参数加 defer／lazy 的出口认证仍待优化，120 秒内 LOAD／STORE 提交 1／2 次。 [实测](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#flat-merge3-unified)。
+
 ## 维护规则
 
 1. **只存最新状态**：完成的任务立刻从本文件删除，结果写进 `docs/RESULTS.md` 或对应 `agents/<topic>/status.md`，历史靠 Git 恢复；不在这里留已完成列表或过程叙述。
@@ -180,3 +176,4 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 5. **数字以数据为准**：进度数字的权威来源是实测目录里的 `progress.json` 等文件，本文件只写摘要并指明来源。
 6. **Git**：提交由 Claude 做（其他 agent 不做 git 写操作）；提交说明遵循 [TRANSLATOR.md](TRANSLATOR.md) 和 commit 可读性要求。每次有话题状态变化或阶段完成时提交一次，使仓库状态可恢复。
 7. 本文件不替代 [specs/TODOs.md](specs/TODOs.md) 的详细验证记录，二者冲突时以更新的、有命令和结果支持的记录为准，并在两处同步。
+[sailnested]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-端到端内层合并失败不连累外层
