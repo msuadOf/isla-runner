@@ -48,6 +48,17 @@ class HandoverRecordTests(unittest.TestCase):
         (self.base / 'stop').touch()
         self.assertFalse(controller_alive(self.base, 'run', 'job'))
 
+    def test_stopping_proxy_waits_for_live_controller_to_export_result(self):
+        from scheduler.native.common import process_identity
+        from scheduler.native.handover import controller_alive
+
+        ready = dict(pid=os.getpid(), start=process_identity(os.getpid()), generation=0, run_id='run')
+        atomic_json(self.base / 'ready.json', ready)
+        (self.base / 'stop').touch()
+        self.assertTrue(controller_alive(self.base, 'run', 'job'))
+        (self.base / 'ended.json').touch()
+        self.assertFalse(controller_alive(self.base, 'run', 'job'))
+
     def test_probe_does_not_renew_or_cancel(self):
         from scheduler.native.worker import probe
         base = self.base / 'native'

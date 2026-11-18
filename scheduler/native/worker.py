@@ -470,12 +470,16 @@ def resilient_owner(base, request, session_lock):
                 raise RuntimeError('节点被其他 controller 占用')
             if request.get('controller_generation',0)<session.get('generation',0):
                 raise RuntimeError('controller 代次已过期')
+            if request.get('require_existing') and time.monotonic() - session['last'] >= session['grace_seconds']:
+                raise RuntimeError('原 owner 租约已过期')
             session['generation']=request.get('controller_generation',0)
             # 同一 run 只接受向前推进的 controller 代次。
             session['last'] = time.monotonic()
             session['grace_seconds']=request['grace_seconds']
             save(session_path, session)
         else:
+            if request.get('require_existing'):
+                raise RuntimeError('原 owner 租约已释放')
             if pending_attempts(base) or list((base / 'local-unknown').glob('*.json')):
                 raise RuntimeError('存在未确认的旧 attempt，须先取回证据')
             for tool in ('bash', 'timeout', 'python3'):
@@ -546,13 +550,28 @@ def release_owner(base, request, session_lock):
 
 @session_action
 def observe(base, request, session_lock=None):
-    if (base/'owner-session.json').exists():check_generation(base,request)
+    session = None
+    if (base / 'owner-session.json').exists() or request.get('controller_generation', 0) or request.get('require_lease'):
+        session = check_generation(base, request)
     attempt = safe(safe(base / 'jobs', request['job_id']), 'attempt-' + request['attempt_id'])
     if not attempt.is_dir():
         return dict(unknown=True)
     control = attempt / 'control.json'
     old = json.loads(control.read_text()) if control.exists() else {}
-    renewal=dict(old,last=time.monotonic(),cancel=old.get('cancel', False) or request.get('cancel', False))
+    now = time.monotonic()
+    if session and (session.get('generation') or request.get('require_lease')):
+        if session['session'] != request.get('session'):
+            raise RuntimeError('owner session 不匹配')
+        if (attempt / 'result.json').exists():
+            return probe(base, request)
+        accepted = json.loads((attempt / 'accepted.json').read_text())
+        if accepted['session'] != session['session']:
+            raise RuntimeError('原 attempt 的 owner session 不匹配')
+        if now - session['last'] >= session['grace_seconds']:
+            raise RuntimeError('原 owner 租约已过期')
+        if (attempt / 'lease-expired.json').exists() or now - old['last'] >= accepted['lease_seconds']:
+            return dict(probe(base, request), lease_expired=True)
+    renewal = dict(old, last=now, cancel=old.get('cancel', False) or request.get('cancel', False))
     if request.get('resource_policy') is not None:renewal['resource_policy']=request['resource_policy']
     save(control,renewal)
     return probe(base, request)

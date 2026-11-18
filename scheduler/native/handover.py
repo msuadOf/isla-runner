@@ -51,11 +51,14 @@ class RunIdentity:
 
 def controller_alive(run, run_id, job_id):
     run = Path(run)
-    if (run / 'stop').exists() or (run / 'ended.json').exists():
+    if (run / 'ended.json').exists():
         return False
     guardian=read(run/'guardian.json')
     if guardian and not alive(guardian):return False
     ready = read(run / 'ready.json', {})
+    if (run / 'stop').exists():
+        # 停止时仍由存活的 controller 收取退出证据，但不再允许交接等待。
+        return ready.get('run_id') == run_id and alive(ready)
     handover = read(run / 'handover.json', {})
     if handover.get('run_id') == run_id and handover.get('state') in ('PREPARING', 'PREPARED', 'RELEASED'):
         if time.monotonic() < handover['deadline']:

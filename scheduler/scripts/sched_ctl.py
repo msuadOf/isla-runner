@@ -126,10 +126,12 @@ def assert_safe(home, *, starting=False, own_service=False):
     return status
 
 
-def runner_command(args, runner=None):
+def runner_command(args, runner=None, *, backend=None):
     home = args.home.resolve()
-    return [*(runner or [sys.executable, str(SCHEDULER / 'scripts/run_remote.py')]),
-            *(['--durable'] if runner is None else []),
+    durable = ['--durable'] if args.durable else []
+    if durable and (backend or args.backend) == 'systemd':
+        durable.append('--execution-backend=systemd')
+    return [*(runner or [sys.executable, str(SCHEDULER / 'scripts/run_remote.py')]), *durable,
             '--queue-file', str(home / 'queue.json'), '--watch-queue', '--queue-depth', '-1',
             '--run-dir', str(home / 'run'), '--config', str(Path(args.config).resolve()),
             '--timeout', args.timeout,
@@ -170,6 +172,7 @@ def prepare_home(home):
 def service_command(args):
     return [sys.executable, str(Path(__file__).resolve()), '_service', '--home', str(args.home.resolve()),
             '--config', str(Path(args.config).resolve()), '--timeout', args.timeout,
+            *(['--durable'] if args.durable else []),
             *[word for name in args.node or [] for word in ('--node', name)],
             *(['--continue-on-timeout'] if args.continue_on_timeout else []),
             *(['--continue-on-error'] if args.continue_on_error else [])]
@@ -190,7 +193,7 @@ Description=共享队列 scheduler daemon
 Type=simple
 ExecStart={command}
 Restart=no
-KillMode=process
+KillMode={'process' if args.durable else 'mixed'}
 TimeoutStopSec=300
 
 [Install]
@@ -218,7 +221,6 @@ def serve(home, token):
                 environment=snapshot_environment()
                 source_root=read_json(home/'run/code-snapshot.json',{}).get('source_root')
                 if source_root:environment['ISLA_SCHEDULER_SOURCE_ROOT']=source_root
-                if record.get('backend')=='systemd':environment['ISLA_SCHEDULER_GUARDIAN_SYSTEMD']='1'
                 child = subprocess.Popen(record['command'],env=environment, stdin=subprocess.DEVNULL, stdout=log,
                                          stderr=subprocess.STDOUT, cwd=SCHEDULER.parent)
                 record['runner'] = dict(pid=child.pid, start=process_identity(child.pid), boot=boot_id())
@@ -277,13 +279,14 @@ def start(args, runner=None, *, foreground=False):
         token = uuid.uuid4().hex
         backend = 'systemd' if foreground else args.backend
         record = dict(token=token, pid=None, backend=backend, unit=unit_name(home) if backend == 'systemd' else None,
-                      command=runner_command(args, runner))
+                      command=runner_command(args, runner, backend=backend))
         atomic_json(home / 'daemon.pid', record)
         if not foreground:
             command = [sys.executable, str(Path(__file__).resolve()), '_serve', '--home', str(home), '--token', token]
             if backend == 'systemd':
                 reply = subprocess.run(['systemd-run', '--user', '--unit=' + record['unit'],
-                    '--collect', '--property=Restart=no', '--property=KillMode=process',
+                    '--collect', '--property=Restart=no',
+                    '--property=KillMode=' + ('process' if args.durable else 'mixed'),
                     '--property=TimeoutStopSec=300', '--setenv=ISLA_SCHEDULER_SOURCE_ROOT='+snapshot_environment()['ISLA_SCHEDULER_SOURCE_ROOT'], *command], capture_output=True, text=True, timeout=15)
                 if reply.returncode:
                     atomic_json(home / 'exit.json', dict(token=token, return_code=reply.returncode, error=reply.stderr.strip()))
@@ -399,6 +402,7 @@ def parser():
             part.add_argument('--continue-on-timeout', action='store_true')
             part.add_argument('--continue-on-error', action='store_true',
                               help='已确认的单项执行错误后继续队列；全局保护与UNKNOWN仍全停')
+            part.add_argument('--durable', action='store_true', help='启用独立执行管理进程与在途恢复')
             part.add_argument('--startup-wait', type=duration, default=40)
             part.add_argument('--print-unit', action='store_true')
         if action in ('stop', 'restart'):
@@ -421,7 +425,7 @@ def main(argv=None):
     if args.action in ('replace','recover'):return replace_home(args)
     if args.action == '_serve': return serve(args.home, args.token)
     if args.action == '_service':
-        if alive(read_json(args.home/'run/guardian.json')):
+        if args.durable and alive(read_json(args.home/'run/guardian.json')):
             args.source=SCHEDULER;args.wait=args.startup_wait;args.action='recover'
             return replace_home(args)
         return start(args, foreground=True)

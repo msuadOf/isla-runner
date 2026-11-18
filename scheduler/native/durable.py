@@ -92,14 +92,14 @@ class GuardianClient:
         self.run=Path(run);self.generation=None;self.guardian_child=None
 
     @classmethod
-    def ensure(cls,run,grace=180):
+    def ensure(cls,run,grace=180,*,backend='process'):
         client=cls(run)
         if not alive(read(client.run/'guardian.json')):
             if (client.run/'guardian.json').exists():
                 raise RuntimeError('生命周期管理进程已退出；先清理原任务，不能无损重建该进程')
             code=Path(read(client.run/'code-snapshot.json',{}).get('code',SCHEDULER))
             command=[sys.executable,str(code/'native/guardian.py'),'--run',str(client.run),'--grace',str(grace)]
-            if os.environ.get('ISLA_SCHEDULER_GUARDIAN_SYSTEMD')=='1':
+            if backend == 'systemd':
                 import uuid
                 unit='isla-execution-'+uuid.uuid4().hex
                 result=subprocess.run(['systemd-run','--user','--collect','--unit='+unit,

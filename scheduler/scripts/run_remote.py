@@ -98,6 +98,8 @@ def outcome(result):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--durable',action='store_true',help='由独立执行管理进程持有任务，允许 driver 恢复')
+    parser.add_argument('--execution-backend', choices=('process', 'systemd'), default='process',
+                        help='--durable 的执行管理进程后端')
     parser.add_argument('--resume-run',type=Path)
     parser.add_argument('--check-resume',action='store_true')
     parser.add_argument('--config', default=str(SCHEDULER / 'nodes.conf'))
@@ -136,6 +138,8 @@ def main(argv=None):
             if getattr(args,field,None) is not None:setattr(args,field,Path(getattr(args,field)))
         args.cache_root=[Path(value) for value in args.cache_root]
         args.resume_run=resume_path;args.durable=True
+    if args.execution_backend == 'systemd' and not args.durable:
+        raise ValueError('--execution-backend=systemd 需要 --durable')
     config = load_config(args.config)
     if args.durable and not config.get('native',{}).get('resilience',{}).get('enabled',True) and any(not n.get('local') for n in config['nodes']):
         raise ValueError('持久生命周期模式不支持 legacy 远端节点')
@@ -225,7 +229,8 @@ def main(argv=None):
     previous = {s: signal.signal(s, cancel) for s in (signal.SIGINT, signal.SIGTERM)}
     code = 0
     released=False
-    owners=GuardianClient.ensure(run,grace=config.get('native',{}).get('resilience',{}).get('grace_seconds',180)) if args.durable else DriverOwners(run)
+    owners = GuardianClient.ensure(run, grace=config.get('native', {}).get('resilience', {}).get('grace_seconds', 180),
+                                   backend=args.execution_backend) if args.durable else DriverOwners(run)
     if args.durable:
         owners.claim()
         if resumed:(run/'driver-replace.json').unlink(missing_ok=True)
@@ -301,7 +306,9 @@ def main(argv=None):
                 save_driver()
             refresh_queue()
             if not (queue.pending() or active or args.watch_queue and not queue_closed):break
-            stopping = received or (run / 'stop').exists() or controller.poll() is not None
+            # durable controller 可能在本轮第一次检查后退出。下一轮由恢复入口处理，
+            # 不能在此把它当成批次停止，也不能提前取消原客户端。
+            stopping = received or (run / 'stop').exists() or (not args.durable and controller.poll() is not None)
             pending=[prepare_entry(e) for e in queue.pending()]
             if stopping:
                 for entry in pending:queue.finished(entry['id'])
@@ -368,7 +375,7 @@ def main(argv=None):
                 print(json.dumps(dict(progress=str(run / 'progress.json'), active=len(active),
                                       pending=len(pending)), ensure_ascii=False), file=sys.stderr, flush=True)
                 next_report = time.monotonic() + 10
-            if controller.poll() is not None and active:
+            if active and (not args.durable or (run / 'stop').exists()) and controller.poll() is not None:
                 code = 125
                 for child, log, entry, directory in active:
                     if child.poll() is None:

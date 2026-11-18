@@ -33,6 +33,70 @@ class DurableRecordTests(unittest.TestCase):
             release_owner(base,dict(session='session',controller_generation=1))
         self.assertEqual(json.loads((base/'owner-session.json').read_text())['last'],1)
 
+    def test_handover_observation_cannot_renew_an_expired_attempt(self):
+        from unittest.mock import patch
+        from scheduler.native.worker import observe
+
+        base = self.base / 'native'
+        attempt = base / 'jobs/job/attempt-attempt'
+        attempt.mkdir(parents=True)
+        atomic_json(attempt / 'accepted.json', dict(session='session', lease_seconds=8))
+        control = dict(last=90, cancel=False)
+        for generation, require_lease in ((2, False), (0, True)):
+            with self.subTest(generation=generation):
+                atomic_json(base / 'owner-session.json',
+                            dict(session='session', generation=generation, last=100, grace_seconds=30))
+                atomic_json(attempt / 'control.json', control)
+                with patch('scheduler.native.worker.time.monotonic', return_value=100):
+                    reply = observe(base, dict(job_id='job', attempt_id='attempt', session='session',
+                                              controller_generation=generation, require_lease=require_lease, cancel=True))
+                self.assertTrue(reply['lease_expired'])
+                self.assertEqual(json.loads((attempt / 'control.json').read_text()), control)
+
+    def test_handover_does_not_revive_an_expired_owner(self):
+        import fcntl
+        from unittest.mock import patch
+        from scheduler.native.worker import resilient_owner
+
+        base = self.base / 'native'
+        base.mkdir()
+        session = dict(session='session', generation=0, last=70, grace_seconds=10)
+        atomic_json(base / 'owner-session.json', session)
+        with (base / 'owner.lock').open('a') as lock, \
+             patch('scheduler.native.worker.time.monotonic', return_value=100), \
+             patch('scheduler.native.worker.emit'):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(RuntimeError, 'owner 租约'):
+                resilient_owner(base, dict(session='session', controller_generation=1,
+                                           grace_seconds=10, require_existing=True))
+        self.assertEqual(json.loads((base / 'owner-session.json').read_text()), session)
+
+    def test_check_can_require_durable_readiness_and_reject_stale_controller(self):
+        from contextlib import redirect_stdout
+        import io
+        import sqlite3
+        from scheduler.native.common import process_identity
+        from scheduler.native.handover import PROTOCOL
+        from scheduler.scripts.check_handover import main
+
+        process = dict(pid=os.getpid(), start=process_identity(os.getpid()))
+        atomic_json(self.base / 'run-identity.json', dict(protocol=PROTOCOL, run_id='run'))
+        atomic_json(self.base / 'ready.json', dict(process, generation=1, run_id='run', protocol=PROTOCOL))
+        atomic_json(self.base / 'driver.json', dict(process, generation=2))
+        atomic_json(self.base / 'driver-ready.json', dict(process, generation=2))
+        atomic_json(self.base / 'guardian.json', process)
+        with closing(sqlite3.connect(self.base / 'state.sqlite')) as db:
+            db.execute('CREATE TABLE jobs(record TEXT)')
+        arguments = ['--run', str(self.base), '--require-durable']
+        atomic_json(self.base / 'controller-generation.json', dict(process, generation=2))
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(arguments), 1)
+        self.assertFalse(json.loads(output.getvalue())['durable_ready'])
+        atomic_json(self.base / 'controller-generation.json', dict(process, generation=1))
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(arguments), 0)
+        self.assertTrue(json.loads(output.getvalue())['durable_ready'])
+
     def test_child_exit_is_not_inferred_before_guardian_reaps(self):
         from unittest.mock import Mock
         from scheduler.native.durable import GuardianProcess
@@ -201,23 +265,52 @@ class DurableRemoteTests(DurableProcessTests):
                 bindir=self.base/'bin';bindir.mkdir()
                 ssh=bindir/'ssh';ssh.write_text('#!/usr/bin/python3\nimport os,shlex,sys\na=shlex.split(sys.argv[-1]);os.execvp(a[0],a)\n');ssh.chmod(0o755)
                 kwargs['env']=dict(os.environ,PATH=str(bindir)+os.pathsep+os.environ['PATH'])
+                # 在 driver 本轮首次读到 controller 仍存活后立即结束它，固定竞态时序。
+                shim = """
+from pathlib import Path
+import runpy, sys, time
+sys.argv = sys.argv[1:]
+script = Path(sys.argv[0])
+sys.path.insert(0, str(script.parents[2]))
+from scheduler.native.durable import GuardianClient, GuardianProcess
+heartbeat, poll = GuardianClient.service, GuardianProcess.poll
+
+def service(client):
+    heartbeat(client)
+    client.first_controller_poll = True
+
+def read_controller(process):
+    code = poll(process)
+    client = process.client
+    if process.key == 'controller' and getattr(client, 'first_controller_poll', False):
+        client.first_controller_poll = False
+        trigger = client.run / 'test-controller-crash'
+        if code is None and trigger.exists():
+            trigger.unlink()
+            client.call('fence-controller')
+            deadline = time.monotonic() + 5
+            while poll(process) is None:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('test controller still alive')
+                time.sleep(.01)
+    return code
+
+GuardianClient.service, GuardianProcess.poll = service, read_controller
+runpy.run_path(str(script), run_name='__main__')
+"""
+                argv = [argv[0], '-c', shim, *argv[1:]]
             return original(argv,*args,**kwargs)
         with patch.object(subprocess,'Popen',side_effect=launch):super().setUp()
 
     def test_paused_controller_is_fenced_and_remote_attempt_continues(self):
         import signal
-        import time
-        import subprocess
         from scheduler.native.handover import read
-        from scheduler.native.durable import GuardianClient
         from scheduler.native import transport
-        from unittest.mock import patch
         job=self.running();before=read(self.run/'ready.json')
         attempt=self.base/'node/native/jobs'/job['job_id']/('attempt-'+job['attempt_id'])
         worker=read(attempt/'running.json')
         os.kill(before['pid'],signal.SIGSTOP)
-        client=GuardianClient(self.run);client.generation=read(self.run/'driver.json')['generation']
-        client.call('fence-controller')
+        (self.run/'test-controller-crash').touch()
         after=self.wait_for(lambda:read(self.run/'ready.json') if read(self.run/'ready.json',{}).get('pid')!=before['pid'] else None)
         self.assertGreater(after['generation'],before['generation'])
         self.assertEqual(read(attempt/'running.json'),worker)
@@ -294,6 +387,19 @@ class ServiceBoundaryTests(unittest.TestCase):
     test_driver_journal_recovers_client_before_queue_ack=None
     test_stale_generation_cannot_renew_cancel_or_release=None
 
+    def test_default_daemon_keeps_existing_execution_and_unit_cleanup(self):
+        import io
+        from contextlib import redirect_stdout
+        from scheduler.scripts import sched_ctl as ctl
+
+        args = ctl.parser().parse_args(['start', '--home', str(self.base / 'home'), '--print-unit'])
+        self.assertNotIn('--durable', ctl.runner_command(args))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            ctl.print_unit(args)
+        self.assertIn('KillMode=mixed', output.getvalue())
+        self.assertNotIn('--durable', output.getvalue())
+
     def test_systemd_wrapper_and_execution_use_separate_kill_boundaries(self):
         import io
         import subprocess
@@ -301,14 +407,15 @@ class ServiceBoundaryTests(unittest.TestCase):
         from unittest.mock import patch
         from scheduler.scripts import sched_ctl as ctl
         from scheduler.native.durable import GuardianClient
-        args=ctl.parser().parse_args(['start','--home',str(self.base/'home'),'--print-unit'])
+        args=ctl.parser().parse_args(['start','--home',str(self.base/'home'),'--print-unit','--durable'])
         output=io.StringIO()
         with redirect_stdout(output):ctl.print_unit(args)
         self.assertIn('KillMode=process',output.getvalue())
-        with patch.dict(os.environ,ISLA_SCHEDULER_GUARDIAN_SYSTEMD='1'), \
-             patch('scheduler.native.durable.alive',side_effect=[False,True]), \
+        self.assertIn('--durable',output.getvalue())
+        self.assertIn('--execution-backend=systemd', ctl.runner_command(args, backend='systemd'))
+        with patch('scheduler.native.durable.alive',side_effect=[False,True]), \
              patch('scheduler.native.durable.subprocess.run',return_value=subprocess.CompletedProcess([],0,'','')) as launch:
-            GuardianClient.ensure(self.base)
+            GuardianClient.ensure(self.base, backend='systemd')
         self.assertIn('--property=KillMode=control-group',launch.call_args.args[0])
         self.assertTrue((self.base/'guardian-unit.json').exists())
 

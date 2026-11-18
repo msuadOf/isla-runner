@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import uuid
 
 from scheduler.native.controller import Controller
 
@@ -21,11 +22,15 @@ class QueueStatusTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def snapshot(self, result, *, release=True):
-        job = dict(job_id='job', state='RUNNING', manifest=dict(entry_id='A'))
+        # 每个输入代表独立任务，使用唯一的队列和任务身份。
+        self.job_id = uuid.uuid4().hex
+        entry_id = 'entry-' + self.job_id
+        self.c.queue_history = {entry_id: dict(self.entry, id=entry_id)}
+        job = dict(job_id=self.job_id, state='RUNNING', manifest=dict(entry_id=entry_id))
         if not release:
             self.c.qos.nodes['one'] = {}
             job['node'] = 'one'
-        self.c.jobs['job'] = job
+        self.c.jobs = {self.job_id: job}
         self.c.finish(job, result, release=release)
         return json.loads((self.run/'queue-status.json').read_text())[0]
 
@@ -36,7 +41,7 @@ class QueueStatusTests(unittest.TestCase):
         self.assertEqual((row['outcome'], row['return_code']), ('error', 143))
         # 只改观察视图，保留执行器结果和内部状态以维持原停止策略。
         self.assertTrue(row['result']['cancelled'])
-        self.assertEqual(self.c.jobs['job']['state'], 'CANCELLED')
+        self.assertEqual(self.c.jobs[self.job_id]['state'], 'CANCELLED')
 
     def test_success_and_nonzero_exit_are_finished(self):
         for code, outcome in [(0, 'success'), (1, 'error'), (127, 'error'), (143, 'error')]:
@@ -73,7 +78,7 @@ class QueueStatusTests(unittest.TestCase):
         row = self.snapshot(dict(return_code=125, cancelled=True), release=False)
         self.assertEqual((row['state'], row['outcome']), ('finished', 'error'))
         self.assertFalse(row['result']['execution_confirmed'])
-        self.assertEqual(self.c.jobs['job']['state'], 'UNKNOWN')
+        self.assertEqual(self.c.jobs[self.job_id]['state'], 'UNKNOWN')
 
     def test_pending_running_and_unsubmitted_cancellation(self):
         self.c.queue_history.update(B=dict(id='B', cancel=True), C=dict(id='C'))
@@ -92,9 +97,9 @@ class QueueStatusTests(unittest.TestCase):
 
     def test_later_stop_does_not_change_completed_outcome_or_result(self):
         self.snapshot(dict(return_code=1, cancelled=False))
-        before = copy.deepcopy(self.c.jobs['job'])
+        before = copy.deepcopy(self.c.jobs[self.job_id])
         self.c.stopping = True
         self.c.write_queue_status({})
         row = json.loads((self.run/'queue-status.json').read_text())[0]
         self.assertEqual((row['state'], row['outcome']), ('finished', 'error'))
-        self.assertEqual(self.c.jobs['job'], before)
+        self.assertEqual(self.c.jobs[self.job_id], before)

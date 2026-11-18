@@ -47,11 +47,14 @@ class ControllerRecovery:
         self.qos.leases.clear()
         for node in self.qos.nodes.values():node['reserved']=0
         # 先使旧代次的 launch／续租／cancel／释放全部失效，再查询原 attempt。
+        active_nodes = {job['node'] for job in self.jobs.values()
+                        if job['state'] in ('STAGING', 'STARTING', 'RUNNING', 'DISCONNECTED', 'COLLECTING')}
         for name,node in self.qos.nodes.items():
             if not node.get('local'):
                 if not self.resilience['enabled']:raise ValueError('legacy 远端不能崩溃恢复')
                 transport.owner(node,self.session,self.owner_grace.setdefault(name,self.resilience['grace_seconds']+60),
-                    timeout=self.resilience['rpc_timeout'],generation=self.generation)
+                    timeout=self.resilience['rpc_timeout'], generation=self.generation,
+                    require_existing=name in active_nodes)
                 self.owned_nodes.add(name)
         for job in list(self.jobs.values()):
             state=job['state'];directory=self.run/'jobs'/job['job_id']
@@ -83,7 +86,10 @@ class ControllerRecovery:
                 else:
                     self.state(job,'STARTING' if not (directory/'local-running.json').exists() else 'RUNNING')
             else:
-                reply=transport.probe(node,job['job_id'],job['attempt_id'],timeout=self.resilience['rpc_timeout'])
+                renewal_started = time.monotonic()
+                reply = transport.observe(node, job['job_id'], job['attempt_id'], self.cancelled(job),
+                                          timeout=self.resilience['rpc_timeout'], resource_policy=self.policy_for(job),
+                                          session=self.session, generation=self.generation)
                 if reply.get('lease_expired'):
                     raise ValueError('原 attempt 已开始租约清理')
                 if 'result' in reply:
@@ -93,7 +99,10 @@ class ControllerRecovery:
                     self.collect_result(job,result)
                 elif reply.get('unknown'):
                     self.qos.release(job['job_id']);self.state(job,'WAITING')
-                else:self.state(job,'RUNNING')
+                elif reply.get('worker-error'):
+                    raise ValueError('原 attempt 的执行身份无法确认')
+                else:
+                    self.state(job, 'RUNNING', last_renewal=renewal_started)
         # LOST 迟到结果仍进入历史；未确认清理的节点保留隔离。
         self.retired=[]
         for _,record in self.db.execute("SELECT attempt_id,record FROM attempts WHERE state='LOST'"):

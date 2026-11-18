@@ -145,7 +145,8 @@ class ControllerHandover:
                     continue
                 renewal_started=time.monotonic()
                 reply = transport.observe(self.qos.nodes[job['node']], job['job_id'], job['attempt_id'],
-                    self.cancelled(job), timeout=self.resilience['rpc_timeout'], resource_policy=self.policy_for(job),session=self.session,generation=self.generation)
+                    self.cancelled(job), timeout=self.resilience['rpc_timeout'], resource_policy=self.policy_for(job),
+                    session=self.session, generation=self.generation, require_lease=True)
                 job['last_renewal'] = renewal_started
                 if reply.get('lease_expired') or (reply.get('result') or {}).get('infrastructure_lost'):
                     raise RuntimeError('原 attempt 已进入租约超时清理，拒绝无损交接')
@@ -153,9 +154,11 @@ class ControllerHandover:
                     self.collect_result(job, reply['result'])
                 elif not reply.get('attempt') or reply.get('worker-error'):
                     raise RuntimeError('原远端 attempt 身份无法确认')
+            active_nodes = {job['node'] for job in remote if job['state'] == 'RUNNING'}
             for name in self.owned_nodes:
                 transport.owner(self.qos.nodes[name], self.session, self.owner_grace[name],
-                                timeout=self.resilience['rpc_timeout'],generation=self.generation)
+                                timeout=self.resilience['rpc_timeout'], generation=self.generation,
+                                require_existing=name in active_nodes)
             self.validate_handover()
             # 新 controller 的认领截止不超过最早一次原租约的剩余时间。
             deadlines=[j['last_renewal']+j['lease_seconds']-1 for j in remote if j['state']=='RUNNING']
@@ -241,8 +244,11 @@ class ControllerHandover:
         expected={j['job_id']:(j['node'],j['manifest']['cores']) for j in self.jobs.values() if j['state']=='RUNNING'}
         if self.qos.leases!=expected:
             raise ValueError('任务与预约记录不一致')
+        active_nodes = {job['node'] for job in self.jobs.values() if job['state'] == 'RUNNING'}
         for name in self.owned_nodes:
-            transport.owner(self.qos.nodes[name], self.session, self.owner_grace[name], timeout=self.resilience['rpc_timeout'],generation=self.generation)
+            transport.owner(self.qos.nodes[name], self.session, self.owner_grace[name],
+                            timeout=self.resilience['rpc_timeout'], generation=self.generation,
+                            require_existing=name in active_nodes)
         # owner 先推进代次，再在每项原租约内续原 attempt；不 stage、不 launch。
         for job in self.jobs.values():
             if job['state'] == 'RUNNING' and not self.qos.nodes[job['node']].get('local'):

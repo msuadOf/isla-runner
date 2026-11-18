@@ -189,7 +189,7 @@ python3 scheduler/scripts/handover.py --run "$RUN" --source "$NEW_SCHEDULER" --t
 
 `COMMITTED` 表示新代码认领完成。预检或退场前失败会拒绝请求，旧 controller 继续工作；新 controller 已退出且仍在窗口内时，可以用原代码恢复，返回 `ROLLED_BACK`（命令非零退出）。无法恢复时按原停止／租约清理语义收尾，不能据此强制重派。交接请求只能有一个；窗口超时、UNKNOWN、legacy 远端在途任务、死亡的本机 proxy 或未确认的监督器均不允许无损交接。STARTING／DISCONNECTED 等过渡状态先等待，超时则拒绝。远端必须在原 attempt 和 owner 租约内完成认领，不用新配置延长原预算。 首次续租受原租约截止约束；已成功续租后的导出与就绪检查，受原请求总时限及同样长度的新续租截止约束。不能把旧续租截止继续当作整个收尾的截止，也不能因续租成功而忽略新的租约。
 
-上述普通 `run_remote.py` 路径支持已部署兼容协议、原 driver 存活且旧 controller 确认退出的计划交接。独立执行管理进程模式的外层替换与崩溃恢复见下节。未启用独立执行管理进程时，不支持旧 daemon 原地升级、整个服务／driver 替换、崩溃恢复或强制接管卡住的旧 controller。driver 的队列解析代码也不会随 controller 一起更新。
+上述普通 `run_remote.py` 路径支持已部署兼容协议、原 driver 存活且旧 controller 确认退出的计划交接。独立执行管理进程模式见[热交接首次部署](#热交接首次部署)。未启用独立执行管理进程时，不支持旧 daemon 原地升级、整个服务／driver 替换、崩溃恢复或强制接管卡住的旧 controller。driver 的队列解析代码也不会随 controller 一起更新。
 
 `reload-events.jsonl` 记录组件、文件、写文件UID／执行UID、操作者声明、字段差异、生效或拒绝；`reload-summary.json` 汇总，最终 `summary.json.reload` 列出计数。当前已有的外层 remote_driver／第83轮专用 driver 自己持有白名单、节点排序、旧结果校验及独立本机执行；本补丁不改它们。下轮要由本通用入口持有队列，或让外层将原队列传给 `--queue-file` 并接纳新增结果；旧外层不会自动获得其自身的热更新。正在运行的旧 run 也不会追溯获得本功能。
 
@@ -464,74 +464,51 @@ python3 scheduler/scripts/sched_ctl.py stop --wait 60
 python3 scheduler/scripts/sched_ctl.py start --print-unit > sched-daemon.service
 ```
 
-transient unit 名为 `sched-daemon-<home 摘要>.service`，`Restart=no`，避免自动重启争抢 controller。两种后端的队列、日志、停止方式相同。systemd 后端要求当前用户的 user manager／DBus 可用；本入口不执行 `systemctl stop` 或修改 linger。systemd 直接停止服务时，监督器请求取消在途任务，最多给予 300 秒清理时间。
+transient unit 名为 `sched-daemon-<home 摘要>.service`，`Restart=no`，避免自动重启争抢 controller。两种后端的队列、日志、停止方式相同。systemd 后端要求当前用户的 user manager／DBus 可用；本入口不执行 `systemctl stop` 或修改 linger。普通 systemd unit 使用 `KillMode=mixed`，直接停止服务时由监督器取消在途任务并最多清理 300 秒。启用 `--durable` 的 unit 使用后文的停止方式。
 
 长期使用者可把打印文本保存到 `~/.config/systemd/user/`，文件名采用输出首行建议的名字；确认路径、节点和 home 后，自行 `systemctl --user daemon-reload` 与 `systemctl --user enable --now <unit 名>.service`。安装的 unit 使用 `_service` 内部入口，每次启动均建立新运行并保留共享队列；不要同时启动另一种后端。unit 中使用生成时的 Python 和脚本绝对路径，移动 checkout 后须重新生成。
 
 已核实的 4090／preston 为 `Linger=no`：无人登录时 user manager 可能被回收，用户服务不能保证持续运行或随机器启动。需要管理员先执行 `loginctl enable-linger <用户名>`。脚本不会修改这些设置。当前仅用 mock 验证 systemd 命令和 unit 文本，未实际启动服务或验证开机自启。
 
+## 热交接首次部署
+
+**首次部署须等旧批次正常结束。旧 daemon 启动时没有热交接所需的记录和独立执行管理进程。** 每轮使用启动时冻结的代码。请在计划内的批次边界部署。
+
+1. 用旧版 `sched_ctl.py status --home "$SCHED_HOME" --json` 查看当前实例。暂停提交方追加，等 `queue_counts` 中没有 queued／running、所有节点的预约核数和运行数均为 0。核对 `run/summary.json`（收尾后生成）及本轮退出记录中的 UNKNOWN、未清理 attempt 和错误。状态数字可能是最后一次快照，须结合 `running`、进程身份和最终结果。
+2. 用旧入口运行 `sched_ctl.py stop --home "$SCHED_HOME" --wait 60` 正常收尾，再用 status 确认 `running=false`、driver 与包装均已退出、旧 `run/ended.json` 存在且本轮正常退出。stop 在等待期限内仍可能报告「正在收尾」，此时继续检查，确认后再启动。旧证据由新版 start 归档。
+3. 从新版 checkout 用同一 home、原实例的节点配置、后端、超时和错误处理选项启动，额外指定 `--durable`。下面示范 systemd 后端。原后端为 daemon 时使用 `--backend daemon`。安装型 systemd unit 可先用同样参数加 `--print-unit` 生成新版定义，等旧实例退出后再更新 user unit 并启动。
+
+   ```bash
+   python3 "$NEW_SCHEDULER/scripts/sched_ctl.py" start --home "$SCHED_HOME" \
+     --config "$NODES_CONF" --backend systemd --durable
+   python3 "$NEW_SCHEDULER/scripts/check_handover.py" --run "$SCHED_HOME/run" --require-durable
+   ```
+
+4. 确认检查命令退出 0，`durable_ready=true` 且 `problems=[]`。该检查核对执行管理进程、当前 controller 与当前 driver 的启动身份。节点能否派发另看 `preflight.json` 和 `status.json`。部署后可用独立短任务检查目标节点。在途远端任务可加 `--probe-remote` 查询原 attempt，该查询不写取消位或续租。
+
+直接调用 `run_remote.py` 时，同样须显式加 `--durable`。需要用独立 systemd 用户服务承载执行管理进程时，再加 `--execution-backend=systemd`。
+
 ## daemon／driver 替换与崩溃恢复
 
-新 daemon 默认启用独立的执行管理进程。直接运行 `run_remote.py` 时，须显式增加 `--durable` 才有本节能力。旧 daemon 和未启用该参数的旧 run 仍使用前文的有限 controller 交接，不能原地补上崩溃恢复。
-
-执行管理进程持有 controller、proxy、日志及本机 owner 管道。driver 的启动参数、客户端身份、队列已提交身份和唯一完成记录写入本轮目录。新 driver 从这些记录重新连接，不依赖旧 Python `Popen` 对象，也不会重新提交已有客户端。driver 在结果导出前后崩溃时，可以从数据库补写 `results.jsonl`。
-
-计划替换整个 daemon 包装及 driver：
+独立执行管理进程持有 controller、proxy、日志和本机 owner 管道。`guardian-children.json` 保存原客户端的身份和退出码，driver 恢复时认领原客户端。SQLite 的唯一完成记录可补写 `results.jsonl`。
 
 ```bash
+# 计划替换 daemon、driver 和 controller。
 python3 scheduler/scripts/sched_ctl.py replace --home "$SCHED_HOME" --source "$NEW_SCHEDULER" --wait 60
-```
-
-该命令预检独立代码快照，先计划交接 controller，再退出旧 driver 和包装进程，最后从新快照恢复。它不关闭队列、不归档或重建 run。新 driver 完成认领后另写 `driver-ready.json`，不能用旧 ready 判断替换成功。原 proxy、监督器、worker 和 owner 继续使用原运行代码。
-
-包装或 driver 意外退出后，在原租约及恢复窗口内恢复：
-
-```bash
+# 原执行管理进程仍存活时，恢复异常退出的 daemon 或 driver。
 python3 scheduler/scripts/sched_ctl.py recover --home "$SCHED_HOME" --source "$NEW_SCHEDULER" --wait 60
 ```
 
-恢复入口按保存的 PID／启动身份结束旧 driver 和包装，随后恢复原 run。仍存活的 controller 保留；已死亡的 controller 由新代次恢复。直接入口可使用 `run_remote.py --resume-run "$RUN"`；独立 driver 的计划替换可使用 `scripts/replace.py --run "$RUN" --source "$NEW_SCHEDULER"`。
+计划替换先预检新代码快照并交接 controller，再退出旧 driver 和包装进程，从原 run 启动新 driver。查看当前 `driver-ready.json`，也可用 `check_handover.py --require-durable` 核对新进程是否已就绪。恢复入口按保存的 PID 和启动身份结束旧 driver、controller 与包装进程。新 controller 先推进原 owner 的代次，再续原 attempt 的租约。远端拒绝旧代次的 launch、续租、取消、策略修改和 owner 释放。只有确认原 attempt 从未接纳时才允许重新派发。UNKNOWN 与 LOST 继续保留应有的预约和隔离。
 
-controller 的恢复先提升远端 owner 代次，再查询原 attempt。worker 在同一会话锁内校验续租、取消、launch 和释放 owner 的代次，拒绝旧代次请求。确认原 attempt 从未接纳，才允许重新派发；UNKNOWN 和 LOST 的不确定窗口保留预约与隔离。暂停的旧 controller 必须按准确身份结束，不能靠改 PID 文件抢锁。
-
-systemd 后端把执行管理进程放在独立的 `isla-execution-*` unit，使用 `KillMode=control-group`；可替换的包装 unit 使用 `KillMode=process`。两者不是同一个 cgroup。对新版 durable 包装进程发送 TERM 会让包装退出并保留执行，真正停止任务请使用 `sched_ctl stop`／`stop --now`。不要把旧 `KillMode=mixed` unit 当作可恢复部署，也不要用普通 `systemctl restart` 代替上述替换入口。
-
-恢复窗口有限。driver 确认退出后，执行管理进程最多按本轮 grace 等待认领；无心跳但仍存活的 driver 先消耗心跳宽限，再进入认领窗口。远端 attempt 的原租约可能更早到期，恢复不会延长该预算。窗口过期进入已有 stop／租约清理，已经开始清理的任务不能报告成无损接管。
-
-保守边界：执行管理进程本身及主机必须保持存活，其运行代码不在本轮内替换。该进程死亡、主机重启、无法核实的旧执行身份或缺失检查点均拒绝无损恢复；先核对原任务结束证据，再建立新 run。没有跨主机重启或掉电的“业务恰好执行一次”保证。隔离测试覆盖 daemon 后端的真实进程；systemd unit 边界通过命令构造测试，未在共享服务上实测。
-
-
-## 独立执行管理进程：driver／daemon 替换与恢复
-
-新 daemon 的真实 `run_remote.py` 入口默认带 `--durable`；直接调用 driver 时须显式指定该选项。独立执行管理进程持有 controller、proxy、日志句柄和本机 owner 管道。driver 只负责队列调度与结果处理。`guardian-children.json` 保存客户端的 entry、PID、启动身份、日志与退出码；`driver-state.json` 保存代码位置、已完成 ID 和身份映射。driver 重连原客户端，不能因自己没有 Popen 对象就重新执行任务。
-
-只对预先启用该模式的新轮次生效。旧 daemon 和旧轮次无法原地获得此能力；原有普通 driver 入口继续使用前述有限计划交接。
-
-在明确 home 上计划替换 controller、driver 和 daemon 包装进程：
-
-```bash
-python3 scheduler/scripts/sched_ctl.py replace --home "$HOME_DIR" --source "$NEW_SCHEDULER" --wait 60
-```
-
-代码先在独立目录检查，再交接 controller。旧 driver 保存记录并退出，旧包装进程随后退出，新包装进程从原 run 启动新 driver。run、队列、任务输入、proxy、监督器和 owner 不变。
-
-外层包装、driver 或 controller 异常退出时，使用保守恢复入口：
-
-```bash
-python3 scheduler/scripts/sched_ctl.py recover --home "$HOME_DIR" --source "$NEW_SCHEDULER" --wait 60
-```
-
-恢复明确终止原 driver/controller 的精确启动身份，包含暂停中的旧进程；新 controller 在独占锁下恢复数据库与预约。远端先提升 owner 的 controller 代次，再查询原 attempt；旧代次的 launch、续租、取消、策略写入及 owner 释放会被 worker 拒绝。无法确认旧进程退出、原 attempt、owner 或租约时拒绝无损恢复，不重新跑一个状态未知的任务。客户端和最终结果记录可以补出缺失的 `results.jsonl`，同一 job 仍只有一条结果。
-
-直接 driver 模式可以用以下命令重新连接，或替换 driver；它们不操作 daemon 包装：
+直接 driver 模式可用以下命令重新连接或替换 driver。
 
 ```bash
 python3 scheduler/scripts/run_remote.py --resume-run "$RUN"
+python3 scheduler/scripts/replace.py --run "$RUN" --source "$NEW_SCHEDULER"
 python3 scheduler/scripts/replace.py --run "$RUN" --source "$NEW_SCHEDULER" --recover
 ```
 
-systemd 模式把执行管理进程放入单独的 `isla-execution-*.service`，该执行 unit 使用 `KillMode=control-group`。外层调度 unit 使用 `KillMode=process`，避免外层替换时 systemd 顺带杀掉在途任务。外层收到 TERM 时脱离已有 driver；真正停止任务使用 `sched_ctl.py stop --home ... --now`，优雅收尾仍使用不带 `--now` 的 stop。`_service` 再次启动时发现兼容的执行管理进程，会恢复原轮次，不归档活动 run。替换后调度 unit 名可能变化，以 `daemon.pid` 和 status 为准。
+启用 `--durable` 后，systemd 外层包装 unit 使用 `KillMode=process`，独立的 `isla-execution-*.service` 使用 `KillMode=control-group`。包装收到 TERM 后可退出，执行进程和任务继续存活。停止任务使用 `sched_ctl.py stop` 正常收尾，或加 `--now` 取消本实例任务。计划更新使用 replace，崩溃恢复使用 recover。替换后的包装 unit 名可能变化，以 status 为准。
 
-执行管理进程及其持锁进程属于本轮稳定执行边界，不在轮次中升级它们的代码。该进程本身死亡、主机重启或执行 unit 被清空时，不能承诺无损恢复；本机 proxy/controller 会按失联和停止规则清理，原租约仍约束远端。执行管理进程在没有 driver/controller 接管的有限宽限后停止任务，避免无限留存。legacy 远端节点不支持此模式；未知执行身份保留隔离与预约，已有 stop/ended 的轮次不复活。协议号相同仍需评审新旧行为兼容性。
-
-隔离验收使用假任务与 SSH 替身，不连接共享节点；systemd 单元构造使用 mock 验证，尚未在真实用户 systemd 上验收。
+恢复须在本轮宽限期和原远端租约内完成，取更早的截止时间。已经开始清理、身份或检查点无法确认的任务拒绝无损认领。执行管理进程及其 unit 要保持存活；进程本身死亡、主机重启、执行 unit 被清空、磁盘损坏和跨协议版本升级超出无损恢复范围。legacy 远端仍不支持该模式。已停止或已结束的轮次不会复活。
