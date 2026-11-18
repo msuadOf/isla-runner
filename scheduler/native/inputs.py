@@ -139,11 +139,9 @@ def sniff(argv, cwd, workspace, log_path=None, direct=False):
         raise ValueError('缺少模型 IR 或 ISA 配置参数')
     if cores is None or cores <= 0:
         raise ValueError('缺少有效的 -T/--threads；无法预约 CPU')
-    for directory in (cwd / 'configs', workspace / 'sail-riscv/configs/isla/workarounds'):
-        if directory.is_dir():
-            for path in sorted(directory.rglob('*.toml')):
-                add(str(path))
-    # 只解释已核实的输出字段；workaround.file 是 IR 源位置，不能当输入。
+    for path in sorted((cwd / 'configs').rglob('*.toml')):
+        add(str(path))
+    # 只解释已核实的输出字段；区域规则的 file 表示 IR 源位置。
     for source in sorted(config_sources):
         if Path(source).suffix == '.toml':
             with open(source, 'rb') as stream:

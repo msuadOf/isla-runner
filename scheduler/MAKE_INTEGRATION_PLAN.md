@@ -12,7 +12,7 @@
 
 在当前代码中，接点需要由 `scheduler/` 提供的附加 Makefile 和 shell 入口安装。只用 `PATH` 包装无效，因为 recipe 写死了可执行文件路径。推荐的是 **C 作为接入手段、A 作为任务边界**：shell 执行原 recipe，在调用 `solve_process.py run` 时交给调度器。B（`make -n`）用于预览，不作为执行引擎。
 
-例如，把 `solve-VXTYPE` 的外限从 90m 改为 100m，下次 Make 展开的真实 argv 就带 100m。调度器不保存第二份超时规则。把某个 clause 的 workaround 换成新路径，分发器从同一份 argv 找到文件，补入缓存后再运行。
+例如，把 `solve-VXTYPE` 的外限从 90m 改为 100m，下次 Make 展开的真实 argv 就带 100m。调度器不保存第二份超时规则。显式指定独立 TOML 时，分发器从同一份 argv 找到文件，补入缓存后再运行。
 
 **本文是待实施方案，日期为 2026-11-10。** 本轮仅做源码调查、原生 Make dry-run 和局部机制实验，未实现分布式入口，未部署无容器服务，未做真实远端求解。所有拟新增代码和配置均限于 `scheduler/`；不修改 `isla/`、模型仓、根目录状态文件或正在运行的实验。
 
@@ -60,7 +60,7 @@ RUST_BACKTRACE=1 exec /usr/bin/python3 scripts/solve_process.py run --clause MRE
 | `isla/rv64d.ir`、`isla/rv64d.irx` | 当前均不存在 | 实施验收前提供实际 `IR_FILE`；缺失时提交失败，不向远端发空任务 |
 | `isla/configs/**/*.toml` | 28 份，合计 172,241 bytes | 小型配置树增量镜像 |
 | 默认 `riscv64_difftest.toml` / FD 配置 | 4,112 / 2,810 bytes | 最终 `-C` 指定哪个，就确认哪个存在 |
-| `sail-riscv/configs/isla/workarounds/*.toml` | 79 份，合计 79,969 bytes；VVTYPE 为 7,293 bytes | 保留模型仓相对层级，按展开后的路径自动加入 |
+| 历史模型侧执行限制 TOML | 调查时 79 份，合计 79,969 bytes；VVTYPE 为 7,293 bytes | 现行独立 TOML 按显式参数加入 |
 | `isla/scripts/solve_process.py` | 实际执行的监督器 | 与任务所用脚本版本一起冻结 |
 
 IR 的实际体积本轮无法报告，因为默认文件缺失。后文的 300 MiB IR 仅为传输算例。`IR_FILE` 若指向 `.irx`，直接传指定文件；[opts.rs](../isla/src/opts.rs) 按扩展名加载，不需要凭名字猜一份 `.ir` 配套文件。
@@ -166,7 +166,7 @@ eval -- "$expanded_recipe"
 
 原有 `mkdir`、`flock`、计数器和 `echo "[n/TOTAL] ..."` 先在主控执行。原有 `> output/log/<clause>.log 2>&1` 已作用于 proxy，所以日志仍落到熟悉的位置。proxy 提交任务，等待远端完成，收到最终状态后返回相同退出码。
 
-**支持边界必须写进实现。** 增删 clause、改变 flags、timeout、`-A`、`-C` 和 workaround 参数都自动同步。若改成直接运行 isarch、移除 `exec`、改用 `command exec`、换监督器或设置不兼容的 `SHELL`，就改变了接入协议，不能承诺自动兼容。
+**支持边界必须写进实现。** 增删 clause、改变 flags、timeout、`-A`、`-C` 和显式独立配置参数都自动同步。若改成直接运行 isarch、移除 `exec`、改用 `command exec`、换监督器或设置不兼容的 `SHELL`，就改变了接入协议，不能承诺自动兼容。
 
 为避免这类结构变化偷偷变成本地求解，shell 适配器在执行**本次实际展开的 recipe**前，用维护中的 Bash AST 解析库核对结构；AST 是 shell 结构树，不是自写 Makefile 解析器。只接受已支持的本地准备命令或带受管 exec 的命令块。出现无法确认的动态构造、绕过接点或不支持的结构时，先报错再退出，不启动求解。实现前须固定解析库及支持范围，并验证引号、续行、重定向和 `.SHELLFLAGS`。不得用正则切 recipe 冒充这个检查。
 
@@ -201,20 +201,18 @@ Make 在启动时读取规则，不持续热加载。运行期间改 Makefile �
       root/isla/rv64d.ir              # 若实际 argv 指向此处
       root/isla/configs/...
       root/isla/scripts/solve_process.py
-      root/sail-riscv/configs/isla/workarounds/...
       runtime/                       # ELF loader、动态库及运行入口
       manifest.json
       READY
   jobs/<job-id>/attempt-<attempt-id>/
     root/isla/                       # 执行 cwd；输入引用缓存，输出独立可写
       output/log/ output/trace/ output/process/ outputs/
-    root/sail-riscv/configs/isla/workarounds/...
     task.json result.json
 ```
 
 `workspace-id` 区分实际工作树，不只取 Git commit。`generation-id` 标识本次冻结的输入集合；不同 generation 可引用同一份未变文件。job manifest 保存原始 argv、有效远端 argv、cwd 映射、环境、文件角色、文件版本、资源需求和输出策略。
 
-路径保留层级。例如从 `root/isla/` 执行时，`../sail-riscv/configs/isla/workarounds/vvtype.toml` 仍然有效。不能沿用现有 `inputs/<basename>` 打平方案，否则相同文件名会冲突，`../sail-riscv` 也会断开。
+缓存保留工作区内输入的相对层级。从 `root/isla/` 执行时，`./configs/riscv64_difftest.toml` 可按原参数找到，同名文件也可由各自的目录区分。
 
 ### 3.2 自动感知流程
 
@@ -235,7 +233,7 @@ Make 在启动时读取规则，不持续热加载。运行期间改 Makefile �
 | --- | --- | --- |
 | `-A` / `--arch` | IR 输入 | 必须存在，加入缓存；支持分离参数、等号形式及 CLI 允许的短参数连接形式 |
 | `-C` / `--config` | ISA TOML 输入 | 必须存在，解析其中已核实的路径字段 |
-| `--execution-limits-config` | workaround 输入 | 由本任务最终参数自动加入，不按 clause 名另建映射 |
+| `--execution-limits-config` | 独立 TOML 输入 | 由本任务最终参数自动加入 |
 | `--encoding-slices-config` | TOML 输入 | 同上 |
 | `--check-samples` | 样本输入 | 若使用则加入；语义有效性仍由模型检查 |
 | `--itrace`、`--trace-output`、`--timeout-smt-dir` | 输出 | 不上传同路径旧文件；在 attempt 内创建对应位置 |
@@ -250,9 +248,9 @@ Make 在启动时读取规则，不持续热加载。运行期间改 Makefile �
 
 ### 3.4 TOML、相对路径与工作区外文件
 
-通用镜像覆盖 `isla/configs/` 和模型的 `configs/isla/workarounds/`，合计只有约 246 KiB TOML。因而切换现有配置通常只改变任务清单，不增加大文件传输。
+通用镜像覆盖 `isla/configs/` 的 TOML。显式指定的独立 TOML 随该任务加入文件清单。
 
-配置解析使用标准 TOML 库，并按真实加载器语义识别已核实的路径字段。例如 `execution_limits.path_merge.enumeration.outputs[].path` 是输出；workaround 的 `file = "extensions/...sail"` 用于匹配 IR 源位置，不因此上传整套 Sail 源码。不能把 TOML 中每个叫 `file` 的字符串都递归当作输入。
+配置解析使用标准 TOML 库，并按真实加载器语义识别已核实的路径字段。例如 `execution_limits.path_merge.enumeration.outputs[].path` 是输出，区域规则中的 `file` 用于匹配 IR 源位置。
 
 如果后续增加 include 或数据文件字段，适配器按其实际相对路径基准递归解析，并检测循环。当前源码不能支持的 include 语义，不由调度器凭空发明。`[[toolchain]]` 中的 assembler/objdump 等命令属于运行环境依赖，按实际使用路径在节点预检，不作为普通数据文件猜测上传。
 
@@ -279,7 +277,7 @@ rsync 默认 size/mtime 快检不能单独提供不可变版本保证。用户�
 
 **“零重复传输”指同一节点对同一文件版本只接收一次，不指整个集群只需一份网络副本。** 每台首次使用的远端仍需冷启动。主控兼 worker 直接复用本机冻结区，无 SSH 回环和网络复制。
 
-举例：假设 IR 300 MiB、isarch 62.2 MiB，不计库与协议开销。两个远端各接收约 362.2 MiB，总下发约 724.4 MiB。此后 200 个任务共享这些文件。修改一个 7 KiB workaround，只下发该变化文件；更新 isarch，不重传未变 IR。节点缓存已存在时，后续任务只传很小的 manifest 和参数。
+举例：假设 IR 300 MiB、isarch 62.2 MiB，不计库与协议开销。两个远端各接收约 362.2 MiB，总下发约 724.4 MiB。此后 200 个任务共享这些文件。修改一个 7 KiB TOML，只下发该变化文件；更新 isarch，不重传未变 IR。节点缓存已存在时，后续任务只传很小的 manifest 和参数。
 
 ### 3.6 无容器运行库与 attempt 隔离
 
@@ -561,7 +559,7 @@ proxy 阻塞至任务执行结束并确认最小退出证据，保留 Make 的�
 | Make 同步 | 在 scheduler 内 fixture 增删 clause、改目标专属配置/timeout/flags；含分离与等号路径、空格、续行 | 分发器 argv 与真实 Make 执行接点一致，无第二份业务规则 |
 | 兼容性 | build/pre/kill、单目标、三个组入口、FD nonmem、`-j`/`-k`、jobserver、SIGINT、管理目标 | 不远程编译；进度和退出语义符合原 Make；不支持的结构提前失败 |
 | 快照时机 | build 更新二进制；复制中改文件；排队后改 TOML；下一 run 再提交 | 不使用旧 binary，不混用文件版本；下一 run 感知修改 |
-| 输入角色 | 缺 IR、不同 clause 的 workaround、外部绝对配置、同名文件、已有输出、链接 | 输入齐全、层级正确、输出不回灌；失败指出具体路径 |
+| 输入角色 | 缺 IR、显式独立 TOML、外部绝对配置、同名文件、已有输出、链接 | 输入齐全、层级正确、输出不回灌；失败指出具体路径 |
 | 缓存与增量 | 同节点 200 个并发任务；暖缓存；仅改小 TOML；仅改 binary；同步中断 | 记录实际传输字节；不重复传大文件；半成品不执行 |
 | 运行环境 | 实际 isarch + 当前 Z3 在每节点启动；loader、glibc 和工具依赖 | 真实小任务成功后才认定该运行时可用 |
 | QoS | 高优先级先于低级；同级 4:1；F=15/16；threshold/strict；不同 -T；外部占用 | 派单位置、资源账本与本文公式一致；全满时等待，无忙循环 |
