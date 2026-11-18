@@ -19,6 +19,10 @@ import time
 import uuid
 
 
+MIN_FREE_DISK_BYTES = 10 * 1024**3
+STORAGE_IO_ERRORS = ('No space left on device', 'Disk quota exceeded', 'Input/output error')
+
+
 class LogSummary:
     """增量读取节点日志，只保存最后快照和有界错误；不传输产物。"""
     def __init__(self, path, started=None):
@@ -31,6 +35,7 @@ class LogSummary:
         self.errors = []
         self.error_count = 0
         self.problem = None
+        self.infrastructure_error = None
 
     def update(self):
         if not self.path.exists():
@@ -48,7 +53,9 @@ class LogSummary:
                 self.pending = lines.pop()[-65536:]
                 for raw in lines:
                     line = raw.decode(errors='replace')
-                    if line.startswith(('错误', 'error:')) or any(word in line for word in (
+                    if any(message in line for message in STORAGE_IO_ERRORS):
+                        self.infrastructure_error = line[:1000]
+                    elif line.startswith(('错误', 'error:')) or any(word in line for word in (
                             'panicked', 'does not exist', 'Poison', '执行错误:')):
                         self.error_count += 1
                         self.errors = (self.errors + [line[:1000]])[-20:]
@@ -66,8 +73,11 @@ class LogSummary:
                                 self.problem = '合并遇到 unknown_extern'
 
     def result(self):
-        return dict(snapshots=self.snapshots, errors=self.errors, error_count=self.error_count,
-                    problem=self.problem, log_bytes=self.offset)
+        result = dict(snapshots=self.snapshots, errors=self.errors, error_count=self.error_count,
+                      problem=self.infrastructure_error or self.problem, log_bytes=self.offset)
+        if self.infrastructure_error:
+            result['infrastructure_error'] = self.infrastructure_error
+        return result
 
 
 def output_summary(cwd, clause):
@@ -133,7 +143,7 @@ def memory_state():
     return int(fields['MemAvailable'].split()[0]) * 1024, int(counters['oom_kill'])
 
 
-def progress(cwd, pid, summary, resource_limits=None):
+def progress(cwd, pid, summary, resource_limits=None, *, storage_threshold_action='stop'):
     summary.update()
     now = time.monotonic()
     # 排队时已创建的空文件没有运行期写入；mtime只作诊断，不参与停写判定。
@@ -153,9 +163,13 @@ def progress(cwd, pid, summary, resource_limits=None):
         available, oom_count = memory_state()
         result.update(memory_available_bytes=available, oom_kill_count=oom_count)
         # 节点内存与全机OOM仅作诊断，不据此取消本任务或其他任务。
-    if result['free_bytes'] < 10 * 1024**3:
-        result['problem'] = '节点可用空间低于 10GiB'
-    stall = limits.get('log_stall_seconds', 1800)
+    if result['free_bytes'] < MIN_FREE_DISK_BYTES:
+        threshold = '节点可用空间低于 10GiB'
+        if storage_threshold_action == 'warn':
+            result['storage_warning'] = threshold
+        else:
+            result['problem'] = threshold
+    stall = limits.get('log_stall_seconds', 0)
     if stall and running is not None and idle is not None and idle > stall:
         result['problem'] = f'日志超过 {stall / 60:g} 分钟未更新'
     return result
@@ -168,6 +182,7 @@ def rss_termination(report):
             'omitted-cases','model-query-timeouts','pending-batches')
     sample=report.get('sample_report') or {}
     return bool(report.get('rss_resource_terminated') and
+                not report.get('infrastructure_error') and
                 str(report.get('problem','')).startswith('本任务 RSS') and
                 not report.get('error_count') and not report.get('errors') and
                 not any((report.get('summary') or {}).get(k,0) for k in counts) and
@@ -738,7 +753,8 @@ def execute(base, request):
             policy=control.get('resource_policy')
             limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
             guard.update_limit(limits)
-            report = progress(cwd, child.pid, summary, limits)
+            report = progress(cwd, child.pid, summary, limits,
+                              storage_threshold_action=manifest.get('storage_threshold_action', 'stop'))
             rss_hit=rss_hit or report.get('rss_resource_terminated',False)
             if guard.oom:
                 report['rss_resource_terminated']=True

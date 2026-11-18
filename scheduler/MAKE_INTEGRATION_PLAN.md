@@ -36,12 +36,12 @@
 
 ### 1.2 当前执行与退出语义
 
-简化后的真实命令如下。省略项仍须原样保存，不能照此重造命令：
+下面保留 MRET 的外层、单路径和单次 Z3 操作时限。调度器使用实际 Make recipe 的参数：
 
 ```text
 RUST_BACKTRACE=1 exec /usr/bin/python3 scripts/solve_process.py run --clause MRET --
   timeout --signal=TERM --kill-after=10s 60m ./target/release/isarch
-  -A ./rv64d.ir -C ./configs/riscv64_difftest.toml ... -T 64
+  -A ./rv64d.ir -C ./configs/riscv64_difftest.toml -T 64
   --timeout 55m --smt-timeout 1m --tastic qfaufbv solve-state --clause=MRET
   > output/log/MRET.log 2>&1
 ```

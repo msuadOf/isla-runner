@@ -60,6 +60,8 @@ def load_config(path=None, allow_empty=False, text=None):
     else:config=tomllib.loads(text)
     native = config.get('native', {})
     dispatch_settings(config)
+    if native.get('storage_threshold_action', 'stop') not in ('stop', 'warn'):
+        raise ValueError('native.storage_threshold_action 必须为 stop 或 warn')
     from scheduler.native.resilience import settings
     settings(native)
     lease = native.get('lease_seconds', 60)

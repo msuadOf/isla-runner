@@ -134,7 +134,10 @@ class LiveController:
             if job.get('policy_frozen') or job.get('state')=='RUNNING':return
             manifest=job['manifest']
             manifest['memory_guard']=self.qos.nodes.get(job.get('node'),{}).get('memory_guard','none')
-            if remote_manifest is not None:remote_manifest['memory_guard']=manifest['memory_guard']
+            manifest['storage_threshold_action'] = self.config.get('native', {}).get('storage_threshold_action', 'stop')
+            if remote_manifest is not None:
+                remote_manifest['memory_guard'] = manifest['memory_guard']
+                remote_manifest['storage_threshold_action'] = manifest['storage_threshold_action']
             if manifest.get('direct') or manifest['memory_guard']=='systemd-run':
                 limits=self.effective_limits(job)
                 manifest['resource_limits']=limits

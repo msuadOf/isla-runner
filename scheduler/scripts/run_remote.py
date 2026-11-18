@@ -54,7 +54,7 @@ def wall_timeout(result):
 def stops_batch(result, continue_on_timeout=False, continue_on_error=False):
     if continue_on_error and task_error(result):
         return False
-    if (not result.get('execution_confirmed') or result.get('error_count')
+    if (not result.get('execution_confirmed') or result.get('infrastructure_error') or result.get('error_count')
             or any((result.get('summary') or {}).get(k, 0) for k in INCOMPLETE_COUNTS)):
         return True
     if rss_termination(result):return False
@@ -366,7 +366,7 @@ def main(argv=None):
                 save_driver()
                 print(json.dumps(result, ensure_ascii=False), flush=True)
                 if stops_batch(result, args.continue_on_timeout, args.continue_on_error):
-                    code = result['return_code'] or 1
+                    code = 125 if result.get('infrastructure_error') else result['return_code'] or 1
                     (run / 'stop').touch()
             if time.monotonic() >= next_report:
                 reports = {p.parent.name: json.loads(p.read_text()) for p in (run / 'jobs').glob('*/progress.json')}

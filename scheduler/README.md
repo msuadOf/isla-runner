@@ -26,11 +26,20 @@ python3 scheduler/scripts/run_remote.py --cwd <已存在的任务目录> --threa
   --path-cache-write cache/CLAUSE --path-cache-format both solve-state --clause=CLAUSE
 ```
 
+`--timeout` 在分隔符两侧分别设置进程外限和 isarch 单路径预算。示例显式设置单次 Z3 操作时限 `--smt-timeout 1m`。
+
 `--batch <JSON数组>` 接受每项 `{id, cwd, argv}`；默认保留 16 个未完成请求，`--queue-depth` 负数表示不限，0 非法；设为 1 会把整个批次串行化。实际并发仍按 QoS。`--node` 可指定验收节点。`--run-dir` 必须是新目录；任务 cwd 在 workspace 内，输出参数使用其内的相对路径。路径缓存目录由 isarch 新建，调度器只创建父目录。默认外限 120m，入口核对线程需求，不改写 isarch 参数。
 
 复用 Make 后端的主控、缓存、监督器和取消。local 原地运行；远端缓存二进制与其 ELF 依赖，通过同套 loader 执行。isarch 的 solve-state 不使用汇编工具，所用二进制须支持工具路径惰性解析；调度器不缓存工具链。只回传 summary、用例数、退出码、超时、错误行、持续日志尾部和最后 MERGE/FORK/ARM_UNSUPPORTED 快照；不 fetch JSON、样本或路径缓存，不逐文件回传大产物索引。快任务可能没有周期快照，保留空集合。`results.jsonl` 记录完成项，`progress.json`／`status.json`／`storage.json` 记录进行中状态。
 
-入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 10GiB、三节点缓存／输出合计超过 150GiB、日志 30 分钟不更新或发现执行错误时默认全停；`--continue-on-error` 可隔离已确认的单项执行错误（见下文），全局保护不变；RSS 超限／本任务 scope OOM 只终止该项并继续队列，节点低可用内存不再全停；du扫描遇临时文件消失时最多完整重扫3次，不采用失败扫描的部分计数；权限／I/O或SSH查询失败暂停该节点新派发并退避，保留诊断；完整报告确认磁盘不足仍全停。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务；不自动重跑 UNKNOWN。
+入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。默认在任一节点空间低于 10GiB 或缓存／输出合计超过 150GiB 时停止整批。日志停写时长持续记录，停写终止须显式配置正数 `log_stall_seconds`。RSS 超限或本任务 scope OOM 只终止该项，节点低可用内存仅作诊断。资源查询遇到权限、I/O 或 SSH 错误时暂停该节点的新派发并退避。du 遇临时文件消失时最多完整重扫三次。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务。
+
+不限探索的完整 DAG 批次可用独立的 `--config` 文件，在已有 `[native]` 表中设置 `storage_threshold_action = "warn"`。主控将 10 GiB 空闲空间和 150 GiB 缓存／输出阈值告警记录在 `storage.json` 的 `warning` 字段，worker 将任务所在文件系统的低水位告警记录在任务进度的 `storage_warning` 字段。已有运行按启动配置执行。任务日志明确报告磁盘写满、超配额或 I/O 错误时，仍按基础设施故障停止。用以下命令让已确认的单项执行错误和纯外部墙钟超时仅影响该项，逐项结果见 `results.jsonl`。
+
+```bash
+python3 scheduler/scripts/run_remote.py --config nodes-dag.conf --batch tasks.json \
+  --continue-on-error --continue-on-timeout
+```
 
 ```bash
 python3 scheduler/scripts/manage_data.py --node preston --job-id <job-id> delete
@@ -64,7 +73,7 @@ rpc_timeout = 15
 
 失联期间若已显式取消该项，宽限结束仍无可信退出证据时记 UNKNOWN，保留预约并隔离节点，不走 LOST 重排。即使其余节点健康，run_remote 仍按 UNKNOWN 规则停止整批；daemon 随 run_remote 退出。这与已确认结束的逐项取消不同。
 
-全部节点只因预检／staging 失败而不可达，且没有在途或待确认的旧 attempt 时，队列持续 WAITING，daemon／run_remote 不因等待超过180秒退出；恢复后按原资源准入和派发轮询继续。存在已启动任务、LOST 待清理证据或 UNKNOWN 时，连续所有执行节点不可用超过180秒仍按原规则基础设施全停。资源查询失败仍沿用原来单节点暂停与退避规则，完整报告确认的资源门槛仍全停。超时任务是否继续仍由 `--continue-on-timeout` 决定，不因网络恢复放宽。
+全部节点只因预检／staging 失败而不可达，且没有在途或待确认的旧 attempt 时，队列持续 WAITING，daemon／run_remote 不因等待超过180秒退出；恢复后按原资源准入和派发轮询继续。存在已启动任务、LOST 待清理证据或 UNKNOWN 时，连续所有执行节点不可用超过180秒仍按原规则基础设施全停。资源查询失败按单节点暂停与退避规则处理。完整报告命中磁盘阈值时由 `storage_threshold_action` 决定停止或告警。超时任务是否继续由 `--continue-on-timeout` 决定。
 
 `infrastructure-events.jsonl` 逐条记录重试、节点恢复、失联和重排；`infrastructure-summary.json` 汇总事件数。`summary.json` 分开列出最终 job 的 outcomes、solver_errors、resource_problems 与 infrastructure；真实错误按 job 去重，包含迟到错误。开启 `--continue-on-error` 后，已确认的迟到任务错误也只保留在对应 attempt 结果与 solver_errors 中，不全停；须结合逐项结果和 attempt 证据查看。LOST attempt 不写入 `results.jsonl`；SQLite 的 attempts 表及 `jobs/<job>/attempts/<id>/` 留存各次状态。结束时仍取不到证据的旧 attempt 列入 `infrastructure.unresolved_attempts`，不能据最终 job 成功推断它已清理。未启用 `--durable` 的普通主控不支持崩溃续跑；独立执行管理进程模式见后文。
 
@@ -165,7 +174,7 @@ python3 scheduler/scripts/append_queue.py --queue-file shared-queue.json --close
 }
 ```
 
-也可在 nodes.conf 中使用 `[native.direct_resource_limits]` 和 `[native.task_resource_limits.VVMTYPE]`。run 文件覆盖 nodes.conf，jobs 可按稳定队列 id 或内部 job_id 覆盖，内部 job_id 最具体；job 覆盖 clause，clause 覆盖 default；未指定的旧保护继续保留。RSS、min_available_memory_bytes、log_stall_seconds、stop_on_oom 通过本地控制文件或远端续租查询送达 worker，通常在下一个5秒资源检查周期生效。主控接受和 worker 已观察分别记事件；按2026-11-13新规则，纯RSS／scope OOM仅结束本项，节点可用内存／全机OOM指标不再触发全局停止；真实执行错误默认全停，可用 `--continue-on-error` 隔离；磁盘保护不放宽。资源热更面向直接入口；启用scope的Make/isarch任务使用同一内存保护，未启用scope的非direct Make recipe保持原监控方式。
+也可在 nodes.conf 中使用 `[native.direct_resource_limits]` 和 `[native.task_resource_limits.VVMTYPE]`。覆盖顺序从高到低为内部 job_id、稳定队列 id、clause、default。run 文件覆盖 nodes.conf。RSS、min_available_memory_bytes、log_stall_seconds、stop_on_oom 通过本地控制文件或远端续租查询送达 worker，通常在下一个 5 秒资源检查周期生效。主控接受和 worker 观察分别记事件。`storage_threshold_action` 由批次启动配置决定。资源热更面向直接入口，启用 scope 的 Make/isarch 任务使用同一内存保护，其他 Make recipe 沿用原监控方式。
 
 `RUN/wall-timeout.json` 使用现有 `wall_timeout_seconds`／可选 `cap_seconds` 字段，只影响还未发起监督器启动请求的任务。STAGING 中仍可更新，STARTING 请求发出后冻结；已运行 timeout 和 isarch argv 内部预算不改。线程数、IR、二进制、配置、策略等 argv 对在途任务固定；改队列中的在途 argv 会记录提示，不能借重载重启任务。重试次数／退避在下一次操作生效；新的失联取证窗口与新 attempt 使用新宽限值，已启动 worker 的租约保持启动值，不改变在途进程的保护预算。
 
@@ -311,7 +320,8 @@ python3 -m unittest discover -s scheduler/tests -v
 | SMT timeout、panic、Poison、unknown_extern；非零未完成路径统计；已确认的普通执行失败 | 该项 error，继续队列 |
 | 外部墙钟 timeout／124 | 仍单独由 `--continue-on-timeout` 控制 |
 | UNKNOWN／缺失退出凭据，或基础设施错误与求解错误同时出现 | 全停，保留未确认状态，不自动当作普通失败重跑 |
-| 磁盘不足、缓存／输出总量、日志停写等全局保护 | 全停 |
+| 磁盘或缓存／输出达到预防性阈值 | 默认全停，配置 `storage_threshold_action = "warn"` 时记录告警并继续 |
+| 显式配置的日志停写终止 | 全停 |
 | 纯单任务 RSS／scope OOM | 沿用既有规则，仅停止该项 |
 | 显式整批取消、controller 自身异常 | 全停 |
 
@@ -331,10 +341,11 @@ python3 scheduler/scripts/run_remote.py --batch tasks.json --continue-on-error -
 
 2026-11-11第71轮停写保护修订：客户端日志可能在排队前创建，不能用文件mtime推断任务运行时长。仅实际Popen后且曾观察到字节输出的任务，按单调时钟计算1800秒无增长才停止；空日志由外部墙钟等保护。progress的running_seconds与log_idle_seconds为运行期指标，log_mtime仅供诊断。
 
+第 70、71 轮的全停与停写缺省适用于当时版本。 [现行批次配置](#直接-isarch-与批量实测2026-11-10)
 
 ### 独立运行的资源例外
 
-默认RSS32GiB、停写30分钟的规则不变。确有授权的独立探针可通过单独的`--config`文件设置`[native].direct_resource_limits`，由本地及远端manifest共同执行：`rss_limit_bytes=0`在memory_guard=none时表示显式取消RSS轮询门槛；`min_available_memory_bytes`与`stop_on_oom`现仅保留诊断，不作为内存保护；`log_stall_seconds=0`关闭单纯停写判据，须由外部监控结合CPU及外限管理。未设置时普通任务不受影响，不改共享nodes.conf。
+默认 RSS 上限为 32 GiB，停写终止关闭。独立运行可通过单独的 `--config` 文件设置 `[native].direct_resource_limits`，由本地及远端 worker 执行。`memory_guard=none` 时 `rss_limit_bytes=0` 显式取消 RSS 轮询门槛。`min_available_memory_bytes` 与 `stop_on_oom` 仅作诊断。`log_stall_seconds=1800` 启用 30 分钟停写终止。`log_stall_seconds=0` 或省略该项时关闭停写终止。
 
 第79轮专用配置以可用内存20GiB底线和OOM全停替代32GiB RSS门槛，两个节点独立执行；该资源例外不代表主队列默认值变化。范围、授权与测试见[探针记录](../agents/pathmerge_remote_20261110/round79-smt-timeout-probe.md)。
 
@@ -366,14 +377,14 @@ python3 scheduler/scripts/run_remote.py --config scheduler/nodes.conf \
 
 改为 `--node preston` 即使用 nodes.conf 中 preston 的地址和资源配置。批量可使用 `--batch`，每项为 `{id,cwd,command_task}`；不能在同一项同时提供 command_task 和 argv。queue-depth 限制未完成请求数，包含运行中任务（负数表示不限，0 非法），实际执行沿用节点 owner、QoS 半数核门槛、reserved_cores、动态他人负载统计、兼容的 external_cores 以及资源保护与取消规则；不另建 SSH 连接层或槽位机制。同一节点仍不能由多个 controller 同时占用，不得删除 owner 锁绕过。
 
-通用任务继续由原 solve_process 监督器和 timeout 运行，完整日志保存在 attempt/work/stdout.log，业务产物保存在 attempt/work/root/<cwd>/。返回码 0、执行证据确认且无日志/资源错误时 outcome 为 finished；不要求 isarch summary。原有快速错误、RSS、磁盘、OOM、日志停写和网络恢复保护保留。stop 文件或 TERM 仍取消本轮，不能把入口退出本身当作远端退出证据。
+通用任务继续由原 solve_process 监督器和 timeout 运行，完整日志保存在 attempt/work/stdout.log，业务产物保存在 attempt/work/root/<cwd>/。返回码 0、执行证据确认且无日志/资源错误时 outcome 为 finished；不要求 isarch summary。磁盘阈值和停写终止采用本轮配置。stop 文件或 TERM 仍取消本轮，不能把入口退出本身当作远端退出证据。
 
 默认仍不自动 fetch。需要完整日志和产物时，使用既有 manage_data.py 的 fetch 与 --destination；取数不会重跑，也不删除节点任务。显式业务客户端可按需调用 fetch，例如 Rust 差分执行器必须取得完整日志与 NEMU 追踪才能判定。清理仍由用户通过已确认 job 的 delete/prune-cache 完成。
 
 
 ## 单任务内存保护（2026-11-13）
 
-不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、unknown_extern、未完成路径或其他真实错误，默认全停；开启 `--continue-on-error` 后仅确认属于任务自身错误且未命中全局保护时继续。磁盘、缓存和停写保护不改。
+不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、unknown_extern、未完成路径或其他真实错误，默认全停；开启 `--continue-on-error` 后仅确认属于任务自身错误且未命中全局保护时继续。
 
 节点可配置并热重载：
 

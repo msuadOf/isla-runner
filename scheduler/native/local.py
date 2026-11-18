@@ -57,7 +57,8 @@ def run(task, directory, cancelled, controller_alive):
                 except (OSError,ValueError):pass
                 limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
                 guard.update_limit(limits)
-                report = progress(cwd, child.pid, summary, limits)
+                report = progress(cwd, child.pid, summary, limits,
+                                  storage_threshold_action=manifest.get('storage_threshold_action', 'stop'))
                 rss_hit=rss_hit or report.get('rss_resource_terminated',False)
                 if guard.oom:
                     report['rss_resource_terminated']=True

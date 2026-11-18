@@ -28,7 +28,7 @@ from scheduler.native.recovery import ControllerRecovery
 from scheduler.native.durable import StaleController
 from scheduler.native.local import recover
 from scheduler.native.live import LiveController
-from scheduler.native.worker import rss_termination
+from scheduler.native.worker import MIN_FREE_DISK_BYTES, rss_termination
 from scheduler.native.stop_policy import task_error, stop_on_progress
 from scheduler.native.queue import queue_outcome
 from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
@@ -36,7 +36,7 @@ from scheduler.native.resilience import settings, resource_problem as infrastruc
 
 def resource_problem(reports):
     for name, report in reports.items():
-        if report.get('free_bytes', float('inf')) < 10 * 1024**3:
+        if report.get('free_bytes', float('inf')) < MIN_FREE_DISK_BYTES:
             return f'{name} 可用空间低于 10GiB'
     if sum(report.get('cache_bytes', 0) for report in reports.values()) > 150 * 1024**3:
         return '本实测三节点缓存与输出合计超过 150GiB'
@@ -413,23 +413,26 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             self.resource_checks[name] = dict(failures=0, paused=False, warning=False,
                                               last_success=time.time(), next_check=time.time() + 10)
             node['resource_paused'] = False
-            reason = resource_problem(self.storage_reports)
-            self.save_storage_status(reason)
+            reason = self.save_storage_status()
             if reason:
                 atomic_json(self.run / 'problem.json', dict(problem=reason))
                 (self.run / 'stop').touch()
             self.changed.set()
         return 10
 
-    def save_storage_status(self, reason=None):
+    def save_storage_status(self):
         # 旧值只留作诊断；暂停节点不能凭上次磁盘值承接新任务。
-        reason = reason or resource_problem(self.storage_reports)
+        threshold = resource_problem(self.storage_reports)
+        warn = self.config.get('native', {}).get('storage_threshold_action') == 'warn'
+        reason = None if warn else threshold
         atomic_json(self.run / 'storage.json', dict(nodes=self.storage_reports,
-                   checks=self.resource_checks, problem=reason, updated=time.time()))
+                   checks=self.resource_checks, problem=reason, warning=threshold if warn else None,
+                   updated=time.time()))
         warnings = {name: check for name, check in self.resource_checks.items() if check['warning']}
         path = self.run / 'resource-warnings.json'
         if warnings or path.exists():
             atomic_json(path, dict(nodes=warnings, updated=time.time()))
+        return reason
 
     def check_node_resources(self, name):
         while not self.stopping and not self.node_stop.is_set() and not (self.run / 'stop').exists():

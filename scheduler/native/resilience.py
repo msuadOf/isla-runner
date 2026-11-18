@@ -41,9 +41,10 @@ def write_summary(run, return_code):
     solver_errors = set()
     resource_problems = set()
     def account(job_id, result, direct=False):
-        if resource_problem(result.get('problem')):
+        problem = result.get('problem')
+        if resource_problem(problem):
             resource_problems.add(job_id)
-        elif (result.get('problem') or result.get('error_count') or
+        elif ((problem and problem != result.get('infrastructure_error')) or result.get('error_count') or
               any((result.get('summary') or {}).get(k, 0) for k in INCOMPLETE_COUNTS) or
               (not result.get('infrastructure_error') and not result.get('infrastructure_lost') and
                (outcome(result) in ('error', 'sample-error') or direct and outcome(result) == 'partial'))):

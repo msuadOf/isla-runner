@@ -6,7 +6,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from scheduler.native.common import SCHEDULER
+from scheduler.native.common import SCHEDULER, load_config
 from scheduler.native.controller import Controller
 from scheduler.native import transport
 
@@ -89,3 +89,35 @@ class ResourceRetryTests(unittest.TestCase):
         self.probe('preston', dict(free_bytes=9*GIB, cache_bytes=0))
         self.assertTrue((self.run/'stop').exists())
         self.assertIn('10', json.loads((self.run/'problem.json').read_text())['problem'])
+
+    def test_warning_mode_keeps_both_thresholds_and_resource_query_failures(self):
+        c = self.controller
+        c.config['native']['storage_threshold_action'] = 'warn'
+        for report, threshold in [(dict(free_bytes=9*GIB, cache_bytes=0), '10GiB'),
+                                  (dict(free_bytes=100*GIB, cache_bytes=151*GIB), '150GiB')]:
+            self.probe('preston', report)
+            status = json.loads((self.run/'storage.json').read_text())
+            self.assertIn(threshold, status['warning'])
+            self.assertIsNone(status['problem'])
+            self.assertFalse(c.qos.nodes['preston']['resource_paused'])
+            self.assertFalse((self.run/'stop').exists())
+            self.assertFalse((self.run/'problem.json').exists())
+        with patch.object(transport, 'usage', side_effect=OSError('Input/output error')):
+            self.assertEqual(c.probe_resources('preston'), 5)
+        self.assertTrue(c.qos.nodes['preston']['resource_paused'])
+        self.assertIn('Input/output error', c.resource_checks['preston']['last_error'])
+        self.probe('preston')
+        self.assertIsNone(json.loads((self.run/'storage.json').read_text())['warning'])
+
+    def test_storage_mode_is_frozen_for_local_and_remote_workers(self):
+        c = self.controller
+        c.config['native']['storage_threshold_action'] = 'warn'
+        job = dict(manifest={}, node='preston')
+        remote = {}
+        c.freeze_job_policy(job, remote)
+        self.assertEqual(job['manifest']['storage_threshold_action'], 'warn')
+        self.assertEqual(remote['storage_threshold_action'], 'warn')
+
+    def test_invalid_storage_action_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'storage_threshold_action'):
+            load_config(text='nodes=[]\n[native]\nstorage_threshold_action="ignore"\n', allow_empty=True)

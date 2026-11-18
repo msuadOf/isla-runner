@@ -18,6 +18,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--mode', choices=['all', 'python', 'native'], default='all')
     parser.add_argument('--threads', type=int, default=32)
+    parser.add_argument('--smt-timeout', help='显式设置单次 Z3 操作时限，缺省由 isarch 决定')
     args = parser.parse_args()
     isla = args.isla_dir.resolve()
     out = args.output.resolve()
@@ -47,8 +48,9 @@ def main():
     if args.mode in ['all', 'native']:
         binary = (args.binary or isla / 'target/release/isarch').resolve()
         ir = (args.ir or isla / 'rv64d.ir').resolve()
+        smt_timeout = ['--smt-timeout', args.smt_timeout] if args.smt_timeout is not None else []
         run('native', ['timeout', '--signal=TERM', '--kill-after=3s', '360s',
-            str(binary), '--tastic', 'qfaufbv', '-D', 'sr', '--smt-timeout', '5',
+            str(binary), '--tastic', 'qfaufbv', '-D', 'sr', *smt_timeout,
             '-A', str(ir), '-C', str(assets / 'isa.toml'), '-T', str(args.threads),
             '--timeout', '60', '--execution-limits-config', str(assets / 'campaign.toml'),
             '--path-merging', '--prestate', 'satp=0x8000000000080200',
