@@ -2,7 +2,7 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。目标仍未达成，原 IR 短测的整条根区域合并成功率为 0%，首发阻塞链见下文。
 
-最后更新为 2026-11-18。旧看板见[整理前的完整归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-11-19。旧看板见[整理前的完整归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
@@ -14,6 +14,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
+- 三个性能候选的独立分支已提交并有限签收恒值剪枝 `b0a01fe0`。臂内错误叶子的逻辑臂事件归属尚待接入，具体值合并顺延。 [签收与停止点](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#三个候选并入)
 - 前态保持全符号，仅允许在位字段级指定扩展启停，平台参数按香山取值。历史 314/347 来自含前态具体化的配置，33 项旧重跑已经取消。待核对基础配置和 clause 级覆盖、先试简单 clause，再复验未确认项和全量。 [前态审计][prestate] · [历史清单][baseline]
 - 原 IR 短测的 LOAD／STORE 根成功为 0/15、0/4。首发依次推进：根准入 `state_effect`（延后调用效应检查）→ `privLevel_bits` 的 `internal_error`（有限域枚举及过滤）→ XLEN 无效编码（掩码切片推导）→ `translationMode` 的 `internal_error`（抛出处过滤）→ `satp_mode_width_forwards` 的 `exit match`（match 失败出口过滤）→ `translateAddr` PC 13 的 `smt_error`，仍待定位。开启 match 过滤后 6 个 LOAD 根到限未结束，已结束根为 0/9。 [整条根][whole] · [异常与 match 过滤][filter]
 - 还原宽度写法的 IR 在访存调用内成功 LOAD 310/394、STORE 187/291。后代合并失败占根拒绝 28/84、27/104，首发为 `translateDataAddr` 的 `union_payload` 与 `clint_store` 的 `register_sequence`；局部化可挽回全部此类拒绝时，估计上界为 85.8%／73.5%。 [还原 IR 数据][whole2]
@@ -50,6 +51,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 分支 | 内容 | 建议 | 原因 |
 | --- | --- | --- | --- |
+| Isla／父仓 `fix/no-limits-final-20261119` | 探索限制最终核查 | 待接纳 | 5 组默认遗漏已修。配置 74、区域 257、property 54 通过。 [核查表](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查) |
 | Isla `exp/flat-merge-20261118`（`b0e89796`） | 平铺与递归共用区域策略 | 待用户合入 | 区域测试、ITYPE 字节对照及两种 PMP=2 judge 有限签收通过。 [验收](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#flat-merge3-isarch-sync) |
 | Isla `perf/fold-const-cond-20261118` | 条件恒值折叠 | 合入前复核 | 倾向保留通用剪枝，拟改名 `prune_constant_branches`；先按新性能门和 judge 签收。 [证据][fold] |
 | Isla `perf/arm-error-leaf-20261118` | 保留臂内执行错误叶子 | 合入前复核 | 倾向保留能力，旧窗口未过性能门，judge 未触发。 [证据][error-leaf] |

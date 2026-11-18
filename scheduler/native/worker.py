@@ -19,6 +19,7 @@ import time
 import uuid
 
 
+DEFAULT_STORAGE_THRESHOLD_ACTION = 'warn'
 MIN_FREE_DISK_BYTES = 10 * 1024**3
 STORAGE_IO_ERRORS = ('No space left on device', 'Disk quota exceeded', 'Input/output error')
 
@@ -143,7 +144,7 @@ def memory_state():
     return int(fields['MemAvailable'].split()[0]) * 1024, int(counters['oom_kill'])
 
 
-def progress(cwd, pid, summary, resource_limits=None, *, storage_threshold_action='stop'):
+def progress(cwd, pid, summary, resource_limits=None, *, storage_threshold_action=DEFAULT_STORAGE_THRESHOLD_ACTION):
     summary.update()
     now = time.monotonic()
     # 排队时已创建的空文件没有运行期写入；mtime只作诊断，不参与停写判定。
@@ -754,7 +755,7 @@ def execute(base, request):
             limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
             guard.update_limit(limits)
             report = progress(cwd, child.pid, summary, limits,
-                              storage_threshold_action=manifest.get('storage_threshold_action', 'stop'))
+                              storage_threshold_action=manifest.get('storage_threshold_action', DEFAULT_STORAGE_THRESHOLD_ACTION))
             rss_hit=rss_hit or report.get('rss_resource_terminated',False)
             if guard.oom:
                 report['rss_resource_terminated']=True

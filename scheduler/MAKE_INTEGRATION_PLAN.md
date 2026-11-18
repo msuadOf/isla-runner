@@ -42,13 +42,13 @@
 RUST_BACKTRACE=1 exec /usr/bin/python3 scripts/solve_process.py run --clause MRET --
   timeout --signal=TERM --kill-after=10s 60m ./target/release/isarch
   -A ./rv64d.ir -C ./configs/riscv64_difftest.toml -T 64
-  --timeout 55m --smt-timeout 1m --tastic qfaufbv solve-state --clause=MRET
+  --timeout 55m --tastic qfaufbv solve-state --clause=MRET
   > output/log/MRET.log 2>&1
 ```
 
 [solve_process.py](../isla/scripts/solve_process.py) 的 `run` 要求后面的命令以 `timeout` 开头。它启动专属进程组，处理 INT/TERM，清理同组后代，再返回实际退出码。它还写入 `output/process/<clause>-<pid>.json` 和 `output/status.{intime,timeout,failed}.log`。它不负责远程任务管理。
 
-必须保留三种时间的区别：外层 `timeout` 限制整条运行；isarch 的 `--timeout` 是单条路径活跃时间预算；`--smt-timeout` 限制单次 Z3 operation。排队和传输入口不启动原 timeout。远端准备完成后，才运行原监督器及其 timeout。
+必须保留三种时间的区别：外层 `timeout` 限制整条运行；isarch 的 `--timeout` 是单条路径活跃时间预算；`--smt-timeout` 缺省省略，显式设置时限制单次 Z3 操作。排队和传输入口不启动原 timeout。远端准备完成后，才运行原监督器及其 timeout。
 
 ### 1.3 输入体积、缺失项和隐藏依赖
 

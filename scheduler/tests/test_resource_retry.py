@@ -85,14 +85,14 @@ class ResourceRetryTests(unittest.TestCase):
                 c.stopping = True; c.resource_stop.set(); release.set(); thread.join(3)
         self.assertFalse(thread.is_alive())
 
-    def test_a_complete_report_below_the_floor_still_stops_everything(self):
+    def test_explicit_stop_policy_still_stops_everything_below_the_floor(self):
+        self.controller.config["native"]["storage_threshold_action"] = "stop"
         self.probe('preston', dict(free_bytes=9*GIB, cache_bytes=0))
         self.assertTrue((self.run/'stop').exists())
         self.assertIn('10', json.loads((self.run/'problem.json').read_text())['problem'])
 
-    def test_warning_mode_keeps_both_thresholds_and_resource_query_failures(self):
+    def test_default_warns_for_both_thresholds_and_keeps_resource_query_failures(self):
         c = self.controller
-        c.config['native']['storage_threshold_action'] = 'warn'
         for report, threshold in [(dict(free_bytes=9*GIB, cache_bytes=0), '10GiB'),
                                   (dict(free_bytes=100*GIB, cache_bytes=151*GIB), '150GiB')]:
             self.probe('preston', report)
@@ -111,7 +111,6 @@ class ResourceRetryTests(unittest.TestCase):
 
     def test_storage_mode_is_frozen_for_local_and_remote_workers(self):
         c = self.controller
-        c.config['native']['storage_threshold_action'] = 'warn'
         job = dict(manifest={}, node='preston')
         remote = {}
         c.freeze_job_policy(job, remote)

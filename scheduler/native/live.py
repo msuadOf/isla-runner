@@ -12,6 +12,7 @@ from scheduler.native.cpu import CPUWindow
 from scheduler.native.hotreload import EventLog, FilePoller, limits_for, validate_policy, fields_changed
 from scheduler.native.resilience import settings
 from scheduler.native.queue import QueueState
+from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION
 from scheduler.native.handover import read as read_handover
 
 HOT_NODE={'priority','weight','external_cores','reserved_cores','enable_gpus','max_jobs','dispatch_cooldown_seconds','memory_guard','rss_limit_bytes'}
@@ -134,7 +135,7 @@ class LiveController:
             if job.get('policy_frozen') or job.get('state')=='RUNNING':return
             manifest=job['manifest']
             manifest['memory_guard']=self.qos.nodes.get(job.get('node'),{}).get('memory_guard','none')
-            manifest['storage_threshold_action'] = self.config.get('native', {}).get('storage_threshold_action', 'stop')
+            manifest['storage_threshold_action'] = self.config.get('native', {}).get('storage_threshold_action', DEFAULT_STORAGE_THRESHOLD_ACTION)
             if remote_manifest is not None:
                 remote_manifest['memory_guard'] = manifest['memory_guard']
                 remote_manifest['storage_threshold_action'] = manifest['storage_threshold_action']

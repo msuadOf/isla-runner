@@ -28,7 +28,7 @@ from scheduler.native.recovery import ControllerRecovery
 from scheduler.native.durable import StaleController
 from scheduler.native.local import recover
 from scheduler.native.live import LiveController
-from scheduler.native.worker import MIN_FREE_DISK_BYTES, rss_termination
+from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION, MIN_FREE_DISK_BYTES, rss_termination
 from scheduler.native.stop_policy import task_error, stop_on_progress
 from scheduler.native.queue import queue_outcome
 from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
@@ -423,7 +423,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
     def save_storage_status(self):
         # 旧值只留作诊断；暂停节点不能凭上次磁盘值承接新任务。
         threshold = resource_problem(self.storage_reports)
-        warn = self.config.get('native', {}).get('storage_threshold_action') == 'warn'
+        warn = self.config.get('native', {}).get('storage_threshold_action', DEFAULT_STORAGE_THRESHOLD_ACTION) == 'warn'
         reason = None if warn else threshold
         atomic_json(self.run / 'storage.json', dict(nodes=self.storage_reports,
                    checks=self.resource_checks, problem=reason, warning=threshold if warn else None,

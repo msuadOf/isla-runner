@@ -22,19 +22,19 @@ make -f scripts/run.mk solve
 ```bash
 python3 scheduler/scripts/run_remote.py --cwd <已存在的任务目录> --threads 32 --timeout 120m -- \
   <绝对路径/isarch> -A <绝对路径/模型.ir> -C <绝对路径/配置.toml> \
-  -T 32 --path-merging --timeout 120m --smt-timeout 1m \
+  -T 32 --path-merging --timeout 120m \
   --path-cache-write cache/CLAUSE --path-cache-format both solve-state --clause=CLAUSE
 ```
 
-`--timeout` 在分隔符两侧分别设置进程外限和 isarch 单路径预算。示例显式设置单次 Z3 操作时限 `--smt-timeout 1m`。
+`--timeout` 在分隔符两侧分别设置进程外限和 isarch 单路径预算。单次 Z3 操作缺省不限，需要时可给 isarch 显式传 `--smt-timeout 1m`。
 
-`--batch <JSON数组>` 接受每项 `{id, cwd, argv}`；默认保留 16 个未完成请求，`--queue-depth` 负数表示不限，0 非法；设为 1 会把整个批次串行化。实际并发仍按 QoS。`--node` 可指定验收节点。`--run-dir` 必须是新目录；任务 cwd 在 workspace 内，输出参数使用其内的相对路径。路径缓存目录由 isarch 新建，调度器只创建父目录。默认外限 120m，入口核对线程需求，不改写 isarch 参数。
+`--batch <JSON数组>` 接受每项 `{id, cwd, argv}`；未完成请求数缺省不限，`--queue-depth` 接受显式正整数或表示不限的负数，0 非法；设为 1 会把整个批次串行化。实际并发仍按 QoS。`--node` 可指定验收节点。`--run-dir` 必须是新目录；任务 cwd 在 workspace 内，输出参数使用其内的相对路径。路径缓存目录由 isarch 新建，调度器只创建父目录。默认外限 120m，入口核对线程需求，不改写 isarch 参数。
 
 复用 Make 后端的主控、缓存、监督器和取消。local 原地运行；远端缓存二进制与其 ELF 依赖，通过同套 loader 执行。isarch 的 solve-state 不使用汇编工具，所用二进制须支持工具路径惰性解析；调度器不缓存工具链。只回传 summary、用例数、退出码、超时、错误行、持续日志尾部和最后 MERGE/FORK/ARM_UNSUPPORTED 快照；不 fetch JSON、样本或路径缓存，不逐文件回传大产物索引。快任务可能没有周期快照，保留空集合。`results.jsonl` 记录完成项，`progress.json`／`status.json`／`storage.json` 记录进行中状态。
 
-入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。默认在任一节点空间低于 10GiB 或缓存／输出合计超过 150GiB 时停止整批。日志停写时长持续记录，停写终止须显式配置正数 `log_stall_seconds`。RSS 超限或本任务 scope OOM 只终止该项，节点低可用内存仅作诊断。资源查询遇到权限、I/O 或 SSH 错误时暂停该节点的新派发并退避。du 遇临时文件消失时最多完整重扫三次。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务。
+入口默认清理继承的 ISLA_* 并设置 ISLA_STATS=1；批次可用 `environment.ISLA_EXPORT_SAMPLES` 指定 cwd 内相对样本输出。`--cache-root` 可重复，用于把旧本地缓存计入总量。任一节点空间低于 10 GiB 或缓存／输出合计超过 150 GiB 时默认告警。日志停写时长持续记录，停写终止须显式配置正数 `log_stall_seconds`。RSS 超限或本任务 scope OOM 只终止该项，节点低可用内存仅作诊断。资源查询遇到权限、I/O 或 SSH 错误时暂停该节点的新派发并退避。du 遇临时文件消失时最多完整重扫三次。Ctrl-C、TERM 或创建 `<run>/stop` 取消本轮所有任务。
 
-不限探索的完整 DAG 批次可用独立的 `--config` 文件，在已有 `[native]` 表中设置 `storage_threshold_action = "warn"`。主控将 10 GiB 空闲空间和 150 GiB 缓存／输出阈值告警记录在 `storage.json` 的 `warning` 字段，worker 将任务所在文件系统的低水位告警记录在任务进度的 `storage_warning` 字段。已有运行按启动配置执行。任务日志明确报告磁盘写满、超配额或 I/O 错误时，仍按基础设施故障停止。用以下命令让已确认的单项执行错误和纯外部墙钟超时仅影响该项，逐项结果见 `results.jsonl`。
+需要达到磁盘阈值时停批的运行可用独立的 `--config` 文件，在已有 `[native]` 表中显式设置 `storage_threshold_action = "stop"`。主控将 10 GiB 空闲空间和 150 GiB 缓存／输出阈值告警记录在 `storage.json` 的 `warning` 字段，worker 将任务所在文件系统的低水位告警记录在任务进度的 `storage_warning` 字段。已有运行按启动配置执行。任务日志明确报告磁盘写满、超配额或 I/O 错误时，仍按基础设施故障停止。用以下命令让已确认的单项执行错误和纯外部墙钟超时仅影响该项，逐项结果见 `results.jsonl`。
 
 ```bash
 python3 scheduler/scripts/run_remote.py --config nodes-dag.conf --batch tasks.json \
@@ -320,7 +320,7 @@ python3 -m unittest discover -s scheduler/tests -v
 | SMT timeout、panic、Poison、unknown_extern；非零未完成路径统计；已确认的普通执行失败 | 该项 error，继续队列 |
 | 外部墙钟 timeout／124 | 仍单独由 `--continue-on-timeout` 控制 |
 | UNKNOWN／缺失退出凭据，或基础设施错误与求解错误同时出现 | 全停，保留未确认状态，不自动当作普通失败重跑 |
-| 磁盘或缓存／输出达到预防性阈值 | 默认全停，配置 `storage_threshold_action = "warn"` 时记录告警并继续 |
+| 磁盘或缓存／输出达到预防性阈值 | 默认告警并继续，显式配置 `storage_threshold_action = "stop"` 时全停 |
 | 显式配置的日志停写终止 | 全停 |
 | 纯单任务 RSS／scope OOM | 沿用既有规则，仅停止该项 |
 | 显式整批取消、controller 自身异常 | 全停 |

@@ -64,14 +64,14 @@ class LogLivenessTests(unittest.TestCase):
 
     def test_low_disk_warns_without_masking_a_write_failure(self):
         summary = LogSummary(self.log, started=100)
-        self.assertIn('10GiB', self.report(summary, 101, free_gib=9)['problem'])
-        report = self.report(summary, 102, free_gib=9, storage_threshold_action='warn')
+        self.assertIn('10GiB', self.report(summary, 101, free_gib=9, storage_threshold_action='stop')['problem'])
+        report = self.report(summary, 102, free_gib=9)
         self.assertIn('10GiB', report['storage_warning'])
         self.assertIsNone(report['problem'])
         self.assertFalse(stop_on_progress(report))
 
         self.log.write_text('Error: Os { code: 28, kind: StorageFull, message: "No space left on device" }\n')
-        report = self.report(summary, 103, free_gib=9, storage_threshold_action='warn')
+        report = self.report(summary, 103, free_gib=9)
         self.assertIn('No space left on device', report['infrastructure_error'])
         self.assertTrue(stop_on_progress(report, continue_on_error=True))
         result = dict(summary.result(), return_code=1, execution_confirmed=True)

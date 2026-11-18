@@ -73,4 +73,4 @@ python3 agents/float_support_review/tools/unified_backend_build/build_model.py -
 
 统一候选保留 Isla 全部 path merge 与原生 fuzz，模型包含 x0、Svnapot 和 Svpbmt 修复。动态 prestate 重放与 smoke 入口见 [isarch fuzz smoke](difftest-xiangshan/smoke/isarch-fuzz/README.md)；本轮进展与限制见 [整合状态](agents/isarch_integration/status.md)。
 
-在本次清理的基线 Isla `f983744c` 中，区域合并步数、嵌套深度和求解器保存点层数缺省不限。该版本启用通用枚举后继承每类 1024、每路径 65536 的上限，只配置单个二进制样本输出时缺省上限为 25 GB。初始 corpus 导出通过 `class_cap=1` 为每个已枚举的守卫类取一个 corpus entry。 [导出配置](difftest-xiangshan/smoke/isarch-fuzz/export.toml)
+区域合并步数、嵌套深度和片段数缺省不限。启用通用枚举后，每类、每路径和二进制样本输出字节数缺省不限。初始 corpus 导出通过 `class_cap=1` 为每个已枚举的守卫类取一个 corpus entry。 [导出配置](difftest-xiangshan/smoke/isarch-fuzz/export.toml)

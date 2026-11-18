@@ -118,7 +118,7 @@ def main(argv=None):
     parser.add_argument('--command-task', type=Path, help='显式通用任务 JSON，声明 argv/cores/inputs/outputs/environment/links')
     parser.add_argument('--batch', type=Path, help='JSON 数组，每项为 {argv, cwd?, id?}')
     parser.add_argument('--cache-root', type=Path, action='append', default=[], help='额外统计的本地缓存目录，可重复')
-    parser.add_argument('--queue-depth', type=int, default=16, help='同时排队的请求数；负数表示不限')
+    parser.add_argument('--queue-depth', type=int, default=-1, help='未完成请求数上限；缺省或负数表示不限')
     parser.add_argument('--continue-on-timeout', action='store_true',
                         help='纯外部墙钟超时记录后继续派发；批次退出0只表示调度完成，逐项状态见results.jsonl')
     parser.add_argument('--continue-on-error', action='store_true',

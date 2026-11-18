@@ -9,7 +9,7 @@ import time
 from scheduler.native.common import atomic_json, process_identity
 from scheduler.native.hotreload import EventLog, fields_changed
 from scheduler.native.stop_policy import stop_on_progress
-from scheduler.native.worker import LogSummary, direct_result, progress, MemoryGuard, rss_termination
+from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION, LogSummary, direct_result, progress, MemoryGuard, rss_termination
 
 
 def run(task, directory, cancelled, controller_alive):
@@ -58,7 +58,7 @@ def run(task, directory, cancelled, controller_alive):
                 limits=policy['resource_limits'] if policy else manifest.get('resource_limits')
                 guard.update_limit(limits)
                 report = progress(cwd, child.pid, summary, limits,
-                                  storage_threshold_action=manifest.get('storage_threshold_action', 'stop'))
+                                  storage_threshold_action=manifest.get('storage_threshold_action', DEFAULT_STORAGE_THRESHOLD_ACTION))
                 rss_hit=rss_hit or report.get('rss_resource_terminated',False)
                 if guard.oom:
                     report['rss_resource_terminated']=True
