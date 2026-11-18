@@ -474,8 +474,8 @@ transient unit 名为 `sched-daemon-<home 摘要>.service`，`Restart=no`，避�
 
 **首次部署须等旧批次正常结束。旧 daemon 启动时没有热交接所需的记录和独立执行管理进程。** 每轮使用启动时冻结的代码。请在计划内的批次边界部署。
 
-1. 用旧版 `sched_ctl.py status --home "$SCHED_HOME" --json` 查看当前实例。暂停提交方追加，等 `queue_counts` 中没有 queued／running、所有节点的预约核数和运行数均为 0。核对 `run/summary.json`（收尾后生成）及本轮退出记录中的 UNKNOWN、未清理 attempt 和错误。状态数字可能是最后一次快照，须结合 `running`、进程身份和最终结果。
-2. 用旧入口运行 `sched_ctl.py stop --home "$SCHED_HOME" --wait 60` 正常收尾，再用 status 确认 `running=false`、driver 与包装均已退出、旧 `run/ended.json` 存在且本轮正常退出。stop 在等待期限内仍可能报告「正在收尾」，此时继续检查，确认后再启动。旧证据由新版 start 归档。
+1. 用旧版 `sched_ctl.py status --home "$SCHED_HOME" --json` 查看当前实例。暂停提交方追加，等 `queue_counts` 中没有 queued／running、所有节点的预约核数和运行数均为 0。状态数字可能是最后一次快照，须结合 `running` 和进程身份。
+2. 用旧入口运行 `sched_ctl.py stop --home "$SCHED_HOME" --wait 60` 正常收尾，再用 status 确认 `running=false`、driver 与包装均已退出、旧 `run/ended.json` 存在且本轮正常退出。随后核对 `run/summary.json` 和最终退出记录中的 UNKNOWN、未清理 attempt 和错误。stop 在等待期限内仍可能报告「正在收尾」，此时继续检查，确认后再启动。旧证据由新版 start 归档。
 3. 从新版 checkout 用同一 home、原实例的节点配置、后端、超时和错误处理选项启动，额外指定 `--durable`。下面示范 systemd 后端。原后端为 daemon 时使用 `--backend daemon`。安装型 systemd unit 可先用同样参数加 `--print-unit` 生成新版定义，等旧实例退出后再更新 user unit 并启动。
 
    ```bash

@@ -321,4 +321,3 @@ class ControllerHandover:
                 self.collect_result(job, result)
         except Exception as error:
             self.recover_remote(job, error)
-
