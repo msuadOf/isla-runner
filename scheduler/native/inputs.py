@@ -148,7 +148,7 @@ def sniff(argv, cwd, workspace, log_path=None, direct=False):
         if Path(source).suffix == '.toml':
             with open(source, 'rb') as stream:
                 config = tomllib.load(stream)
-            entries = config.get('execution_limits', {}).get('merge_enumeration', {}).get('outputs', [])
+            entries = config.get('execution_limits', {}).get('path_merge', {}).get('enumeration', {}).get('outputs', [])
             for entry in entries:
                 value = entry['path']
                 if Path(value).is_absolute() or '..' in Path(value).parts:

@@ -92,7 +92,7 @@ class InputTests(unittest.TestCase):
 
     def test_unused_mirrored_toml_does_not_change_task_output_roles(self):
         (self.cwd / 'configs/unused.toml').write_text(
-            '[[execution_limits.merge_enumeration.outputs]]\npath="/unused/absolute.json"\n')
+            '[[execution_limits.path_merge.enumeration.outputs]]\npath="/unused/absolute.json"\n')
         result = sniff(self.argv, self.cwd, self.root)
         self.assertNotIn('/unused/absolute.json', result['outputs'])
 

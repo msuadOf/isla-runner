@@ -77,7 +77,7 @@ IR 的实际体积本轮无法报告，因为默认文件缺失。后文的 300 
 | `output/<arch>_<clause>.json` | 实际生成结果，见 [exec.rs](../isla/src/isarch/exec.rs) 的 `solve_state_main` | 留在节点；回传路径、大小、完成状态 |
 | `output/timeout-smt/` 或显式 `--timeout-smt-dir` | 可选 SMT dump | 留在节点，摘要列明位置 |
 | `outputs/` | recipe 会创建；不代表全部结果都写这里 | 同样登记实际产物，不能只收这个目录 |
-| TOML 内声明的样本输出路径 | 取决于 `[execution_limits.merge_enumeration]` 等配置 | 作为输出处理，不能误当输入上传 |
+| TOML 内声明的样本输出路径 | 取决于 `[execution_limits.path_merge.enumeration]` 等配置 | 作为输出处理，不能误当输入上传 |
 
 本轮看到 `output/log`、`output/trace`、`output/process` 均已有文件。新入口不能清空这些目录或把历史状态行计入本轮完成数。
 
@@ -252,7 +252,7 @@ Make 在启动时读取规则，不持续热加载。运行期间改 Makefile �
 
 通用镜像覆盖 `isla/configs/` 和模型的 `configs/isla/workarounds/`，合计只有约 246 KiB TOML。因而切换现有配置通常只改变任务清单，不增加大文件传输。
 
-配置解析使用标准 TOML 库，并按真实加载器语义识别已核实的路径字段。例如 `execution_limits.merge_enumeration.outputs[].path` 是输出；workaround 的 `file = "extensions/...sail"` 用于匹配 IR 源位置，不因此上传整套 Sail 源码。不能把 TOML 中每个叫 `file` 的字符串都递归当作输入。
+配置解析使用标准 TOML 库，并按真实加载器语义识别已核实的路径字段。例如 `execution_limits.path_merge.enumeration.outputs[].path` 是输出；workaround 的 `file = "extensions/...sail"` 用于匹配 IR 源位置，不因此上传整套 Sail 源码。不能把 TOML 中每个叫 `file` 的字符串都递归当作输入。
 
 如果后续增加 include 或数据文件字段，适配器按其实际相对路径基准递归解析，并检测循环。当前源码不能支持的 include 语义，不由调度器凭空发明。`[[toolchain]]` 中的 assembler/objdump 等命令属于运行环境依赖，按实际使用路径在节点预检，不作为普通数据文件猜测上传。
 
