@@ -2,7 +2,7 @@
 
 本文件面向在 isla-runner 中工作的 agent 和协作者。项目目标见 [specs/GOAL.md](specs/GOAL.md)，目录和版本边界见 [specs/project-structure.md](specs/project-structure.md)，当前待办与各话题实时状态见 [STATUS.md](STATUS.md)，验证细节与证据见 [specs/TODOs.md](specs/TODOs.md)。先读这些入口，再按任务阅读专题文件；不要仅凭历史记录推断当前实现。
 
-涉及 IR 生成或严格 workaround 时，还需阅读 [specs/ir-workflow.md](specs/ir-workflow.md)。
+涉及 IR 生成或来源记录时，还需阅读 [specs/ir-workflow.md](specs/ir-workflow.md)。
 涉及源码版本、子模块或提交边界时，阅读 [GIT.md](GIT.md)。
 
 中英文术语对照统一以 [TRANSLATOR.md](TRANSLATOR.md) 为准；提交说明、代码注释、文档和技术解释均遵循该文件。

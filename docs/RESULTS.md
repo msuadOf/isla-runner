@@ -1046,3 +1046,7 @@ Isla `isarch@2542b1f590accc8ed4ee8b9f2b8ffa134180ce22`（起点 `4c3557c4`），
 
 
 **普通非对齐合入（2026-11-15）**：Sail `bddb0d29`／Isla `8799be8e`；逆序提前翻译回归已修，新严格IR（110.904秒、164份模型输入逐文件一致）、32/32完整judge、策略单测及fmt通过。旧全符号目录查询问题未修；T1／超时攻坚采用新模型需重生成IR，消融第一阶段仍冻结旧缓存。不push。[合入、证据与边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。
+
+## 2026-11-18 workaround 目录删除
+
+受测 Sail-RISC-V `8b454ed1`、Isla `bebb68fd`。删除前 `tomllib` 解析对账 78/78 份，核实 284 项执行限制及 156 个来源字段。候选的 5 个 `make -n` 目标展开、Make 回归 2 项、`isla-lib` 配置 57 项、isarch 入口 25 项、配置与摘要 6 项、调度器输入 11 项、格式及旧路径扫描均通过。未执行真实求解或差分测试。 [命令与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#workaround-目录删除)

@@ -55,9 +55,9 @@ python3 agents/float_support_review/tools/unified_backend_build/build_model.py -
 
 完整模型已完成生成、编译和链接，命令、固定输入与证据见上述入口及[构建记录](agents/float_support_review/unified-backend-build.md)。可用 `--dependency-cache` 指定经哈希校验的离线依赖；`--configure-only` 只验证配置。数值、整指令状态和求解验收分别记录在[当前状态](agents/float_support_review/status.md)。
 
-浮点非访存求解入口为 Isla 目录内的 `make solve-fd-nonmem`；普通 `make solve` 排除了浮点组。当前主 `isla/rv64d.ir` 仍是 d012，统一候选在隔离证据目录验证，尚未切换默认输入。运行前须确认 IR 与严格配置同版，完整77项进展见[执行表](agents/float_support_review/solve-audit-batch.md)。
+浮点非访存求解入口为 Isla 目录内的 `make solve-fd-nonmem`，普通 `make solve` 排除了浮点组。运行时使用 `IR_FILE` 选择生成的 IR。历史浮点候选的 77 项进展见[执行表](agents/float_support_review/solve-audit-batch.md)。
 
-workaround 配置直接位于 `sail-riscv/configs/isla/workarounds/`，`make solve-<clause>` 从该目录加载对应文件。配置设 `strict=false`：IR 哈希偏离基准时 Isla 报 warning 并继续执行。只有相关 Sail 模型代码变化时才需检查并调整源码区域；检查入口见 [IR 工作流](specs/ir-workflow.md)。
+`make solve-<clause>` 默认使用传给 `-C` 的主 ISA 配置，包括其中的路径合并和求解器设置。需要显式覆盖整个 `execution_limits` 表时，可指定 `EXECUTION_LIMITS_CONFIG=<file>`。IR 生成与来源记录见 [IR 工作流](specs/ir-workflow.md)。
 
 ## 结果与分析
 
