@@ -1,0 +1,5 @@
+# 远端成本采集封装
+
+显式Sail throw的Poison不构成正常后态，仍写入原始raw.log及Rust摘要unfinished-paths，并以BENCH_SAIL_THROW计数输出。它仅使成本测量能等到执行器收尾；缓存完整性、错误计数和退出码均未改写。未带Sail异常的Poison、执行错误和其他日志原样转发，保留现有监督器保护。最终报告必须用Rust摘要判partial，不能以通用任务finished替代模型验收。
+
+source输入、库、配置、IR及argv由command-task显式冻结。GNUtime使用主机环境，实际isarch由同套loader及--library-path启动；不设置程序内部超时或执行次数限制，2h和RSS由原监督器负责。没有修改scheduler源码或节点配置。

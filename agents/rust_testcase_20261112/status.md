@@ -23,4 +23,6 @@
 
 ## 修复版大规模 campaign（2026-11-12）
 
-明确 U/S 配置的 Sv39 LOAD/STORE 冒烟各 50/50 agree，public-4090server 单节点等价性 20/20 一致。Sv39 LOAD 正式 1000 例运行中；流断开后接管原进程并恢复十分钟监控，随后顺序运行 STORE 与 Sv48。执行计划见 [campaign-20261112/plan.md](campaign-20261112/plan.md)，实时进展见 [campaign-progress.md](campaign-progress.md)。只读使用 randfill 工作树，不改迁移中的 L1/L2/L3。
+四场景各 1000 mutant 已完成：前三项各 1000 agree，Sv48 STORE 998 agree、2 次远端超时；独立本机重放 2/2 agree。正式分歧、新分歧、R-XS-001 均为 0，完整认证 4000/4000。明确 U/S 的两组冒烟各 50/50，public-4090server 等价性 20/20，未跨机器重复验证。
+
+详细计数、cause 分布、超时输入、节点分担、耗时及历史失败见 [报告](campaign-20261112/report.md)；十分钟进度见 [campaign-progress.md](campaign-progress.md)。原 LOAD 被接管而未重启，退出码未知如实保留。模型探索 partial 与早期短时五路偏差单列；不改迁移中的 L1/L2/L3。
