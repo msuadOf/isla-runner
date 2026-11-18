@@ -17,6 +17,11 @@ from scheduler.native.commands import describe_task, prepare_task
 from scheduler.scripts.run_remote import outcome, stops_batch
 
 
+def test_solver_timeout_drop_exit_is_error_even_with_partial_summary():
+    assert outcome(dict(return_code=66, execution_confirmed=True,
+                        summary={'status': 'partial', 'unfinished-paths': 1})) == 'error'
+
+
 class CommandTaskTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=SCHEDULER / 'runtime')

@@ -26,6 +26,9 @@ import sqlite3
 from scheduler.native.stop_policy import INCOMPLETE_COUNTS, task_error
 
 
+SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE = 66
+
+
 def prepare_command(entry, cwd, timeout, supervisor, threads=None):
     timeout = entry.get('timeout', timeout)
     argv = list(entry['argv'])
@@ -75,7 +78,7 @@ def outcome(result):
         return 'unknown'
     if result.get('task_error') and task_error(result):return 'error'
     if rss_termination(result):return 'rss_resource_terminated'
-    if result.get('problem') or result.get('error_count'):
+    if code == SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE or result.get('problem') or result.get('error_count'):
         return 'error'
     summary = result.get('summary') or {}
     if any(summary.get(k, 0) for k in INCOMPLETE_COUNTS):
