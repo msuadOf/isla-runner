@@ -26,12 +26,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 决议 | 现状 | 指针 |
 | --- | --- | --- |
 | 探索限制缺省一律不设，只保留时间和内存 | 大部分已合入：workaround 目录（Sail `8b454ed1`、Isla `bebb68fd`）、A1 枚举/样本输出缺省不限（`4f3683ab`）、A2 执行核心与 DAG 入口缺省合并（`b8b3a026`）、B 父仓残留（父仓 `92a6fda8`）；仍待：有限域 64 上限（合入前去）、全面复核（找 10 个审计漏掉的）、Z3 超时策略 | [目录删除][workaround] · [A1 报告][a1] · [A2 报告][a2] · [B 报告][b] |
-| 默认只比赋值关系，忽略寄存器和变量访问次序 | 进行中。`ordered_events` 已缺省为 `false`，主线目前由平铺组织者读取，统一任务补齐剩余行为 | [平铺合并][flat] |
+| 默认只比赋值关系，忽略寄存器和变量访问次序 | 已合入：`ordered_events` 缺省 `false`，递归与平铺共用同一套代码（Isla `08585f92`） | [平铺合并][flat] |
 | 平铺与递归共用区域策略，只切换组织者 | 进行中。共享核心已合入 Isla `0bc1af75`，缺省仍为递归 | [共享核心与续测][flat] |
-| 内层合并失败只影响本汇合点 | 局部保留已合入。Sail 端到端测试（`test/property` 扩展）发现外层**不跨臂归并兼容片段**：S1 为 6 条（预期 2）、S3 9（预期 3）、S4 8（预期 2）、S5 6（预期 2）、S6 4（预期 2），语义全部通过，旧基线同样 6 条；测试分支并入最新 isarch 并加 XFAIL 标记中，缺口待实现 | [能力测试][nested] |
+| 内层合并失败只影响本汇合点 | 已合入：局部保留；Sail 端到端测试（`80e794c8`）；汇合点按兼容性跨臂分组合并（`fe38bdc8`，S1–S6 路径数达标，XFAIL 已删） | [能力测试][nested] |
 | 有无 Z3 共用逻辑 | 已合入 Isla `ef5e571b`，20 处判定下沉，候选帧复制保留模式选择 | [统一报告][unify] · [Isla 准则](isla/agents/guides.md) |
 | 被过滤的模型异常在抛出处丢弃 | 已合入 Isla `94250843`（含 match 失败出口 `filter_match_failures`，缺省关闭；PMP=2 judge 通过）；越过后新阻塞 `translateAddr` pc13 的 `smt_error` 待查 | [抛出处过滤][filter] |
-| Z3 超时则当前路径结束，进程最终以专用非零退出码退出，该批结果无效 | 进行中，Isla 与父仓各有工作树 | [任务简报][timeout-brief] |
+| Z3 超时则当前路径结束，进程最终以专用非零退出码退出，该批结果无效 | 已合入：Isla `2731b181`、父仓 scheduler 归类为错误；judge/终值重解保留真错误语义 | [任务简报][timeout-brief] |
 | 合并配置归入 `[execution_limits.path_merge]`，求解配置归入 `[execution_limits.solver]`，旧字段报错 | 已合入 Isla `ae8db4b3`，父仓迁移见 `beef846f` | [配置报告][config] |
 | 功能与实验配置走 TOML／CLI | 主线已落实本轮迁移，旧实验分支仍有 `ISLA_*` 开关，取舍见分支表 | [旧线开关迁移][flags] |
 | 新任务使用 gpt-6.2-sol，简报写明实现与验收细节 | 已写入 `5d0a7cca`，早期会话按各自启动记录 | [派任务约定](USE_CODEX.md) |
@@ -45,15 +45,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 任务 | 分支／工作树 | 做什么 | 状态 | 报告章节 |
 | --- | --- | --- | --- | --- |
-| 平铺和递归统一 | `exp/flat-merge-20261118` · `.worktree/isla-flat-merge-20261118` | 共用策略及访问次序 | **统一版 `dc88afe0` 已验收**（`ordered_events` 缺省忽略、同一套测试两种组织者结果一致、两种 PMP=2 judge 通过、ITYPE 逐字节一致）；与最新 isarch 合并有冲突（`region_engine.rs`、`region_merge_tests.rs`），Codex `01a1ed86` 正在并入最新 isarch；之后接"汇合点按兼容性分组合并"（Sail S1 缺口） | [统一完成][flat] |
-| 求解器超时 | Isla `perf/solver-timeout-dead-20261118` · `.worktree/isla-solver-timeout-dead-20261118`；父仓 `fix/solver-timeout-exit-code-20261118` · `.worktree/parent-solver-timeout-20261118` | 丢掉当前路径并传递专用退出码 | Codex 进行中，Isla 有未提交改动，父仓已有候选提交 | [任务简报][timeout-brief] |
-| Sail 端到端：内层合并失败不连累外层 | `test/sail-nested-merge-20261118` · `.worktree/isla-sail-nested-tests-20261118` | `test/property` 框架扩展（`--expect-paths`/`--dump-paths`、多配置 `.opts`）及 S1–S6 用例 | 测试已提交（`3aa21c87`/`fbbbc6ba`/`35e05846`）；正在并入最新 isarch 并给已知缺口加 XFAIL，使其可合入 | [验收][sailnested] |
-| 汇合点按兼容性分组合并（待派） | — | 外层汇合点对到达的片段按兼容性分组、组内 n 路合并，修复 Sail S1/S3/S4/S5/S6 的路径数缺口 | 等统一版并入 isarch 后派给 Codex `01a1ed86`；验收＝取消 XFAIL 并全部通过 | [验收][sailnested] |
 
 ### 未合入分支
 
 | 分支 | 内容 | 建议 | 原因 |
 | --- | --- | --- | --- |
+| Isla `exp/flat-merge-20261118`（`b0e89796`） | 平铺与递归共用区域策略 | 待用户合入 | 区域测试、ITYPE 字节对照及两种 PMP=2 judge 有限签收通过。 [验收](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#flat-merge3-isarch-sync) |
 | Isla `perf/fold-const-cond-20261118` | 条件恒值折叠 | 合入前复核 | 倾向保留通用剪枝，拟改名 `prune_constant_branches`；先按新性能门和 judge 签收。 [证据][fold] |
 | Isla `perf/arm-error-leaf-20261118` | 保留臂内执行错误叶子 | 合入前复核 | 倾向保留能力，旧窗口未过性能门，judge 未触发。 [证据][error-leaf] |
 | Isla `perf/finite-domain-enum-20261118` | 有限域枚举 | 合入前复核 | 先取消隐含 64 上限并签收。 [证据][finite] |
