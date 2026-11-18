@@ -18,6 +18,8 @@
 
 ## T1 全 clause path merge 符号执行
 
+**无SMT与终态共享历史候选（2026-11-18，已适配新配置，待主线合入）**：任务分支`perf/nosmt-memory-20261118@fc7cc763`合入固定isarch@ae8db4b3，四字段归solver；限定回归、默认48,945字节一致及30秒零check探针完成。LOAD72个异常候选全为uncertified，限时124、无manifest／完整DAG；三请求全退出，不push、不动主线。合并前6ff879d5的PMP=2有限签收保留，新版本未重验。[本轮报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-与内存修复并入新配置结构)。
+
 **当前基线欠账验证（2026-11-18，已完成）**：PMP=2两输入及4090／62GiB以内judge均通过有限语义签收；scope峰本机5.112GiB、4090 4.706GiB，OOM0。探索仍partial，完整DAG／全域未验收；本轮两项均退出，共享controller服务另路任务。[证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#欠账验证isarchfe2c9e08)。
 
 **resident分批恢复候选（2026-11-18）**：本机4260路径、solver峰32、scope峰7.355GiB；接纳及后态同历史，但守卫记录编号导致严格历史字节检查FAIL，保留候选、待同批真实路径对照；4090未测，无在途，不提交。[证据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#resident-judge-分批恢复)。
@@ -246,6 +248,7 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
     - **按需求解第一轮完成：保留为实验模式，不推广、不合并**（[result.md「按需求解」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#按需求解)，分支 `exp/on-demand-solve-20261118`）：`solver_mode = on_demand`（TOML/CLI，默认 incremental），路径不持 native solver、真实 check 才建临时 solver＋最多 16 项完整约束集合缓存；LOAD 30 秒（关 lazy）push 43,554 次/321.8 线程秒→0；但 120 秒 defer＋lazy 对照：LOAD scope 峰 4.03→3.49 GiB，**STORE 3.75→5.67 GiB，正常终态 23.5→19.0/分钟**，缓存命中约 25–27% 抵不掉重复内部化；PMP64 成功提交两侧均 0；纠正前提：冻结帧本身不持 native solver，旧'每路径一个冻结 solver'只指旧 resident 恢复。完整 DAG/真实 resident 两输入未验收。
     - **区域合并利用率第一轮（2026-11-18，[result.md「区域合并利用率」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域合并利用率)，分支 `perf/region-utilization-20261118`，已提交未合入）**：嵌套深度默认不限（`--region-max-merge-depth`，-1/缺省不限）、步数预算默认关（-1）、深度分布与必答查询诊断、范围证明延后/构造子检查延后两个候选（默认关）；**有 SMT 短测里 nesting_limit=0、最大区域深度 6，没复现历史 38% 的嵌套回退，所以无法评估放宽深度的收益**；incompatible_state 历史快照（无 SMT）细分：LOAD 4557 叶子中 execute_arm 4528（具体机器整数 15、union 宽度 14），主要位置 `exceptionType_bits_forwards/exceptionType_to_str`（Sail `core/types.sail:265/299` 构造子解包），不是寄存器/内存/事件合并问题；范围证明延后：solver_unknown 23→9，但 RSS 2.2→3.3 GiB、查询 P95 0.07→2.1 秒，不推荐；无 PMP=2 judge。
     - **无 SMT 内存主因找到并修复（2026-11-18，[result.md「无 SMT 内存归因（长测）」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-内存归因长测)，分支 `perf/nosmt-memory-20261118`@6ff879d5，未合入）**：保存终态时 `region_merge_records().to_vec()` 把已共享的合并历史又复制成完整数组，15 分钟占存活堆 83.4%（23.4 GiB）；改为共享历史后 LOAD 5 分钟 RSS 峰值 9.38→3.63 GiB、斜率 +1.99→−0.03 GiB/分钟、终态/分钟 232→217；保存复制 CPU 占比仅 0.15%（内存主因、不是 CPU 主因）；STORE 5 分钟峰值 3.60 GiB。**语义签收（PMP=2 judge）进行中**，通过后与无 SMT 开关一并合入；完整 DAG/80 GiB 内跑完未验证。
+    - **无 SMT 开关与终态保存共享历史已合入 isarch（2026-11-18，PMP=2 两输入 judge 有限语义签收通过：sample0 未接纳、sample1 唯一接纳、前后态逐字段一致、2911 路径 scope 峰 4.763 GiB；缓存往返 1→1）**：`[execution_limits.solver]` 的 `no_smt`/`skip_branch_checks`/`skip_bool_proofs`/`no_smt_keep_bool_proofs`（CLI 同名，默认关，产物标 uncertified）；LOAD 30 秒零真实 check；默认样本 48,945 字节逐字节一致；工作树与分支已删。
     - **表达式化简与共享评估完成：不实施**（[result.md「表达式化简与共享」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#表达式化简与共享)）：5 份真实 PMA 范围查询展开树约 572 万节点、实际共享 DAG 仅约 3690 节点（重复 99.935%，Isla 已对定义/发布断言/目标调用 Z3_simplify，Z3 已结构共享）；再化简只少 65 个树节点出现，内部化子句数完全不变，完整重放无稳定加速；**慢的是 SAT 搜索（每查询 30–55 秒），不是内部化（首次 push 仅 0.36–0.56 秒）**。分支 `perf/ast-simplify-20261118` 无源码改动，可删。
     - **resident judge 分批恢复已合入 isarch**（2026-11-18，[result.md「resident judge 分批恢复」](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)，未 push，工作树与分支已删）：`--judge-resident-batch-size N` / `[execution_limits].judge_resident_batch_size`（正整数，默认 = `-T`），批内并行恢复→逐输入判定→释放 solver/Context，**所有路径都扫描、全局唯一性计数不变**；PMP=2 两输入 judge 扫描 4260 条路径分 134 批，**峰值在驻 solver 32，scope 峰值 7.355 GiB（历史 68.8 GiB）**，sample0 未接纳、sample1 唯一接纳且 guard_unique/post_unique 为真，接纳与全部前后态字段与历史一致；唯一字面差异是两次探索的守卫记录编号（不同次探索的编号本来不同，未改输出追平）。恢复累计 44.0 秒、判定累计 30.3 秒、resident 总 84.2 秒；保存路径及其事件仍占内存（只限制恢复出的 solver 数）。合并共享历史后测试夹具类型不匹配，已修（`Arc` 化的 `single_arm_reads/memory_reads`），resident 3、区域 118/5 忽略复验通过。**4090 未测**（简报目标：62 GiB 内完成 judge，待验）。语义签收不再依赖 100 GiB 以上节点。
     - **分支图（isla 子仓库）**：
@@ -326,11 +329,6 @@ Sail `bddb0d29`／Isla `8799be8e`，逆序提前翻译已修复；新严格 IR�
 
 <!-- ast-simplify-20261118-current -->
 表达式化简与共享评估已收尾：5份PMA公式已有约99.935%重复出现共享，额外化简未减内部化规模、完整重放无稳定收益，按brief不实施、不合并。本路6项全退出、OOM0；未化简事务assumptions及完整DAG仍未验证。[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#表达式化简与共享)。
-
-
-<!-- flat-merge-current-20261118 -->
-平铺合并原型：独立树 fe2c9e08＋未提交增量，有限回归与 release 已完成；4090 六项 T32/30s 对照正在共享 scheduler 队列等待。新增开关放 execution_limits 顶层，默认 recursive／ordered_events=false。无 Git 写操作。[任务报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#平铺队列合并angr-式)。
-<!-- /flat-merge-current-20261118 -->
 
 
 <!-- config-layout-20261118 -->
