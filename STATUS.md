@@ -25,7 +25,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 决议 | 现状 | 指针 |
 | --- | --- | --- |
-| 探索限制缺省一律不设，只保留时间和内存 | 大部分已合入：workaround 目录（Sail `8b454ed1`、Isla `bebb68fd`）、A1 枚举/样本输出缺省不限（`4f3683ab`）、A2 执行核心与 DAG 入口缺省合并（`b8b3a026`）、B 父仓残留（父仓 `92a6fda8`）；仍待：有限域 64 上限（合入前去）、全面复核（找 10 个审计漏掉的）、Z3 超时策略 | [目录删除][workaround] · [A1 报告][a1] · [A2 报告][a2] · [B 报告][b] |
+| 探索限制缺省一律不设，只保留时间和内存 | 大部分已合入：workaround 目录（Sail `8b454ed1`、Isla `bebb68fd`）、A1 枚举/样本输出缺省不限（`4f3683ab`）、A2 执行核心与 DAG 入口缺省合并（`b8b3a026`）、B 父仓残留（父仓 `92a6fda8`）；有限域候选已去上限，待合入。类似限制仍待全面复核（找 10 个审计漏掉的）、Z3 超时策略 | [目录删除][workaround] · [A1 报告][a1] · [A2 报告][a2] · [B 报告][b] |
 | 默认只比赋值关系，忽略寄存器和变量访问次序 | 已合入：`ordered_events` 缺省 `false`，递归与平铺共用同一套代码（Isla `08585f92`） | [平铺合并][flat] |
 | 平铺与递归共用区域策略，只切换组织者 | 进行中。共享核心已合入 Isla `0bc1af75`，缺省仍为递归 | [共享核心与续测][flat] |
 | 内层合并失败只影响本汇合点 | 已合入：局部保留；Sail 端到端测试（`80e794c8`）；汇合点按兼容性跨臂分组合并（`fe38bdc8`，S1–S6 路径数达标，XFAIL 已删） | [能力测试][nested] |
@@ -53,7 +53,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | Isla `exp/flat-merge-20261118`（`b0e89796`） | 平铺与递归共用区域策略 | 待用户合入 | 区域测试、ITYPE 字节对照及两种 PMP=2 judge 有限签收通过。 [验收](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#flat-merge3-isarch-sync) |
 | Isla `perf/fold-const-cond-20261118` | 条件恒值折叠 | 合入前复核 | 倾向保留通用剪枝，拟改名 `prune_constant_branches`；先按新性能门和 judge 签收。 [证据][fold] |
 | Isla `perf/arm-error-leaf-20261118` | 保留臂内执行错误叶子 | 合入前复核 | 倾向保留能力，旧窗口未过性能门，judge 未触发。 [证据][error-leaf] |
-| Isla `perf/finite-domain-enum-20261118` | 有限域枚举 | 合入前复核 | 先取消隐含 64 上限并签收。 [证据][finite] |
+| Isla `perf/finite-domain-enum-20261118`（`6cdce385`） | 有限域枚举 | 待用户合入 | 已同步 `isarch@2731b181`，取消候选数量上限。串行区域与还原 IR 的无 SMT LOAD／STORE 冒烟通过。 [证据][finite-sync] |
 | Isla `exp/merge-all-candidates-20261118` | 整合诊断探针 | 放弃整体合入 | 按各候选分别验收与合入。 [证据][whole] |
 | Isla `perf/ctor-unpack-20261118`、`exp/on-demand-solve-20261118` | 构造子解包与按需求解原型 | 放弃 | 解包拟由恒值折叠覆盖；按需求解保留实验结论。 [解包][ctor] · [按需][demand] |
 | Isla `perf/merge-concrete-values-20261118` | 具体值合并 | 暂缓 | 仍需整体性能和语义证据。 [结果][values] |
@@ -143,6 +143,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 [fold]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#条件恒值折叠
 [error-leaf]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#臂内执行错误叶子
 [finite]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#有限域符号量枚举
+[finite-sync]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-同步-isarch-并取消有限域上限
 [ctor]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#构造子解包回退
 [demand]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#按需求解
 [values]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域合并具体值
