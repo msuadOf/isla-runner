@@ -21,6 +21,7 @@ from scheduler.native.handover import alive
 from scheduler.native.replacement import prepare_replacement,operation_lock
 from scheduler.native.snapshot import snapshot_environment
 from scheduler.native.queue import append_queue, initialize_queue, queue_lock
+from scheduler.native.sessions import DEFAULT_SESSION, session_name
 
 DEFAULT_HOME = SCHEDULER / 'runtime/daemon'
 
@@ -76,7 +77,7 @@ def identity_state(record):
     return 'running'
 
 
-def inspect(home):
+def inspect(home, *, session=None):
     home = Path(home).resolve()
     record = read_json(home / 'daemon.pid', {})
     state = identity_state(record)
@@ -88,9 +89,22 @@ def inspect(home):
     rows = read_json(home / 'run/queue-status.json', [])
     nodes = []
     jobs = [read_json(path, {}) for path in (home / 'run/jobs').glob('*/state.json')]
+    jobs_available = bool(jobs)
+    counts = status.get('counts', {})
+    if session is not None:
+        queued_sessions = {row['id']: row.get('session', DEFAULT_SESSION) for row in rows}
+        rows = [row for row in rows if row.get('session', DEFAULT_SESSION) == session]
+        def job_session(job):
+            manifest = job.get('manifest', {})
+            if job.get('state') in ('PREPARING', 'WAITING'):
+                entry_id = job.get('entry_id') or manifest.get('entry_id')
+                return queued_sessions.get(entry_id, manifest.get('session', DEFAULT_SESSION))
+            return job.get('session', DEFAULT_SESSION)
+        jobs = [job for job in jobs if job_session(job) == session]
+        counts = dict(Counter(job['state'] for job in jobs if 'state' in job))
     for node in status.get('nodes', []):
         running = (sum(job.get('node') == node['name'] and job.get('state') == 'RUNNING' for job in jobs)
-                   if jobs else sum(row.get('node') == node['name'] and row.get('state') == 'running' for row in rows))
+                   if jobs_available else sum(row.get('node') == node['name'] and row.get('state') == 'running' for row in rows))
         nodes.append(dict(node, running=running))
     exit_record = read_json(home / 'exit.json', {})
     code = exit_record.get('return_code') if exit_record.get('token') == record.get('token') else None
@@ -106,7 +120,8 @@ def inspect(home):
                 identity=state, pid=record.get('pid'), backend=record.get('backend'),
                 runner_identity=runner_state, runner_pid=runner.get('pid'),
                 unit=record.get('unit'), systemd=unit, nodes=nodes,
-                counts=status.get('counts', {}), queue_counts=dict(Counter(row['state'] for row in rows)),
+                counts=counts, queue_counts=dict(Counter(row['state'] for row in rows)),
+                **(dict(session=session, queue=rows) if session is not None else {}),
                 last_error=error, return_code=code)
 
 
@@ -134,6 +149,7 @@ def runner_command(args, runner=None, *, backend=None):
     return [*(runner or [sys.executable, str(SCHEDULER / 'scripts/run_remote.py')]), *durable,
             '--queue-file', str(home / 'queue.json'), '--watch-queue', '--queue-depth', '-1',
             '--run-dir', str(home / 'run'), '--config', str(Path(args.config).resolve()),
+            *(['--sessions-config', str(args.sessions_config.absolute())] if args.sessions_config else []),
             '--timeout', args.timeout,
             *[word for name in args.node or [] for word in ('--node', name)],
             *(['--continue-on-timeout'] if args.continue_on_timeout else []),
@@ -172,6 +188,7 @@ def prepare_home(home):
 def service_command(args):
     return [sys.executable, str(Path(__file__).resolve()), '_service', '--home', str(args.home.resolve()),
             '--config', str(Path(args.config).resolve()), '--timeout', args.timeout,
+            *(['--sessions-config', str(args.sessions_config.absolute())] if args.sessions_config else []),
             *(['--durable'] if args.durable else []),
             *[word for name in args.node or [] for word in ('--node', name)],
             *(['--continue-on-timeout'] if args.continue_on_timeout else []),
@@ -397,6 +414,7 @@ def parser():
         if action in ('start', 'restart', '_service'):
             part.add_argument('--backend', choices=('daemon', 'systemd'), default='daemon')
             part.add_argument('--config', default=str(SCHEDULER / 'nodes.conf'))
+            part.add_argument('--sessions-config', type=Path)
             part.add_argument('--node', action='append')
             part.add_argument('--timeout', default='120m')
             part.add_argument('--continue-on-timeout', action='store_true')
@@ -408,7 +426,9 @@ def parser():
         if action in ('stop', 'restart'):
             part.add_argument('--wait', type=duration, default=0)
             part.add_argument('--now', action='store_true')
-        if action == 'status': part.add_argument('--json', action='store_true')
+        if action == 'status':
+            part.add_argument('--json', action='store_true')
+            part.add_argument('--session', help='按会话过滤队列和运行项')
         if action in ('replace','recover'):
             part.add_argument('--source',type=Path,default=SCHEDULER)
             part.add_argument('--wait',type=duration,default=60)
@@ -429,13 +449,16 @@ def main(argv=None):
             args.source=SCHEDULER;args.wait=args.startup_wait;args.action='recover'
             return replace_home(args)
         return start(args, foreground=True)
-    status = inspect(args.home)
+    session = session_name(args.session) if args.session is not None else None
+    status = inspect(args.home, session=session)
     if args.json:
         print(json.dumps(status, ensure_ascii=False))
     else:
         print(f"daemon {'运行中' if status['running'] else '未运行'}；PID={status['pid']}；后端={status['backend']}；unit={status['unit']}；身份={status['identity']}")
+        if session is not None:
+            print(f'会话 {session}')
         for node in status['nodes']:
-            print(f"  {node['name']}：预约 {node.get('reserved', 0)} 核，运行 {node['running']} 项")
+            print(f"  {node['name']}：总预约 {node.get('reserved', 0)} 核，运行 {node['running']} 项")
         print('队列计数：' + json.dumps(status['queue_counts'], ensure_ascii=False))
         print('最近错误：' + json.dumps(status['last_error'], ensure_ascii=False))
     return 0

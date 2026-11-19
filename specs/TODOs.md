@@ -1,5 +1,6 @@
 **scheduler 指定节点（2026-11-16，代码已合入）**：父仓库 `a14ed548`，队列可选 `nodes`，非法修订拒绝并保留旧队列，无可用白名单节点时等待；相关74项通过。工作树／分支已删，不push；共享daemon未重启，下次重启才生效，本轮无重启待执行项。[交付记录](../agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
 
+**调度器会话节点分配（2026-11-19，独立分支已验收）**：会话名单热重载、队首与重试隔离、提交和状态入口通过本机全量回归（332 项）。[状态](../agents/scheduler_sessions_20261119/status.md)。
 **第4块计时诊断（2026-11-15，已合入本地主线）**：Isla `isarch@2542b1f5`，父gitlink随本轮更新；最终只保留逐区域计时诊断，通用查询复用实验负收益已撤回。计时2项、诊断6项及诊断模块5项（有重叠）、fmt、独立target完整release通过。本轮无新的阻塞问题或源码修复，主线直接快进无冲突。区域外求解与区域内 `step_budget` 成本仍待后续优化；未宣称提速或全域等价。小证据已保存、计时工作树已删、消融及其他工作树保留，不push。此前第4块“未提交”为历史阶段说明。[合入与验证](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。
 
 **通用合并第3步（2026-11-14，已合入本地主线）**：Isla `isarch@4c3557c4`，父gitlink随本轮更新；111项定向测试、fmt、独立target的完整release构建通过。第3d冻结候选LOAD 2759.081秒／45.98分钟、STORE 1028.869秒／17.15分钟均complete，各3/3新代表judge通过；3a LOAD触发32GiB RSS保护、无DAG，基线STORE交叉judge25分钟未完成。不同节点不算纯版本加速比，历史第3b资源失败及第3c短预算未完成不代表当前阻塞。3e抽检与跨版本全域等价仍单列；原worktree及原二进制保留，不push。[合并与验证](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。

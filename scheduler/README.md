@@ -103,15 +103,16 @@ python3 scheduler/scripts/reload.py --run RUN --job <job-id或队列id> cancel
 
 队列项可选 `"nodes":["preston"]`，表示只允许派到这些节点。例如 `{"id":"load-preston","clause":"LOAD","nodes":["preston"],"timeout":"90m","priority":10}` 只等 preston；`"nodes":["preston","public-4090server"]` 则在这两台里沿用原核数、资源准入、节点优先级和权重规则选择。`nodes` 必须是非空字符串数组，名字与 `nodes.conf` 中的 `name` 完全一致；非法修订写入 `reload-events.jsonl` 并保留旧队列。白名单节点离线或没有余量时继续排队，不派到其他节点。全局 `--node` 会进一步缩小候选，无交集时也等待。
 
-省略 `nodes` 时保持原行为；复用命令模板不会继承模板的 `nodes`。等待项修改或删除 `nodes` 会影响下一次预约；已预约和在途任务保留原节点，`cancel`、`priority`、`timeout` 仍可照常使用。默认队首阻塞仍保留，`skip_blocked_head=true` 才允许后项先派。实际节点沿用状态和结果里的 `node` 字段。已运行的 daemon 使用启动时冻结的代码，本功能在下次重启后生效。
+省略队列项的 `nodes` 时使用其会话名单。复用命令模板时，节点名单与会话名均由新条目及默认配置决定。等待项修改或删除 `nodes` 会影响下一次预约；已预约和在途任务保留原节点，`cancel`、`priority`、`timeout` 仍可照常使用。详见[会话与节点分配](#会话与节点分配)。
 
-`RUN/queue-status.json` 随现有队列处理和完成／取消操作原子写回，数组每项包含 `id`、`state`、`node`、`result`、`outcome`、`return_code`。状态仍为 `queued`、`running`、`finished` 或 `cancelled`；预约和 staging 归入 running，详细阶段仍看原 `jobs/*/state.json`。`finished` 表示任务已收尾，不代表成功；求解错误、非零退出和超时均归入 finished。`cancelled` 表示取消命令、队列取消／删除或整批停止导致的取消；任务自身已有错误时优先记 error。
+`RUN/queue-status.json` 随现有队列处理和完成／取消操作原子写回，数组每项包含 `id`、`state`、`session`、`node`、`result`、`outcome`、`return_code`。状态仍为 `queued`、`running`、`finished` 或 `cancelled`；预约和 staging 归入 running，详细阶段仍看原 `jobs/*/state.json`。`finished` 表示任务已收尾，不代表成功；求解错误、非零退出和超时均归入 finished。`cancelled` 表示取消命令、队列取消／删除或整批停止导致的取消；任务自身已有错误时优先记 error。
 
 | 任务结果 | state | outcome | return_code |
 | --- | --- | --- | --- |
 | 正常完成 | finished | success | 0 |
 | 执行错误、SMT 超时、未完成路径、样本检查失败 | finished | error | 保留实际退出码（也可能为 0） |
 | RSS／scope OOM、基础设施错误 | finished | error | 保留实际退出码 |
+| 会话配置错误 | finished | error | 125 |
 | 外层墙钟超时 | finished | timeout | 通常为 124；143 需明确的 timed_out 记录 |
 | 真正取消且无任务错误 | cancelled | cancelled | 保留实际退出码，通常为 130／143 |
 | 尚未提交就取消／删除 | cancelled | cancelled | null |
@@ -139,9 +140,9 @@ dispatch_cooldown_seconds = 2
 
 `dispatch_cooldown_seconds` 是同一节点两次成功预约之间的最短秒数，允许 0；省略节点字段时继承全局，省略全局时为 5。预约后立刻记录时间，即使任务仍在 STAGING，也不能在冷却期再次接单。冷却期间试下一个可准入节点，不等待前一个任务展开。冷却不代替完整核数预约，也不保证任务已用满 CPU。
 
-队列先按任务 `priority` 降序，同级按最新文件顺序；controller 只在已收到的 WAITING 请求中选择，不等待尚未到达的 proxy。节点先按节点 `priority` 降序，同级沿用平滑加权轮询。默认队首无节点可接就阻塞后项；`skip_blocked_head=true` 才允许后项先派。此开关只能扫描已经进入 controller 的请求；有限 `--queue-depth` 仍限制可见范围。
+队列先按任务 `priority` 降序，同级按最新文件顺序；controller 只在已收到的 WAITING 请求中选择，不等待尚未到达的 proxy。节点先按节点 `priority` 降序，同级沿用平滑加权轮询。默认队首无节点可接时阻塞同一会话的后项；`skip_blocked_head=true` 允许扫描同会话后项。有限 `--queue-depth` 仍限制 controller 可见的请求范围。
 
-`poll_interval_seconds` 是一次资源准入失败后再尝试派发的间隔，须为有限正数，默认 10；全部节点处于冷却时也用此间隔。完成释放容量或节点恢复不会绕过该间隔。配置、队列、取消和结果收集仍沿用约 50ms 控制循环，不因满载暂停；实际重试可能稍晚于设定值。热改间隔从最近失败时刻重新计算，热改冷却从该节点最近成功预约时刻计算，不清空预约、不停止在途任务。两个时长与 `skip_blocked_head` 都可热改；非法修订整体拒绝。
+`poll_interval_seconds` 是同一会话资源准入失败后再尝试派发的间隔，须为有限正数，默认 10；候选节点全部处于冷却时也用此间隔。完成释放容量或节点恢复不会绕过该间隔。配置、队列、取消和结果收集仍沿用约 50ms 控制循环，不因满载暂停；实际重试可能稍晚于设定值。热改间隔从该会话最近失败时刻重新计算，热改冷却从该节点最近成功预约时刻计算，不清空预约、不停止在途任务。两个时长与 `skip_blocked_head` 都可热改；非法修订整体拒绝。
 
 ### 多个提交方共用队列
 
@@ -159,6 +160,41 @@ python3 scheduler/scripts/append_queue.py --queue-file shared-queue.json --close
 `t1-additions.json` 是新增条目的数组，例如 `[{"id":"T1_001","clause":"C_ADD"}]`；也可给完整 `{id,cwd,argv}`。Python 提交方调用 `scheduler.native.queue.append_queue(path, entries)`。函数先锁独立的 `<queue-file>.lock`，在锁内读取、合并，再用唯一临时文件和原子 rename 发布。启动时初始化队列也用同一把锁。已有条目和对象元数据会保留；相同 id、相同内容的重试不重复追加，内容冲突或向关闭队列追加会报错。
 
 所有并发写者都必须遵守这把读改写锁。单独调用 `atomic_json` 只能防止读到半个文件，不能防止两个提交方互相覆盖。手工重排、删除或修改已有项时也应先持 `queue_lock(path)` 再读取并发布；不要删除锁文件。`--watch-queue` 在空队列等待后续追加，`closed=true` 且任务排空后退出；不加该开关的有限批次可能在追加前已经退出。此追加入口只写队列，不启动进程或查询节点。
+
+### 会话与节点分配
+
+T1 和 T2 共用一个 daemon、一份队列和一份 `nodes.conf`。daemon 持有各节点排他的 owner 锁，并统一核算预约、预留核数和 QoS。另一个 daemon 若申请同一节点，会被 owner 锁拒绝。
+
+在 `nodes.conf` 同目录的 `sessions.toml` 里填写各会话的节点名。daemon 启动时可用 `--sessions-config FILE` 指定其他路径。节点名须与 `nodes.conf` 的 `name` 完全一致，节点属性统一在 `nodes.conf` 配置。
+
+```toml
+[sessions.default]
+nodes = ["public-Super-Server", "public-4090server", "preston"]
+
+[sessions.t1]
+nodes = ["public-Super-Server"]
+
+[sessions.t2]
+nodes = ["public-4090server", "preston"]
+```
+
+旧条目省略 `session` 时归入 `default`。省略 `[sessions.default]` 时，默认会话可使用 `nodes.conf` 的所有节点，仓库自带的配置采用这个默认值。节点名单里的排列顺序不表示优先级。T2 的两个节点同时满足准入条件时，按 `nodes.conf` 的优先级和权重选择。
+
+```bash
+python3 scheduler/scripts/append_queue.py --home "$SCHED_HOME" --batch t1-additions.json --session t1
+python3 scheduler/scripts/append_queue.py --home "$SCHED_HOME" --batch t2-additions.json --session t2
+python3 scheduler/scripts/sched_ctl.py status --home "$SCHED_HOME" --session t2 --json
+```
+
+条目可直接写 `"session":"t2"`，`--session` 只补齐省略该字段的条目。Python 对应入口是 `append_queue(path, entries, session="t2")`。使用自定义配置时，`--home` 从 daemon 启动记录读取配置路径。直接指定 `--queue-file` 或调用 Python API 时，可显式给出同一份配置，CLI 用 `--config` 和 `--sessions-config`，API 用 `config_path` 和 `sessions_path`。提交助手检查磁盘上的配置，遇到未知会话或无效配置时拒绝本次追加。`run_remote.py --session` 可用于初始批次或直接命令。
+
+派发取会话名单与队列项可选 `nodes` 的交集。两份名单无交集时结束该项，`queue-status.json` 记 `finished / error`，`results.jsonl` 记 `config-error`，原因见 `config_error`。通过手工编辑队列写入未知会话也按单项配置错误处理。全局 `--node` 还会进一步限缩候选，仅因这一步失去候选的项继续等待。资源不足或冷却造成的队首阻塞和重试间隔只影响同一个会话。例如 4090 已满，队首 T2 条目只等 4090 时，后面的 T1 条目仍可派到本机。
+
+`queue-status.json` 和 `results.jsonl` 记录 `session` 与实际 `node`，未派发时节点为空。`status --session` 过滤队列计数和运行项，JSON 的 `queue` 列出该会话条目。节点预约数是 daemon 的总预约。
+
+运行中新建或替换 `sessions.toml` 会热重载。非法 TOML、未知节点以及删除已接受的文件均会保留上一份已接受配置，并在 `reload-events.jsonl` 记录原因。用临时文件写完再原子替换。改动作用于后续预约，已预约和在途任务保留原会话和节点。
+
+首次启用需要更新启动时冻结的 driver 和 controller 代码。已启用且支持完整热交接的持久模式使用 [daemon／driver 替换](#daemondriver-替换与崩溃恢复)；普通模式待当前批次正常退出后用新版启动。新版实例运行后，修改会话名单无需重启。
 
 节点 `priority`、`weight`、`external_cores`、`reserved_cores`、`enable_gpus` 可热改。新增节点先预检、采样，移除节点先 drain，已有任务及预约保留，确认全部结束后释放本轮 owner。配置更新和资源预约共用锁。地址、SSH用户、work_dir、local、cpus、backend、resilience.enabled、lease_seconds 等执行接口本轮固定；冷字段变动拒绝整个修订并给出字段名。enable_gpus 仍仅是 native 节点元数据，本版本没有 GPU 任务预约接口。
 节点可热改 `max_jobs`（正整数；缺省或0表示不限），同时限制运行中及已预约未启动的任务数；调低只限制后续派发、不取消在途任务，并继续遵守现有核数准入和资源保护。

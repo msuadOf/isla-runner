@@ -24,6 +24,7 @@ from scheduler.native.driver_handover import DriverHandover
 from scheduler.native.durable import GuardianClient, DriverLock, restore_queue
 import sqlite3
 from scheduler.native.stop_policy import INCOMPLETE_COUNTS, task_error
+from scheduler.native.sessions import DEFAULT_SESSION, session_name, submission_sessions
 
 
 SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE = 66
@@ -55,6 +56,8 @@ def wall_timeout(result):
 
 
 def stops_batch(result, continue_on_timeout=False, continue_on_error=False):
+    if result.get('execution_confirmed') and result.get('config_error'):
+        return False
     if continue_on_error and task_error(result):
         return False
     if (not result.get('execution_confirmed') or result.get('infrastructure_error') or result.get('error_count')
@@ -76,6 +79,8 @@ def outcome(result):
     code = result['return_code']
     if not result.get('execution_confirmed'):
         return 'unknown'
+    if result.get('config_error'):
+        return 'config-error'
     if result.get('task_error') and task_error(result):return 'error'
     if rss_termination(result):return 'rss_resource_terminated'
     if code == SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE or result.get('problem') or result.get('error_count'):
@@ -106,6 +111,7 @@ def main(argv=None):
     parser.add_argument('--resume-run',type=Path)
     parser.add_argument('--check-resume',action='store_true')
     parser.add_argument('--config', default=str(SCHEDULER / 'nodes.conf'))
+    parser.add_argument('--sessions-config', type=Path, help='会话文件；缺省为 nodes.conf 同目录下的 sessions.toml')
     parser.add_argument('--workspace', type=Path, default=ROOT)
     parser.add_argument('--cwd', type=Path, default=Path.cwd())
     parser.add_argument('--run-dir', type=Path)
@@ -117,6 +123,7 @@ def main(argv=None):
     parser.add_argument('--watch-queue',action='store_true',help='空队列继续服务，直到队列 closed=true 或显式停止')
     parser.add_argument('--command-task', type=Path, help='显式通用任务 JSON，声明 argv/cores/inputs/outputs/environment/links')
     parser.add_argument('--batch', type=Path, help='JSON 数组，每项为 {argv, cwd?, id?}')
+    parser.add_argument('--session', help='为初始批次或直接命令中省略 session 的条目指定会话')
     parser.add_argument('--cache-root', type=Path, action='append', default=[], help='额外统计的本地缓存目录，可重复')
     parser.add_argument('--queue-depth', type=int, default=-1, help='未完成请求数上限；缺省或负数表示不限')
     parser.add_argument('--continue-on-timeout', action='store_true',
@@ -158,11 +165,28 @@ def main(argv=None):
     entries = saved['entries'] if resumed else json.loads(args.batch.read_text()) if args.batch else [dict(argv=command,cwd=str(cwd))] if command else []
     if args.command_task and not resumed:entries=[dict(command_task=str(args.command_task.resolve()),cwd=str(cwd))]
     if isinstance(entries,dict):entries=entries['clauses']
+    args.sessions_config = getattr(args, 'sessions_config', None)
+    if args.sessions_config:
+        args.sessions_config = Path(args.sessions_config).absolute()
+    if not resumed:
+        if args.session is not None:
+            session_name(args.session)
+            if not entries:
+                raise ValueError('--session 需要非空初始批次或直接命令')
+            entries = [dict(entry, session=entry.get('session', args.session)) for entry in entries]
+        named = {session_name(entry['session']) for entry in entries if isinstance(entry, dict) and 'session' in entry}
+        if args.session is not None:
+            named.add(args.session)
+        if named:
+            unknown = named - submission_sessions(args.config, args.sessions_config)
+            if unknown:
+                raise ValueError('未知会话，请核对 sessions.toml：' + ', '.join(sorted(unknown)))
     metadata_root=(args.queue_file or args.batch).resolve().parent if args.queue_file or args.batch else cwd
     code_root=None
     def prepare_entry(entry):
         job_cwd=Path(entry.get('cwd',cwd)).resolve(strict=True);job_cwd.relative_to(workspace)
         timeout=entry.get('timeout',args.timeout)
+        routing = {key: entry[key] for key in ('nodes', 'session') if key in entry}
         task_path=entry.get('command_task')
         if task_path:
             if entry.get('argv'):raise ValueError('同一项不能同时指定 command_task 和 argv')
@@ -171,7 +195,7 @@ def main(argv=None):
             if code_root is not None:wrapped[11]=str(code_root/'native/commands.py')
             return dict(id=entry.get('id','0'),cwd=str(job_cwd),command=wrapped,clause=wrapped[4],
                         priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=entry.get('environment',{}),
-                        command_task=str(Path(task_path).resolve()),**({'nodes':entry['nodes']} if 'nodes' in entry else {}))
+                        command_task=str(Path(task_path).resolve()), **routing)
         argv=list(entry['argv'])
         for option,key in [('-C','config'),('--tastic','tastic')]:
             if key not in entry:continue
@@ -186,7 +210,7 @@ def main(argv=None):
         wrapped=prepare_command(dict(entry,argv=argv),job_cwd,timeout,args.supervisor.resolve(strict=True),args.threads)
         return dict(id=entry.get('id','0'),cwd=str(job_cwd),command=wrapped,clause=wrapped[4],
                     priority=entry.get('priority',0),cancel=entry.get('cancel',False),environment=environment,
-                    **({'nodes':entry['nodes']} if 'nodes' in entry else {}))
+                    **routing)
     queue=QueueState(entries,prepare_entry,
                      node_names=lambda:{n['name'] for n in load_config(args.config,allow_empty=True)['nodes']})
     pending=[prepare_entry(e) for e in queue.pending()]
@@ -249,6 +273,7 @@ def main(argv=None):
                 *(['--continue-on-error'] if args.continue_on_error else []),
                 *[word for path in [run, *args.cache_root, *{entry['cwd'] for entry in pending}]
                   for word in ('--cache-root', str(Path(path).resolve()))], '--config', str(Path(args.config).resolve()), '--workspace', str(workspace),
+                *(['--sessions-config', str(args.sessions_config)] if args.sessions_config else []),
                 *[word for name in args.node or [] for word in ('--node', name)]]
         if args.durable:return owners.spawn('controller',command,workspace,snapshot_environment(),run/'controller.log')
         with (run/'controller.log').open('ab') as log:
@@ -362,6 +387,8 @@ def main(argv=None):
                     return_code=125, execution_confirmed=False, infrastructure_error='proxy 缺少最终证据')
                 if args.continue_on_error and task_error(result):
                     result['task_error'] = True
+                result.setdefault('session', entry.get('session', DEFAULT_SESSION))
+                result.setdefault('node', None)
                 result.update(id=entry['id'], clause=entry['clause'], outcome=outcome(result),
                               timed_out=result['return_code'] == 124 and not result.get('cancelled', False),
                               client_log=str(directory / 'console.log'))

@@ -6,13 +6,12 @@ import json
 from pathlib import Path
 import re
 
-
 def queue_outcome(result):
     """仅供状态视图：错误优先于执行器因保护而设置的 cancelled。"""
     from scheduler.native.stop_policy import INCOMPLETE_COUNTS
     summary = result.get('summary') or {}
     report = result.get('sample_report')
-    if (result.get('execution_confirmed') is False or result.get('infrastructure_error')
+    if (result.get('execution_confirmed') is False or result.get('infrastructure_error') or result.get('config_error')
             or result.get('infrastructure_lost') or result.get('remote_state') == 'unknown'
             or result.get('problem') or result.get('error_count') or result.get('errors')
             or result.get('rss_resource_terminated')
@@ -45,11 +44,15 @@ def initialize_queue(path, entries):
             atomic_json(target, entries)
 
 
-def append_queue(path, entries, *, close=False):
+def append_queue(path, entries, *, close=False, session=None, config_path=None, sessions_path=None):
     """多个提交方共用读改写锁和原子发布；相同 ID 的同一内容可重试。"""
     from scheduler.native.common import atomic_json
+    from scheduler.native.sessions import DEFAULT_SESSION, session_name, submission_sessions
     if not isinstance(entries, list) or type(close) is not bool:
         raise ValueError('追加内容必须为数组，close 必须为布尔值')
+    known_sessions = submission_sessions(config_path, sessions_path) if entries or session is not None else set()
+    if session is not None and session_name(session) not in known_sessions:
+        raise ValueError(f'未知会话 {session!r}，请核对 sessions.toml')
     with queue_lock(path) as target:
         value = json.loads(target.read_text()) if target.exists() else []
         rows = value.get('clauses') if isinstance(value, dict) else value
@@ -61,6 +64,12 @@ def append_queue(path, entries, *, close=False):
         for index, entry in enumerate([*rows, *entries]):
             if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', entry['id']):
                 raise ValueError('共享队列的每项必须有明确、合法的字符串 id')
+            if index >= len(rows):
+                if session is not None and 'session' not in entry:
+                    entry = dict(entry, session=session)
+                entry_session = session_name(entry.get('session', DEFAULT_SESSION))
+                if entry_session not in known_sessions:
+                    raise ValueError(f'未知会话 {entry_session!r}，请核对 sessions.toml')
             name = entry['id']
             if name in by_id:
                 if index < len(rows) or by_id[name] != entry:
@@ -95,6 +104,7 @@ class QueueState:
         self.apply(templates)
 
     def normalize(self,value):
+        from scheduler.native.sessions import DEFAULT_SESSION, session_name
         rows=value.get('clauses') if isinstance(value,dict) else value
         if not isinstance(rows,list):raise ValueError('队列必须为数组或 {clauses:[...]}')
         result={};known=None
@@ -109,6 +119,7 @@ class QueueState:
                 original=clause_of(base);entry=dict(copy.deepcopy(base),**entry)
                 if 'timeout' not in row:entry.pop('timeout',None)
                 if 'nodes' not in row:entry.pop('nodes',None)
+                if 'session' not in row:entry.pop('session',None)
                 entry['id']=row.get('id',clause)
                 argv=entry['argv']
                 if original!=clause and any(a.startswith('--check-samples') for a in argv):
@@ -128,6 +139,7 @@ class QueueState:
             if not re.fullmatch(r'[A-Za-z0-9_.-]+',name) or name in result:raise ValueError('队列 ID 非法或重复')
             if not re.fullmatch(r'[A-Za-z0-9_]+',clause):raise ValueError('clause 非法')
             if type(entry.get('priority',0)) is not int or type(entry.get('cancel',False)) is not bool:raise ValueError('priority／cancel 类型非法')
+            entry['session'] = session_name(entry.get('session', DEFAULT_SESSION))
             if 'nodes' in entry:
                 nodes=entry['nodes']
                 if not isinstance(nodes,list) or not nodes or any(not isinstance(n,str) or not n for n in nodes):

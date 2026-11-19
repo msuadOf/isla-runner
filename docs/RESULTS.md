@@ -1,5 +1,7 @@
 # RESULTS — 验证与历史证据索引
 
+- 2026-11-19 调度器会话节点分配：父仓基线 `f192839d`，Isla 夹具 `c652949e`，Python 3.13.9。本机临时目录执行 `python3 -m pytest scheduler/tests -q`，332 项及 198 个子测试通过（558.45 秒）。交付在 `feat/scheduler-sessions-20261119`。 [命令和范围](../agents/scheduler_sessions_20261119/result.md)
+
 - 2026-11-16 scheduler 节点白名单：基线 `8d56be9d`、功能提交 `a14ed548`、Python 3.13.9；先验证旧实现失败，最终13项新增及相关回归共74项通过（9.729秒），仅本地临时夹具、未执行真实SSH／isarch。只审本次diff，无未关闭问题；已合入master并删除临时树／分支。共享daemon未重启，功能下次重启生效。[命令、范围与证据](../agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
 
 ## 2026-11-14：通用合并合流与第3d结果同步

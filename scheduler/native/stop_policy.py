@@ -10,7 +10,7 @@ def task_error(result, *, require_confirmed=True):
     """进度只用于避免提前全停；最终放行必须确认监督器及后代已结束。"""
     if require_confirmed and not result.get('execution_confirmed'):
         return False
-    if (result.get('execution_confirmed') is False or result.get('infrastructure_error')
+    if (result.get('execution_confirmed') is False or result.get('infrastructure_error') or result.get('config_error')
             or result.get('infrastructure_lost') or result.get('remote_state') == 'unknown'):
         return False
     problem = result.get('problem')

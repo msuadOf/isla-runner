@@ -1,3 +1,5 @@
+- 2026-11-19 [调度器会话节点分配](scheduler_sessions_20261119/status.md)：T1、T2 共用 daemon，会话各自选节点，队首等待独立。
+
 - 2026-11-16 [scheduler 指定节点](fuzz_strategy_20261112/exp/sched-nodepin/result.md)：父仓库 `a14ed548` 已合入master，队列可选nodes白名单，相关74项通过；临时树／分支已删，未push。共享daemon未重启，下次重启生效。
 
 - 2026-11-14 [通用合并审查与合入](fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)：Isla isarch@4c3557c4，父gitlink同步；111项定向测试、fmt和release通过；3d LOAD46分钟／STORE17分钟完整，跨节点不算纯加速比；3e原二进制及worktree保留，未push。
