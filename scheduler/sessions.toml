@@ -1,0 +1,6 @@
+# 未定义 sessions.default 时，旧队列项仍可使用 nodes.conf 中的所有节点。
+[sessions.t1]
+nodes = ["public-Super-Server"]
+
+[sessions.t2]
+nodes = ["public-4090server", "preston"]

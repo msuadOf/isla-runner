@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 import time
 import sys
+import tomllib
 
 from scheduler.native import transport
 from scheduler.native.common import atomic_json, load_config, dispatch_settings
@@ -12,6 +13,7 @@ from scheduler.native.cpu import CPUWindow
 from scheduler.native.hotreload import EventLog, FilePoller, limits_for, validate_policy, fields_changed
 from scheduler.native.resilience import settings
 from scheduler.native.queue import QueueState
+from scheduler.native.sessions import session_config_path, validate_sessions
 from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION
 from scheduler.native.handover import read as read_handover
 
@@ -21,12 +23,14 @@ RUNTIME_NATIVE={'direct_storage_guard','direct_continue_on_timeout','direct_cont
 
 
 class LiveController:
-    def init_live(self,config_path=None,node_filter=None):
+    def init_live(self,config_path=None,node_filter=None,sessions_path=None):
         self.config_path=Path(config_path).resolve() if config_path else None
         self.node_filter=set(node_filter) if node_filter else None
         # 名称校验使用完整配置；全局 --node 只缩小实际派发候选。
         full_config=load_config(self.config_path,allow_empty=True) if self.config_path else self.config
         self.queue_node_names={n['name'] for n in full_config['nodes']}
+        self.sessions_path = session_config_path(config_path, sessions_path) if config_path or sessions_path else None
+        self.queue_sessions = {}
         self.reload_events=EventLog(self.run,'controller')
         self.watcher=FilePoller(self.reload_events)
         self.resource_overrides={}
@@ -204,13 +208,25 @@ class LiveController:
     def poll_reload(self,force=False):
         force=force or self.reload_requested
         self.reload_requested=False
+        previous_names = self.queue_node_names
         if self.config_path:
             self.watcher.poll(self.config_path,lambda text:load_config(self.config_path,allow_empty=True,text=text),self.reload_config,force)
+        if self.sessions_path:
+            self.watcher.poll(self.sessions_path, tomllib.loads, self.apply_sessions,
+                              force or previous_names != self.queue_node_names)
         self.watcher.poll(self.run/'resource-limits.json',json.loads,self.apply_resource_policy,force)
         self.watcher.poll(self.run/'wall-timeout.json',json.loads,self.apply_wall,force)
         self.watcher.poll(self.run/'control.json',json.loads,self.apply_control,force)
         self.poll_queue_policy(force)
         self.retire_drained()
+
+    def apply_sessions(self, value):
+        with self.lock:
+            sessions = validate_sessions(value, self.queue_node_names)
+            if sessions != self.queue_sessions:
+                self.queue_sessions = sessions
+                self.dispatch_blocked_since = None
+                self.changed.set()
 
     def poll_queue_policy(self,force=False):
         self.watcher.poll(self.run/'queue-policy.json',json.loads,self.apply_queue_policy,force)
@@ -260,6 +276,7 @@ class LiveController:
             request=dict(argv=entry['command'],cwd=entry['cwd'],environment=entry.get('environment',{}),direct=True,**self.command_task_fields(entry))
             request.update({key:manifest[key] for key in ('proxy_pid','proxy_start','log_path','entry_id') if key in manifest})
             if 'nodes' in entry:request['nodes']=entry['nodes']
+            if 'session' in entry:request['session']=entry['session']
             job['manifest']=self.prepare(request);job['priority']=entry.get('priority',0)
         elif job['state'] in ('RESERVED','STAGING','STARTING','RUNNING','DISCONNECTED'):
             if entry and entry.get('cancel'):(self.run/'cancel'/job['job_id']).touch()

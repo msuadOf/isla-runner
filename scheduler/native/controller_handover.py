@@ -14,7 +14,7 @@ RUNTIME_FIELDS = ('retired', 'owned_nodes', 'frozen', 'storage_reports', 'resour
                   'infrastructure_counts', 'resource_overrides', 'policy_revision',
                   'wall_timeout_seconds', 'control_override', 'dispatch_paused', 'queue_policy',
                   'queue_history', 'last_policy_acks', 'all_unavailable_since', 'dispatch_waiting',
-                  'dispatch_blocked_since', 'last_reload_token')
+                  'dispatch_blocked_since', 'last_reload_token', 'queue_sessions')
 
 
 class ControllerHandover:

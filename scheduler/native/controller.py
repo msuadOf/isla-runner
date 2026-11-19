@@ -32,6 +32,7 @@ from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION, MIN_FREE_D
 from scheduler.native.stop_policy import task_error, stop_on_progress
 from scheduler.native.queue import queue_outcome
 from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
+from scheduler.native.sessions import DEFAULT_SESSION
 
 
 def resource_problem(reports):
@@ -44,7 +45,8 @@ def resource_problem(reports):
 
 
 class Controller(ControllerRecovery, ControllerHandover, LiveController):
-    def __init__(self, run, config, workspace, config_path=None, node_filter=None, handover_token=None, recover_run=False):
+    def __init__(self, run, config, workspace, config_path=None, node_filter=None, handover_token=None,
+                 recover_run=False, *, sessions_path=None):
         self.run = Path(run)
         self.identity = RunIdentity(self.run)
         self.config = config
@@ -89,7 +91,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
         self.db.commit()
         for name in ('requests', 'jobs', 'cancel'):
             (self.run / name).mkdir(exist_ok=True)
-        self.init_live(config_path,node_filter)
+        self.init_live(config_path,node_filter,sessions_path)
         try:
             self.recover_run=recover_run
             self.recovery_mode=False
@@ -275,6 +277,8 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                     (self.run / 'stop').touch()
             if result is None:
                 return False
+            result.setdefault('session', old.get('session', DEFAULT_SESSION))
+            result.setdefault('node', name)
             if self.isolate_task_error(result):
                 result['task_error'] = True
             atomic_json(directory / 'result.json', result)
@@ -361,6 +365,14 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                                       problem=result['problem'])
         with self.lock:
             current=self.current_queue_entries()
+            manifest = job.get('manifest', {})
+            entry_id = job.get('entry_id') or manifest.get('entry_id')
+            entry = current.get(entry_id, self.queue_history.get(entry_id, {}))
+            session = job.get('session', DEFAULT_SESSION)
+            if job.get('state') in (None, 'PREPARING', 'WAITING'):
+                session = entry.get('session', manifest.get('session', session))
+            result.setdefault('session', session)
+            result.setdefault('node', job.get('node'))
             previous=self.db.execute('SELECT attempt_id,record FROM completions WHERE job_id=?',(job['job_id'],)).fetchone()
             stored=self.db.execute('SELECT record FROM jobs WHERE id=?',(job['job_id'],)).fetchone()
             if stored and json.loads(stored[0]).get('attempt_id') != job.get('attempt_id'):
@@ -381,7 +393,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             state = 'UNKNOWN' if not release else 'CANCELLED' if result.get('cancelled') else (
                 'SUCCEEDED' if result['return_code'] == 0 else 'FAILED')
             with self.db:
-                self.state(job, state, return_code=result['return_code'], _transaction=True)
+                self.state(job, state, session=result['session'], return_code=result['return_code'], _transaction=True)
                 self.db.execute('INSERT INTO completions VALUES(?,?,?,?)',(job['job_id'],job.get('attempt_id'),
                     job.get('entry_id') or job.get('manifest',{}).get('entry_id'),json.dumps(result)))
             self.export_state(job)
@@ -561,7 +573,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
         manifest['environment'] = {k: v for k, v in request.get('environment', {}).items() if k in ENVIRONMENT}
         if manifest.get('direct') and 'direct_resource_limits' in self.config.get('native', {}):
             manifest['resource_limits'] = dict(self.config['native']['direct_resource_limits'])
-        for key in ('log_path', 'proxy_pid', 'proxy_start', 'entry_id', 'nodes'):
+        for key in ('log_path', 'proxy_pid', 'proxy_start', 'entry_id', 'nodes', 'session'):
             if key in request:
                 manifest[key] = request[key]
         return manifest
@@ -585,7 +597,10 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                    'finished' if outcome is not None else
                    'running' if raw and raw not in ('PREPARING','WAITING') else 'queued')
             if state=='cancelled':outcome='cancelled'
-            rows.append(dict(id=name,state=state,node=job.get('node'),result=result,
+            session = (entry.get('session', DEFAULT_SESSION) if not raw or raw in ('PREPARING', 'WAITING')
+                       else job.get('session', DEFAULT_SESSION))
+            node = (result or {}).get('node', job.get('node')) if state != 'queued' else None
+            rows.append(dict(id=name,state=state,session=session,node=node,result=result,
                              outcome=outcome,return_code=(result or {}).get('return_code')))
         atomic_json(self.run/'queue-status.json',rows)
 
@@ -810,12 +825,31 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 manifest = self.prepare(request)
                 job['manifest'] = manifest
                 if not self.qos.possible(manifest['cores']):
+                    with self.lock:
+                        entry = self.current_queue_entries().get(job['entry_id'], manifest)
+                        session, _, error = self.queue_route(entry)
+                    if error:
+                        self.finish(job, dict(return_code=125, config_error=error, session=session, node=None))
+                        continue
                     raise ValueError(f"UNSCHEDULABLE：{manifest['cores']} 核超过所有节点容量")
                 self.state(job, 'WAITING')
                 self.poll_queue_policy()
                 self.sync_queue_job(job)
             except Exception as error:
                 self.finish(job, {'return_code': 125, 'job_id': job_id, 'infrastructure_error': str(error)})
+
+    def queue_route(self, entry):
+        session = entry.get('session', DEFAULT_SESSION)
+        nodes = entry.get('nodes')
+        session_nodes = self.queue_sessions.get(session)
+        if session_nodes is None:
+            error = None if session == DEFAULT_SESSION else f'未知会话 {session!r}，请核对 sessions.toml'
+            return session, nodes, error
+        if nodes is None:
+            return session, session_nodes, None
+        candidates = set(nodes).intersection(session_nodes)
+        error = None if candidates else f'队列项 nodes 与会话 {session!r} 的 nodes 无交集'
+        return session, candidates, error
 
     def schedule(self):
         with self.lock:
@@ -824,10 +858,14 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 if owner.poll() is not None:
                     self.qos.nodes[name]['online'] = False
             now = time.monotonic()
-            retry_ready = (self.dispatch_blocked_since is None or
-                           now - self.dispatch_blocked_since >= self.dispatch_policy['poll_interval_seconds'])
-            blocked = False
-            head_blocked = False
+            previous = self.dispatch_blocked_since
+            # 旧交接检查点中的计时只属于 default。
+            if not isinstance(previous, dict):
+                previous = {} if previous is None else {DEFAULT_SESSION: previous}
+            throttled = {session: since for session, since in previous.items()
+                         if now - since < self.dispatch_policy['poll_interval_seconds']}
+            blocked = dict(throttled)
+            head_blocked = set()
             considered=set()
             while True:
                 entries=self.current_queue_entries()
@@ -835,35 +873,36 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 waiting=[]
                 for job in list(self.jobs.values()):
                     if job['state']!='WAITING' or job['job_id'] in considered:continue
-                    entry_id=job.get('manifest',{}).get('entry_id')
+                    manifest = job['manifest']
+                    entry_id=manifest.get('entry_id')
                     entry=entries.get(entry_id)
                     removed=self.queue_policy is not None and entry_id is not None and entry is None
                     if removed or entry and entry.get('cancel') or self.cancelled(job):
                         self.finish(job,dict(return_code=130,cancelled=True,job_id=job['job_id']))
                         continue
                     if entry:job['priority']=entry.get('priority',0)
-                    waiting.append(job)
-                if not waiting or self.dispatch_paused or not retry_ready or head_blocked:break
-                waiting.sort(key=lambda job:(-job.get('priority',0),
-                             positions.get(job.get('manifest',{}).get('entry_id'),len(entries))))
-                job=waiting[0]
+                    session, nodes, error = self.queue_route(entry if entry is not None else manifest)
+                    if error:
+                        self.finish(job, dict(return_code=125, config_error=error, session=session, node=None))
+                    elif session not in throttled and session not in head_blocked:
+                        waiting.append((job, session, nodes))
+                if not waiting or self.dispatch_paused:break
+                job, session, nodes = min(waiting, key=lambda item: (-item[0].get('priority', 0),
+                    positions.get(item[0]['manifest'].get('entry_id'), len(entries))))
                 considered.add(job['job_id'])
-                entry=entries.get(job['manifest'].get('entry_id'))
-                nodes=entry.get('nodes') if entry is not None else job['manifest'].get('nodes')
                 name = self.qos.reserve(job['job_id'], job['manifest']['cores'], **({'nodes':nodes} if nodes is not None else {}))
                 if name is not None:
-                    self.state(job, 'RESERVED', node=name)
+                    self.state(job, 'RESERVED', node=name, session=session)
                     thread = threading.Thread(target=self.perform_guarded, args=(job,), name=job['job_id'], daemon=True)
                     self.threads.append(thread)
                     thread.start()
                 elif nodes is None and not self.resilience['enabled'] and not any(n['online'] and n['cpus'] >= job['manifest']['cores'] for n in self.qos.nodes.values()):
                     self.finish(job, {'return_code': 125, 'infrastructure_error': '能承接该任务的节点均离线或状态未知'})
                 else:
-                    blocked = True
+                    blocked[session] = now
                     if not self.dispatch_policy['skip_blocked_head']:
-                        head_blocked = True
-            if retry_ready:
-                self.dispatch_blocked_since = now if blocked else None
+                        head_blocked.add(session)
+            self.dispatch_blocked_since = blocked
             atomic_json(self.run / 'status.json', {
                 'counts': {state: sum(j['state'] == state for j in self.jobs.values())
                            for state in sorted({j['state'] for j in self.jobs.values()})},
@@ -971,6 +1010,7 @@ def main():
     parser.add_argument('--handover-token')
     parser.add_argument('--recover-run',action='store_true')
     parser.add_argument('--config')
+    parser.add_argument('--sessions-config', type=Path)
     parser.add_argument('--workspace')
     parser.add_argument('--node', action='append')
     parser.add_argument('--direct-storage-guard', action='store_true')
@@ -992,7 +1032,9 @@ def main():
     config.setdefault('native', {})['direct_storage_guard'] = args.direct_storage_guard
     config['native']['direct_continue_on_timeout'] = args.continue_on_timeout
     config['native']['direct_continue_on_error'] = args.continue_on_error
-    controller = Controller(args.run, config, args.workspace,config_path=args.config,node_filter=args.node,handover_token=args.handover_token,recover_run=args.recover_run)
+    controller = Controller(args.run, config, args.workspace, config_path=args.config, node_filter=args.node,
+                            handover_token=args.handover_token, recover_run=args.recover_run,
+                            sessions_path=args.sessions_config)
     controller.extra_cache_paths = args.cache_root
     def stop(number, frame):
         controller.stopping = True
