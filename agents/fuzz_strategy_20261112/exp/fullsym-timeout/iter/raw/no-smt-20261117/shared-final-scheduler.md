@@ -1,0 +1,3 @@
+修订版构建时，另一任务已取得本机锁。复用其仍运行的scheduler队列，每次只追加本任务一个条目；已确认continue-on-error/timeouts均开。只添加本任务的jobs资源覆盖64GiB，独立scope不变；不修改其它条目或通用配置。各项T32、程序30s／包装35s／scheduler45s。本轮存在其它任务的同机负载，不与旧阶段跨批次计算加速比。
+
+共享controller提前正常退出（原任务已结束），仅前三项LOAD进入过执行；STORE基线追加后未被接收，已从该旧队列删除，避免未来重复。后续本任务使用原生watch-queue独立controller及max_jobs=1本机配置，结束后关闭队列。

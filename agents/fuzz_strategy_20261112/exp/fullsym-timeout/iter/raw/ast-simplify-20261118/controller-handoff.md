@@ -1,0 +1,5 @@
+# 调度收尾
+
+本任务6项实际请求均已确认退出；2项采样124是包装限时，4项离线0。各项execution_confirmed=true、剩余进程组清理标记=false、scope OOM=false，详见exit-audit.json。原已退出controller里的2项未派发采样已标cancel。
+
+本次scheduler后来收到其他会话的regionutil和ondemand任务，controller继续服务它们；本任务不关闭共享队列、不停止controller、不清理他路attempt。不能把本任务6项全退出写成整个共享scheduler全退出。

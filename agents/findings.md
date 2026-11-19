@@ -3362,3 +3362,7 @@ Isla `ed6d8063`／`24ab6001` 的读取事件回归中，测试二进制链接到
 ### 具体值合并的缺省值影响分组夹具
 
 Isla `e07b02bf` 启用 `merge_concrete_values`，合入点为 `80624e91`。`check_group_register_reads` 用四个不同字符串隔出四组，逐组验证寄存器读取归属。保留缺省时字符串可以合到一条路径，原来要覆盖的多组投影就不会发生。夹具在递归和平铺均显式设为 `false`，对照普通分叉的读次数，并检查事件先于依赖该值的定义。Sail 的内层失败夹具同样显式选择严格值模式。 [Rust 夹具](../isla/isla-lib/src/executor/tests/region_merge_tests.rs) · [缺省变更和 Sail 夹具](fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/concrete-default-on-20261119/result.md)
+
+## 2026-11-19 缺省限额核查
+
+线程中断构建与 Make 是单次 Z3 限时的两个入口。配置时必须区分显式不限与未初始化配置接口。scheduler 的预防磁盘阈值由主控和 worker 同时执行，两侧的默认值须一致。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查)

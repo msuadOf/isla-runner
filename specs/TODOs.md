@@ -818,3 +818,6 @@ Isla `perf/union-width-20261119@ba5c8309` 已交付不同位宽的位向量与�
 
 
 **2026-11-19 切片端点的有限域组合枚举**。Isla `perf/slice-endpoints-20261119@a0f5d447` 已交付。E4 与 G1–G3 在 B64／B129 均合为 1 条，PMP=2 两输入签收通过。原 IR 无 SMT 两档的 `pt_walk` 第 88 行枚举终止为 0，下一处为 `read_mem` 的请求长度，完整翻译仍待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#切片端点的有限域组合枚举)
+## 探索限制最终核查
+
+5 组默认遗漏在独立分支修复，Isla 实现为 `c652949e`。配置、串行区域、nested_merge_ property 及调度资源策略通过。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查)

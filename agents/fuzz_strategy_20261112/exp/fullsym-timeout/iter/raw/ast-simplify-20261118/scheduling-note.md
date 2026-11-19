@@ -1,0 +1,1 @@
+原共享controller已以125退出，原因是它原有任务launch未在15秒内确认，本站采样两项尚未提交到worker；已仅把本任务旧队列条目标为cancel。4090 SSH只读健康检查成功。改用独立scheduler controller，保留原节点准入和32GiB保护，不碰旧attempt、不改变其他任务。程序120s/包装120s/scheduler150s。

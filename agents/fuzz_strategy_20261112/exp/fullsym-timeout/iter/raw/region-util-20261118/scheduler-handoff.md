@@ -1,0 +1,9 @@
+# 调度交接
+
+首次独立controller发现4090 owner已被owed-verify现有controller持有，已取消本次未启动任务，不移除owner锁。四项s30通过append_queue进入该controller并全部取得执行结果。随后发现原run_remote driver已退出、controller749701仍在运行且持有他路nosmt_mem_load_long；s120已登记在queue.json但driver不再生成proxy。
+
+为不停止或接管他路controller，后续只用现有native/proxy.py单次客户端提交本任务，沿用原prepare_task包装。节点和取消规则仍由现有controller读取queue.json执行；不写新的排队器，不改scheduler源码，不复用旧id重放已运行任务。每个客户端由工具前台session托管，本回合轮询本任务结果。源码选择/执行开关均为TOML或CLI；ISLA_SCHEDULER_RUN/ENTRY_ID只用于原生客户端连接，非实验开关。
+
+第二阶段：原driver退出后新排的s120 proxy因prepared queue-policy未包含新条目而启动前取消，四项均没有节点attempt。随后他路nosmt任务也由其会话取消并确认结束；核对该controller所有job最终态、PPID=1及精确脚本身份后，仅终止空闲孤立controller。独立main-scheduler以watch-queue启动，T32、max_jobs=1、4090。两项120s旧默认与range关／LOAD开已完成；STORE开launch RPC15s超时，调度按UNKNOWN停批，未放行该错误。远端observe=unknown，目录不存在且/proc无本job或entry进程。
+
+第三阶段：另一路ast-simplify已启动带watch-queue的正式scheduler，两项capture优先。本轮用append_queue追加13项重试（新默认120s×2、深度30s×6、构造子30s×4、range STORE30s×1），队列id追加_retry；原任务配置和输入不改，不启动重复controller。均继续通过原生scheduler，同回合轮询到本轮最终结果。

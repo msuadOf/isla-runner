@@ -1547,3 +1547,7 @@ Isla 基线 `e426746b`、最终候选 `a0f5d447`。官方 Z3 5.4.0。串行区�
 ## 2026-11-18 workaround 目录删除
 
 受测 Sail-RISC-V `8b454ed1`、Isla `bebb68fd`。删除前 `tomllib` 解析对账 78/78 份，核实 284 项执行限制及 156 个来源字段。候选的 5 个 `make -n` 目标展开、Make 回归 2 项、`isla-lib` 配置 57 项、isarch 入口 25 项、配置与摘要 6 项、调度器输入 11 项、格式及旧路径扫描均通过。未执行真实求解或差分测试。 [命令与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#workaround-目录删除)
+
+## 2026-11-19 探索限制最终核查
+
+Isla `c652949e`，官方 Z3 `d6c9b4fbb`。74 配置、257 区域、54 property、24 fuzz、2 Z3 线程中断与 14 scheduler 测试通过。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查)

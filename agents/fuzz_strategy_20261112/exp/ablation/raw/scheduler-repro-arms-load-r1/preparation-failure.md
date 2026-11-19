@@ -1,0 +1,1 @@
+本机command_task不会自动布置inputs。首次遗漏本机输入符号链接，启动loader前即127退出，isarch和emu均未启动。已按现有本机执行约定补齐新cwd的全部输入链接，换r2重提，不改scheduler实现或旧证据。

@@ -1,0 +1,1 @@
+此为对尚未重新judge的有界导出代表直接调用L1的诊断。原导出因每路径cap而带truncated标记，因此全部首先被“要求完整的samples v1样本”拒绝；不是正式硬件过滤结果，也不证明这些输入语义无效。正式候选须先完整judge；实际有效结果见scheduler-corpus-filter-load-r2/run或scheduler-corpus-filter-store-r2-data/run的filter-summary.json。
