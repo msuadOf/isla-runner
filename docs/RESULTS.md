@@ -41,6 +41,7 @@ Isla `7cc31eb8` 加观察器未提交增量，官方 Z3。`cargo fmt --check`、
 受测：独立isla-ablation-judge，Isla基点96c41a82＋继承dirty＋本轮候选，原3c缓存／输入域，官方Z3；未提交／合并。配置／mutator 6项、通用mutation 14项、fmt／release PASS（限定范围），默认三份真实运行各6份输入一致，97个同随机流默认请求重复一致。六组T32、程序1200秒／外限1260秒，894个有效mutant；配置模式697份实际变化集合与选中字段相等。初始PERF同子句三份逐项一致。
 
 共同97例的新留出签名率：LOAD default／uniform／privilege-heavy=13.40%／7.22%／5.15%，STORE=11.34%／3.09%／7.22%。不支持替换默认；三项满200、三项限时截断，63个截止基础设施失败排除。单随机初值、抽样corpus，不作全域或硬件全agree PASS。全部任务与controller退出，无未确认执行／剩余进程组。[实现、全部计数、曲线和命令](../agents/fuzz_strategy_20261112/exp/ablation/result-mutweights.md)。
+- 2026-11-19 调度器会话节点分配：父仓基线 `f192839d`，Isla 夹具 `c652949e`，Python 3.13.9。本机临时目录执行 `python3 -m pytest scheduler/tests -q`，332 项及 198 个子测试通过（558.45 秒）。交付在 `feat/scheduler-sessions-20261119`。 [命令和范围](../agents/scheduler_sessions_20261119/result.md)
 
 - 2026-11-16 scheduler 节点白名单：基线 `8d56be9d`、功能提交 `a14ed548`、Python 3.13.9；先验证旧实现失败，最终13项新增及相关回归共74项通过（9.729秒），仅本地临时夹具、未执行真实SSH／isarch。只审本次diff，无未关闭问题；已合入master并删除临时树／分支。共享daemon未重启，功能下次重启生效。[命令、范围与证据](../agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
 

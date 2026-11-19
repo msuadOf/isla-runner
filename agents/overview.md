@@ -9,6 +9,7 @@
 - 2026-11-17 [PMP条目数0/2/4诊断](fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)：仅诊断count=N，24项至120s均未完整，count=0独立复现页表预算失败；部分缓存读回成功但resident成对核对未完成。29项全退出、OOM0，不改源码/基础配置、不提交，64条目目标仍开放。
 
 - 2026-11-17 [小规模符号 PMP 差分接续2](fuzz_strategy_20261112/exp/fullsym-timeout/iter/pmp-small-diff-2-status.md)：预算配置入口 `ae69da1c`，2项定向／10项回归与release通过；PMP=2的A侧1／2／5分钟仍不完整，得到1份NAPOT S STORE局部双向全字段相等见证。1300／600步探针真实分段提交0，完整差分与分段验收未达；17项全收尾，不push，不改产品配置／模型。
+- 2026-11-19 [调度器会话节点分配](scheduler_sessions_20261119/status.md)：T1、T2 共用 daemon，会话各自选节点，队首等待独立。
 
 - 2026-11-16 [scheduler 指定节点](fuzz_strategy_20261112/exp/sched-nodepin/result.md)：父仓库 `a14ed548` 已合入master，队列可选nodes白名单，相关74项通过；临时树／分支已删，未push。共享daemon未重启，下次重启生效。
 

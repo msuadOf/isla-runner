@@ -93,6 +93,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## scheduler
 
+会话节点分配已在独立分支 `feat/scheduler-sessions-20261119` 完成验收。 [专题](agents/scheduler_sessions_20261119/status.md)
+
 默认节点顺序为 4090、本机、preston。定位探针用 T32，从 30 秒或 1–2 分钟起步，程序与调度外限见实验规矩。 [AGENTS.md](AGENTS.md)
 
 已合入：热交接（父仓 `62408cf5`，2026-11-18），可在不打断在途任务的情况下切换 controller、driver、daemon。 [交接报告][handover]
