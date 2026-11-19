@@ -22,7 +22,7 @@ fuzz 主线要全在 Rust isarch 内（见仓库根 `AGENTS.md` 的“fuzz 主�
 
 ## 验收（TDD）
 
-1. 先写测试。**金标准**：对备份里的历史结果（`/data1/baiyifan/snapshots/isla-runner-cow-backup-20261109_112028/.worktree/isla-fuzz/output/fuzz-step7|8/**/difftest/input-*/`，含 `result.json`、`difftest.log.gz`、`native-nemu-trace.jsonl`、`case.json`），Rust 的日志分类与三方判定要与旧 `result.json` 的 `bucket`、`agree`、`isla_cause`/`xs_cause`/`nemu_cause`、`isla_consistent_side`、`mismatch.known_rule` 一致；至少覆盖 200 个样本，含 agree、R-XS-001 命中、超时/取消等各类（如备份里有）。不一致的要逐例分析原因，不能掩盖。
+1. 先写测试。**金标准**：对备份里的历史结果（`/data1/baiyifan/fuzz-baseline-samples/isla-fuzz/output/fuzz-step7|8/**/difftest/input-*/`，含 `result.json`、`difftest.log.gz`、`native-nemu-trace.jsonl`、`case.json`），Rust 的日志分类与三方判定要与旧 `result.json` 的 `bucket`、`agree`、`isla_cause`/`xs_cause`/`nemu_cause`、`isla_consistent_side`、`mismatch.known_rule` 一致；至少覆盖 200 个样本，含 agree、R-XS-001 命中、超时/取消等各类（如备份里有）。不一致的要逐例分析原因，不能掩盖。
 2. 实机对照：用**修复版 emu**（`/data1/baiyifan/workplace/isla-runner/difftest-xiangshan/xiangshan/build/emu`，NEMU so 同目录 `ready-to-run/riscv64-nemu-interpreter-so`）跑 30 个样本，Rust 原生后端与 Python 后端的分类结果必须一致；其中至少 10 个强制走远端宿主验证远程运行结果与本机一致。
 3. 取消与清理测试沿用 `difftest.rs` 现有测试（取消时不遗留 emu 进程）。
 4. `cargo fmt --check` 通过，相关 `cargo test --lib` 全过。

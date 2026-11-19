@@ -1,10 +1,28 @@
+**2026-11-19 指令内具体候选汇合**。独立分支 `perf/consumer-no-split-20261119@53f44eb5`，E1、E2、E3、E5、E6 在 B64／B129 和递归／平铺均达 1 条，E4 保留 2 条 XFAIL。区域、有限域、全量 Sail 场景和 PMP=2 限定签收通过。待接到更新后的 `isarch` 复验，并处理 E4 的符号切片端点。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#具体消费者的指令内候选汇合)
+
+**2026-11-19 无 SMT 长跑第三轮（已收尾，完整 DAG 未达）**。`isarch@4e0ad168`、原 IR、本机并行各 T32、PMP 64／可写 32。LOAD 到两小时还剩 765 项排队，保留 518 个未认证正常终态。STORE 在 105.42 秒清空队列，140 个终态和 332 条执行错误，缓存为 `partial`。两项 `retry_operand` 为 0，主要执行错误集中于 `sys/vmem.sail:88:14` 的符号量枚举。旧头 `eb34aa2a` 依指令中止，全部进程已退出。 [结果、同刻对照和证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-长跑最新缺省)
+
+**2026-11-19 全符号 LOAD 有限域前缀**。全符号 LOAD 的有限域前缀索引已在独立分支 `perf/fd-prefix-20261119@138b8650` 交付。区域和有限域串行测试 282 项通过，PMP=2 同配置两输入语义签收通过。原 IR 本机 T32 十分钟仍有 15 个 `translateAddr@13` 在途，结束数为 0，完整 DAG 待验。采样中的下一批热点为进度及内存诊断的表达式大小统计、Z3 表达式化简。 [结果与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#全符号-load-的有限域前缀复用)
+
+**2026-11-19 path merge 场景测试**。独立 Isla 分支 `test/merge-tighten-20261119@16d8c047` 已采用共同正常后继合一的口径。63 个场景，B64/B129 三种模式合计 262 PASS、68 XFAIL、48 TODO，入口退出 0。D4/D9 已合为相同全域守卫，D3 仍有三条。待补条件事件、初始化与错误终态等观测。[逐项清单与复现](../agents/path_merge_scenarios_20261119/review.md)
+
+**2026-11-19 初始观察长窗复测（完成）**：三个初值的 LOAD／STORE 四臂共 24 项均完成 200／200 个有效 mutant，64／64 初始观察复用、初始 emu 重放 0、程序限时无截断、独立新分歧为 0。42 的 B1/B2/T 与初值 7 的 14 项以 `-r2` 补跑，均为 `success`、`execution_confirmed=true`；三初值只陈述数据，不作反馈优劣结论。[结果、任务及结构化数据](../agents/fuzz_strategy_20261112/exp/fuzz-loop/result-initobs-long.md)。
+
+**2026-11-18 平铺合并第二轮（已收尾，未签收）**：任务分支76235a36，新配置及预算内循环支持、区域137/5忽略通过；12项PMP64短/中窗均124、真实循环仍死臂拒绝，PMP64提交0。两事件模式PMP2 judge各900秒无判定输出，不建议合入；14请求退出、OOM0、无在途。[完整结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#平铺合并第二轮)。
+
+**2026-11-18 合并历史共享候选语义门（阻塞）**：共享实现及限定回归已完成，100秒LOAD末次RSS11.082→7.852GiB；PMP=2两输入judge在恢复3683路径后触96GiB scope OOM，0输出，尚无成对语义签收。按brief停止，8请求均退出，不合入。后续需先处理resident按路径／有界批次恢复判完释放，再复验原两输入；完整DAG／STORE／两小时目标仍开放。[结果与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#合并历史共享)。
+
 **scheduler 指定节点（2026-11-16，代码已合入）**：父仓库 `a14ed548`，队列可选 `nodes`，非法修订拒绝并保留旧队列，无可用白名单节点时等待；相关74项通过。工作树／分支已删，不push；共享daemon未重启，下次重启才生效，本轮无重启待执行项。[交付记录](../agents/fuzz_strategy_20261112/exp/sched-nodepin/result.md)。
+
+**2026-11-18 变异字段权重候选交付**：实现／限定验证完成，894个有效短测，默认保持；共同前缀未见覆盖优势，待Claude统一审查／合并。无在途、未提交。[结果](../agents/fuzz_strategy_20261112/exp/ablation/result-mutweights.md)。
+
+**全符号平台实验（2026-11-15，执行中）**：按 fullsym-plat brief 在本机直接运行 V1 非对齐、V2 PMP、V3 组合、V4 CLINT 地址对齐的 LOAD/STORE；指定2542b1f5程序、T32、最多四项并发、120m/122m、scope内存保护。不改源码/IR/前态约束，不提交。计划与证据见 [实验目录](../agents/fuzz_strategy_20261112/exp/fullsym-plat/plan.md)。
 
 **第4块计时诊断（2026-11-15，已合入本地主线）**：Isla `isarch@2542b1f5`，父gitlink随本轮更新；最终只保留逐区域计时诊断，通用查询复用实验负收益已撤回。计时2项、诊断6项及诊断模块5项（有重叠）、fmt、独立target完整release通过。本轮无新的阻塞问题或源码修复，主线直接快进无冲突。区域外求解与区域内 `step_budget` 成本仍待后续优化；未宣称提速或全域等价。小证据已保存、计时工作树已删、消融及其他工作树保留，不push。此前第4块“未提交”为历史阶段说明。[合入与验证](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-4-result.md)。
 
 **通用合并第3步（2026-11-14，已合入本地主线）**：Isla `isarch@4c3557c4`，父gitlink随本轮更新；111项定向测试、fmt、独立target的完整release构建通过。第3d冻结候选LOAD 2759.081秒／45.98分钟、STORE 1028.869秒／17.15分钟均complete，各3/3新代表judge通过；3a LOAD触发32GiB RSS保护、无DAG，基线STORE交叉judge25分钟未完成。不同节点不算纯版本加速比，历史第3b资源失败及第3c短预算未完成不代表当前阻塞。3e抽检与跨版本全域等价仍单列；原worktree及原二进制保留，不push。[合并与验证](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-merge-3-result.md)。
 
-**新版33项复跑（2026-11-14，已入队）**：4c3557c4，沿各线原IR／非workaround配置，默认32GiB／内外120m；仅追加现有daemon，不取消T2。[计划](../agents/pathmerge_remote_20261110/newbin-4c3557c4-plan.md)。
+**新版33项复跑（2026-11-14起，被其他会话取消／验收未完成）**：4c3557c4／各线原IR；0通过、17失败、0超时、0未知；7中断、9未运行，0待终态。默认32GiB、内外120m；fflags仅移除新版拒绝的旧lazy_region_conditions，以r2补排。[逐项结果与证据](../agents/pathmerge_remote_20261110/newbin-4c3557c4-report.md)；剩余16项于22:31被其他会话reload CLI取消，是否恢复须澄清。
 
 **第 2 块语义补验（2026-11-14，按限定判据通过）**：旧582/582份 corpus entry 被新DAG接纳且后态一致，新71/71类代表自认证及baseline反向认证通过。旧代表命中新78类，8类各承载64个具体更新位置；新导出的71类之外7类仍在DAG内并已认证。146条路径口径追加作废；不推广为全输入域／全符号等价。只读程序、全部退出、无Git提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-2b-result.md)。
 
@@ -14,7 +32,7 @@
 
 **第84轮独立候选（2026-11-13，历史初次验收）**：第84轮15/15均在7200秒内完整完成，原16项含第83轮VVCMPTYPE已齐；最终错误／超时／未完成／遗漏均0。进位数据转换等价改写使6项以29.103–339.955秒／采样RSS1.443–3.621GiB完成，32GiB上限未提高；复用通用乘法降宽后最后4项完整。最长VVTYPE5754.406秒，最大采样RSS21.957GiB。当时累计313/347（本线新增15、并行线新增12），当时候选未并入；后续接纳见上条，未全347复测。本线全部退出、预约0、远端无残留；没有本机新isarch或scheduler源码修改。[报告](../agents/pathmerge_remote_20261110/round84-int-vector-results.md)。
 
-**seg／整寄存器修复（2026-11-14，R24单代表入队）**：R20两代表均自然2h未完成；R21 VSRE在4623.301秒实际SMT错误、error1。R21 load／R22 load／R23两项被共享control取消，均未满2h，不作性能判断、不重放。R24整寄存器直接坐标模型3825组关系、严格IR78.642秒、MRET8.165秒通过；仅新的VSRE已追加daemon，旧4 VSRE后态仍待检查。预算不变，无新九项PASS。[报告](../agents/pathmerge_remote_20261110/seg-fix-results.md)。
+**seg／整寄存器修复（2026-11-14，R24单代表在本机原次运行）**：R20两代表均自然2h未完成；R21 VSRE在4623.301秒实际SMT错误、error1。R21 load／R22 load／R23两项被共享control取消，均未满2h，不作性能判断、不重放。R24整寄存器直接坐标模型3825组关系、严格IR78.642秒、MRET8.165秒通过；仅新的VSRE已由daemon派到本机原次运行，旧4 VSRE后态仍待检查。预算不变，无新九项PASS。[报告](../agents/pathmerge_remote_20261110/seg-fix-results.md)。
 
 **LOAD / STORE 缓存 v2（2026-11-12，按 brief 停止，待 Rust 入口）**：六程序帮助核查与两次有效 CLI 负例完成；R9／最新原语 deps 支持双格式缓存且读取分支跳过探索，但只能带已有 corpus 进入 fuzz，没有从缓存独立枚举初始 corpus 的入口。需要改 Rust，按禁止自行实施的条件停止；LOAD/STORE、类身份集合、judge、远端加载均未测。见 [报告与最小实现方案](../agents/fuzz_strategy_20261112/exp/cache-v2/result.md)。
 
@@ -221,8 +239,8 @@
 | VINIT-01 | V 扩展上下文初始化 | 历史实现 | 待复验 | [状态](../agents/v-ext-init/status.md)；原记录的测试结果只对应当时 assembly-gen 版本。 |
 | VDEDUP-01 | V 扩展 SYMBOLIC 去重 | 历史实现 | 待复验 | [状态](../agents/v_symbolic_dedup/status.md)、[性能](../agents/v_symbolic_dedup_perf/report.md)。 |
 | VDEDUP-02 | V 去重性能对照 | 已完成历史实验 | PASS（所记四类样本） | [状态](../agents/v_symbolic_dedup_perf/status.md)、[报告](../agents/v_symbolic_dedup_perf/report.md)；不代表全量 V 扩展性能。 |
-| VWORK-01 | V IR 与 workaround 绑定 | 已记录同步 | PASS（2026-09-25 版本；当前源码待复验） | [历史状态](../agents/v_symbolic_ir_workarounds/status.md)；当前暂存 Sail 源码已有坐标漂移，不能沿用旧 PASS。 |
-| VWORK-02 | workaround 配置直接归 Sail-RISC-V | 已实现并本地提交 | PASS（79 配置解析、Make 入口、Rust 告警单测、f8ce849 源码132区域/22锚点）；当前暂存源码 FAIL | [状态](../agents/workaround_ownership/status.md)；Isla 副本已删除，`strict=false` 失配告警；相关 Sail 代码修改造成旧坐标漂移，待逐区域重绑和同源 IR 复验。 |
+| VWORK-01 | V IR 与 workaround 绑定 | 历史流程，候选已移除默认绑定 | 2026-09-25 验证仅适用原版本 | [历史状态](../agents/v_symbolic_ir_workarounds/status.md)。 |
+| VWORK-02 | workaround 配置直接归 Sail-RISC-V | 历史流程，候选已删除模型侧目录 | 79 配置解析、Make 入口、Rust 告警测试及 f8ce849 的 132 区域／22 锚点通过，迁移时暂存源码坐标检查失败。结果适用原版本。 | [历史状态](../agents/workaround_ownership/status.md)及[目录删除报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#workaround-目录删除)。 |
 | VVTYPE-01 | saturation qfaufbv | 历史实现 | PASS（所记定向测试） | [状态](../agents/vvtype_saturation_qfaufbv/status.md)；性能差异只有单轮信号。 |
 | VVTYPE-02 | 局部限制与均衡采样 | 历史实验 | PASS（当时 30 分钟验收） | [状态](../agents/vvtype_balanced_local_limits/status.md)；对应旧 IR/配置。 |
 | ARA-01 | Ara 批量 PoC | 历史实验已归档 | 待核实 | [状态](../agents/ara_poc_batch/status.md)、[冻结证据](../archives/ara/2026-09-23-poc-batch/README.md)。 |
@@ -527,11 +545,275 @@ Isla `cf1aa14`、模型 `6202e23`：辅助编码仅保留指令字段原断言�
 
 
 <!-- impl-4-current -->
-**全符号第4块（实施中）**：以Isla `4c3557c4` 建立 `.worktree/isla-timing-20261114`，正在增加逐区域／真实SMT耗时诊断；先取得原fullsym LOAD／STORE数据再选通用优化。独立target、不提交，保留主线、3e程序与已有修改。[计划](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-4-evidence/plan.md)。
+**全符号第4块（完成，未接纳提速）**：通用计时诊断与8项定向回归完成；诊断LOAD／STORE分别1970.572／1215.574秒complete，最大共同成本为区域外求解。查询策略实验LOAD外限124、STORE负收益，改动已撤回；最终只保留诊断。每场景6新＋3旧代表完整judge全部通过，限这18份输入。8项请求全部最终退出、优先级始终0、未取消、不提交。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-diag/impl-4-result.md)。
+
+
+
+**2026-11-14 消融实验（前置审计后待决定）**：原3d缓存的模型内部错误、全符号输入域与Rust testcase支持范围需要先明确处置；冻结L1对六份旧judge完整样本均在terminal字段反序列化时拒绝，未进入仿真。完整corpus及四臂未运行，不推反馈有效性。需选旧缓存硬件交集或硬件平台／非对齐一致后重建缓存，并明确既有Rust前置改动整合文件范围。独立树已建立，无本轮scheduler任务，未提交。[选项与证据](../agents/fuzz_strategy_20261112/exp/ablation/result.md)。
+
+
+**2026-11-16 消融v3（正式运行中）**：共同硬件输入域经通用接口实现，变异11项、适配2项、fmt／release通过；4090两探针各128/128目标路径judge及L1通过，64/64小跑有效例、四组首请求逐字段一致。40例三方一致、24差分不一致，无新增独立重放签名候选，R-XS-001为case0。正式32000例已冻结并提交，每任务12h；用户直接改为seed42限定4090、seed314159限定preston，两LOAD已分别运行、STORE排队，禁止改nodes或重复提交，仍不能判断反馈效果。旧数据不混入，不提交／合并。[状态](../agents/fuzz_strategy_20261112/exp/ablation/status.md)。
+
+<!-- fullsym-plat-current -->
+**2026-11-15 全符号香山平台实验（已执行并收尾）**：冻结78a2f132／原低端PMA=hole，12项探索为2 complete／8外限124／2 panic134。主LOAD／STORE均无DAG（7323.804／7325.243秒）；仅非对齐已触发终态查询60s超时panic；PMP为最大已定位新增求解热点。旧fullsym两项各6/6新代表完整judge通过。16个scope全退出，OOM0；未改源码、未作Git写操作。不转署T1新MMIO配置；涉及Isla的后续处理只列问题。[最终报告](../agents/fuzz_strategy_20261112/exp/fullsym-plat/result.md)。
+
+
+**2026-11-15 物理地址调查完成**：当前emu／NEMU 43地址＋4刷新补测完成，普通RAM为 `[0x80000000,0x80000000000)`；19个MMIO地址skip，设备差异不能按GOOD计一致。T1低端PMA修订、CLINT专项判定仅给建议，本轮不改生产、不提交，无在途进程。[结果与证据](../agents/fuzz_strategy_20261112/exp/physmap/result.md)。
+
+<!-- pma-target-design-current -->
+**PMA 与 CLINT 禁区设计（2026-11-15，设计完成／未实施）**：建议 PMA 解析和编码集中到 RISC-V target，权限／接线／测试范围分开；禁区在物理访问处约束并由 corpus／变异复核。Sail AMO／uncache 能力缺口及旧缓存缺记录的迁移已列明；六步 TDD 计划和待定项见 [设计](../agents/fuzz_strategy_20261112/exp/pma-target/design.md)。仅静态和文档检查，无动态 PASS；不改生产、不运行实验、不提交。
+
+**2026-11-15 PMA 第1、2步候选交付，待 Claude review**：指定独立树完成迁移、新 namespace／元数据及通用生命周期；44项定向、fmt、编译检查、一次release与两次真实配置启动通过，九段编码逐值一致；未提交、未合并，第3–6步仍未实施。[交付与证据](../agents/fuzz_strategy_20261112/exp/pma-target/impl-1-result.md)。此前设计条目的“未实施”指设计阶段。
+
+
+<!-- pma-semantics-current -->
+**2026-11-15 原子／非对齐语义调查完成（方案未实施）**：标准、香山与Sail对照及AMO／SC补全建议见[报告](../agents/fuzz_strategy_20261112/exp/pma-target/semantics.md)；普通非对齐MMIO目标应为access_fault，但Sail拆分前检查尚缺。本机六程序完成、一个DUT5／NEMU4分歧中止，后两项未测；不改生产、不提交，无在途任务。
+
+**PMA 后续修订（2026-11-15，候选待 Claude review）**：撤回上轮namespace方案，仅保留 `[[pma_regions]]` 与同表可选元数据；44项定向、fmt、编译检查、一次release和真实配置启动均已重新通过。LoadedConfig／Target／cache兼容不变，未提交、不push；后续禁区改用已有内存数组约束与配套配置，不再需要调用前置条件接口，本轮未实施。[最新报告](../agents/fuzz_strategy_20261112/exp/pma-target/impl-1-result.md)。
 
 **2026-11-15 PMA 第1、2步已合入本地主线**：`isarch@1205968e`，父gitlink同步。只使用永久兼容的 `[[pma_regions]]`，atomic／backing只记录；九段旧编码逐字段一致，44项定向、fmt、独立release和真实配置目录查询全部通过。审查修正本次通用枚举夹具的模型名残留及过时注释，指定工作树已清理；第3–6步、AMO／SC／非对齐模型缺口未实施，无长实验、不push。此前候选／namespace说明限合入前版本，用户已取消namespace。[本轮命令、证据和边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)。
 
-**2026-11-15 普通非对齐访问（限定验收完成）**：Sail `1c44b505`／Isla `83b66fd8`，严格 IR 和30/30样本 judge／策略单测通过；只交付任务分支、不合并或推送，全符号长探索及既有启动问题未闭环。见[交付](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)。
+**全符号超时攻坚（2026-11-16，本轮交付／完整性能待复验）**：独立56bae3f2分支提交11bc6c2b，终态Unknown／SMT超时转为丢弃、计数和partial；提交见证复用及符号改绑失效已修。最终55项定向回归、6/6份Machine／PMP OFF字节读写完整judge通过，限这六份输入。审查修补前的冻结候选LOAD6556.210秒RSS超过32GiB、STORE3984.245秒scope OOM，均143且无DAG；增大预算实验撤回，默认8192。最终改绑修补后未重跑整Clause，不签性能PASS；PMP长区域和内存组成仍待处理。本任务28项请求全退出并确认，不push、不merge。[结果与版本边界](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/result.md)。
+
+**2026-11-15 普通非对齐候选（限定验收完成）**：父仓库 `775031d4`／Sail `1c44b505`／Isla `83b66fd8`，严格IR、30/30 judge与策略单测通过；不合并、不push，未验证范围及既有全符号启动问题见[交付](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)。
 
 
 **普通非对齐合入（2026-11-15）**：Sail `bddb0d29`／Isla `8799be8e`；逆序提前翻译回归已修，新严格IR（110.904秒、164份模型输入逐文件一致）、32/32完整judge、策略单测及fmt通过。旧全符号目录查询问题未修；T1／超时攻坚采用新模型需重生成IR，消融第一阶段仍冻结旧缓存。不push。[合入、证据与边界](../agents/fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)。
+
+
+- 2026-11-16 64GiB长期复验更新：用户已在本机运行约9小时并停止，末次RSS峰值19.42／34.26GiB，热点和内存快照已只读补取；当前不重跑基线。原调度等待取消仍仅指mem-run历史回合。[最新分析](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)、[旧回合边界](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/mem-run-result.md)。
+
+- 2026-11-16 全符号短探针下一步：优先评估通用的失败入口短预算试探＋定期完整重试，尚未实施。undo双T16／15m／外限20m探针约13分钟收尾，12分钟预算失败仍约93—95%，STORE后段RSS增长加快；旧T32及不同负载不作版本加速比，不签性能接纳。两项已取消确认，未提交、无遗留；本轮无judge／长跑。[实测与建议](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+
+- 2026-11-16 全符号性能目标仍开放：A／B／C／D均未整体过门，全部任务退出确认；D43项有限验证通过但LOAD合并比例下降，STORE仅优于undo，不judge、不延长、不提交。下一步优先找能覆盖主要热点的实际重复查询／区域工作。以后12m起步，有希望才30／60m，含停止宽限的单次总外限≤2h。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-16 全符号配置二分已完成：同9b/旧IR的9项STORE T16短测全部退出，实际外限20m、每批≤3；PMP启用组能独立重现约97%预算失败，非对齐放大内存/收敛成本。双关588.621s complete；PMA misaligned字段未见改善证据。70项差异及数据见 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md` 顶部；不改源码、不提交，缓存A/B/C/D暂停。
+
+- 2026-11-16 通用查询去重已保留为独立提交53a83324（9b基线）：最终16项有限回归、关闭合并诊断6/6 judge通过；代表985→800查询，未合主线。当前待分段稳定后整合及全域非退化／叠加复验，旧LOAD 5m比例下降与主线前置变更继续单列。[交付与边界](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter-dedup-result.md)。
+
+
+- 2026-11-16 通用分段与去重已完成本轮有限交付：纯分段6c22584f、叠加e37858ba，15／32项定向与各6/6完整judge通过；T32程序2m／外限3m短测，STORE热点21次成功分段、7512步查询900→732；STORE合并比例/RSS非退化未通过。保留提交，不合生产主线；下一步核对固定工作量与继续前沿成本，按30s/1—2m→5m阶梯，不改配置/模型。11项新增任务全退出确认。[当前状态](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)、[提交与数据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。此前A—E/配置二分及去重待叠加条目为历史边界。
+
+<!-- judge-cost-current -->
+**judge 成本优化（2026-11-16，有限验收完成）**：独立96c41a82候选，4项回归与64＋32逐字段对拍通过；初始认证8.81×、固定mutant批18.21×。真实LOAD25.6分钟76个完整硬件观察（70 agree、6分歧），20个取消基础设施失败排除；旧30分钟32个。全部10项退出，无遗留；不提交、不合并，不外推全域或反馈排名。[实施、证据与遗留](../agents/fuzz_strategy_20261112/exp/ablation/raw/judge-cost/result.md)。
+
+- 2026-11-17 全符号合并单线：独立fef41037，30秒T32曲线显示翻译仅占0.262%、Z3主导，不做A；整函数重复性前缀不足，不做B。通用事件过滤配置化及诊断保留，10项定向/fmt/release、6/6 judge通过；基础配置未改，无在途，完整DAG目标未达。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 求解器定位任务1收尾：独立62de535c修复dump枚举名字冲突并加有界导出，5项回放/fmt/release通过；T32/30秒捕获第2/4/6/8轮，离线每批≤1分钟。公式增长与进程状态共同影响，收窄/切片/命名前缀/策略均未压平，未改生产策略，无本路在途；完整慢因及完整DAG仍未解决。PMP开启judge由另一会话负责。[证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 进程内差距定位：独立69a12005，T1/4/8/32短测＋10项同Context配对确认原RegionQuery增量/搜索状态可放大约4倍，但fresh有慢反例，不改生产策略；6项回归/fmt/release通过，7项均退出。完整DAG及13倍精确分摊仍未完成。[当前状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)／[报告](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 fresh A/B收尾：独立a8051515，native全量fresh未改善，改做迭代边界前缀固化（默认关闭）；10项定向/fmt/release、6/6 PMP OFF judge通过。LOAD同第9轮34.76→19.54秒，STORE仍退化，未默认启用或签全域非退化；11项已退出，性能最长1分钟，无本路在途。[状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)／[报告](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 见证求值：独立26f76c97默认关闭；影子6–9轮成本覆盖均≥80%、误报SAT为0。限定回归/fmt/release与6份PMP OFF完整judge通过；5份PMP ON已接纳输入期望后态一致，但两项探索Timeout，非完整差分。T32/30秒同二进制根成功合并／终态未降，2分钟LOAD19／STORE20轮、完整64轮仍0，性能门槛未过；不默认启用。16项已退出、无本路在途，未合主线/未push。[报告](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 局部补全诊断：独立c9aa36f6默认关闭；原生SAT本已刷新见证。T32/30秒STORE两个热点490个SAT全部固定旧赋值冲突，A=0、未知0，停止“固定旧值只补新变量”方向，未做执行快路及无候选的1分钟A/B。14/11/10项套件、fmt/release、6份PMP OFF完整judge通过；5份PMP ON有限后态一致，整体探索仍Timeout。4项已退出、无本路在途，未push/未合主线。[报告](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 可选布尔证明预算：独立1d0f0f62默认关闭；首版分支类型复用范围错误已由红测修补，BranchFeasibility不继承预算，r1排除。修补版T32/30秒同二进制额度1048576：LOAD12→12轮、STORE15→12，第10轮下游分支查询约2.4→7–8次、总SMT更高，停止不升1分钟。有限回归及6份PMP OFF judge通过，5份PMP ON期望后态一致但探索Timeout；11项已退出。未push/未合主线。[报告](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+- 2026-11-17 最佳组合阶梯：源码不变1d0f0f62，冻结26f76c97仅见证快路开，T32。STORE5/10分钟最大26/32轮，LOAD10分钟33轮，未观察完整64收尾；RSS峰值4.11/4.97/5.43GiB。单调用64轮SMT外推线性约STORE107/LOAD90min、幂律169/172min，非实测；单成功路径PMP1–18次，完整clause路径与重试因子未闭合。不能签clause≤2h，放弃2分钟代理门槛。3项已退出，无新优化／源码提交／push。[报告](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+
+2026-11-17 出口统一验证：独立26f候选保持默认关闭，T32同二进制30秒LOAD/STORE吞吐48→16／32→14，查询回退区域外，无完整轮次改善；6/6旧judge通过，但PMP五份短测未完成，语义门未过。区域回归仅复现基线同3失败，未新增失败；7任务已退出，不提交、不合入，clause≤2h仍待解决。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+
+2026-11-17 断言义务收尾：修好本分支3项回归（96c41a82均通过），最终区域107/107、查询去重11项及6份旧judge通过；T32短测推进到64轮展开但未完成出口提交，五份PMP输入仍未完成验证。12项任务已退出，保留默认关闭候选；未push/合入，后续选项见报告。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+
+2026-11-17 义务域修订停止：4份补采检查在入口/前序/类型域下cfg=0x10、A=NA4反例仍SAT，固定模型复核通过；加回自身成功条件才UNSAT。按停止条件停STORE30秒，T32终态/分钟32→14，目标完整提交0；107区域/14查询义务/2诊断回归通过，2探针均退出，默认关闭未提交。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)。
+
+
+2026-11-17 常量假断言死臂收尾：指定segment-dedup树HEAD1d0f0f62+未提交前置/修补，两处复用带完整守卫的死臂事务；T1–T4、111区域（5忽略）/14查询义务/fmt/release通过。30秒T32/4090的STORE吞吐24→48、LOAD48→72个终态/分钟，但完整64轮提交均0、RSS上涨，按简报不升级；pmp2开启侧judge未完成，双方后态一致及目标下游耗时未验证。9任务已退出，无本路在途，不提交/合并/push。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+
+
+<!-- pmp-small-count-20261117 -->
+2026-11-17 PMP条目数0/2/4诊断收尾（仅诊断，count=N）：24项T32/4090探索至120s均未完整，count=0的LOAD/STORE仍有pt_walk预算失败；1份可读partial、1份缓存碎片，35样本读回成功。四项resident比较0份，一项缺pmpaddr_n panic134，语义未验证。29项退出全确认、OOM0；最大返回SMT77.582s/RSS峰5.536GiB。未升5/10分钟，未改源码/基础配置，不提交；完成曲线、每路径PMP调用分布和64条目目标仍开放。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md)、[状态](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+
+
+2026-11-17 纯函数摘要原型：步骤 1–3 限定通过，真实闭包与人工五项读集一致；2／3／4 轮完整返回关系、正常域与读取守卫差异均 UNSAT，写后重建及形状／枚举验证通过。24 项定向、真实 IR 1 项、区域 111 项（5 忽略）、去重／义务 14 项及 fmt 通过。指定 `516b4608` 独立树未提交，默认关闭、无在途；正式写入通知、真实 64 轮、下游查询与性能尚未实施，只留方案。[当前状态](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
+
+
+<!-- deadarm-2min-20261117 -->
+2026-11-17 死臂候选2分钟对照收尾：516b4608仅加默认关闭诊断，1项只读/111区域（5忽略）/14去重义务/fmt/release通过。四项T32/4090、程序2m/包装130s/scheduler3m全退出；候选STORE/LOAD均52轮、完整64轮提交与出口开始均0，限时截在展开。单轮中位约0.43→3.8秒且check0；RSS约8GiB、末段约3.2GiB/min增长。目标下游无样本，不升5/10分钟；未提交，未动他路。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2-分钟对照)。
+
+<!-- per-round-cost-20261117 -->
+2026-11-17 每轮耗时归因收尾：f3cf4715仅默认关闭诊断，同二进制T32/4090的STORE关/开30s各一次；1项分账/111区域（5忽略）/14去重义务/fmt/release通过。native push/pop/assert占增长65.27%（16–25轮53.03%），CPU样本约73.2%循环栈经过Z3_solver_push→内部化/位爆破；保存点克隆仅3.19%，未归因时间10.95%。已按>=50%停止，不升档、不跑LOAD、不实施方案；2项退出、无OOM，不提交，未动他路。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#每轮耗时归因)。
+
+<!-- lazy-z3-scope-current -->
+2026-11-17 延迟Z3作用域收尾：独立a286b00c默认关闭候选，T1–T5/区域116（5忽略）/去重义务14及fmt/release通过；额外事务1项基线同失败。30秒斜率STORE/LOAD下降43.5%/42.0%，2分钟64轮提交30/29、基线0/0；RSS10.38/10.51GiB、下游22–26秒及终态下降仍待处理。PMP两输入judge未完成，完整DAG未验收。10项均退出、OOM0，无在途，不提交/合并/push。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟-z3-作用域)。
+
+
+<!-- lazy-pmp2-judge-current -->
+2026-11-17 延迟Z3作用域PMP=2补验：96549e16/原冻结程序，--timeout为逐路径预算；放宽墙钟至5分钟后双方均进入resident。关闭侧sample0未接纳、sample1接纳一次，147个后态寄存器及内存/返回与历史普通模型一致；开启侧恢复1923路径后32GiB scope OOM，成对语义未验收，按停止条件不升10分钟。6项全退出/无在途，源码与基础配置未改、无Git写操作。[证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟-z3-作用域-pmp2-judge)。
+
+
+<!-- whole-clause-20261117-current -->
+2026-11-17 整条clause定位已收尾：冻结lazy-scope/完整配置/T32/4090，两线各32次64轮提交，PMP后PMA范围查询中位STORE65.634s/LOAD47.492s。STORE226.083s触32GiB scope OOM，LOAD数据够后取消195.651s；正常终态0/0、无DAG，pt_walk本窗口未重现。2项全退出，无在途，不提交；剩余PMA查询与内存问题、全clause验收。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#整条-clause-运行)。
+
+
+<!-- store-64g-20261117-current -->
+2026-11-17 STORE 64GiB 本机已收尾：最新 brief 改派 `public-Super-Server`，T32／7200s程序／7500s外限，实际一次STORE在scope 181.767s触64GiB OOM、scheduler 188.841s退出137。32次PMP64提交、正常0／SailException9、无DAG；PMA已返回查询占T32时间容量33.35%，更多推进至pmaCheck／phys_access_check仍未完整。两项启动失败未进入STORE；三请求全退出、无在途，任务资源覆盖清除，源码／基础配置未改、不提交。旧4090预检章节保留；剩余内存归因、PMA后续与完整clause验收。[报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#store-64gib-整条运行本机)。
+
+<!-- no-budget-20261117-current -->
+2026-11-17 区域预算候选的真实热点收益/完整DAG仍待验证：TOML/CLI及-1关闭实现完成，118区域/14去重义务及有限检查通过；同二进制T32/PMP=0/4090的30秒与2分钟StepBudget均0，未重现热点，不签性能收益。8请求执行退出确认、OOM0/在途0，不提交/合并/push。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域预算可配置-1-关闭)。
+
+<!-- no-smt-current -->
+2026-11-18 无 SMT 候选实验已按内存停止条件收尾：96549e16独立树未提交，两个单变量开关及全关／第三种均默认关闭；8定向、118区域（5忽略）、18去重义务、双格式缓存1与摘要2及fmt/release通过。T32本机64GiB：全关LOAD115.489s零check仍scope OOM，无完整DAG；第三种仅30s，长档未测。26请求中22执行、4启动前取消，全退出无残留。剩余关系／状态内存、动态切片形状与a+b缺声明问题；完整clause目标仍开放。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-生成-dag)。
+
+
+## 2026-11-18 分段去重线开关迁移
+
+16项TOML／CLI迁移及默认对照、有限回归已完成；PMP=2本机310秒仍在探索，sample0／1及后态一致未复验，Git整合留Claude。单次任务已退出无遗留，不签整体合入PASS。[结果与选项](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#分段去重线环境变量改配置)。
+
+
+<!-- lazy-judge-signoff-20261118 -->
+2026-11-18 延迟作用域语义签收未完成：原冻结程序/96549e16、PMP=2完整两输入，开启侧仅一次T32本机96GiB；逐路径30s/包装310s/外限360s，实际311.451s返回124，仍在探索、2853条已保留路径，0份judge。scope峰5.340GiB、采样RSS峰5.307GiB、OOM0；未进入resident，不能证明大内存解决历史OOM。只读确认全部恢复solver同时保留，已描述按路径/有界批次判完释放方案，未实施。已退出无遗留，不改源码/基础配置，无Git写操作。 [结果与选项](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟作用域语义签收)。
+
+<!-- lazy-judge-signoff-attempt2-15m -->
+2026-11-18 延迟作用域语义签收第二次完成：原冻结程序/96549e16、PMP=2完整两输入，开启侧本机T32/96GiB仅一次；逐路径30s、包装900s、scheduler外限1000s。403.234s退出1，探索332.617s保存2810路径，恢复17.845s、judge25.547s；sample0未接纳，sample1接纳一次且guard_unique/post_unique为真，148前态/147后态寄存器、前后内存与返回逐字段同关闭侧及历史模型。scope峰68.816GiB、RSS采样峰68.586GiB、OOM0。有限两输入签收PASS；探索partial/394路径超时/3模型异常，全域等价与完整DAG未验证。本任务已退出无残留，不改源码/基础配置，无Git写操作，首次报告保留。 [结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#延迟作用域语义签收第二次15-分钟窗口)。
+
+
+<!-- nosmt-memory-attribution-20261118 -->
+2026-11-18 无 SMT 内存归因完成：bf1ef7a2／原 isarch-final，本机 T32／64GiB；精确60s开销过大后用100s存活分配采样。91.63s RSS32.959GiB，Rust31.002／Z3约0.579GiB，记录载荷深复制24.569GiB；返回前沿记录随折叠序号二次增长，64轮后下游继续复制。最小方向是共享不可变历史与读取载荷（未实施）。未取64GiB时刻堆快照、未验证STORE／完整DAG／judge；4请求全退出、无scope OOM或遗留，不改源码／配置，不做Git写操作。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-内存归因)。
+
+<!-- resident-batch-current -->
+2026-11-18 resident judge 分批恢复候选收尾：指定 caa1b084 独立树，默认批大小=T、flag/TOML；3新TDD、118区域／14去重义务／7转储／60配置／3 CLI、release/fmt通过，exec原76＋7缺IR失败保持。本机T32／96GiB，4260路径134批、8520次bind，solver峰32、scope峰7.355GiB（历史68.816）；接纳报告及全部Sample字段同历史。守卫记录编号不同导致历史整行字节FAIL，按最保守停止，不签整体严格验收、不投4090；1项实际模型执行已退出无残留，不提交／合并／push。 下一步为同批真实路径严格对照。[结果与未验证项](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#resident-judge-分批恢复)。
+
+
+<!-- shared-history-judge-signoff-20261118 -->
+2026-11-18 共享合并历史两输入有限语义签收PASS：冻结isarch-final，本机T32／190GiB、逐路径30s／包装900s／外限1000s，518.199s退出1；探索386.879s保存3935路径、judge59.763s。sample0未接纳、sample1唯一接纳，148前态／147后态寄存器、内存及返回逐字段同关闭侧和历史模型；scope峰111.471GiB／OOM0。探索partial／222路径超时，完整DAG与全域等价未验证；实际judge仅一次，前置127启动失败原证据保留，所有请求退出无遗留，不改源码／基础配置、不提交。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#共享合并历史语义签收)。
+
+
+## 欠账验证（isarch@fe2c9e08）
+
+2026-11-18，当前fe2c9e08的PMP=2两输入与4090／62GiB以内judge均通过有限语义签收：本机3618路径、scope峰5.112GiB；4090 2847路径、scope峰4.706GiB，solver峰均32、OOM均0。sample0未接纳、sample1唯一接纳且前后状态／内存／返回同参照。两项均已退出；探索仍partial，完整DAG／全域未验收，不改源码或Git。共享controller继续服务另一会话任务。 [结果与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#欠账验证isarchfe2c9e08)。
+
+
+<!-- ast-simplify-20261118 -->
+2026-11-18 表达式化简与共享评估完成：fe2c9e08／T32／4090，LOAD和STORE各120秒取得8份PMA慢查询，选5份离线；约572万展开节点已共享为3683–3696个DAG节点。三种通用化简均仅少65次树节点出现、DAG反增2，内部化计数完全相同；完整重放无稳定收益，按brief不实施生产开关、不做候选在线A/B或合并签收。6项实际请求全退出、OOM0；controller继续服务他路。源码未改，无Git写操作，完整DAG与未化简assumptions收益未验证。 [证据与未验证项](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#表达式化简与共享)。
+
+
+<!-- nosmt-mem-signoff-20261118 -->
+2026-11-18 共享终态保存历史6ff879d5通过有限签收：本机T32／96GiB、程序900s／外限1000s，2911路径／91批／5822次bind全部完成；sample0=0、sample1唯一接纳，148前态／147后态寄存器、内存／终态／返回及按序守卫赋值均同fe2c9e08本机参照。scope峰4.763GiB、OOM0；现有非空记录缓存回归实际1项通过、DTO记录1→1。探索partial／376路径超时，不签完整DAG／全域；5请求（含2次启动127及一次0项筛选）全部退出，无遗留，不改源码／基础配置、无Git写操作。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#共享终态保存历史语义签收)。
+
+
+
+<!-- config-layout-20261118 -->
+2026-11-18 配置统一迁移候选已实现并完成限定回归；默认ITYPE两侧48945字节一致。待Claude按仓库边界应用树外scheduler／78份Sail配置／根术语迁移补丁后整合；实际旧配置尚未改，新二进制会拒绝它们，不能记全仓迁移完成。整组exec短测未完成。[报告与补丁](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#配置统一迁移)。
+
+
+<!-- flat-merge-20261118-final -->
+2026-11-18 平铺队列候选完成：fe2c9e08独立树＋未提交增量，新增开关位于execution_limits顶层（recursive默认，ordered_events=false默认）。区域127/5忽略、去重义务14、共享历史4、配置/CLI各1及fmt/release通过；4090六项T32/30s全部按窗口退出，OOM0，无本任务遗留。flat更早产出正常终态，但跳过有环区域且查询成本增加，不签算法提速／完整DAG／全域语义，不建议合并、不做judge。 当前仍缺平铺循环／死臂清理、同支持域对照和真实两输入签收。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#平铺队列合并angr-式)。
+
+
+<!-- nosmt-merge-newconfig-20261118 -->
+2026-11-18 无SMT与内存修复配置整合完成：任务分支perf/nosmt-memory-20261118@fc7cc763合入isarch@ae8db4b3；四字段仅在solver，限定回归、默认ITYPE48,945字节一致、30秒LOAD零check／72个uncertified异常候选通过。LOAD退出124、无manifest／完整DAG，新版本PMP=2未验；三项全退出无遗留，已提交任务分支、未push或合入主线。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-与内存修复并入新配置结构)。
+
+<!-- region-newbase-20261118 -->
+2026-11-18 区域合并利用率第二轮完成：任务分支d9491ef9合入固定isarch@fc7cc763并迁字段，保留预算缺省关闭。无SMT/T32/本机八项120秒四组合均退出；16层侧每项576次深度回退，不限侧归零，但不兼容集中同一构造子解包，正常候选吞吐未提高。最大区域/采样事务深度34/66，RSS峰3.917–4.206GiB，栈溢出/OOM/遗留均0；数据足够停2分钟档，5/10分钟及预算热点未验。未合回isarch、未push，完整DAG/语义仍开放。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域合并利用率第二轮)。
+
+
+<!-- ctor-unpack-20261118 -->
+2026-11-18 构造子解包回退收尾：fc7cc763独立候选，80份普通SMT回放UNSAT；受测v1五分钟LOAD/STORE正常终态均下降，保持默认关闭。最终v2补守卫冻结，18项有限验证和release/fmt/diff通过；v2性能、真实根出口签收及完整DAG/judge待验。15请求全退出，无本路在途，不提交/合入/push。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#构造子解包回退)。
+
+<!-- baseline-regress-20261118 -->
+2026-11-18 基线回归核对完成：4090/T32、逐路径120秒/包装130秒/外限150秒，fe2c9e08与fc7cc763的LOAD均32次PMP64提交、最远64；scope峰8.151/8.059GiB、OOM0。旧32与平铺递归0统一重算仍成立，但平铺的逐路径预算为30秒且使用候选构建；本轮未复现主线归零，不触发提交二分。两项124全退出、无遗留；完整DAG/STORE/全域未验，无源码或Git修改。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#基线回归核对)。
+
+
+<!-- region-defaults-signoff-20261118 -->
+2026-11-18 区域默认值两输入有限签收PASS：d9491ef9／本机T32／PMP2，新默认省略深度和步数预算，对照16/8192；程序900秒/外限1000秒、96GiB，两个defer候选关闭、不开no_smt。新/旧3025/1567路径均判完，sample0未接纳、sample1唯一接纳，148前态/147后态寄存器、内存/终态/返回及99个按序守卫赋值同owed参照；scope峰4.940/3.952GiB、OOM0。两侧最大区域12、预算回退0，未验证越过旧边界路径、完整DAG或全域；探索partial。4请求全退出（含2次启动127），无本任务残留；不改源码/现用配置/模型，无Git写操作。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域默认值语义签收)。
+
+
+<!-- pma-search-20261118 -->
+2026-11-18 PMA查询搜索拆解离线完成：五份fe2c9e08导出／Z3 d6c9b4fbb；通用数据ITE相等判断展开＋掩码恒等式有效证明43次UNSAT，完整组合check2.261–3.340秒，双代表同期6.768→2.063／4.587→2.259秒。成本关联累积匹配条件、128位比较与枚举数据ITE；五份目标相同，不能误作连续不同目标。另以同前缀互斥目标证实复用可获收益但方向相关；跨前缀混用无稳定收益。不实施在线、不跑isarch、不改源码／基础配置，无Git写操作，全部收尾；线上收益、完整DAG与judge待后续。[证据与实现方向](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#pma-查询搜索成本拆解)。
+
+
+<!-- flat-merge3-design-stop-20261118 -->
+2026-11-18 平铺第三轮（授权选项 B 前的历史阶段）：复用审计和共享核心方案已交付；仅合入固定上游为f0f916bf，未重构／补死臂。19去重、5历史、56配置及fmt通过，区域两次栈溢出、集成夹具编译失败；新性能／judge未执行，请求0。不合回isarch、不push。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#平铺合并第三轮)。
+
+<!-- unify-smt-nosmt-20261118 -->
+
+
+### 有/无Z3统一候选的剩余边界（2026-11-18）
+
+独立树完成105处审计及20处D下沉；候选帧所有权D一处和普遍结构优先范围仍开放，不合入。区域122/5忽略、去重义务21/共享5/配置66等通过；默认样本字节一致，无SMT30秒零check且全uncertified，SMT120秒PMP64提交32同基线。5执行全退出/OOM0，无在途；完整DAG、STORE、新版PMP2未验。[实施/验证及选择理由](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#有无-z3-逻辑统一)。
+
+
+<!-- fold-const-20261118 -->
+2026-11-18 条件恒值折叠完成：指定树实现，统一有/无SMT结构判定，默认false；TDD、区域/义务/共享历史/配置回归、release/fmt通过。30/120/300秒无SMT及4090两分钟SMT共16项全退出、OOM0。已定位解包叶子开启侧归零，五分钟正常候选速率下降，保持默认关闭，条件性PMP=2 judge跳过；完整DAG/全域语义未验，不提交/合入。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#条件恒值折叠)。
+
+<!-- progress-metric-20261118 -->
+2026-11-18 进展指标重定已收尾。30 个五分钟请求均 124、无排空，PMP2 无 SMT 基线 1202.03 秒仍有 7527 项。基线与两支候选完整探索时间仍未验证，逐终态恢复标记只在平铺第二轮数据可用。现用队列排空和结束摘要作主门，结合窗口队列与根区域完成性。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#进展指标重定)。
+
+2026-11-18 区域测试并行隔离在 `fix/test-global-isolation-20261118` 验证完成，待 Claude 提交和合并。两处开启诊断的区域测试改为单用例子进程，八线程五轮、单线程一轮各通过 124 项，指定回归通过。[复现与验证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域测试并行隔离)。
+
+
+<!-- flat-merge3-option-b-current -->
+平铺与递归统一版在 `exp/flat-merge-20261118@b0e89796` 完成本轮验收，可由用户合入。串行与 8 线程区域测试各 161 项通过，ITYPE 双组织者与旧档逐字节一致，PMP=2 两份 judge 均通过有限签收。受测上游为 `94250843`，与验收结束时的 `80e794c8` 试算合并无冲突。 [并入最新 isarch](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#flat-merge3-isarch-sync)。
+<!-- /flat-merge3-option-b-current -->
+
+<!-- arm-error-leaf-20261118 -->
+2026-11-18 臂内执行错误叶子完成限定交付。候选默认关闭，WIP `847ed6a1` 已在指定分支合并 `isarch@ef5e571b` 至 `07aa32fa`，合并后限定回归和 release 通过。合并前五分钟 STORE 正常终态 281.21→212.31/分钟，性能门未过，未调度 PMP=2 judge。24 个请求退出确认，候选未并回主线。 合并后性能、实模型出口义务、完整 DAG 与全域等价待验。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#臂内执行错误叶子)。
+
+
+独立分支 `2edce019` 已完成限定验收，尚未合入。六处 P1 和显式 SEW P2 已还原，`assert_nfields` 因四条段访存的负长度 panic 保留。最终 IR 的五个目标共 9 组样本逐字段一致，3 项原生单测及严格 VVTYPE 绑定通过。LOAD/STORE 自由符号短窗仍退化，无 SMT 早退。107 个执行已确认退出，另 3 个在启动前取消。[报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-模型符号写法还原)
+
+异常抛出和 match 失败过滤已在 `isarch@41321334` 上移植为独立分支 `5b3620c3`，默认 ITYPE 字节对照及 PMP=2 两输入签收通过，可由用户合入。原 IR 的下一个阻塞为 `translateAddr` 根 pc 13 下的 `SmtError::NoSmt`，原 IR 源码位置为 `sys/vmem.sail:390:15`，无 SMT 下的符号值枚举待后续处理。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#基于最新-isarch-的可合入分支)
+
+
+2026-11-18 Sail 内层合并端到端。测试分支 `80e794c8` 已并入 `94250843`，可合入 isarch。B64、B129 各 17 通过、10 XFAIL，旧 282 项结果逐项一致，Rust 172 通过。外层按兼容性分组仍待实现。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#并入最新-isarch-与-xfail)
+
+## 汇合点按兼容性分组合并
+
+Isla `fe38bdc8` 完成汇合点跨臂分组。递归和平铺的 S1–S6 路径数均为 2、1、3、2、2、2，54 项 Sail property 通过。串行区域测试 162 项通过、5 项忽略，PMP=2 LOAD／STORE judge 均通过有限签收。 候选留在 `perf/group-merge-20261119`。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#汇合点按兼容性分组合并)。
+
+## 求解器超时与 live 常驻判定
+
+Isla `2731b181` 已同步 `fe38bdc8`，修复路径缓存夹具编译。区域、Sail property、PMP=2 live judge 通过限定验收。Isla 及 scheduler `85b8c7f3` 待合入。 [结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-同步汇合点分组合并)
+
+
+## 有限域枚举同步
+
+候选 `6cdce385` 已同步 `isarch@2731b181`，取消隐式候选数量上限，配置拒绝旧字段。65 候选零实际 SMT 查询，串行区域及还原 IR 的无 SMT LOAD／STORE 30 秒冒烟通过。候选待合入。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-同步-isarch-并取消有限域上限)
+
+**三个性能候选本机收尾（2026-11-19）**。Isla `perf/load-dag-20261119` 完成本机收尾，三个开关默认关闭。裁剪 `e61362f6` 守卫 99/95 归一化等价，建议合入。错误叶子 `17d6e2a4`、具体值合并 `3cfd1551` 通过限定 PMP=2 judge，保留独立候选。PMP=64 的两分钟具体值对照正常终态均为 28。 组合 PMP=2 固定指令场景 `finished`，全符号 LOAD 完整 DAG 仍待验证。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#三个候选收尾)
+
+## translateAddr 独立调查
+
+逐实例统计已完成。以 `isarch@963cf729` 为基线，本机 T32 五分钟窗口的 50 次 PMP 循环结束均交付一帧。仍在途的 16 次 `translateAddr@102` 各执行 81,469–92,718 步。优先处理消费指令内重试及不同位宽合并，再处理页表返回载荷的初始化状态。全符号 LOAD 完整 DAG 待验。 [统计与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/translate-stats.md)
+
+全符号 LOAD 的 `translateAddr@13` 已定位到外层区域里的重复 PMP 检查。守卫复用将五分钟峰值 RSS 从 10.03 降至 3.48 GiB，增量撤销将同档结束的区域尝试从 35,556 增至 61,821。候选 `9582d6c9` 的 PMP=2 两输入签收通过。十分钟仍有 245 个区域在途，`translateAddr@13` 结束数为 0，全符号 DAG 待验。下一处采样热点为有限域反复扫描前缀。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#全符号-load-的在途区域与循环守卫)
+
+`2a8cfa62` 延后查询时剪去恒假分支。定向判定与值合并 27 项通过。全符号 LOAD 本机 T32 的 120 秒同配置复测，`union_payload` 159→90。10 分钟档 `translateAddr@13` 根成功 0/67，已结束的根均为 `state_effect`。完整 DAG 和两小时预算未验收，候选留在 `perf/translateaddr-20261119`。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#load-120-秒探针的载荷拒绝)
+
+`perf/state-effect-20261119` 基于 `4b893284` 完成三个独立提交。调用效应延后默认关，开启后的首个内层拒绝为 `satp_mode_width_forwards@11`。最终版 `56ae7c0f` 隔离短测命中 82 次零扩展有限域候选，原位置报错为 0。累计候选的 10 分钟探针根成功 24、峰值 RSS 17.952 GiB，`translateAddr@13` 无结束记录。PMP=2 两输入有限签收通过，完整 LOAD DAG 待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#调用效应与零扩展位宽)
+
+
+<!-- nosmt-long2-20261119 -->
+**2026-11-19 无 SMT 合入后串行长跑（已收尾，完整 DAG 未达成）**：Isla `4bb6a77b` release，原 IR、全符号，本机 T32，各项程序／外限 7200／7800 秒。LOAD／STORE 均到限且未生成 DAG，保留 363／361 个未认证正常终态，退出时仍有 867／49 项排队。两项实际 SMT 查询均为零，进程均已退出。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-长跑合入后)
+
+**2026-11-19 按需求解重测收尾**。Isla `9971520e` 基于 `adfd96bc`，两种模式各通过 269 项区域串行库测试。PMP=2 两输入判定一致，按需延长整进程窗口后完成。10 分钟 LOAD 峰值 RSS 10.38→11.13 GiB，根成功 299→281。建议保留实验分支，缺省增量。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#最新-isarch-的按需求解重测)
+
+**2026-11-19 Sail 符号写法还原复验**。本机 T32、Isla `dc9e5396`，原模型 `d877550e` 和还原模型 `2edce019` 的 8 次短测均到限，翻译结束为 0。还原版越过旧位宽错误，两版各通过 9 份样本。旧 PMP=2 配方与 Sail 类型冲突，合法 16 条／2 条可用的定向 judge 与历史一致，全符号合法配置到限。建议由用户合入 Sail 分支。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-符号写法还原分支复验)
+
+
+**2026-11-19 具体值合并缺省开启**。Isla `perf/concrete-default-on-20261119@203da29d` 缺省开启具体值合并。区域 269 项、B64／B129 property 54 项、场景 42 项通过。PMP=2 两输入有限签收通过。原 IR 本机 T32 两分钟，`satp_mode_width_forwards` 状态不兼容 45→0，切片枚举拒绝改由有限域重试。完整 LOAD DAG 待验。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/concrete-default-on-20261119/result.md)
+
+
+Isla `fix/region-read-event-20261119@24ab6001` 已完成区域分组寄存器读事件修复，串行区域 230 项通过，相对基线无新增失败。本机 T32、逐路径 450 秒的 PMP=2 固定 LOAD 两输入有限签收通过。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域分组保留寄存器读事件)
+
+
+**2026-11-19 第二批路径合并缺省开启**。Isla `perf/defaults-batch2-20261119@17fb3953`，四项独立提交。区域 269 项、B64／B129 property 54 项通过，场景新增失败 0。PMP=2 两输入有限签收通过。原 IR 两档 LOAD 退出 124，完整 DAG 待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#第二批路径合并缺省开启2026-11-19)
+
+**2026-11-19 PMP 检查区域开销分账与优化**。Isla `perf/pmpcheck-cost-20261119@508ee68e` 的两个通用提交使 41,104／42,705 步的 PMP 检查 CPU 中位数下降 36%／59%。串行区域和有限域 285 项、嵌套 property 54 项通过，场景无新增失败。PMP=2 两输入签收通过。候选留在独立分支，全符号 LOAD 的完整 DAG 待验。 [分账和对照](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/pmpcheck-cost.md)
+
+**2026-11-19 PMP 检查开销第二轮**。Isla `perf/pmpcheck-cost2-20261119@8f275f81` 已交付三项独立优化。原 IR 本机 T32 相邻只计时窗口中，42,705 步组的线程 CPU 中位数由 11.05 降至 8.38 秒，细分的最大单项仍为 Z3 化简。全量场景无新增失败，PMP=2 两输入签收与既有结果一致。全符号 LOAD 完整 DAG 待验。 [结果与分账](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#pmp-检查开销第二轮)
+
+
+## 不同位宽的位向量与联合载荷合并
+
+Isla `perf/union-width-20261119@ba5c8309` 已交付不同位宽的位向量与联合载荷合并。A9、A17、E4、F1、F2 在 B64／B129 及递归／平铺模式均合成 1 条。PMP=2 两输入与 `5c84a41c` 签收一致，2,174 条路径的签名和次数相同。全符号 LOAD 两档观察各有 6 个 `translateAddr@13` 根成功，完整 DAG 待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#不同位宽的位向量与联合载荷合并)
+
+
+**2026-11-19 切片端点的有限域组合枚举**。Isla `perf/slice-endpoints-20261119@a0f5d447` 已交付。E4 与 G1–G3 在 B64／B129 均合为 1 条，PMP=2 两输入签收通过。原 IR 无 SMT 两档的 `pt_walk` 第 88 行枚举终止为 0，下一处为 `read_mem` 的请求长度，完整翻译仍待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#切片端点的有限域组合枚举)

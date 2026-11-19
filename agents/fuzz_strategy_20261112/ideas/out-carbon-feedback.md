@@ -58,7 +58,7 @@
 
 ## 4. 三个按价值排序的最小本地实验方案
 
-备份目录 `/data1/baiyifan/snapshots/isla-runner-cow-backup-20261109_112028/.worktree/isla-fuzz/output/fuzz-step7` 与 `fuzz-step8` 现存 5,000 条认证 `corpus entry` 与 10,064 条硬件 `mutant`。合并后仅 Sv39 LOAD 就有 **144 个 4KB 叶页（`leaf_level=0`）守卫类各自拥有 $\ge 3$ 个不同具体输入**（7 个类有 8–9 个输入），立即可测：
+备份目录 `/data1/baiyifan/fuzz-baseline-samples/isla-fuzz/output/fuzz-step7` 与 `fuzz-step8` 现存 5,000 条认证 `corpus entry` 与 10,064 条硬件 `mutant`。合并后仅 Sv39 LOAD 就有 **144 个 4KB 叶页（`leaf_level=0`）守卫类各自拥有 $\ge 3$ 个不同具体输入**（7 个类有 8–9 个输入），立即可测：
 
 1. **实验 E1（最高价值，约 600 例 `emu`，8 核约 5 分钟，零重编零求解）：复测 4KB 类的 `[PERF ]` 与无截断 HPM 分辨率**
    - **做法**：从备份 `sv39-load`（合并 `corpus-judged.jsonl` 与 `step7|8/mutants.jsonl`）筛出 `leaf_level=0` 或 `stop_level=0` 的前 120 个类（每类取 5 个现成输入，共 ~600 例），用 `-W <初始化指令数> --force-dump-result` 采集 `[PERF ]`，同时对比原 `MINH=1` 与“M 态入口插 16 个 `nop` 后读计数器”的 HPM。

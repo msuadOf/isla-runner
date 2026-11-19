@@ -9,7 +9,7 @@ fuzz 主线在 Rust isarch 里，但"样本 → 汇编 → 编译 → 跑 emu �
 ## 工作位置与权限
 
 - 你的工作树：`/data1/baiyifan/workplace/isla-runner/.worktree/isla-testcase-20261112`（分支 `feat/rust-testcase-20261112`，基于 a38c5e02）。**只写这个目录。**
-- 只读可读：仓库根其他位置（`../../difftest-xiangshan/` 的 Python 脚本和 `README.md`、`../../agents/`）；历史实验备份 `/data1/baiyifan/snapshots/isla-runner-cow-backup-20261109_112028/.worktree/isla-fuzz/`（里面 `output/fuzz-step8/` 等有真实 `certified.jsonl` 样本、profile/lock/files 配置；`tools/fuzz/`）。需要时复制小文件进工作树，不整份复制。
+- 只读可读：仓库根其他位置（`../../difftest-xiangshan/` 的 Python 脚本和 `README.md`、`../../agents/`）；历史实验备份 `/data1/baiyifan/fuzz-baseline-samples/isla-fuzz/`（里面 `output/fuzz-step8/` 等有真实 `certified.jsonl` 样本、profile/lock/files 配置；`tools/fuzz/`）。需要时复制小文件进工作树，不整份复制。
 - 不碰 `.worktree/` 下其他目录（T1 批量任务正在后台运行）、不改 `scheduler/`、`sail-riscv/`、仓库根文件。
 - 不做 git 写操作（不 add/commit/stash/checkout）。
 - 日志、输出放工作树内（在 `/data1`），不写 `/home`。

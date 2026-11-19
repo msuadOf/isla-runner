@@ -5,7 +5,7 @@
 ## 硬性规则
 
 1. **可写范围**：只写你当前工作目录（`agents/fuzz_strategy_20261112/exp/xN/`）。原仓库其他位置一律只读：不改 `isla/`、`sail-riscv/`、`scheduler/`、`difftest-xiangshan/` 的任何文件，不碰 `.worktree/` 下任何目录（T1 批量正在后台运行，其运行目录、进度文件、节点缓存都不能碰）。需要改脚本就**复制**到你的目录再改。
-   **例外（只读许可，2026-11-12 补）**：历史 fuzz 实验的备份快照 `/data1/baiyifan/snapshots/isla-runner-cow-backup-20261109_112028/.worktree/isla-fuzz/` 可以只读使用，里面有 step4/5/7/8 的 `output/`（corpus、mutant、`mutations.jsonl`、三方回放结果、`acceptance.json`）和 `tools/fuzz/`（`paging_worker.py`、`step8_evaluate.py`、`run_campaign.py`、`value_features.py` 等脚本）。它是备份，不是 T1 的运行目录。需要时复制小文件到你的目录再处理，不要整份复制（`output/fuzz-step8` 约 6.3 GB，用多少拷多少）。
+   **例外（只读许可，2026-11-12 补）**：历史 fuzz 实验的备份快照 `/data1/baiyifan/fuzz-baseline-samples/isla-fuzz/` 可以只读使用，里面有 step4/5/7/8 的 `output/`（corpus、mutant、`mutations.jsonl`、三方回放结果、`acceptance.json`）和 `tools/fuzz/`（`paging_worker.py`、`step8_evaluate.py`、`run_campaign.py`、`value_features.py` 等脚本）。它是备份，不是 T1 的运行目录。需要时复制小文件到你的目录再处理，不要整份复制（`output/fuzz-step8` 约 6.3 GB，用多少拷多少）。
 2. **不 git 写操作**（不 add/commit/checkout/stash/worktree）。**不 cargo build、不重编 isla 或 emu**；只使用已编译好的二进制（`difftest-xiangshan/xiangshan/build/emu`、已有 `isarch` 二进制，路径自己在仓库里核对，只读使用）。
 3. **资源**：本机正被 T1 占用约 45/128 核。你的 emu 并发 ≤ 4；任何求解类命令线程 ≤ 8；输出和日志只放你的目录（在 `/data1`，不要写 `/home`）。
 4. **停止条件**：同一步 30 分钟无进展，或总用时超过 90 分钟，立刻停下写报告，说明卡在哪。

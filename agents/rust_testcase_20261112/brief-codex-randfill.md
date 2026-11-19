@@ -24,7 +24,7 @@
 
 1. 先写测试：① 一个最小测试确认"补全模型下无约束的位向量为 0、不补全返回 `Arbitrary`"（这是我们的推断，需要实测证实；若不成立如实报告）；② 同一种子两次填值完全相同、不同种子不同；③ 填值后的样本仍满足路径约束，后态与前态一致。
 2. 实现并让测试通过；`cargo fmt --check` 通过；相关 `cargo test --lib` 全过；不留未使用变量；内部不变量违反直接 panic。
-3. 真实验证：选用现有 fuzz 用的 IR 与场景配置（`src/isarch/fuzz/` 的测试与 `agents/path_merge_call_support/fuzz-step8.md` 记录了命令；备份 `/data1/baiyifan/snapshots/isla-runner-cow-backup-20261109_112028/.worktree/isla-fuzz/` 可只读使用），对 Sv39 LOAD 和 Sv39 STORE 各导出初始 corpus（class_cap=1）：关闭与打开随机填值各一份，报告：(a) 非零数据寄存器、非零内存字节的占比；(b) 打开后用 Isla 的 `--check-samples`/judge 重新确认，接纳率（期望 100%，否则列出原因）；(c) 同一种子两次导出逐字节一致。找不到所需的 IR 或配置就停下写明缺什么。
+3. 真实验证：选用现有 fuzz 用的 IR 与场景配置（`src/isarch/fuzz/` 的测试与 `agents/path_merge_call_support/fuzz-step8.md` 记录了命令；备份 `/data1/baiyifan/fuzz-baseline-samples/isla-fuzz/` 可只读使用），对 Sv39 LOAD 和 Sv39 STORE 各导出初始 corpus（class_cap=1）：关闭与打开随机填值各一份，报告：(a) 非零数据寄存器、非零内存字节的占比；(b) 打开后用 Isla 的 `--check-samples`/judge 重新确认，接纳率（期望 100%，否则列出原因）；(c) 同一种子两次导出逐字节一致。找不到所需的 IR 或配置就停下写明缺什么。
 4. 资源：cargo `-j 16`、`CARGO_TARGET_DIR=<工作树>/target`；求解线程 ≤ 8；**磁盘紧张（/data1 仅剩约 170GB），本任务新增占用不得超过 40GB**，超过就停下报告。停止条件：同一步 30 分钟无进展，或总用时超过 3 小时。
 
 ## 汇报

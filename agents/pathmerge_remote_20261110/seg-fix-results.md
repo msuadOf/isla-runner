@@ -308,3 +308,6 @@ R21 VSRE在本机4623.301秒时发生实际执行CheckSatAssuming超时（60.001
 R24严格IR78.642秒退出0，函数数仍2056且名字集合相同；[来源](../../.worktree/seg-fix-20261112/seg-evidence/r24-direct-counter/source.json)、[完整生成](../../.worktree/seg-fix-20261112/seg-evidence/r24-direct-counter/ir/generation.json)。复用冻结R23，未重复930库测试。R24 MRET在4090实际8.165秒完整退出0、2条，全部bad计数0，旧4输入各accepted1／consistent1／inconsistent0；[评分](../../.worktree/seg-fix-20261112/seg-evidence/r24-direct-counter/daemon-runs/MRET/score.json)。这是功能回归，不能代替VSRE后态或九项性能。
 
 随后只用append_queue新提交SEG_T1_R24_20261114_VSRETYPE，新的直接坐标模型、原R23引擎与全部原预算；附带四个R8实际旧VSRE输入的终态检查。没有重放被取消的R21／R22／R23实验，也没有停止／重启daemon。[单代表描述](../../.worktree/seg-fix-20261112/seg-evidence/r24-direct-counter/daemon-batch-vsre.json)。新结果仍待现有daemon派发与原次结束。
+
+
+R24 VSRE已由现有daemon派至本机（public-Super-Server），实际isarch PID2577861，预计2026-11-15T00:31:53.463611+08:00到原120m上限。日志和cwd见[当前登记](../../.worktree/seg-fix-20261112/seg-evidence/seg-daemon-active.json)。排队等待不计入执行预算；未重放、未手工抢核、未改优先级。首次资源记录available 201.09GiB、磁盘36.27GiB，均安全。完整summary及旧4 VSRE终态仍待原次结束。

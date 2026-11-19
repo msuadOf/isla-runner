@@ -3849,3 +3849,9381 @@ python3 scheduler/scripts/run_remote.py \
 按最保守停止口径，保留原始编号与未提交候选，不为追平历史改输出语义，不再提交实验。4090 当时也被其它会话的运行／排队任务占用；本轮未投 4090，因此没有真实 62 GiB 节点完成结论。下一步可固定同一批真实 ResidentPath 做全量／分批精确对照，或另行确定跨探索记录编号的比较口径；这些未在本轮实施。
 
 所有本任务请求、scheduler、观察器均已退出，scope inactive／ControlGroup 为空，观察到的本任务进程无残留，预约／在途均 0。[退出审计](raw/resident-batch-20261118/exit-audit.json)。完整 DAG、所有超时路径、全输入域等价、共享合并历史候选与本优化叠加、fast 模式及 4090／62 GiB 实测均未验证。不提交、合并或 push，Git 操作留 Claude。
+
+
+## 无 SMT 两小时长测
+
+**结论：本轮未得到完整 DAG。LOAD、STORE 各实际运行一次，分别约 50.0、28.2 分钟达到 RSS 70 GiB 停止线，按简报提前取消；队列均未清空，也未发布路径缓存。** 两路真实 SMT check 均为 0，所有已保留终态均明确标为 `uncertified`。共享合并历史后的程序越过了历史 115 秒 OOM 点，但本轮整体内存仍持续增长，尚未达成完整 clause 目标。
+
+这不是两小时墙钟耗尽，也不能据此断言放开内存后一定超过两小时；本轮验证的是指定 80 GiB scope／70 GiB 主动停止条件下的行为。没有绕过停止条件继续跑到 OOM，也没有重跑任一路。
+
+### 受测版本、构建与限定回归
+
+2026-11-18 执行 [brief](brief-nosmt-2h.md)。受测树 `.worktree/isla-no-smt-port-20261118`，分支 `merge/no-smt-20261118`，HEAD `36c5ae6a2c35c65ef28a9d06ddc99d78ea1618b5`：含无 SMT `ae0b582d` 和共享历史 `bd10b9de`。受测跟踪文件开始／结束均干净；原有 untracked 证据和构建目录保留。
+
+先在该树新执行 `cargo build --release --bin isarch -j 8`，用独立 `target-port-no-smt`、`RUST_MIN_STACK=67108864`、官方 Z3 `d6c9b4fbb / 5.4.0` 的链接与运行库路径；构建 78.383 秒成功。Rust／Cargo 1.93.1。未替换系统 Z3，未改变项目依赖。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 区域 | 120 PASS，5 既有忽略 |
+| 共享历史 | 4 PASS |
+| 去重／断言义务 | 18 PASS |
+| isla-lib 的 no_smt 定向 | 10 PASS |
+| CLI／TOML region_options | 5 PASS；另有 isla no_smt 过滤的 3 项通过，不计入上述 10 项 |
+| path_cache／solve_summary | 7／3 PASS |
+| isarch exec | 76 PASS，7 既有缺 `rv64d.ir` 失败；失败名单与原证据完全一致，整组不标 PASS |
+| 默认小编码样本 | 两侧退出 0，各 1 条、48,945 字节，逐字节相同 |
+
+默认对照为 `ITYPE / 0x00000013`、同冻结 IR／配置、T32、default tactic、path-merging；对侧使用已签收且来源为 `isarch@bd10b9de` 的 `raw/shared-merge-history-20261118/isarch-final`，本侧使用本轮新构建。只签这份小样本，不将其当作全输入域等价。
+
+[实际构建及回归命令](raw/nosmt-2h-20261118/verify.py)、[逐项结果／7 项失败名单](raw/nosmt-2h-20261118/regression-summary.json)、[默认对照](raw/nosmt-2h-20261118/default-comparison.json)、[来源与预算](raw/nosmt-2h-20261118/provenance.json)。准备过程的文件名修正、误选包／误拼 target 后纠正等均留在 [准备记录](raw/nosmt-2h-20261118/preparation-notes.md)，未计为正式实验。
+
+### 实际运行与结果
+
+完整 IR 为 `exp/cache/inputs/rv64d.ir`；基础配置为 `raw/merge-iterate-20261116/inputs/current.toml`。只新建实验配置副本，追加 `[execution_limits.region_options]` 的 `no_smt`、`defer_exit_check`、`lazy_z3_scope`、`witness_eval`、`progress`、`probe_round_cost`、`probe_query_timings` 七项 true，不改基础文件或模型。
+
+提交前已声明：两路本机 `public-Super-Server`、各 T32；逐路径 `--timeout 7200s`、包装 `timeout --signal=TERM --kill-after=5s 7260s`、scheduler 外限 7500 秒；不加 `--smt-timeout`。两路同时进入同一前台 scheduler 批次，带 `--continue-on-timeout --continue-on-error`。每路 scope 的 `memory.max=85899345920`、`memory.swap.max=0`、`memory.oom.group=0`，scheduler 实际 RSS 轮询上限也是 80 GiB。均有活动时读回证据。
+
+原 argv 的主要部分如下，STORE 只相应替换 clause／缓存目录：
+
+```text
+isarch -A rv64d.ir -C scenario.toml -T 32 --verbose -D s
+  --path-merging --tastic default --path-cache-write cache/LOAD
+  --path-cache-format both --path-cache-only solve-state --clause=LOAD
+  --timeout 7200s --merge-diagnostics summary --memory-stats
+```
+
+| 指标 | LOAD | STORE |
+| --- | ---: | ---: |
+| 监督器实测墙钟 | 3000.207 s | 1692.566 s |
+| 最终已保留候选终态 | 5491 | 6850 |
+| normal／sail_exception | 2646／2845 | 4493／2357 |
+| `certification=uncertified` 终态行 | 5491 | 6850 |
+| 已采样 RSS 峰值 | 70.464 GiB | 70.159 GiB |
+| scope 已见峰值 | 70.614 GiB | 70.633 GiB |
+| 最后队列快照／快照年龄 | 2999／11.7 s | 1307／18.1 s |
+| 最后 active_tasks | 32 | 25 |
+| 真实 check | 0 | 0 |
+| panic／scope OOM | 0／0 | 0／0 |
+| 退出 | 主动取消，143，确认退出 | 主动取消，143，确认退出 |
+| 最终缓存／manifest／最终 summary | 未发布／未生成／未收尾 | 未发布／未生成／未收尾 |
+
+停止请求在 RSS 70.464／70.159 GiB 时发出。采样每 5 秒，取消与清理也需时间，所以峰值略超过 70 GiB；均远低于 80 GiB，未发生 OOM。scope journal 约 70.6 GiB 的峰值与采样一致。队列／active 是已有协作采样，可能较旧，不能把瞬时 active=0 或采样释放当成探索结束。
+
+没有已发布 DAG，缓存字节数／DAG 节点规模为 **NA**，不能写成“空 DAG”或把候选终态数当作已认证可达路径数。实际命令与资源见 [LOAD task](raw/nosmt-2h-20261118/load-task.json)、[STORE task](raw/nosmt-2h-20261118/store-task.json)、[活动资源核对](raw/nosmt-2h-20261118/active-resource-audit.json)。
+
+### 推进曲线、卡点与粗外推
+
+![无 SMT 两路推进、RSS、队列和终态吞吐](raw/nosmt-2h-20261118/progress.png)
+
+[每分钟处理表](raw/nosmt-2h-20261118/curve.csv)、[5 秒原始观察](raw/nosmt-2h-20261118/observations.jsonl)、[可缩放图](raw/nosmt-2h-20261118/progress.svg)。图只保留实际进程存活段，未将退出后的 RSS=0 当作内存收敛；时间起点接近程序启动，精确退出耗时取上表监督器数据。
+
+前段可以较快产生候选，但之后反复出现长批次停顿和新任务补充。LOAD 约 25–30 分钟总终态几乎不增，随后继续产出；最终队列仍约 3,000。STORE 的队列曾下降，又回升，停止时仍约 1,300。
+
+末 5 分钟对队列快照做线性拟合：LOAD **+27.0 项/分钟**、STORE **+60.8 项/分钟**；RSS 同窗口约 **+1.34／+2.62 GiB/分钟**。据这个粗模型，队列没有可用的有限清空时间，无法可靠外推完成时刻；这不证明永不终止，也不是“两小时必然不够”的证明。后续分支补充和快照延迟会改变斜率。[外推参数](raw/nosmt-2h-20261118/extrapolation.json)。
+
+最后一个完整累计快照的已结束根区域结果如下；这是区域尝试结果，`nesting_limit`、`incompatible_state` 等通常回退普通执行，不等于对应架构输入被丢弃，也不等于整条 clause 已结束：
+
+| 区域结果 | LOAD | STORE |
+| --- | ---: | ---: |
+| `exit` | 44 | 128 |
+| `incompatible_state` | 4543 | 4876 |
+| `nesting_limit` | 3982 | 3687 |
+| `region_escaped` | 547 | 295 |
+| `smt_error` | 9 | 0 |
+| `state_effect` | 107 | 115 |
+| `success` | 1100 | 654 |
+| `union_payload` | 14 | 2 |
+
+`pmpCheck@76`（受测 IR 对应 `sail-riscv/model/pmp/pmp_control.sail:123`）是已结束根区域的主要累计耗时位置；`matching_pma_bits_range@22` 对应 `sail-riscv/model/sys/pma.sail:112`。两者均已多次成功结束，因此不能描述成“完全卡在第一次 PMP/PMA”。完整逐位置数据在 analysis.json。
+
+| 已记录的循环轮次 | LOAD | STORE |
+| --- | ---: | ---: |
+| 条数 | 8192 | 4431 |
+| 单轮 P50（秒） | 1.214 | 0.748 |
+| P90 | 3.505 | 1.837 |
+| P95 | 4.310 | 2.114 |
+| P99 | 5.244 | 2.613 |
+| 最大值 | 7.902 | 3.628 |
+
+已记录轮次的保存点／事件缓冲累计分别为 LOAD 6209.3／5149.7 秒、STORE 1665.9／1452.5 秒，显示无 check 后仍有显著构造与执行成本。这些是可跨线程重叠的累计值，不是进程墙钟或完整 CPU 分账。普通 probe 事件有 250,000 条上限；LOAD 的 round 还在约 1671.284 秒触及 8192 条上限，所以上述分布是有记录前段，不代表全程或未结束轮次。check 使用独立 200,000 条额度，未触截断，实际记录为 0；累计区域 SMT 查询亦为 0。
+
+`--memory-stats` 的最后 resident_paths 为 5460／6833，略早于最终终态数。resident_bytes、frame_bytes 是逻辑估算，会重复计共享载荷；不能把它们相加当 RSS。本轮没有存活分配归因，不断言全部内存具体归属于 Rust 或 Z3，也不把共享历史修复后的剩余增长重新归为已修掉的深复制。
+
+### 未认证标记、假设与无法继续的分布
+
+两路全部终态行均带 `uncertified`。长测没有最终 manifest／summary，因此不能宣称已在这两份实际缓存上核实未认证标记；该行为只由上面的缓存／摘要回归覆盖。最后已见累计 `assumed_safe_checks` 下界为 **LOAD 1584、STORE 1115**；结构证明计数下界分别 221／433。取消后没有最终全量快照，不冒充精确最终总数。
+
+每个假设位置的次数与 Sail 文件／行号，以及所有执行错误的位置分布，见 [完整位置表](raw/nosmt-2h-20261118/source-distributions.md)。主要假设包括 `sys/mem.sail:184:10` 和 `:184:20`（LOAD 各615、STORE 各391）、`sys/mem.sail:86:18`（127／72）、`sys/vmem.sail:212:11`（21／39）；这些相对文件名均以 `sail-riscv/model/` 为前缀。
+
+明确记录为无法继续并终止路径的原因如下：
+
+| Clause | 原因 | 受测 Sail 位置 | 路径日志条数 |
+| --- | --- | --- | ---: |
+| LOAD | `extension` | `sail-riscv/model/prelude/prelude.sail:90:29` | 3 |
+| LOAD | `read_mem` | Sail 标准库 `concurrency_interface/read_write_v1.sail:182:20` | 1 |
+| STORE | `subrange_internal` | `sail-riscv/model/sys/vmem_utils.sail:224:30` | 21 |
+
+标准库位置的完整仓库相对来源由受测 IR 文件表解析，保存在 analysis.json。所有行号均指冻结 IR 的源位置，不等于本轮重新生成或逐行复核了当前模型。诊断调用下界另有 LOAD extension=12／read_mem=1、STORE subrange_internal=21；调用计数包含推演尝试，不与明确终止路径数混算。
+
+完整 raw.log 中 LOAD **801**、STORE **952** 条执行错误，主要为 `core/types.sail` 的 `Type error: No possible value for constructor`（例如 LOAD 的299行164条、296行154条，STORE的265行193条、262行190条）。它们不同于已保留的 sail_exception 终态；不能仅凭这些未认证路径断言存在真实可达模型错误。scheduler 的 error_count=0 来自包装过滤后的控制台，不能拿来推翻原始日志。正式计数采用原始文件，无控制台尾段重复计数。
+
+### 离线抽样、退出与未验证项
+
+两路都未满足“探索结束且发布缓存／manifest”的前提，故 **TraceReader 的随机 N=64 离线抽样未执行**；SAT／UNSAT／Unknown、认证耗时、不可行比例及误差均为 NA，不能从执行错误比例替代估计。没有实现无输入可消费的抽样工具，也没有解除普通缓存读回的 uncertified 拒绝。本轮终态均为候选，不是验收结果。
+
+两项请求均 execution_confirmed=true、143、remaining_group_cleanup=false；scope inactive、ControlGroup 为空，原 supervisor／timeout PID 和进程组成员均不存在，OOM／oom_kill／oom_group_kill／memory.max 命中计数全为0。scheduler 与观察器已退出，controller/入口返回0仅表示取消后的批次收尾成功，不能当作探索 PASS。[退出审计](raw/nosmt-2h-20261118/exit-audit.json)、[LOAD scope journal](raw/nosmt-2h-20261118/load-scope-journal.txt)、[STORE scope journal](raw/nosmt-2h-20261118/store-scope-journal.txt)。
+
+原始日志、全部任务、观察与处理脚本集中于 `raw/nosmt-2h-20261118/`；[汇总 JSON](raw/nosmt-2h-20261118/analysis.json) 保存完整累计快照与诊断截断边界。没有修改 Isla／Sail 源码、IR、模型或基础配置，没有 workaround，没有提交／合并／push，也未干预其它任务。配置与 scheduler 的资源覆盖仅存在本实验新建副本中；原有 dirty／untracked 内容保留。按 brief 的具体写入范围，仅向本报告追加结果，其余记录新建在本轮 raw 目录。
+
+完整 DAG、更多内存下是否能在两小时完成、候选可行比例、完整语义与 judge 均未验证。本轮直接结论是：**在指定停止条件下，两路都先碰到内存线，队列尚未耗尽；零 SMT check 本身不足以达到完整 DAG 目标。**
+
+
+## 欠账验证（isarch@fe2c9e08）
+
+**2026-11-18：两项均通过有限语义签收。** 当前基线构建在本机和4090各完成一次PMP=2两输入探索与judge。sample0未接纳，sample1恰好接纳一次，guard_unique／post_unique均为true；148个前态寄存器、147个后态寄存器、前后内存各1项、终态、result、ret_val及isa_state与已签收结果一致。4090的scope峰值为**4.706GiB**，在60GiB上限内完成、OOM=0，补齐“4090／62GiB以内judge”的实测。两侧探索仍partial，完整DAG和全域等价未验证。
+
+### 版本、输入、选择与预算
+
+- 按[简报](brief-owed-verify.md)，只读使用 `.worktree/isla-verify-20261118`，detached HEAD `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`；开始和收尾工作树均干净。独立target构建 `cargo build --release --locked --bin isarch -j 8`，Rust 1.93.1、RUST_MIN_STACK=67108864、官方Z3 d6c9b4fbb／5.4.0；构建耗时1m18s，通过ldd确认使用该库。没有改源码、模型、IR或基础配置，没有提交、合并或push。[来源](raw/owed-verify-20261118/provenance.json)、[构建日志](raw/owed-verify-20261118/build.log)。
+- 沿用 `raw/resident-batch-20261118/local-task.json` 的功能参数、原IR `exp/cache/inputs/rv64d.ir`、PMP=2的 `raw/lazy-pmp2-judge-20261117/inputs/pmp2.toml`／base-frozen.toml、两份完整r4输入；不改写前态，不增加过滤或workaround。CLI仍开启defer-exit-check、lazy-z3-scope、witness-eval及原诊断，均为当前配置／CLI入口。两侧实际读取的输入、scenario、base配置与原文件内容一致；没有用哈希或字节身份作样本语义门。[本机任务](raw/owed-verify-20261118/local-task.json)、[4090任务](raw/owed-verify-20261118/4090-task.json)、[本机输入核对](raw/owed-verify-20261118/local-input-check.json)、[4090输入核对](raw/owed-verify-20261118/4090-input-check.json)。
+- **提交前预算：两项均T32、逐路径30s、程序墙钟900s、scheduler外限1000s。** 分批恢复使用默认batch_size=T=32；本机scope上限96GiB，4090为60GiB，MemorySwapMax=0。4090实读物理内存62.460GiB，60GiB为保留少量余量的保守选择；全部内存值均有实际scope证据。两项都在首个15分钟窗口内完成，无延长或重复运行。
+- 共享daemon已退出，因此使用现有scheduler前台批次，带 `--continue-on-timeout --continue-on-error`；两项分别用nodes白名单固定本机／public-4090server，不选preston。只新建本目录的调度配置副本，不修改基础nodes.conf。初始本机owner被另一实验占用，预检暂报Resource temporarily unavailable；等待其释放后自然准入，没有删除锁、抢占或改变T。
+
+实际调度命令：
+
+```sh
+python3 scheduler/scripts/run_remote.py \
+  --config agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/owed-verify-20261118/scheduler.conf \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/owed-verify-20261118/batch.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/owed-verify-20261118/scheduler-run \
+  --continue-on-timeout --continue-on-error
+```
+
+### 实测结果
+
+| 项目 | 本机 | 4090 |
+| --- | ---: | ---: |
+| 探索墙钟 | 444.467s | 347.366s |
+| 保留路径数 | 3618 | 2847 |
+| 完成批次 | 114 | 89 |
+| 路径×两输入bind次数 | 7236 | 5694 |
+| 累计恢复墙钟 | 49.516s | 43.303s |
+| 累计judge墙钟 | 55.935s | 23.565s |
+| resident总墙钟，含释放等开销 | 125.151s | 73.125s |
+| 同时驻留solver峰值 | 32 | 32 |
+| scope峰值／上限 | 5.112／96GiB | 4.706／60GiB |
+| scope OOM／oom_kill／oom_group_kill | 0／0／0 | 0／0／0 |
+| scheduler确认任务耗时 | 599.614s | 431.370s |
+| 逐路径execution-timeout | 292 | 395 |
+| 模型异常路径 | 3 | 3 |
+| 探索状态／程序返回码 | partial／1 | partial／1 |
+
+两侧全部保留路径均恢复，且每条路径对两输入完成bind；没有首次接纳后跳过剩余路径。恢复、judge及批次释放全部完成，分批solver峰值32符合预期。scope峰值取内核memory.peak，不是轮询最大值；memory.max实读分别为103079215104／64424509440字节，swap.max=0，memory.events的max计数也为0。[本机汇总](raw/owed-verify-20261118/local-summary.json)、[4090汇总](raw/owed-verify-20261118/4090-summary.json)、[本机scope终值](raw/owed-verify-20261118/local-work/scope-final.json)、[4090scope终值](raw/owed-verify-20261118/4090-work/scope-final.json)。
+
+两侧程序返回1、scheduler outcome=error均保留：探索partial及路径超时不构成整条LOAD通过；两输入judge报告已经完整输出。不同节点、保留路径数与探索前缀不同，本表不推版本加速比或内存缩放公式。
+
+### 语义签收口径与证据
+
+两侧都只输出sample1一行，接纳报告均为sample0=0、sample1=1、inconsistent=[]。对关闭侧、历史普通执行模型、此前lazy签收、共享历史签收及resident-batch结果分别比较完整执行状态和唯一性，均一致。
+
+对四份合并执行参照，还核对相同path_signature、99位guard_vector、守卫数量及按各自行guard_order排列后的赋值，均一致。历史普通执行模型采用不同路径形状，其path_signature／守卫结构不作执行状态的语义门；完整差异仍保存在对照JSON中。两节点guard_order的全局记录编号不同，但按顺序对齐的赋值相等，全部Sample字段也相等。这延续此前“记录编号不稳定”的发现，**没有补签旧任务要求的真实同批路径全量／分批逐字节验收**。
+
+[本机逐字段对照](raw/owed-verify-20261118/local-field-comparison.json)、[4090逐字段对照](raw/owed-verify-20261118/4090-field-comparison.json)、[两节点对照](raw/owed-verify-20261118/cross-node-comparison.json)、[只读分析入口](raw/owed-verify-20261118/analyse.py)。每项12个检查全部满足，分别通过有限两输入签收。原始日志、输出行、scope统计和任务参数集中在 `raw/owed-verify-20261118/`；远端通过manage_data fetch取回，另读实际输入链接目标核对内容，归档不保留下载包中的二进制／IR副本。
+
+### 退出与未验证范围
+
+两项均execution_confirmed=true；本轮两个isarch PID均已不存在，两scope均inactive、ControlGroup为空，监督器证据无剩余进程组清理标记。受测源码HEAD与干净状态保持不变。[退出审计](raw/owed-verify-20261118/exit-audit.json)。
+
+运行中另一Codex会话向同一scheduler追加了 `nosmt_mem_load_long_20261118`。本轮两项已全部收尾，无本轮模型进程残留；controller仍为该会话任务服务，未停止controller或取消他路，不能把“本轮结束”写成“整个共享scheduler已退出”。[调度交接](raw/owed-verify-20261118/controller-handoff.md)。
+
+结论仅适用于当前构建、原PMP=2配置、两份具体输入及各自窗口内保留路径。sample0零接纳不证明全域不可达；超时路径、完整PMP=64、STORE、fast模式、任意路径规模的62GiB保证、完整DAG和全域等价均未验证。旧310秒未进入judge和旧96GiB／32GiB失败保留其原版本与窗口，现行基线这两项欠账已补齐。
+
+
+## 平铺队列合并（Angr 式）
+
+**2026-11-18：原型、两种事件模式及六项短对照完成；不建议合并，未做 PMP=2 judge。** flat 在30秒内更早产出正常终态，但它主动拒绝有环区域，转由普通分叉继续执行；这不能单独归因于平铺队列，也不能证明覆盖更完整或整条 clause 更快。查询成本增加，六项均未生成完整 DAG。
+
+源码仅在 `.worktree/isla-flat-merge-20261118`、`exp/flat-merge-20261118@fe2c9e08` 上修改，未提交／合并／push；未改 Sail、基础配置或其他工作树。默认 recursive 仍进入原函数，原事务实现未改。新文件 `flat_region_merge.rs` 承载队列逻辑，旧 `region_merge.rs` 仅增加策略分派和共享帮助函数可见性。完整来源见[最终补丁](raw/flat-merge-20261118/final.patch)和[版本／调度参数](raw/flat-merge-20261118/provenance.json)。
+
+### 设计与支持边界
+
+[实施前一页设计及追加要求修订](raw/flat-merge-20261118/plan.md)。一个根保存点、一条 FIFO 就绪队列、按分叉调用实例编号索引的等待表；片段携带 LocalFrame 和完整守卫，SMT 定义／带守卫的事件／义务在同一根 solver 中共享。内部 if 只交回队列，不递归调用区域执行器，不新增保存点；24层嵌套测试全部记录 depth=1。
+
+同函数、同实际 PC、同调用深度／调用实例的两臂才汇合，复用最近后支配点和现有状态合并。虚拟出口对应不同 End PC 时明确 region_escaped 拒绝。任一拒绝回滚整个根尝试，普通分叉继续；符号断言拒绝沿用 replay，Unknown 始终拒绝。defer 仍先冻结错误义务再假设成功，根义务 UNSAT、出口 SAT 后才发布。**内部汇合尚不能独立脱离根回滚**；本原型没有改变默认递归事务契约，也不是跨 worker 的全局状态合并器。
+
+| 状态 | 处理与理由 |
+| --- | --- |
+| 寄存器、内存、完整守卫、SMT依赖、读足迹、合并记录、断言义务 | 必须保留；决定后续执行、输入域及导出语义。定义先于使用、断言先后不能因无序模式丢弃。 |
+| 继续执行会读的 vars、未来赋值仍需的槽位、地址逃逸槽位、RETURN | 保留；复用活跃性分析。未来赋值槽位若被删除，执行器会把它误当寄存器，红测已复现并修正。 |
+| join后已死的普通 vars | 汇合前从两臂、基态和恢复帧删除；进入区域前已存在的死局部值也不做 ITE。 |
+| caller 局部值、stack_vars、stack_call、MergeHistory | 两臂内容相同则共享原帧的 Arc／共享历史，不做 ITE；返回后的 caller 局部值仍可继续使用。临时调用 push/pop 的容器地址可不同，按内容核对。 |
+| backtrace | 当前必须共享保留：候选 `isla-lib/src/executor.rs:2859` 的返回闭包从 backtrace.pop 恢复 function_name；并非纯调试数据。不按回溯内容做 ITE，只检查调用深度和 continuation 身份。 |
+| lets | 属于跨调用可访问的语义绑定，本轮保守保留／共享；单函数 vars 活跃性不足以证明它们已死。 |
+
+支持无环结构化 if、嵌套汇合、臂内调用及调用内 if、已有可推演全局状态。明确拒绝回边、已返回 Dead／具体失败臂、不同返回PC、不可兼容状态、内存写及设备副作用；其中新标签 flat_dead_arm 专门记录死臂不支持。defer 中仅加入约束的 assume(false) 不等于即时返回 Dead，仍作为候选受根条件认证，不能据此宣称实现了任意死臂的足迹清理。
+
+### 全局配置和事件语义
+
+按用户追加要求，新增字段只放 `[execution_limits]` 顶层：
+
+```toml
+[execution_limits]
+path_merging = true
+merge_strategy = "flat"  # 默认 recursive
+ordered_events = false  # 默认 false；本原型仅 flat 消费
+```
+
+对应 `--merge-strategy=recursive|flat`、`--ordered-events=true|false`，无运行时环境变量开关。既有 `region_options` 字段原样保留，新增字段放旧嵌套位置会报错。没有新增深度／solver／化简开关。
+
+关闭顺序时，将 AccessLog 的读足迹和最终寄存器写出按寄存器／字段规范排序，视为带完整臂守卫的集合，不要求互斥臂有共同访问偏序。实际事件仍以现有 `(guard, Event)` 缓冲、按片段追加，缓存格式未增加集合类型；SMT定义顺序、臂内执行和断言顺序保持。开启时沿用原访问偏序检查，反向写序形成环则 register_sequence 拒绝，保留普通路径。这保留的是兼容的**访问足迹偏序**，不能把两种模式说成精确并发事件回放。
+
+候选树内的具体消费者与约束（[带行号源码证据](raw/flat-merge-20261118/source-audit.json)）：
+
+| 消费者（Isla内路径） | 依赖及本轮影响 |
+| --- | --- |
+| `src/isarch/samples.rs:282` | 按读／写顺序补前态，写后读不能倒灌成输入。根提交仍先发布初态读取、再发布合并后的最终写出；不能任意洗牌这些事件。 |
+| `isla-lib/src/executor/samples.rs:327`、`:365` | 按访存事件遍历，pre首次插入、post后写覆盖；改变同一路径内存写后读顺序会改变语义。本原型两种模式都拒绝推演内存写，读事件保留臂守卫。 |
+| `isla-lib/src/executor/path_cache/trace.rs:14`、`:60`、`:88` | 缓存保存／恢复有序 Vec<Event>；无序是上层足迹语义，不改变SMT重放的定义依赖顺序。未签真实候选缓存恢复等价。 |
+| `isla-lib/src/executor/sample_dag.rs:46`、`:58`、`:153` | 按trace顺序导出SMT定义及sequence，并序列化访存；不能把无序理解为删除定义依赖或任意交换访存。源码路径已核对，本轮无完整DAG产物。 |
+| `src/isarch/resident.rs:102`；`isla-lib/src/executor/samples.rs:392`、`:528`、`:804` | judge／--check-samples 继续经原SamplePath绑定和内存物化；读取的守卫来自合并记录。两输入真实签收本轮未执行，不继承fe2c9e08基线PASS。 |
+| `src/isarch/exec.rs:391` | 普通输出显式恢复真实访存时间顺序；精确事件使用者不能把互斥臂足迹并集直接当成一次执行。 |
+
+### 验证
+
+TDD留有配置未实现、死局部值、未来赋值槽位、反向事件序、不同End PC的红测。最终区域套件 **127通过／5忽略**，其中新增flat **9项×即时／defer-lazy×有序／无序四种组合**；去重／义务14、共享历史4、顶层配置1、CLI1通过，fmt／diff检查与最终release通过。[验证日志](raw/flat-merge-20261118/flat-merge-regions-final.log)、[本次审查及修正](raw/flat-merge-20261118/review.md)。
+
+简报的120/5与18不是该指定基线实际测试数量：fe2c9e08原区域为118通过用例＋5忽略，去重／义务模块为14；本轮没有删改原测试。首次并行区域套件有全局计数诊断失败（34/28），原证据保留；串行整组通过后，最终修正再次串行复验通过，不签并行测试模式PASS。默认recursive的原行为回归通过，但没有证明所有模型输出逐字节一致。
+
+### 同二进制、同输入的30秒对照
+
+六项均在4090依次由共享scheduler调度，T32、官方Z3 5.4.0、同完整current.toml／IR，lazy/defer/witness开启。逐路径30秒、程序墙钟30秒、TERM清理最多5秒、scheduler外限60秒；scope限制32GiB。两项continue选项已启用，没有改他路队列项或线程数。[提交前预算](raw/flat-merge-20261118/budgets.md)、[六项参数](raw/flat-merge-20261118/batch-30s-r2.json)。
+
+| clause／策略 | 正常终态 | 正常／总终态每分钟 | 已返回 check 数／线程秒 | scope 峰 GiB | RSS 短窗斜率 GiB/min |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／recursive | 0 | 0／12 | 951／79.672 | 2.804 | 3.149 |
+| LOAD／flat 无序 | 222 | 444／456 | 4780／597.666 | 3.428 | 6.277 |
+| LOAD／flat 有序 | 233 | 466／478 | 4639／631.341 | 2.214 | 1.227 |
+| STORE／recursive | 1 | 2／18 | 965／22.913 | 2.166 | 2.474 |
+| STORE／flat 无序 | 156 | 312／328 | 4281／623.249 | 3.591 | 6.211 |
+| STORE／flat 有序 | 226 | 452／468 | 5181／651.849 | 3.344 | 5.432 |
+
+终态/min按共同30秒窗口折算；总终态含Sail异常。check列仅包含已返回的真实查询，耗时为线程秒，不含仍在执行并被TERM结束的查询；没有查询导出截断或JSON损坏。RSS每项只有约17秒和30秒两个采样点，斜率是这两点的弦，不能外推长期内存增长；scope峰值是完整任务scope口径。
+
+| clause／策略 | 已结束根尝试结果（次数） |
+| --- | --- |
+| LOAD／recursive | region_escaped=73；solver_unknown=23；state_effect=3；success=107 |
+| LOAD／flat 无序 | exit=2；flat_dead_arm=204；has_back_edge=83；region_escaped=71；solver_unknown=318；state_effect=3；success=735 |
+| LOAD／flat 有序 | flat_dead_arm=200；has_back_edge=77；region_escaped=63；solver_unknown=337；state_effect=3；success=725 |
+| STORE／recursive | exit=2；region_escaped=70；solver_unknown=24；state_effect=8；success=116 |
+| STORE／flat 无序 | flat_dead_arm=215；has_back_edge=82；region_escaped=66；solver_unknown=263；state_effect=15；success=776 |
+| STORE／flat 有序 | flat_dead_arm=243；has_back_edge=95；region_escaped=69；solver_unknown=327；state_effect=8；success=819 |
+
+结果分布取最后周期快照的**已结束根尝试**，不包括在途尾段；flat内部等待项不登记递归子尝试，不能把它与recursive的inclusive成功数直接相除。完整inclusive／root及查询分账在[处理数据](raw/flat-merge-20261118/tables.json)，只读入口为[analyse.py](raw/flat-merge-20261118/analyse.py)。
+
+六项PMP64区域提交均未观测到。recursive的区域轮号最远LOAD45／STORE44；flat拒绝该有环区域，普通分叉没有采集相同轮号，故最远轮号为**未测，而非0**。flat正常终态说明部分路径已抵达clause出口，不能据此补签PMP64区域提交。六项均无manifest／完整DAG，不能计算整条clause完成加速比；单次有序／无序结果也不足以排性能名次。
+
+### 收尾与建议
+
+六项全部按测量窗口退出124，execution_confirmed=true、OOM=0；远端六scope均inactive且ControlGroup为空。[退出审计](raw/flat-merge-20261118/exit-audit.json)。首版六项因审查修正而在启动前取消，未执行；最终实际模型运行仅上述六次。共享controller仍为其他会话服务，未停止或接管它。源码及冻结程序留在指定树，根仓只更新本议题文档／证据。
+
+**建议保留为默认关闭的实验候选，不合并。** 下一步先补普通分叉的轮号观测，并在相同合并支持域下做1–2分钟对照，或先实现平铺循环前沿；这样才能区分“平铺队列收益”与“提前放弃长区域”的收益。死臂的跨片段足迹清理、内部成果独立发布、精确事件消费者、完整LOAD／STORE、真实cache恢复、PMP=2两输入judge／--check-samples及全域等价都未验证；本轮不自动长跑、不借用旧语义签收。
+
+## 表达式化简与共享
+
+**结论：本轮未发现值得新增生产化简层或共享缓存的收益，按 brief 的“有收益才做”停在评估完成，不实施开关、不提议合并。** `fe2c9e08` 已对定义、已发布断言和目标调用 `Z3_simplify`，变量定义直接复用 AST；同 Context 的 Z3 已进行结构共享。5 份真实 PMA 范围查询的展开树约 572 万节点，但实际共享 DAG 只有 3683–3696 节点，重复出现比例约 99.935%。再次化简仅减少每份 **65 次树节点出现（约 0.00114%）**，DAG 反增 2 节点；三种化简后的内部化子句与布尔变量计数均和原式完全相同。LOAD／STORE 完整离线重放均未显示稳定加速。
+
+### 范围、版本与现有机制
+
+2026-11-18 执行 `brief-ast-simplify.md`。指定 `.worktree/isla-ast-simplify-20261118`／`perf/ast-simplify-20261118`，初始及结束 HEAD 都是 `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`，受跟踪源码零改动，无 Git 写操作、合并或 push。复用同 HEAD 已验证构建，复制到本树 `artifacts/isarch-baseline`；来源及构建证据见 [provenance](raw/ast-simplify-20261118/provenance.json)。官方 Z3 `d6c9b4fbb`／5.4.0；完整 IR、配置与原 whole-clause 实验相同，无 PMP 条目数或指令域裁剪。
+
+- `Exp` 是带 `Box`／`Vec` 的 Rust 树，没有通用驻留表；`Exp::eval` 已有具体运算、布尔恒等式、常量切片／拼接和 ITE 化简，但不是每个构造入口都自动调用它。
+- `DefineConst` 翻译并化简后保存 AST，不增加等式断言；`Var` 取得现有 AST 的引用。Z3 原生 `ast_manager::register_node_core` 通过驻留表复用同结构节点。
+- 已发布断言、定义与查询目标均先化简。**事务里未发布的断言在 `transaction_assertions` 只翻译，没有逐条再化简**；不能把“所有 assumption 都提前化简”当作事实。
+- 慢查询导出重放 checkpoint 时会再次化简断言；它保持完整查询的语义，但不是原进程未化简 assumption 的逐节点副本，也不保存原 solver 搜索状态。以下实验不能单独排除这条未化简路径还有改进空间。
+
+[逐处源码及测量边界](raw/ast-simplify-20261118/source-audit.md)。用户追加的配置要求已写入计划：将来若实施，新增开关只能在 `[execution_limits]` 顶层并配同名 CLI；本轮无新增字段、已有 `region_options` 不动。
+
+### 采样与在线观察
+
+所有计算走 scheduler，带 `--continue-on-timeout --continue-on-error`，没有自写队列或后台脱管程序。原共享 controller 因其原有任务 launch 确认失败退出，本任务最初两条尚未进入 worker，已仅标记本任务条目取消。随后用独立 scheduler，其他会话后来也向它追加任务；不干预他路。实际 LOAD／STORE 各一次，同 T32／4090／Default、defer 与 lazy scope 开启。程序逐路径限时 **120 秒**、整进程包装 **120 秒**、scheduler 外限 **150 秒**、scope 上限 **32 GiB**；提交前已记录。导出阈值 5 秒、每进程最多 5 份。
+
+| 采样 | scheduler 实际耗时／退出 | 全部已返回 check 中位／P90／最大 | `range_subset:22` 已返回数量／中位／最大 | PMP 64 轮成功提交 | 正常终态／模型异常终态 | RSS 采样峰值 |
+| --- | --- | --- | --- | ---: | --- | --- |
+| LOAD | 121.073 秒／124 | 0.00119／0.03021／55.917 秒（1025 次） | 20／38.798／55.917 秒 | 32 | 0／8 | 8.150 GiB |
+| STORE | 120.877 秒／124 | 0.00112／0.03528／53.394 秒（1016 次） | 16／30.906／53.394 秒 | 32 | 0／11 | 8.197 GiB |
+
+正常终态／分钟均 0，模型异常不当作正常成果；已返回分布不含限时结束时还在求解的查询。每项导出 5 份，其中 4 份目标 PMA 范围查询，共 8 份；其余 2 份是访存相关检查。原进程目标导出耗时：LOAD 24.631–30.419 秒，STORE 12.035–19.359 秒。离线取 LOAD 001/002/003 与 STORE 001/002，共 5 份，保留完整前缀与目标，无删断言。
+
+[采样参数](raw/ast-simplify-20261118/capture-batch.json)、[完整统计](raw/ast-simplify-20261118/summary.json)。不是候选开关 A/B，不由 LOAD 与 STORE 的差值推优化收益；没有完整 DAG。
+
+### 冗余、规则和内部化规模
+
+离线用 ctypes 调相同 Z3 RC Context／原生 solver；每变体建新 Context 和 solver。对每个带参应用重新用相同声明和子节点构造，均返回现有节点，确认实际结构共享。树大小按展开后的出现次数计，DAG 按唯一表达式节点计，不把重复出现当作实际分配。
+
+| 查询 | 原树节点 | 原DAG | 化简后DAG | 少掉的树节点 | 内部化子句/二元子句/布尔变量（各变体相同） |
+| --- | ---: | ---: | ---: | ---: | --- |
+| load-001 | 5715840 | 3688 | 3690 | 65 | 157538/171849/109041 |
+| load-002 | 5715728 | 3683 | 3685 | 65 | 157543/171851/109103 |
+| load-003 | 5715839 | 3687 | 3689 | 65 | 157538/171849/109041 |
+| store-001 | 5715841 | 3688 | 3690 | 65 | 157540/171849/109047 |
+| store-002 | 5715857 | 3696 | 3698 | 65 | 157540/171851/109113 |
+
+比较原式、再次默认化简、逐子节点自底向上默认化简、`bv_le_extra+bv_sort_ac` 位向量规范化四组。三种变体在上述五份公式都只移去 65 次树节点出现，DAG 均增加 2；额外耗时中位分别 **0.024／0.203／0.030 秒**。逐子节点记录的变化只有 `bvule` 1 处与 `or` 64–65 处；不是移除了 64 条 PMP 断言。未观察到常量折叠、双重否定、ITE、切片／拼接规则带来的额外缩减。8 条合成恒等式确认该库支持这些规则，各化简至 true，差异公式检查 UNSAT；只是评估器检查，不替代生产 TDD。
+
+5 份×3 变体的 **15 次整组逐断言差异检查均 UNSAT**，各变体原式与化简式等价；2 秒短档的 20 次原公式求解全部 Unknown，不算性能或语义 PASS。等价检查与完整公式求解分别记录。
+
+内部化时间用 **首次 `solver_push` 强制内部化的墙钟**代理，非精确互斥 CPU 归因。五份四组的 push 为 0.360–0.557 秒；assert 另计。统计 `mk clause`、`mk clause binary`、`mk bool var` 均在 push 后读取，已经包括位向量编码相关规模，但不把它们统称成纯位爆破子句。各变体三个计数完全相同，尚无内部化规模下降证据。最终 check 统计也完整保留，搜索子句会受限时与机器负载影响。
+
+[离线评估器](raw/ast-simplify-20261118/replay.py)、[八条规则检查](raw/ast-simplify-20261118/astsimp_offline_five_2s_r1/rule-probes.json)、[五份全部前后数据](raw/ast-simplify-20261118/astsimp_offline_five_2s_r1/results.json)。
+
+### 较长离线对照及取舍
+
+首份 pilot：逐 check 2 秒／包装55秒／外限65秒。五份四组：2秒／80秒／90秒。2秒不足，随后仅对 LOAD-001 与 STORE-001 做10秒档，原式／默认化简正反顺序各一次，包装110秒／外限120秒。STORE三项仍Unknown，最后只补该一份30秒档，先化简再原式，包装70秒／外限80秒；两边均完成后停止，不扩大候选或样本。所有对照同台4090、同库；离线本身每个solver为单线程、任务预约2核，不能当在线T32开关对照。
+
+| 查询／档位 | 原式 check | 再次默认化简 check | 化简＋assert＋push＋check 总耗时 |
+| --- | --- | --- | --- |
+| LOAD-001，10秒档，第一顺序 | SAT 8.836 秒 | SAT 9.870 秒 | 9.363 → 10.448 秒 |
+| LOAD-001，10秒档，反向顺序 | SAT 7.605 秒 | SAT 7.515 秒 | 8.011 → 7.961 秒 |
+| STORE-001，10秒档，两轮 | Unknown 10秒／SAT 9.074秒 | Unknown 10秒／Unknown 10秒 | 超时项不计加速比 |
+| STORE-001，30秒档，先化简后原式 | SAT 9.013 秒 | SAT 9.322 秒 | 9.369 → 9.869 秒 |
+
+LOAD两轮check中位8.221→8.692秒，总耗时中位8.687→9.204秒；STORE完整对照总耗时增加约5.3%。样本很小且共享节点有负载变化，结论是**无稳定正收益证据**，不是证明任何Rust前置化简一定负收益。各项2秒超时及10秒Unknown均保留，未静默删样。离线RSS是评估进程累计高水位，五份四组峰约128.84MiB，不能用于推断生产RSS改善。
+
+[10秒对照](raw/ast-simplify-20261118/astsimp_offline_pair_10s_r1/results.json)、[STORE完整对照](raw/ast-simplify-20261118/astsimp_offline_store_30s_r1/results.json)。
+
+按收益门不增加Rust模块、开关或自定义规则，不引入模型／位置特判、环境开关或fallback。源码未变，所以本轮不重跑区域120（5忽略）／去重义务18／共享历史4，也不冒称重新通过；不运行候选在线A/B和PMP=2合并签收，不做无关的make solve或长实验。未来若专门评估事务未化简assumptions，应直接在原生查询边界取得其真实AST，与已发布前缀分开计量，再做默认关闭顶层开关的同输入T32对照；这是后续选项，本轮未实施。
+
+### 收尾与未验证项
+
+6 项实际请求全部 `execution_confirmed=true` 并退出：2采样124、4离线0；OOM均0、监督器剩余进程组清理标记均false。旧队列2条未派发采样已标cancel。scheduler继续服务他路regionutil／ondemand，不关闭共享队列或停止controller。[退出审计](raw/ast-simplify-20261118/exit-audit.json)、[交接](raw/ast-simplify-20261118/controller-handoff.md)。
+
+未验证：原进程未化简assumptions的逐节点收益、真实内部化CPU精确分账、生产候选T32 A/B、完整DAG、全域非退化、PMP=2新候选judge；本轮没有候选可签收。无源码、Sail模型、基础配置或其它工作树修改，无提交、合并、push。证据与复现参数均在 [raw/ast-simplify-20261118](raw/ast-simplify-20261118/plan.md)。
+
+
+## 无 SMT 内存归因（长测）
+
+**2026-11-18：主因已找到并修复，限定回归通过；完整 LOAD／STORE 在 80 GiB 内跑完仍未验证。** 最新基线保存每条终态时，又把已经共享的合并历史复制成完整数组。15 分钟时，这类数组占存活堆 **83.42%／23.43 GiB**，是 5—15 分钟增长的主体。最终 LOAD 5 分钟配对的 RSS 峰值 **9.38→3.63 GiB**，后 3 分钟斜率 **+1.99→−0.03 GiB/分钟**；终态速率 **232→217 个/分钟**，没有签吞吐不退化。STORE 候选 5 分钟峰值 **3.60 GiB**。两路均零真实 SMT check、未完成 DAG；所有候选终态仍未认证。
+
+### 归因：保存端重新复制了共享历史
+
+受测源码只在 `.worktree/isla-nosmt-mem-20261118`，分支 `perf/nosmt-memory-20261118`，冻结基线 `9e12d4e7`（fe2c9e08 加已合入的 no-smt）。起始干净，独立 `target-nosmt-mem`、release、`RUST_MIN_STACK=67108864`、官方 Z3 d6c9b4fbb／5.4.0。沿用原 LOAD task 的 IR、T32 和七项 TOML：no_smt、defer_exit_check、lazy_z3_scope、witness_eval、progress、probe_round_cost、probe_query_timings。没有修改模型或基础配置。
+
+先运行 30 秒采样探针（包装40秒／scheduler60秒），确认采样堆与分配器统计可对账；再运行 LOAD，程序上限2400秒／包装2430秒／scheduler2700秒。取得 5／10／15 分钟快照后，数据已足够判断，约973.8秒主动取消，不等满40分钟。RSS停止线70GiB、内层scope80GiB、swap0；长测借用现有scheduler时另有96GiB外层scope，实际更紧的内层80GiB已核实。首次自建controller因本机owner锁只排队，取消后用既有append_queue接入正在运行的owed-verify批次；未重复执行长测、未绕过锁或修改线程数。其它会话的区域利用率请求也由scheduler调度。
+
+存活分配工具沿用上轮 **gperftools `MallocExtension::GetHeapSample`，heap_v2/524288**，外部预加载tcmalloc及observer；固定快照约0／10／30／60／120／300／600／900秒。使用分配概率校正、ELF整体加载基址、`addr2line -C -f`及关键栈的`-i`内联展开，按分配调用栈互斥分账。不是累计分配量，也不将逻辑MEMORY_STATS相加当RSS。15分钟采样堆与分配器current_allocated之差约−0.023%，5／10分钟分别约−0.205%／−0.289%。采样器会改变执行耗时，不能外推默认allocator性能。
+
+| 时刻 | RSS GiB | 存活堆 GiB | 保存记录数组 GiB | 最近resident路径数 | RSS/保存路径 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.01分钟 | 12.196 | 10.992 | 8.753 | 1535 | 8.136 |
+| 10.01分钟 | 20.154 | 19.364 | 14.932 | 2377 | 8.682 |
+| 15.02分钟 | 28.788 | 28.089 | 23.431 | 2883 | 10.225 |
+
+RSS/路径只是进程总量除以附近路径快照，包含活动帧、队列、IR及共享对象，不是单个对象大小。15分钟记录数组单独约8.32MiB/保存路径；路径计数有日志发布延迟。
+
+| 15分钟互斥类别 | GiB | 占采样存活堆 | 5—15分钟增量斜率 GiB/分钟 |
+| --- | ---: | ---: | ---: |
+| 保存终态的记录数组 | 23.4311 | 83.417% | +1.4662 |
+| 合并历史连续视图缓存 | 0.9834 | 3.501% | +0.0686 |
+| 共享历史段 | 0.0352 | 0.125% | +0.0018 |
+| 区域帧／访问记录 | 0.8097 | 2.882% | +0.0408 |
+| 其它表达式复制 | 0.3364 | 1.198% | +0.0174 |
+| 事件复制栈 | 0.0020 | 0.007% | +0.0002 |
+| solver恢复／事务容器栈 | 0.0115 | 0.041% | +0.0007 |
+| Z3分配 | 0.5901 | 2.101% | +0.0010 |
+| 其它／未细拆Rust载荷 | 1.8899 | 6.728% | +0.1112 |
+
+最大的分配栈经内联展开明确指向原 `src/isarch/exec.rs:2067` 的 `frame.region_merge_records().to_vec()`。原getter先返回切片，样本守卫遍历触发`MergeHistory::Deref`的连续缓存；终态又整份to_vec。读取载荷本来已经Arc共享，因此这次是**记录位置元数据数组**，不是历史旧版的读取值深复制。事件缓冲／冻结checkpoint没有成为本窗口的主导；上表“事件复制栈”不等于全部事件内存，“其它”也包含路径前后态、IR及未拆清的容器。没有把未归因部分强行分给Z3或碎片。
+
+[堆快照归因](raw/nosmt-mem-20261118/load-long-attribution.csv)、[原分配栈](raw/nosmt-mem-20261118/load-long-heap.json)、[内联到具体保存语句的证据](raw/nosmt-mem-20261118/record-array-inline-evidence.json)、[分配器与RSS快照](raw/nosmt-mem-20261118/load-long/allocator.jsonl)。原始任务、包装、observer与分析脚本均在本轮raw目录。
+
+### 按块共享的选择与复制成本
+
+用户追加“先量化复制成本、优先分块共享／写时复制”时，首轮共享候选5分钟已经在途。本轮保留它的原结果，并在同一指定树内暂时恢复冻结HEAD加成本诊断，先完成旧表示的复制测量，再恢复最终候选做相同测量；所有源码完整备份在本树独立target内，没有Git写操作。[追加测量安排](raw/nosmt-mem-20261118/diagnostic-plan.md)。
+
+选择继续使用已有`MergeHistory`分段结构：终态保存只克隆共享根，已有段不可变，更新后缀沿用原写时复制；无需另造寄存器或内存页分块层。getter返回历史引用，SamplePath读取守卫和memory_stats走分段迭代；ResidentPath持有历史根。缓存读回将记录数组变成叶段，实际需要切片的judge沿用原连续视图。记录出现次数、顺序、编号、守卫和缓存DTO不变。
+
+`RegionMergeRecord`运行时大小152字节，诊断复用既有`probe_round_cost`，逐次记录保存字节及线程CPU；进程总CPU取GNU time完整user+system。perf因`perf_event_paranoid=4`不可用，未改宿主设置。SamplePath创建CPU另计，包含状态提取与其它转换，不能全部叫复制CPU。
+
+| 复制指标（同T32，各300秒） | 原表示 | 最终共享候选 |
+| --- | ---: | ---: |
+| 完成保存次数 | 1167 | 1083 |
+| 累计复制记录载荷 | 6.297 GiB | 0字节 |
+| 平均／中位每次复制 | 5.525／5.891 MiB | 0／0字节；共享句柄8字节 |
+| 记录保存线程CPU | 10.894227秒 | 0.013511秒 |
+| 记录保存CPU占比 | 0.151994% | 0.000192% |
+| SamplePath创建线程CPU | 6.491秒 | 7.018秒 |
+
+所以保存复制是**内存保留的主因，CPU占比很小**，不能由复制微观耗时下降推出整条clause大幅加速。执行帧分叉中的合并历史原已共享，本轮主类每次分叉复制的记录载荷为0；没有动态测量每次分叉的全部寄存器、内存页或事件状态CPU，也没有把保存端数据冒充全状态复制成本。样本数不同，累计量不直接作性能加速比。[逐次保存数据与CPU分账](raw/nosmt-mem-20261118/copy-summary.json)。
+
+![保存次数与累计复制字节／CPU](raw/nosmt-mem-20261118/copy-comparison.png)
+
+### 前后曲线与边界
+
+各项均本机、T32、同配置和采样器；5分钟任务程序300秒／包装330秒／scheduler360秒。表内速率与斜率来自存活进程前300秒观察，约5秒采样，末点可能略早于期限；终态均未认证，不能叫有效覆盖或corpus增长。首对基线为长测前5分钟，首候选含附带修复的额外帧快照；最终对照按无SMT模式免除此额外克隆。没有删除或改署首轮数据。
+
+| 条件 | RSS峰 GiB | 全窗斜率 GiB/分钟 | 120—300秒斜率 | 终态/分钟 | 最后正常／异常终态 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 首轮基线前5分钟 | 12.172 | +2.236 | +2.758 | 320.8 | 758／841 |
+| 首轮共享候选 | 3.621 | +0.247 | -0.028 | 193.4 | 200／755 |
+| 最终配对原表示＋成本诊断 | 9.384 | +1.608 | +1.985 | 231.7 | 306／834 |
+| 最终共享候选＋成本诊断 | 3.631 | +0.240 | -0.028 | 216.6 | 283／800 |
+| STORE最终候选（无同期旧表示） | 3.596 | +0.291 | -0.023 | 277.9 | 511／864 |
+
+![前5分钟RSS和终态、长测存活分配](raw/nosmt-mem-20261118/memory-comparison.png)
+
+两次LOAD都显示内存明显下降，且保存不再复制整段记录；首轮和最终对照的终态速率都较低，外部负载／路径次序与窗口差异仍限制因果判断，未签全域非退化或吞吐提升。STORE只做候选5分钟观察，不与旧两小时任务跨版本计算加速比。所有运行的真实check=0，但队列未清空、无完整manifest／DAG；因此**不能确认80GiB能完整跑完LOAD或STORE**。候选长时队列增长、真正切片消费和最终缓存发布的峰值仍待验证；未用短窗平台外推整条完成内存。
+
+### 附带修复、验证与退出
+
+修复a+b缺声明的通用原因：旧`finish_region`先发布帧，根出口验证拒绝后只回滚solver。新增红测在a+b开启且入口不可满足时观察到pc=4、预期0；候选在私有帧上推演，通过出口义务和可行性后才发布。无SMT没有出口认证，保持原地推演，免除额外帧克隆；不补伪造声明、不吞错误、不引入fallback。回归覆盖绑定、记录、事务深度和普通执行接续；没有另跑真实a+b完整clause，因此不签全输入域panic已消除。
+
+TDD后区域 **121通过／5忽略**、共享历史 **5**、resident **4**、缓存 **7**、fmt和release通过。最终控制路径及成本诊断后，无SMT **10**、回滚 **1**、共享 **5** 再次通过。缓存／resident输出夹具保持原字段与结果；没有运行最终make solve、完整judge或全模型等价验收。[构建与回归](raw/nosmt-mem-20261118/checks.json)、[最终增量复验](raw/nosmt-mem-20261118/checks-final.json)、[限定自审](raw/nosmt-mem-20261118/review.md)、[最终源码增量](raw/nosmt-mem-20261118/implementation.patch)。准备时的测试夹具类型／返回分支及缺导入错误均已修正，不计PASS；真正红测依据为出口拒绝后pc未恢复。
+
+本轮共7项请求：1项owner锁排队后取消、6项实际执行。长测约973.8秒取消143；30秒探针及四项5分钟运行均真实墙钟超时124，不把scheduler入口0或队列finished写成DAG成功。全部execution确认、原监督器／timeout／进程组均为空，scope inactive、ControlGroup为空；采样未触70GiB线，无本scope OOM或任务遗留。共享批次其它会话自行接续，本轮未停止它们。[逐任务退出核对](raw/nosmt-mem-20261118/exit-audit.json)。
+
+源码只改指定树，本轮报告与证据按brief写在指定位置；其它未提交内容保留。不提交、不合并、不push、不移动gitlink。可复用发现另留[本轮事实记录](raw/nosmt-mem-20261118/reusable-findings.md)，未越过本次写入边界改其它总表。后续验证应从最终候选的较长LOAD／STORE和缓存发布阶段接续，不能继承本轮短窗为完整运行PASS。
+
+## 区域合并利用率
+
+2026-11-18，本轮完成默认值调整、原因细分和三个独立方向的短测，**不建议现在合并性能候选；LOAD/STORE完整DAG与各≤2h目标仍未达成**。范围证明延后有局部吞吐收益，但内存与真实查询长尾上升；提高区域深度的真实收益尚未测到，不能把“默认无限”说成已经解决长测的深度回退。
+
+### 已实施及版本边界
+
+只改 `.worktree/isla-region-util-20261118`，分支 `perf/region-utilization-20261118`，起点 `fe2c9e08` 干净；没有commit、merge、push，也没改模型、基础配置或其他源码工作树。新增开关均为TOML/CLI。
+
+- `[execution_limits.region_options] max_merge_depth` / `--region-max-merge-depth`：缺省或 `-1` 不限，正数限制；拒绝0和其他负数。
+- `[execution_limits] region_step_budget` / `--region-step-budget`：默认关闭（-1），仍可配置正数。旧默认用 `--region-max-merge-depth=16 --region-step-budget=8192` 显式恢复。
+- `--merge-diagnostics=summary|detail` 输出所有进入区域尝试计时点的深度分布、最大区域/调用/事务深度；同出口循环挂起不重复记为新区域尝试。新增defer必答查询按类型和源码位置累计统计。诊断关闭时不统计/输出。
+- `defer_range_proofs` / `--region-defer-range-proofs=true`、`defer_ctor_checks` / `--region-defer-ctor-checks=true`：均默认关闭，分别测试，未同时启用。
+
+指定基线不含 `no_smt`。本轮沿用 `whole-clause-20261117` 的整条clause输入、真实IR及既有defer/lazy/witness选项，没有迁入另一支no_smt实现。因此**这是该指定源码版本下的有SMT短测，不是无SMT长测的性能复验**。历史无SMT诊断另行只读抽取，明确区分。v1为默认/诊断，v2加范围候选，v3加构造子候选；最后v4另去掉保存点64层硬阈值。v1/v2/v3数据不改署最终v4，最终v4有独立旧/新默认短测。
+
+### 两类回退是否必要
+
+**16层限制不是模型语义要求。** `RegionExecution.depth` 数的是同时活动的区域推演，普通函数调用本身不加层；调用里新开的区域才加层，调用栈深度独立。原注释给64层求解器保存点留余量，每层通常持有根回滚/当前臂两层。只省Z3 push/pop不会消除Rust保存点。原固定64层保存点也只是人为资源上限：96层红测准确在当前64层触发panic；最终移除该阈值，保留LIFO、句柄与状态恢复不变量，96层提交/回滚绿测通过。
+
+最终40层通用嵌套用例对41条普通路径做全输入返回/覆盖等价检查：16/32配置会因准入限制保留多路径，64/-1/缺省都合成单路径且保留40层记录；没有模型或函数特判。这证明这类限制可在有限安全区域中取消，**不证明真实长测所有深区都应合并**。真实30–120s任务的最大区域深度一直为6、事务10；nesting_limit=0，也没有栈溢出或scope OOM。未复现历史17层拒绝，不能给出历史被拒点实际深度分布或真实放宽收益；本轮不靠加大时间掩盖版本/热点未覆盖。
+
+**incompatible_state不能整体放行。** `region_merge.rs`原始入口是根错误归类（:682）、普通臂错误映射（:867）、merge_states闭包（:1111：局部/let槽配对失败、局部或寄存器值合并失败）、循环臂错误映射（:2051）；:1092是诊断标签，不是独立错误源。SMT、超时、union载荷、读写顺序等分别有自己的错误类。完整说明见[源码审计](raw/region-util-20261118/source-audit.md)。
+
+只读历史无SMT快照：LOAD原始叶子4557项=execute_arm4528、具体机器整数15、union宽度不符14；STORE4878项=execute_arm4870、具体机器整数6、union初始化不符2。主要执行位置为 `exceptionType_bits_forwards@79` / `exceptionType_to_str@79`，分别对应Sail `core/types.sail:265/299`，均是构造子解包；不是寄存器/内存/事件值合并主导。其余STORE执行臂位置包括 `clint_dispatch@11`（5）、`translationException@3`（1）。历史summary不含底层错误字符串，不能把所有execute_arm都进一步断言为同一错误。原始叶子与根4543/4876、传播33990/36490是不同计数层，不能相加。详见[历史细分类](raw/region-util-20261118/historical-nosmt-diagnostics.json)和[IR到Sail位置](raw/region-util-20261118/source-map.json)。
+
+本轮指定基线的短测 **incompatible_state=0**：更早的必答查询已拒绝推演，没覆盖历史热点。通用构造子候选只允许已有候选载荷参与执行，把 `tag=ctor` 冻结为出口义务；没候选载荷、真实标签不匹配或类型形状不一致仍不能编造结果。其潜在收益上界只包括可证明标签正确的解包，不是历史全部4528/4870项。独立30s关/开对照 `ctor_obligation=0`，因此本轮仅验证候选表达与回滚，没有真实收益依据，默认关闭。
+
+### defer规则、量化与尝试
+
+普通分支可行性在这个基线已经延后：`region_merge::feasible`在defer内保留两臂，`note_jump_results`不把候选记成双SAT；臂收尾也不当场查SAT。故不能把本轮所有拒绝称为“分支条件必须即时求真”。仍会拒绝的是需要安全证明、索引具体化或模型值的其他查询。
+
+旧默认120s：LOAD根已结束272，solver_unknown23（占8.46%；在106次失败中21.70%）；STORE已结束279，solver_unknown24（8.60%；在109次失败中22.02%）。LOAD累计必答调用为get_X位置general9、split_misaligned范围14；STORE为general12、范围12，后者相对最初30s为10/14的分布会随线程调度变化，总根拒绝24不变。本轮 `branch_feasibility` 被拦截调用为0。
+
+范围候选把“越界反例可行吗”转换为原到达守卫下的反例义务，暂继续推演，最终在现有 `check_deferred_assertions` 检查；只有反例UNSAT才可提交。测试专门加入后续false断言，仍能识别原域的错误，禁止用自身成功条件或后续退出域遮住反例。构造子候选遵循同一义务规则，两个候选默认均关闭。
+
+范围30s对照：
+
+| 项目 | LOAD关→开 | STORE关→开 |
+|---|---|---|
+| 根solver_unknown | 23→9 | 24→12 |
+| 根成功/已结束 | 119/223→133/223 | 116/218→112/205 |
+| 正常终态/分钟 | 0→2 | 0→8 |
+| RSS峰GiB | 2.158→3.321 | 2.357→4.370 |
+| 真实check P95秒 | 0.0727→2.1031 | 0.0669→2.6476 |
+
+范围义务确实减少早期拒绝，但把工作和内存留到后面；STORE成功次数反而下降。开侧仍出现模型/通用查询（LOAD14、STORE12），不能把这些直接返回伪SAT或凭空给具体长度。LOAD失败根solver_unknown已完成推演时间为关37.955→开39.475线程秒，并未降低这部分绝对重算前工作。旧默认120s此类失败根耗时LOAD38.168、STORE17.505线程秒；这只计算回滚前已结束推演，**没有把普通分叉后的重算成本精确归因**。
+
+### 默认值与深度的实测对照
+
+所有对照都在4090、同输入、同T32，每节点一项、32GiB scope。30s为程序/包装/scheduler 30/40/60s，120s为120/130/150s，query分布只含已返回真实check，不把截断的在途查询当0。终态按normal与Sail异常分开；表内根成功率仅以已结束根尝试为分母，周期快照可能少于截断末尾，不是DAG完成比例。完整数据、来源查询分布、深度直方图和失败分布见[统计](raw/region-util-20261118/comparison.json)与[全部表格](raw/region-util-20261118/tables.md)。
+
+旧/新默认v1的120s结果：LOAD成功166/272→171/276，正常终态0→0，RSS8.358→8.101GiB；STORE170/279→169/274，正常终态1→0，RSS8.079→7.952GiB。全部深度≤6、step_budget=0、nesting_limit=0，默认变动尚未触及控制条件，差异不能宣称为提速。深度32/64/-1各LOAD/STORE30s均执行，最大深度均6，未发生栈或内存错误，同样不能凭成功率小幅波动声称放宽有效。
+
+最终v4同二进制的30s旧/新默认对照（全部最大区域深度6、事务10，无深度/步数回退）：
+
+| 输入/选项 | 根成功/已结束（%） | 失败根分布 | 正常/异常终态 | 正常/异常终态每分钟 | RSS峰GiB | 深度最大 | 真实check数 / P50 / P95 / 最大秒 |
+|---|---:|---|---:|---:|---:|---:|---|
+| final30_new_load | 117/225（52.0） | region_escaped:81, solver_unknown:23, state_effect:4 | 0/7 | 0.00/14.00 | 2.542 | 6 | 1040 / 0.0018 / 0.1096 / 8.6330 |
+| final30_new_store | 119/226（52.7） | exit:2, region_escaped:76, solver_unknown:24, state_effect:5 | 0/11 | 0.00/22.00 | 2.313 | 6 | 1008 / 0.0013 / 0.0664 / 6.7040 |
+| final30_old_load | 118/223（52.9） | region_escaped:76, solver_unknown:23, state_effect:6 | 0/8 | 0.00/16.00 | 2.302 | 6 | 1015 / 0.0012 / 0.0746 / 6.3940 |
+| final30_old_store | 114/218（52.3） | region_escaped:74, solver_unknown:24, state_effect:6 | 0/9 | 0.00/18.00 | 2.521 | 6 | 979 / 0.0013 / 0.0984 / 7.9996 |
+
+### 验证、收尾与下一步
+
+新增TDD涵盖配置非法值/CLI覆盖、默认预算关闭、长区域和循环预算、原域安全义务、40层输入行为与96层保存点恢复。v3区域168通过/6忽略，查询义务15通过，诊断6通过，CLI4通过；最终v4新增/受影响5项通过、release及fmt/diff检查通过。额外保存点组初次因未初始化SMT出现16失败；与初始化用例同进程重跑后17通过、1失败：`smt_savepoint_restores_model_and_check_state` 的缓存断言，与既有[延迟作用域审查](raw/lazy-z3-scope-20261117/review.md)记录一致，本轮未改模型缓存逻辑，也不把该组报全绿。所有原始红/绿/失败记录保留。
+
+PMP=2两输入judge未运行：简报只在提议合并某个候选时要求，本轮没有此建议。未验证完整DAG、≤2h完成、真实深层区域的内存/栈边界、无SMT模式下同候选的收益、全域等价。未导出完整新缓存，不把局部终态当完整结果。
+
+建议下一步先把这组默认/诊断补丁交审，再对范围义务做同输入2分钟及内存斜率确认；构造子候选应先在当前基线真正到达解包位置后再评估，或在明确授权的no_smt整合基线上单独复验。32/64/不限的真实深层对照需要能覆盖深度17以上的输入窗口；目前没有数据支持直接长跑两小时。两个实验候选继续默认关闭，不合并、不push。调度失败/取消和退出证据见[退出审计](raw/region-util-20261118/exit-audit.json)、[交接记录](raw/region-util-20261118/scheduler-handoff.md)及[来源版本](raw/region-util-20261118/provenance.json)。
+
+本轮共47个队列请求：26项实际执行均确认限时退出124，20项启动前取消，1项launch未知但远端目录及匹配进程均不存在。全部实际scope均inactive、ControlGroup为空，OOM0、无本任务遗留；共享scheduler继续由其所有会话接续，本轮不停止他路。完整2h目标仍未达成。
+
+
+## 配置统一迁移
+
+**结论：指定工作树内的实现和限定验证完成，默认样本逐字节一致；整个仓库的配置切换尚未落地。** 原因是brief同时要求“只改本工作树”和同步树外现用配置：真实scheduler与Sail-RISC-V配置不能直接改，已提供可审阅、可应用的[树外迁移补丁](raw/config-layout-20261118/external-migration.patch)，并通过副本测试及`git apply --check`。这些真实旧配置在补丁应用前会被新二进制明确拒绝，因此不能把现有make／scheduler入口称为可直接使用。未提交、合并或push，Git写操作依brief留Claude。
+
+### 版本、边界与实施
+
+工作树 `.worktree/isla-config-layout-20261118`，分支 `refactor/config-layout-20261118`，HEAD保持 `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`。开始时干净；只有本树源码／文档／任务产物和brief要求的根报告／状态追加，没有重置用户修改或改其它源码工作树。未改Sail模型和IR，未改合并或求解算法，未加环境变量配置入口。构建使用本树 `.cargo/config.toml` 指定独立target及官方Z3链接与rpath；只有测试工具沿用既有64MiB Rust测试栈。
+
+- 外部DTO删除旧`path_merging`、`region_step_budget`、整张`region_options`及四类旧局部规则／旧枚举表；入口遇旧字段即报新位置，之后用`deny_unknown_fields`拒绝未知字段，没有兼容别名、fallback或旧值转换逻辑。
+- 功能参数进入`path_merge`，只读诊断进入`path_merge.diagnostics`，本基线已有的证明资源上限进入`solver`，枚举配置进入`path_merge.enumeration`。默认path merge仍关闭，运行时步数预算仍8192；正数／-1／非法值校验不变。
+- 局部数组统一为`path_merge.regions`，增加显式`kind`区分四种原有语义。这是对草案的字段微调，避免把原“限制筛选范围”误作“合并策略”。原范围清除预置预算、局部覆盖、未匹配文件、策略优先级及策略子序列编号均保留。
+- `--path-merging`、`--region-step-budget`及全部既有区域／诊断CLI名称与覆盖顺序保留；`isla-execute-function`同步。内部`RegionOptions`保留为进程冻结快照，已不是外部配置表。
+- 本基线没有`no_smt`、`skip_branch_checks`、`skip_bool_proofs`、`no_smt_keep_bool_proofs`和另外五路新增字段，本次均未预加。原独立slow-query-* CLI没有TOML字段，保持原入口。
+- 本树31份`configs/*.toml`不含execution_limits，无需改写；现用Rust测试内嵌配置、README、CLI规范、术语表均迁移。历史`agents/**`原记录／冻结配置没有改写，仅新增本任务记录。
+
+[源码补丁](raw/config-layout-20261118/implementation.patch) · [差异审查](raw/config-layout-20261118/review.md) · [来源与工具链](raw/config-layout-20261118/provenance.json)。
+
+### 逐字段映射
+
+来源：`isla-lib/src/config.rs`、`isla-lib/src/config/region_options.rs`、`src/isarch/region_options.rs`、`src/isarch_main.rs`，基线 fe2c9e08。
+
+| 旧 execution_limits 字段 | 新位置 | 语义 |
+| --- | --- | --- |
+| path_merging | path_merge.enabled | 全局合并启用 |
+| region_step_budget | path_merge.step_budget | 默认8192；-1关闭，原校验不变 |
+| region_options.defer_exit_check | path_merge.defer_exit_check | 功能开关 |
+| region_options.lazy_z3_scope | path_merge.lazy_z3_scope | 功能开关，仅defer内生效 |
+| region_options.witness_eval | path_merge.witness_eval | 功能开关 |
+| region_options.prefix_compact | path_merge.prefix_compact | 功能开关 |
+| region_options.bool_proof_rlimit | solver.bool_proof_rlimit | 求解参数，默认0 |
+| region_options.witness_shadow | path_merge.diagnostics.witness_shadow | 只读诊断 |
+| region_options.witness_local_shadow | path_merge.diagnostics.witness_local_shadow | 只读诊断 |
+| region_options.bool_proof_profile | path_merge.diagnostics.bool_proof_profile | 只读诊断 |
+| region_options.progress | path_merge.diagnostics.progress | 只读诊断 |
+| region_options.native_snapshot | path_merge.diagnostics.native_snapshot | 只读诊断 |
+| region_options.call_census | path_merge.diagnostics.call_census | 只读诊断 |
+| region_options.probe_round_cost | path_merge.diagnostics.probe_round_cost | 只读诊断 |
+| region_options.probe_query_timings | path_merge.diagnostics.probe_query_timings | 只读诊断 |
+| region_options.query_dump_sites | path_merge.diagnostics.query_dump_sites | 只读诊断 |
+| region_options.same_context_sites | path_merge.diagnostics.same_context_sites | 只读诊断 |
+| region_options.query_dump_dir | path_merge.diagnostics.query_dump_dir | 只读诊断 |
+| region_options.obligation_dump_dir | path_merge.diagnostics.obligation_dump_dir | 只读诊断 |
+| regions | path_merge.regions，kind=limit_filter | 原分支/循环限制范围，保留原有清除override语义 |
+| branch_region_limits | path_merge.regions，kind=branch_limit | 原每分支点的局部预算 |
+| region_fork_limits | path_merge.regions，kind=fork_limit | 原区域预算及sample_bias和sample_bias_direction |
+| merge_policy | path_merge.regions，kind=merge_policy | 原mode及函数/源码位置选择器；优先级不变 |
+| merge_enumeration | path_merge.enumeration | 全局枚举配置；原enabled/mode/class_cap/path_cap/sample_stride/enumeration_threads/outputs(format,path)/max_output_bytes/predict_probes/predict_seed/predict_domain_cap原样保留 |
+| strict | strict（不动） | IR校验 |
+| ir_sha256 | ir_sha256（不动） | 来源/严格校验 |
+| enabled | enabled（不动） | 执行限制总开关 |
+| max_forks_per_branch | max_forks_per_branch（不动） | 非合并限制 |
+| max_forks_per_path | max_forks_per_path（不动） | 非合并限制 |
+| max_backjumps_per_loop | max_backjumps_per_loop（不动） | 非合并限制 |
+| max_path_depth | max_path_depth（不动） | 非合并限制 |
+| max_fork_pct_per_branch | max_fork_pct_per_branch（不动） | 非合并限制 |
+| max_fork_pct_check_delay | max_fork_pct_check_delay（不动） | 非合并限制 |
+| call_context_depth | call_context_depth（不动） | 限制计数上下文 |
+| branch_sampling_seed | branch_sampling_seed（不动） | 具体化抽样 |
+| on_limit_reached | on_limit_reached（不动） | 限制后行为 |
+| case_quota | case_quota（不动） | 输出配额 |
+| filter_model_exceptions | filter_model_exceptions（不动） | 输出过滤 |
+| judge_resident_batch_size | judge_resident_batch_size（不动） | judge恢复上限 |
+
+草案微调：regions使用显式kind区分四种现有语义，避免把范围筛选误当合并策略。求解组本基线只有bool_proof_rlimit；no_smt、skip_branch_checks、skip_bool_proofs、no_smt_keep_bool_proofs不存在，不新增。CLI诊断slow-query-*是现有独立全局SMT接口，基线无TOML字段，本轮保留。
+
+运行时ExecutionLimits的path_merging、region_step_budget等名称不改；配置DTO删除对应旧字段。进程冻结只安装功能/诊断/证明参数，保持原冻结粒度。
+
+
+### 验证（实现与结果分开）
+
+Rust／Cargo 1.93.1，官方Z3 d6c9b4fbb／5.4.0；候选ldd确认链接官方库。没有长实验或scheduler任务。ITYPE小样本两侧均本机T32、逐路径程序30秒、包装40秒另加TERM后的5秒收尾；两侧实际退出均为0。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| TDD：两项新布局／旧字段指引测试，迁移前 | 预期FAIL：新表被拒绝、旧字段仍接纳；保留原日志 |
+| config库回归（含新增测试） | 63通过 |
+| 区域回归，64MiB测试栈 | 118通过、5既有忽略 |
+| 去重／义务 | 14通过 |
+| 共享历史 | 4通过 |
+| ExecutionLimits | 31通过 |
+| 区域／诊断CLI | 3通过，全部既有开关双向覆盖、保留未指定字段和非法值拒绝 |
+| isarch配置应用 | 9通过 |
+| isarch样本／缓存／主入口 | 8／7／27通过 |
+| scheduler迁移副本 | 11通过；真实scheduler未改 |
+| 外部配置的运行时策略对照 | 78份现存workaround、129条局部规则，加1份混合四类规则配置，共79组；前后ExecutionLimits逐项一致 |
+| release构建 | `isarch`、`isla-execute-function`均通过 |
+| 格式与差异 | `cargo fmt --check`、`git diff --check`通过 |
+| 默认小样本 | ITYPE/0x00000013，两侧48945字节，逐字节相同；候选TOML显式enabled=false，由CLI覆盖为true |
+
+简报引用的“区域120／去重义务18”来自其它整合基线；当前fe2c9e08实际是区域118／去重义务14，不新增镜像测试凑数，也不转署其它分支结果。
+
+构建及测试入口：
+
+```sh
+cargo test --locked -p isla-lib --lib config:: -- --test-threads=1
+cargo test --locked -p isla-lib --lib --no-run
+cargo test --locked --lib --bin isarch --no-run
+cargo build --locked --release --bin isarch --bin isla-execute-function
+python3 output/config-layout/verify.py
+python3 output/config-layout/default-compare.py
+python3 output/config-layout/config-audit.py
+cargo fmt --check
+git diff --check
+```
+
+上面verify首轮保留失败：默认测试线程栈在深循环耗尽，64MiB测试栈重跑区域全组通过，见[区域结果](raw/config-layout-20261118/regions-64m.json)。配置63项等最终分组、命令和计数见[检查明细](raw/config-layout-20261118/checks.json)、[isarch定向结果](raw/config-layout-20261118/isarch-focused-checks.json)。测试栈只影响验证工具，不是新增产品配置。
+
+默认样本首次候选被未迁移的冻结配置正确拒绝；改用迁移副本后，复用基线输出目录导致append多出一行，严格字节门仍报FAIL。最后改为两侧全新输出目录，48945字节逐字节通过；初次记录保留在[首次输出](raw/config-layout-20261118/default-attempt1/)。最终见[默认对照](raw/config-layout-20261118/default-comparison.json)，不是把非相等记录改成PASS。
+
+未通过／未验证项：
+
+- 首次不限定`--lib`的cargo test因基线`path_cache_golden`集成夹具仍使用旧共享历史类型而编译失败，未修改该历史夹具；[原日志](raw/config-layout-20261118/tdd-before.log)。
+- 整组`isarch::exec::tests`在debug180秒及release90秒内未结束，没有完整计数，不能记PASS；[分组明细](raw/config-layout-20261118/release-checks.json)。本轮实际受影响的配置应用9项已单独通过。
+- 额外release区域整组在90秒预算内未结束，不覆盖已完成的debug64MiB栈118/5结果；没有继续延长。一个独立loop过滤串匹配0项，不计有效验证；循环测试实际包含在已通过的区域全组。
+- 未跑完整integration、347 clause、PMP两输入judge或长实验；本任务只做配置迁移，不继承旧全域／性能PASS。
+
+### 树外落地、失效配置与交付
+
+[external-migration.patch](raw/config-layout-20261118/external-migration.patch)包含`scheduler/native/inputs.py`、其测试夹具、`scheduler/MAKE_INTEGRATION_PLAN.md`、根`TRANSLATOR.md`及`sail-riscv/configs/isla/workarounds/*.toml`。实盘现存78份，不把历史文档写的79份当实际数量；只迁移表结构／明确kind和相关注释，不改坐标、预算、偏置或模型。补丁文本检查通过，迁移配置解析及运行时对照通过。真实文件尚未应用；`scripts/run.mk`依旧从权威Sail目录读取配置，故下一步必须由Claude按仓库边界应用补丁，再做Git提交／整合。
+
+因此，当前候选的合入阻塞是**树外现用配置仍旧布局**；可回退选项是维持旧二进制运行现有调度，或在应用迁移补丁后切换新二进制。没有添加兼容层绕过这个边界。
+
+以下归档路径类别中，凡包含本次删除字段者不能直接由新二进制解析，原适用版本和证据仍保留：
+
+- `agents/fuzz_strategy_20261112/exp/**/raw/**/*.toml`及对应冻结输入配置，包括fullsym-timeout旧`region_options`、旧预算、旧枚举和局部策略。
+- Isla子仓`agents/path_merge_call_support/*.toml`及其它`agents/**`历史夹具／实验快照。
+- `archives/**`、历史`output/**`及其它`.worktree/**`里仍含旧布局的冻结配置。
+
+这是配置格式不能直接复用，不是已有corpus entry或样本的语义失效；复用时迁移配置并用judge／`--check-samples`重新确认，不以哈希或二进制身份作门槛。
+
+原始命令、日志、映射和处理后数据在[raw/config-layout-20261118](raw/config-layout-20261118/)，不归档二进制、IR或构建缓存。所有本任务进程已退出，未启动scheduler任务，也未触碰其它会话的controller；见[退出审计](raw/config-layout-20261118/exit-audit.json)。
+
+
+## 按需求解
+
+**2026-11-18：可切换原型与短测已完成，建议保留实验模式，不推广为默认，也不合并。** 新模式确实消除了路径同步的 native push：关闭 lazy scope 的 LOAD 30秒对照中，增量侧43,554次 push／线程累计321.8秒，按需侧均为0。但已有defer＋lazy的120秒对照收益不稳定：LOAD scope峰值4.030→3.487GiB，STORE反而3.751→5.672GiB；STORE正常终态速率23.5→19.0条／分钟。缓存命中约25%–27%，没有抵消重复求解成本。两侧所有PMP64成功提交均为0，完整DAG与真实resident两输入语义未验收。
+
+按[简报](brief-on-demand-solve.md)仅在 `.worktree/isla-on-demand-20261118`／`exp/on-demand-solve-20261118` 实施，基线 `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`，开始干净。源码、测试与使用说明留在该树；本节及原始资料按简报写入指定位置。没有Git写操作、合并或push，没有修改Sail模型、IR、基础配置和其它工作树。所有本路请求已终结、OOM0、无本路模型进程残留。
+
+### 实施前设计与实际契约
+
+[一页设计](raw/on-demand-solve-20261118/plan.md)在实现前写入；[本次增量审查](raw/on-demand-solve-20261118/review.md)、[完整补丁（含新增文件）](raw/on-demand-solve-20261118/candidate.patch)和[版本来源](raw/on-demand-solve-20261118/provenance.json)可独立查阅。
+
+先修正生命周期前提：当前 `LocalFrame`／冻结任务携带 `Checkpoint`，其定义／约束执行记录通过 `Arc<Trace>` 共享，**冻结帧本身不持native solver**。`Solver::from_checkpoint`恢复时才重放；当前resident基线也已按批恢复，默认batch=T。旧“每条保存路径各持一个冻结solver”只描述旧resident恢复后的持有方式，不能概括所有路径快照。
+
+当前增量模式在 `Solver::new` 创建native solver。事务保存符号表、模型、事件偏移和统计；带guard时push/assert，lazy仅在defer内改用延迟AST。内层提交包装guard→断言，最外层发布；回滚恢复符号表并截断事件。next_var不回退，全局枚举定义仍保留。新模式沿用这些发布、回滚和认证规则，只改变后端存在时间。
+
+运行时入口：
+
+```toml
+[execution_limits]
+solver_mode = "on_demand" # 或 "incremental"，默认 incremental
+```
+
+CLI为 `--solver-mode on_demand`／`--solver-mode incremental`，覆盖TOML；非法值拒绝，初始化前冻结，不用环境变量选模式。
+
+- 新逻辑放在 `isla-lib/src/smt/on_demand.rs`。定义仍即时建立Context AST，供length／类型查询等现有接口使用；并非AST也延迟。定义和约束的路径前缀复用既有Trace／Checkpoint共享。活动Solver的已发布断言另用不可变Arc链持有AST；恢复时重建该本地链，不声称跨Context共享Z3对象。
+- 新模式活动Solver没有native solver。guard全部复用延迟AST表示，不随事务push／pop。真实check才装入**全部已发布断言＋缓冲断言＋活动guard＋目标**，创建临时solver；不切片，不削弱前提。Sat模型独立增引用，查询结束释放临时solver。暂不复用native前缀，因而每次都有重新装配／内部化成本。
+- 缓存键为同Context中完整约束AST集合的排序去重结果；保留AST引用，避免指针重用。每个Solver最多16项，保存Sat及模型或Unsat；Unknown／超时不缓存。回滚、改绑后重新形成完整键，不依赖会回退的事务编号。不跨Solver／Context命中，也不把不同但等价的公式保证规范化到同一键。
+- 分支可行性、臂／区域出口、范围／模型必需查询、断言义务保持原调用点；defer仍按原规则返回Unknown，出口认证未放宽。义务验证器从原入口域恢复，并采用选择的模式；未把后续正常结果约束用作错误不可达的证明。
+- `lazy_z3_scope`只在旧模式按原规则生效；新模式本身无native guard栈。旧witness_eval／native_snapshot／prefix_compact是增量后端的优化，新模式采用完整集合缓存＋临时求解，不沿用其优化路径。显式枚举作用域也逐次按需查询，保留模型归还及深度／事件检查。
+- resident不改调度／分批策略，恢复时建定义AST而不建native solver，bind／judge真实查询时才创建临时solver。公开恢复入口和义务内部恢复有定向测试，**真实PMP=2两输入resident尚未跑过本候选**。
+- 主solver文本转储在新模式中明确panic，不fallback；检查点的超时／诊断文本仍在专用native构造中生成。持久断言链迭代释放，避免长链析构递归。
+
+### TDD、限定回归与审查
+
+先写4项核心红测，初次因新API不存在而编译失败；实现后通过，再补公开恢复／义务验证器覆盖。最终5项覆盖分支两极与模型、嵌套回滚、完整键命中及符号改绑、guard提交／检查点、公开恢复和入口域义务。结果与命令见[验证清单](raw/on-demand-solve-20261118/validation.json)、[初始红测](raw/on-demand-solve-20261118/tdd-red.log)、[最终核心测试](raw/on-demand-solve-20261118/tdd-core-final.log)。
+
+| 验证 | 实际结果 |
+| --- | --- |
+| 新核心测试 | 5通过 |
+| 指定基线区域套件 | 118通过、5忽略 |
+| 去重／义务套件 | 14通过；义务另有区域套件覆盖 |
+| 共享历史 | 4通过 |
+| 配置（含新模式解析） | 49通过 |
+| isarch二进制单测 | 27通过 |
+| release／cargo fmt --all --check／git diff --check | 通过 |
+
+**数量按实际源码记录，未把brief的120／18照抄成通过数。** 原区域／去重／共享历史测试内容未改。默认回归采用incremental；新模式有5项定向测试及下述真实探索，不称旧套件已全量跨模式复验。最初未加 `--lib` 的测试还编译到既有 `path_cache_golden`，遇到未适配共享历史Arc类型的夹具错误，保留在[日志](raw/on-demand-solve-20261118/tdd-green.log)，未扩修；后改为库单测。`obligations-tests.log`的过滤器匹配0项，不算验证通过，真正义务覆盖位于dedup／region套件。
+
+构建使用Rust1.93.1、官方Z3 d6c9b4fbb／5.4.0，`cargo build --release --locked --bin isarch -j 8`，独立target、RUST_MIN_STACK=67108864。没有启动额外agent；本轮审查只针对本次增量，未发现致命问题。实现通过和完整语义签收分开。
+
+### 实验输入、预算与调度
+
+全部成对对照使用**同一候选二进制、同一输入、同一本机、T32**。IR为 `exp/cache/inputs/rv64d.ir`，配置为 `raw/merge-iterate-20261116/inputs/current.toml`：PMP count=64／usable_count=32；不改前态或模型。CLI开启path-merging、defer、lazy scope、witness-eval、原查询／成本／内存诊断；只切solver-mode。完整argv／inputs见各task JSON。
+
+提交前预算分三档记录在[设计及调度选择](raw/on-demand-solve-20261118/plan.md)：
+
+1. LOAD／STORE各一对：程序墙钟30s，scheduler外限45s，逐路径30s，T32／scope32GiB。
+2. 数据不足看PMP64，再各一对：程序120s，外限135s，逐路径30s，T32／32GiB。
+3. 隔离push的一对LOAD：仅双方CLI改lazy_z3_scope=false；程序30s，外限45s，其余不变。
+
+全部走现有 `scheduler/scripts/run_remote.py`，带 `--continue-on-timeout --continue-on-error`，不指定preston、不降T、不自行排队。首次独立4090 controller被已有controller占用，取消4个未派发请求；随后向该常驻队列追加4项，仍未派发时取消本路等待项。保留其它任务与其controller。本机上一批退出后转本机，但另一会话又占用本机，仍由scheduler自然等待释放。首次本机4项因未建立inputs链接返回127，Isla未启动；补齐链接后以新ID重试。这些不计入性能样本。
+
+实际有效批次为[30秒](raw/on-demand-solve-20261118/local-s30r1-batch.json)、[120秒](raw/on-demand-solve-20261118/local-s120-batch.json)、[push探针](raw/on-demand-solve-20261118/local-push30-batch.json)，统一使用本轮 `scheduler-local.conf`，分别对应 `scheduler-local-s30r1`／`scheduler-local-s120`／`scheduler-local-push30` 日志。各run均本回合轮询到终结。
+
+### 120秒主对照
+
+| 指标 | LOAD增量 | LOAD按需 | STORE增量 | STORE按需 |
+| --- | ---: | ---: | ---: | ---: |
+| 已返回真实check数，末次快照 | 3656 | 3669 | 3951 | 3344 |
+| check耗时，线程墙钟累计秒 | 159.660 | 322.970 | 178.236 | 252.588 |
+| 按需构建次数／装配累计秒 | — | 3670／11.733 | — | 3355／8.324 |
+| 完整集合缓存命中／查找 | — | 1228／4898 | — | 1220／4575 |
+| 命中率 | — | 25.07% | — | 26.67% |
+| push次数／耗时 | 0／0 | 0／0 | 0／0 | 0／0 |
+| scope峰值GiB | 4.030 | 3.487 | 3.751 | 5.672 |
+| 末次采样RSS GiB | 3.939 | 3.428 | 3.678 | 5.607 |
+| 末30秒RSS斜率GiB／分钟 | 0.731 | 0.341 | 0.987 | 2.388 |
+| 末次保留路径数 | 92 | 88 | 83 | 63 |
+| 总RSS／保留路径，MiB代理 | 43.84 | 39.89 | 45.38 | 91.13 |
+| 正常／模型异常终态 | 53／39 | 52／36 | 47／36 | 38／25 |
+| 正常终态／分钟 | 26.5 | 26.0 | 23.5 | 19.0 |
+| 全部终态／分钟 | 46.0 | 44.0 | 41.5 | 31.5 |
+| 最大PMP轮数 | 64 | 61 | 63 | 64 |
+| PMP64成功提交 | 0 | 0 | 0 | 0 |
+| 子返回码 | 124 | 124 | 124 | 124 |
+
+[结构化汇总](raw/on-demand-solve-20261118/comparison.json)、[分析入口](raw/on-demand-solve-20261118/analyse.py)及各项 `*-memory.csv`保留曲线。check／构建计数是末次已输出累计快照；TERM可能截断在途查询及最后日志，构建数大于返回check数属在途／截断边界。线程墙钟可大于程序120秒，不是CPU时间，也不是单查询延迟。按需装配包括创建和加入断言，**内部化仍可发生于check，不能把11.733／8.324秒当作全部重复内部化代价**。本轮未精确拆分check中的内部化与搜索。
+
+RSS斜率按MEMORY_STATS及相邻probe时间拟合，非严格同步；使用末30秒观察增长，不外推到长跑。总RSS含活动路径、IR、AST和全局数据；除以保留路径只给进程口径代理，**不是单路径对象大小或线性内存保证**。scope峰值取内核memory.peak，未用空白的time.txt伪造RSS峰。
+
+两侧已有defer＋lazy，push均0，故本表不能重现旧push65%成本。LOAD按需check累计约2.02倍、正常速率约相同；STORE累计约1.42倍、正常速率低约19.1%，峰值内存高约51.2%。窗口内调度／路径前缀不同、无重复试验，因此这些是候选评估数据，不是严格加速因果估计。
+
+30秒起步同样全部124、正常终态0、PMP提交0；LOAD scope峰3.428→3.549GiB、STORE3.482→2.951GiB，按需命中率26.87%／27.03%。短窗口方向随输入和推进阶段变化，不能只挑STORE30秒较低的峰值作结论。
+
+### lazy关闭的push对照
+
+| LOAD，30秒 | 增量 | 按需 |
+| --- | ---: | ---: |
+| 已返回真实check数 | 1097 | 814 |
+| check累计秒 | 62.085 | 87.927 |
+| native push次数 | 43,554 | 0 |
+| push线程累计秒 | 321.822 | 0 |
+| 采样轮次native_scope占比 | 73.82% | 0 |
+| 按需构建／累计装配秒 | — | 815／2.037 |
+| 缓存命中 | — | 315／1130＝27.88% |
+| scope峰GiB | 3.406 | 3.378 |
+| 最大PMP轮数／64轮成功提交 | 33／0 | 60／0 |
+| 正常／异常终态 | 1／9 | 0／0 |
+| 子返回码 | 124 | 124 |
+
+这里native_scope占比来自已完成轮次成本采样，含原scope边界开销；push321.822秒为全线程全窗口计时，二者分母不同。按需确实避免了push内部化路径，并推进更多轮次；仍无成功PMP64提交，且没有正常终态产出，不称完整性能或覆盖通过。
+
+### 风险、收尾与下一步
+
+本轮10次实际模型执行均限时124，无完整clause或DAG；PMP64“达到第64轮”与“出口认证后提交”分开，后者为0。没有新manifest可据此签完整探索，也没有以部分终态替代真实两输入judge。完整DAG、全域等价、STORE长期收敛、真实resident两输入、任意规模内存上限、跨Context／跨路径缓存与重复内部化的精确分摊均未验证。
+
+16项缓存只限制项数，单项完整公式及模型可以增长；定义AST、事务符号表、共享执行记录仍驻留。STORE的内存回升尚未逐对象归因，不能直接说全是缓存或Z3。新模式没有复用增量学习，25%–27%命中仍留下数千次完整求解；这正是当前负收益风险。主模式语义未要求修改，停止条件未触发OOM；数据已足以否定“去掉push即可普遍改善”，不升级长跑。
+
+建议保留默认incremental与本候选，不合并。下一步优先在同一有限场景内区分按需缓存／模型保留、反复装配与check内部化成本，再评估同Context的有界查询复用或共享缓存；这些属于后续改动，本轮未擅自加入。若要进入合入评估，先补本候选真实PMP=2两输入resident语义签收，再谈更大规模或完整DAG。
+
+[退出审计](raw/on-demand-solve-20261118/exit-audit.json)共22个请求：8项启动前取消、4项准备失败127、10项模型执行124；全部execution_confirmed、无遗留进程组，14个实际scope均inactive且ControlGroup为空，OOM0。本轮5个独立controller均已退出；共享4090 controller可能继续服务他路，未停止或取消其它任务。未Git提交、合并、push。
+
+
+## 共享终态保存历史语义签收
+
+**2026-11-18：6ff879d5 通过本轮有限语义签收，缓存往返检查通过。** PMP=2 两输入的接纳、唯一性、148 个前态／147 个后态寄存器、前后内存、终态、result、ret_val、isa_state 与 `fe2c9e08` 本机已签收结果逐字段一致；sample0 未接纳、sample1 唯一接纳。默认分批 judge 完成全部 2911 条保留路径，scope 峰 **4.763 GiB**、OOM=0。另复用现有非空合并记录缓存回归，实际 **1 项通过**，记录数 **1→1**。探索仍 partial，本轮不签完整 DAG 或全域等价，不执行 Git 提交／合并／push。
+
+### 版本、输入与预算
+
+- 受测树 `.worktree/isla-nosmt-mem-20261118`，分支 `perf/nosmt-memory-20261118`，HEAD `6ff879d59c7669c8ea644eebe5b7536bf45ddd22`；开始与结束均仅有原未跟踪 `target-nosmt-mem/`。未修改源码、模型、IR 或基础配置；只新增本轮调度配置副本与证据。现有 release 构建时间早于提交，无法直接证明对应版本，故保守重建，不用旧 PASS 代替本轮验证。
+- 独立 `target-nosmt-mem`；Rust 1.93.1，`RUST_MIN_STACK=67108864`，官方 Z3 d6c9b4fbb／5.4.0，`ldd` 已确认依赖。构建命令 `cargo build --release --locked --bin isarch -j 8`，2m46s 完成；使用 `CARGO_TARGET_DIR=target-nosmt-mem` 及指向官方 Z3 lib 的 `LIBRARY_PATH`／`LD_LIBRARY_PATH`。[来源](raw/nosmt-mem-signoff-20261118/provenance.json)、[构建日志](raw/nosmt-mem-signoff-20261118/build.log)。
+- 完全沿用 `raw/owed-verify-20261118/local-task.json` 的模型功能参数：原 `exp/cache/inputs/rv64d.ir`、原 PMP=2 scenario／base-frozen.toml、两份完整 r4 输入；defer/lazy/witness 与原诊断开启，**不开 no_smt**，默认 judge batch_size=T=32。实际输入链接内容及 argv 与原任务核对一致，身份核对只作来源记录，语义由 judge 与逐字段比较确认。[输入检查](raw/nosmt-mem-signoff-20261118/input-check.json)、[任务](raw/nosmt-mem-signoff-20261118/local-task.json)。
+- **提交前预算：T32、逐路径30秒、程序900秒、scheduler外限1000秒，本机 public-Super-Server，scope 96 GiB、swap=0。** 沿用原 scheduler.conf/batch 写法、nodes 白名单；带 `--continue-on-timeout --continue-on-error`。缓存回归程序60秒、外限90秒，也通过 scheduler 本机执行，cores 预约仍为32；夹具内部原有单线程执行参数保留，不用于性能对照。没有选择 preston 或调整模型线程数。
+
+正式 judge 调度命令（仓库根目录）：
+
+```sh
+python3 scheduler/scripts/run_remote.py \
+  --config agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/nosmt-mem-signoff-20261118/scheduler.conf \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/nosmt-mem-signoff-20261118/batch-r2.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/nosmt-mem-signoff-20261118/scheduler-run-r2 \
+  --continue-on-timeout --continue-on-error
+```
+
+缓存正式补跑使用同一命令入口、同一 config，将 batch 换为 `cache-batch-r3.json`、run-dir 换为 `scheduler-run-r3`，都在本回合轮询到退出。
+
+### 两输入逐字段结果
+
+| 项目 | 本轮 6ff879d5 本机 |
+| --- | ---: |
+| 探索墙钟 | 328.396 s |
+| 保留路径／完成批次 | 2911／91 |
+| 路径×两输入 bind | 5822 |
+| 恢复累计墙钟／judge累计墙钟 | 31.283／35.943 s |
+| resident总墙钟（含释放等） | 79.257 s |
+| 同时驻留solver峰值 | 32 |
+| scheduler确认任务耗时 | 424.193 s |
+| scope峰值／上限 | 4.763／96 GiB |
+| scope OOM／oom_kill／oom_group_kill | 0／0／0 |
+| 逐路径 execution-timeout／模型异常路径 | 376／3 |
+| 探索状态／程序返回码 | partial／1 |
+
+所有保留路径均恢复并完成两个输入的 bind，91 个批次全部测量完毕，没有首次接纳后跳过剩余路径。程序返回1、scheduler outcome=error如实保留：这是带路径超时的 partial 探索，不是整条 LOAD 通过。[汇总及12项检查](raw/nosmt-mem-signoff-20261118/local-summary.json)、[scope终值](raw/nosmt-mem-signoff-20261118/local-work-r2/scope-final.json)、[原始judge输出](raw/nosmt-mem-signoff-20261118/local-work-r2/judged.jsonl)。
+
+复用原 `analyse.py`，仅增加 `owed_local` 直接参照；12项检查均通过。两输入接纳报告为 sample0=0、sample1=1、inconsistent=[]；唯一输出的 guard_unique/post_unique 均为 true。148／147 个寄存器、前后内存各1项以及全部 Sample 字段一致；相同 path_signature、99位 guard_vector、守卫数量与按各自 guard_order 顺序对齐的赋值一致。全局守卫记录编号字面不同，**没有把编号／哈希作为语义门，也没有跳过守卫赋值比较**。
+
+直接参照 `raw/owed-verify-20261118/local-work/judged.jsonl` 与另外五份历史参照的对应语义检查全部满足。普通执行历史模型不要求相同合并路径结构，保持原分析口径。[逐字段对照](raw/nosmt-mem-signoff-20261118/local-field-comparison.json)、[分析入口](raw/nosmt-mem-signoff-20261118/analyse.py)。两次探索的路径数及窗口不同，不由耗时或峰值差计算版本加速比／缩放比例。
+
+### 缓存DTO有限往返
+
+按照简报允许的“沿用现有缓存读回回归”执行，不追加完整路径缓存长测。受测版本的 `isarch::exec::tests::cache_fuzz_restore_enumerates_same_classes_and_judges_without_execute_ir` 使用现有 save/load 入口，含1条路径、1条非空合并记录（record_id=7）；同时保存 JSON/bin，读回 crosscheck 后逐字段断言完整 CachedPath DTO 相等，其中包含 records 数组。三次 `dto_rebuild` 均 `dto_equal=true`，所以记录数保持 **1→1**，字段、顺序和编号均保留；同夹具的两类 corpus entry 重新认证也通过。
+
+库测试构建 `cargo test --release --locked --lib -p isla cache_fuzz_restore_enumerates_same_classes_and_judges_without_execute_ir --no-run -j 8`；调度器实际运行其独立 target 的库测试可执行文件，参数为完整测试名 `--exact --nocapture --test-threads=1`。实际 running 1 test、1 passed、0 failed，测试0.41s，scheduler确认0.813s，scope峰0.093GiB／OOM0。[缓存任务](raw/nosmt-mem-signoff-20261118/cache-task-r3.json)、[完整日志](raw/nosmt-mem-signoff-20261118/cache-work-r3/raw.log)、[记录数与DTO证据](raw/nosmt-mem-signoff-20261118/cache-summary.json)。夹具会删除它创建的临时缓存，因此保留日志、代码入口及处理后证据；本轮不把该有限夹具推广为2911路径的全量缓存发布验收。
+
+### 准备失败、退出与未验证项
+
+首次启动前本机被另一controller占用，scheduler自然等待约5分钟，没有抢锁、改他路配置或取消他路。随后 r1 两项因本机输入链接遗漏退出127，未执行模型／测试；新 r2 目录补齐 inputs 链接后才完成正式 judge。r2 缓存误选 CLI 测试可执行文件，running 0 tests、返回0，**不计PASS**；改为库测试程序后 r3 才实际1项通过。以上失败和0项筛选全部保留，不覆盖旧日志。[首次失败](raw/nosmt-mem-signoff-20261118/startup-failure.md)、[0项说明](raw/nosmt-mem-signoff-20261118/cache-zero-tests.md)。
+
+共5项调度请求全部 execution_confirmed=true，正式模型执行仅1次；模型PID、全部监督器／timeout PID与进程组均已不存在，5个scope均inactive、ControlGroup为空，OOM0。三个本轮controller均已退出，未停止共享controller或他路任务。受测HEAD与起始工作树状态一致，无Git写操作。[逐项退出审计](raw/nosmt-mem-signoff-20261118/exit-audit.json)。
+
+有限结论只适用于本次版本、原PMP=2配置、两份输入与窗口内保留路径。sample0未接纳不证明全域不可达；超时路径、STORE、PMP=64、no_smt模式本身、任意规模内存上界、全量真实路径缓存、完整DAG和全域等价均未验证。本轮不再扩测试，不提交、不合并、不push；候选可交后续合入流程，既有长测结果仍按原版本与窗口解释。
+
+
+## 无 SMT 与内存修复并入新配置结构
+
+**结论：已完成指定任务分支的合并提交 `fc7cc763`，四个无 SMT 字段迁入新结构；限定回归、默认样本字节对照及一次30秒LOAD接线验证通过。** 提交在 `perf/nosmt-memory-20261118`，父提交为 `6ff879d5` 和固定的 `isarch@ae8db4b3`；`isarch` 分支、父仓库gitlink及其他工作树未改，未push。
+
+LOAD按30秒包装限时退出124，真实check为0，保留72个终态（全部sail_exception），全部标为`uncertified`。**本轮没有normal候选、缓存manifest或完整DAG，不签本次合并版本的PMP=2 judge或全域等价。** 旧6ff879d5签收仅作为合并前证据保留。
+
+### 实施与选择
+
+- 在 `.worktree/isla-nosmt-mem-20261118` 执行 `git merge isarch --no-commit`。唯一文本冲突在 `src/isarch/region_options.rs`；沿用新版先克隆配置、校验后整体发布的写法。自动合并遗漏的运行时快照字段与主入口旧表读取一并修正。
+- `no_smt`、`skip_branch_checks`、`skip_bool_proofs`、`no_smt_keep_bool_proofs` 只接受 `[execution_limits.solver]`，与`bool_proof_rlimit`同表；默认均false。`RegionOptions::from_config`将四字段传到执行器快照和主入口的`SolverOptions`，CLI名称及覆盖顺序不变。
+- `defer_exit_check`、`lazy_z3_scope`、`witness_eval`保留在`path_merge`，诊断仍在`path_merge.diagnostics`，枚举及局部规则沿新版位置。旧`region_options`整表及四字段的其它错误位置一律报错，不留兼容别名。
+- 同步内嵌配置测试、README及`specs/isarch-cli.md`；本树现用TOML没有旧表。历史`agents/`冻结配置及迁移记录保留其适用版本，不改树外现用源码或Sail配置。
+- 初始工作树仅有未跟踪的`target-nosmt-mem/`，完整保留。构建通过本树被忽略的`.cargo/config.toml`指定官方Z3链接与rpath；实验以动态加载器指定库，不新增或设置环境变量。为保证基线来源，从固定ae8db4b3只读导出源码，在本树target目录构建基线，不检出或移动其他分支。
+- 现有共享controller只管理4090，因此为本轮本机三项任务使用独立前台scheduler，只配置`public-Super-Server`，`--queue-depth 1 --continue-on-timeout --continue-on-error`；未修改全局scheduler配置或其它任务。未使用nohup、setsid、后台shell或自写排队器。
+
+[来源与工具链](raw/nosmt-merge-newconfig-20261118/provenance.json) · [相对isarch完整增量](raw/nosmt-merge-newconfig-20261118/implementation.patch) · [相对合并前增量](raw/nosmt-merge-newconfig-20261118/merge-from-first-parent.patch) · [限定审查](raw/nosmt-merge-newconfig-20261118/review.md)。审查未发现阻止本轮提交的问题。
+
+### 有限验证
+
+先补新结构读取、旧位置拒绝及依赖测试；初次构建因自动合并遗漏两个`RegionOptions`初始化中的字段失败，实际0项运行，见[tdd-red.log](raw/nosmt-merge-newconfig-20261118/tdd-red.log)。修复后以下实际执行通过；不把构建失败称为已运行的红测。
+
+| 范围 | 实际结果 |
+| --- | --- |
+| `cargo fmt` / `cargo fmt --check` / `git diff --check` | 通过 |
+| release：isla-lib测试、isla库/isarch入口测试、isarch候选及固定基线 | 构建通过 |
+| config（含四字段新结构、旧位置、类型、依赖及20字段快照） | 66通过 |
+| 区域合并 | 121通过，5忽略 |
+| 去重／义务 | 18通过 |
+| 共享历史 | 5通过 |
+| 执行限制 | 31通过 |
+| isarch CLI | 5通过 |
+| 路径缓存 | 7通过，含未认证manifest标记及普通load拒绝 |
+| resident分批恢复 | 3通过 |
+| 摘要 | 3通过 |
+| isarch配置应用 | 9通过 |
+| 样本选项 | 8通过 |
+| isarch主入口 | 27通过 |
+
+[命令、耗时与逐项计数](raw/nosmt-merge-newconfig-20261118/checks.json)。resident最初误用模块名筛选出0项，已保留该记录并核对测试列表，最终用`isarch::resident::tests`实际执行3项；0项不计PASS。区域5个真实IR专项忽略项未补跑，未跑整组`make solve`，按简报限定验证。
+
+### 默认字节对照与无 SMT 短跑
+
+所有实验通过本机scheduler、T32，沿用 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`，无IR或模型变化。默认对照配置沿用原`default-comparison.json`写法并迁到新结构：ITYPE／0x00000013、default tactic、path-merging，逐路径30秒、包装40秒、scheduler外限50秒。基线2.410秒、候选1.598秒均退出0，各导出1条**48,945字节**样本，逐字节一致；不比较含来源／耗时的主JSON，也不从这两个耗时推出加速比。[默认对照数据与完整argv](raw/nosmt-merge-newconfig-20261118/default-comparison.json)。
+
+LOAD配置在新`solver`表设置`no_smt=true`，argv不含`--no-smt`，确认走TOML；defer/lazy/witness和原进度、分账诊断按新版分表。提交前固定逐路径30秒、**包装30秒、TERM后3秒强制收尾、scheduler外限50秒**，全部T32。scheduler实际30.885秒确认退出124，最大RSS3,331,168KiB（约3.177GiB）、swap0，未命中资源保护。
+
+真实check由只读观察器通过动态加载器`--preload`记录`Z3_solver_check`及`Z3_solver_check_assumptions`，不改变返回值；默认两侧各捕获28次，证明观察器实际接线。LOAD同一观察器就绪后**0次真实check**，保留72个终态全部`certification=uncertified`，2份`no_smt_summary`也标`uncertified`。此处只验证无SMT接线；限时未发布manifest，manifest标记及普通读回拒绝由上述现有缓存回归验证，不能称本次LOAD完成缓存导出。
+
+[新TOML](raw/nosmt-merge-newconfig-20261118/load-nosmt.toml) · [LOAD完整参数与统计](raw/nosmt-merge-newconfig-20261118/load-summary.json) · [原诊断行](raw/nosmt-merge-newconfig-20261118/load-diagnostics.log) · [观察器源码](raw/nosmt-merge-newconfig-20261118/check-observer.c) · [scheduler结果](raw/nosmt-merge-newconfig-20261118/scheduler/results.jsonl)。逐查询大日志仅留任务树`output/nosmt-merge-newconfig-20261118/load-nosmt/raw.log`；归档保留文本配置、命令、诊断、处理后统计和默认样本，不归档二进制、IR或构建缓存。
+
+### 收尾与未验证项
+
+三项任务均在本回合轮询到结果，`execution_confirmed=true`，监督器及timeout PID均不存在，`remaining_group_cleanup=false`；本轮前台controller已退出，[退出审计](raw/nosmt-merge-newconfig-20261118/exit-audit.json)。工作树已跟踪文件提交后干净，仅保留原有target构建目录；无push，无主线合入。
+
+本轮未验证完整LOAD／STORE DAG、长时间内存曲线、可行候选比例、两个单变量开关及第三种真实模型运行、合并版本PMP=2两输入judge及全域语义。配置／接线单测不覆盖这些结论；后续可以在本提交上继续既定长测或主线整合，本轮不扩展实验。
+
+
+## 区域合并利用率第二轮
+
+2026-11-18，**已在指定任务分支合入新 isarch 并完成无 SMT 四组合对照；本轮没有看到仅放宽深度的吞吐收益，不建议凭这组数据合入性能候选。** 16层的深度回退已复现，取消上限后转为更深处的构造子解包不兼容；步数预算回退本窗口为0，关预算的实际收益仍未验证。八项全部退出，无本任务在途或残留。没有完整DAG，所有终态都是未认证候选。
+
+### 实施与固定版本
+
+任务树 `.worktree/isla-region-util-20261118`、分支 `perf/region-utilization-20261118`，从已提交 `0c985a9f` 合入固定 `isarch@fc7cc763`，形成合并提交 **`d9491ef9`**。开始时只有原有未跟踪日志/构建产物，已保留；结束时已跟踪文件干净。没有合回 isarch、push、移动父仓gitlink或修改其他源码树。
+
+- `max_merge_depth`、`defer_range_proofs`、`defer_ctor_checks` 外部配置只在 `[execution_limits.path_merge]`；运行时快照与原CLI同步。旧表及顶层旧位置拒绝，不保留别名。
+- `path_merge.step_budget` 缺省仍为关闭（-1），显式8192有效；区域深度缺省不限。两个证明延后候选仍默认关闭，本轮未开启或修改它们，也没有修复构造子解包回退。
+- 诊断仍在 `path_merge.diagnostics`，`no_smt=true` 在 `execution_limits.solver`。模型、IR、九段PMA与前态配置不变；七项设置沿用无SMT旧任务，只迁配置位置。共享合并历史与共享终态保存继承新基线。
+
+[来源与测试](raw/region-newbase-20261118/provenance.json) · [相对新基线增量](raw/region-newbase-20261118/source-delta.patch) · [局部审查](raw/region-newbase-20261118/review.md) · [完整新配置](raw/region-newbase-20261118/scenario.toml)。
+
+### 实验口径与数据
+
+全部通过本机 `public-Super-Server` 的正式 scheduler，**同二进制、同IR、T32**；深度16/不限 × 预算8192/关闭，各LOAD/STORE一次。提交前固定逐路径120秒、墙钟包装130秒（TERM后3秒收尾）、scheduler外限150秒，80GiB scope、RSS达到70GiB取消。沿用原任务64MiB Rust工作线程栈和统计运行环境；功能选择只用TOML/CLI。每分钟按 `time.txt` 的实际墙钟约131秒归一，排队不计入。所有8项返回124，说明限时中断，不能称完整clause通过。
+
+独立本机队列首次遇现有owner锁，8项尚未派出即取消；随后通过 `append_queue` 加入持锁的构造子调查scheduler（原有watch-queue、continue-on-timeout/error），未改其锁、配置、线程数或任务。实际执行只统计后8项。[任务清单](raw/region-newbase-20261118/batch120-shared1.json) · [调度交接](raw/region-newbase-20261118/scheduler-handoff.md) · [scheduler原结果](raw/region-newbase-20261118/scheduler-results.json)。
+
+根成功率只用已结束根尝试为分母，不含未结束推演，不能当DAG完成比例。深度为真实区域尝试准入时的诊断，包含随后被拒的尝试；因此上限16的最大尝试深度是17。事务列是同一采样点的最大已活动保存点数。
+
+| 输入 | 深度上限 | 步数预算 | 根成功/已结束（%） | nesting_limit | incompatible_state | 最大区域/事务深度 |
+|---|---:|---:|---:|---:|---:|---:|
+| LOAD | 16 | 8192 | 352/1749（20.13） | 576 | 512 | 17/32 |
+| LOAD | 不限 | 8192 | 346/1750（19.77） | 0 | 1088 | 34/66 |
+| LOAD | 16 | 关 | 351/1754（20.01） | 576 | 512 | 17/32 |
+| LOAD | 不限 | 关 | 346/1553（22.28） | 0 | 890 | 34/66 |
+| STORE | 16 | 8192 | 310/1666（18.61） | 576 | 512 | 17/32 |
+| STORE | 不限 | 8192 | 304/1420（21.41） | 0 | 878 | 34/66 |
+| STORE | 16 | 关 | 308/1317（23.39） | 576 | 144 | 17/32 |
+| STORE | 不限 | 关 | 310/1669（18.57） | 0 | 1088 | 34/66 |
+
+| 输入 | 深度/预算 | 正常/异常候选 | 正常/异常每分钟 | RSS峰GiB | 实测墙钟秒 |
+|---|---|---:|---:|---:|---:|
+| LOAD | 16/8192 | 1/135 | 0.46/61.76 | 3.917 | 131.15 |
+| LOAD | 不限/8192 | 0/137 | 0.00/62.56 | 4.150 | 131.39 |
+| LOAD | 16/关 | 2/174 | 0.91/79.34 | 4.057 | 131.58 |
+| LOAD | 不限/关 | 0/65 | 0.00/29.71 | 4.126 | 131.28 |
+| STORE | 16/8192 | 28/217 | 12.81/99.25 | 3.925 | 131.19 |
+| STORE | 不限/8192 | 14/86 | 6.42/39.41 | 4.206 | 130.94 |
+| STORE | 16/关 | 31/84 | 14.10/38.20 | 3.941 | 131.92 |
+| STORE | 不限/关 | 17/147 | 7.76/67.14 | 4.167 | 131.36 |
+
+预算回退8项均0。实际区域深度直方图及最大值保存在[深度数据](raw/region-newbase-20261118/depths.csv)，最大区域深度在16侧均17、不限侧均34；相应事务最大值均32/66。16侧四项的576次深度拒绝全发生在区域17、事务32，主要是 `exceptionType_to_str` 在 `core/types.sail:277–296` 的18个准入点，各32次。事务数据同时保留[拒绝直方图与循环保存点采样](raw/region-newbase-20261118/transaction-depths.csv)；现有诊断记录全量区域深度直方图和最大事务深度，没有全量事务深度直方图，未用循环采样冒充全部区域。
+
+### 回退去向、收益与风险
+
+**LOAD的8192预算对照最清楚：**取消16层上限后，nesting_limit 576→0、incompatible_state 512→1088，恰好把576次拒绝转为不兼容；根成功352→346、正常候选1→0，RSS3.917→4.150GiB。预算关闭侧正常候选2→0，仍未看到改善。
+
+**STORE同样没有正常候选吞吐改善：**8192预算下正常终态每分钟12.81→6.42、RSS3.925→4.206GiB；预算关闭侧14.10→7.76、RSS3.941→4.167GiB。已结束根成功率有升有降，受截断时仍在途或已超时的推演影响，不能挑其中一个比例称为提速。共享主机背景负载、线程调度及单次运行也限制对小差异的归因，未做重复统计或全程性能保证。
+
+所有8项不兼容诊断**100%属于执行臂构造子解包**：`exceptionType_to_str@79`，`core/types.sail:299:16–17`，完整错误为 `Type("No possible value for constructor", ...)`，对应 `E_Extension` 载荷不存在。没有发现本窗口的其他值形态、寄存器、内存或事件合并不兼容。各项计数就是表中incompatible_state；与更外层的传播计数不相加。无SMT保留了未剪枝的臂，更深处需要不存在的候选载荷时仍须回退；单独取消深度保护不会补出载荷。本轮只分类、定位和报告占比，未实现另一任务负责的构造子修复。[全部细项、根结果及SMT统计](raw/region-newbase-20261118/analysis.json) · [IR到Sail位置](raw/region-newbase-20261118/source-map.json)。
+
+无栈溢出、panic或OOM，RSS峰3.917–4.206GiB，距离70GiB停止线很远；但这是64MiB工作线程栈、区域34/采样事务66以内的短窗口，**不能证明任意深度或长时间的栈/内存安全**。内置SMT计数8项均0，终态行全标uncertified；没有完整manifest，不能把正常候选数当作可行覆盖或可直接使用的corpus entry。
+
+### 验证、停止决定与收尾
+
+配置55项（含新增迁移用例）、区域利用率5项、无SMT11项、诊断6项及CLI6项通过，release与fmt通过；检查范围限本轮接线。初次错误与修正均保留：配置快照测试漏字段、CLI夹具误分表已修；初次测试加载系统旧Z3后改官方5.4重跑通过；误编译的旧缓存集成夹具存在继承的Arc类型不匹配，本轮未扩张修复。没有把0项筛选或失败尝试报PASS，详见审查与原日志。
+
+**按“数据够判断就停”在2分钟档停止，没有升5/10分钟。** 原因是两类目标回退、深度分布和资源风险均已取得可解释数据，深度放宽在两种预算下都没有带来正常候选吞吐改善；继续长跑不能代替先处理已定位的解包问题。本结论限定本窗口；未触发的预算热点、5/10分钟曲线、修复后的深度收益、完整DAG、全域等价和PMP=2 judge均未验证。本轮不提议合入isarch，故未启动judge。
+
+共16队列请求：8项无节点派出即取消、8项实际执行全部限时退出；8个scope均inactive且ControlGroup为空，RSS取消0/OOM0、遗留进程0、在途0，退出证据见[审计](raw/region-newbase-20261118/exit-audit.json)。共享scheduler继续服务其他会话，不由本轮停止。原始日志、采样、time与scope状态已保留在 `raw/region-newbase-20261118/<case>/`，未归档二进制、IR、构建缓存或partial缓存。
+
+
+## 构造子解包回退
+
+2026-11-18。**原假设在真实现场得到支持，但本候选不建议启用。** 缺失构造子载荷的失败来自不可行match臂被继续执行；普通SMT对同条件的80份完整现场全部得到UNSAT。默认关闭候选减少了这类区域失败，但5分钟对照没有通过整体性能门：LOAD 总终态/分钟变化-20.6%，正常终态数 978→594，RSS采样峰4.204→5.444GiB；STORE 总终态/分钟变化+10.6%，正常终态数 986→863，RSS采样峰4.147→4.377GiB。未合入、未提交、未push，未改主工作区源码、模型或基础配置。
+
+### 根因与实证
+
+首份LOAD值只有`E_Load_Addr_Align`、`E_Load_Access_Fault`载荷，实际标签表达式为`#x000008d0`（2256=`E_Load_Access_Fault`），却尝试取2250=`E_Extension`的载荷。在`exceptionType_to_str` pc13，IR的`is`检查含义是“不是此构造子”：跳到pc16的`tag != E_Load_Access_Fault`本已为假，普通执行应在pc14返回`load-access-fault`。无SMT/defer跳过分支可行性检查，继续经过这些不可能的match臂，到pc79解包不存在的Extension载荷，区域于是拒绝。
+
+Extension末臂没有独立assert(tag=Extension)，而是靠前面的match排除隐含选中；这是原假设需要补准的细节。`exceptionType_bits_forwards`同为pc79，Sail位置`core/types.sail:265:14`；字符串函数对应299:16。另捕获261/262/295/296行的Breakpoint载荷解包，同属不可行臂，不是新增的模型类型错误。
+
+所有回放保留原已发布前缀、缓冲断言及完整活动守卫，用普通SMT配置离线检查，没有在无SMT运行中插入check。80份结果分布为{'unsat': 80}；源码分布：261行/E_Breakpoint 1份、262行/E_Breakpoint 6份、265行/E_Extension 16份、295行/E_Breakpoint 9份、296行/E_Breakpoint 16份、299行/E_Extension 32份。采样每个源码位置最多4份、每进程最多16份，覆盖多个关闭侧运行，**不是随机抽样，也不是对全部失败逐条证明**。符号if产生A/B、C臂解包的最小测试复现原错误，普通分支查询UNSAT；区域差分测试验证完整覆盖与返回关系。
+
+### 出现位置、类别与占比
+
+| 运行 | 最深叶总数 | 执行臂构造子解包 | 当前表示/值合并限制 | 其它 |
+| --- | ---: | ---: | ---: | ---: |
+| LOAD off | 1504 | 1488（98.94%） | 16（1.06%） | 0 |
+| LOAD on | 781 | 0（0.00%） | 781（100.00%） | 0 |
+| STORE off | 1308 | 1308（100.00%） | 0（0.00%） | 0 |
+| STORE on | 694 | 0（0.00%） | 692（99.71%） | 2 |
+
+本表最深叶总数含`union_payload`，不是传播后的`incompatible_state`分母。这里“执行臂构造子解包”指pc79的最深错误分类，其中抽取的完整现场已证不可达；未逐条查询余下每个叶子。其余为当前表示不支持的具体字符串/I64或载荷位宽合并，未把它们的臂可行性另行认证，不宣称模型在语义上绝对无法合并。开启后的主要限制是`exceptionType_to_str` pc64的`String`/`String`、`concrete_required`；没有放宽这些检查。其它2次为`clint_dispatch` pc11的执行臂不支持值，未逐例定位，未计作构造子解包。完整分类及源码位置见[leaf-causes.json](raw/ctor-unpack-20261118/leaf-causes.json)。
+
+### 实施与证明边界
+
+性能受测v1为原冻结`isarch-final`及`implementation.patch`。收尾新增符号重定义反例实证v1误把可行守卫判为假，已在最终v2用新鲜DefineConst冻结记录时的守卫；v2性能待复验，以下5分钟数据不转署v2。只改`.worktree/isla-ctor-unpack-20261118`，分支`perf/ctor-unpack-20261118`，基线`fc7cc763c4496bcf0b72bd25dd6f921cfff167b0`。新增`[execution_limits.path_merge] defer_ctor_unpacks=false`，只处理延迟区域中SymbolicCtor缺少目标载荷的情形，不伪造载荷、不改普通执行的Type错误，也没有模型名、函数名或位置特判。
+
+缺失载荷发送专用内部控制信号；臂结束时用完整到达守卫和前序前提冻结“此臂不可行”义务，再加入正常结果的false条件，撤去非SMT事件足迹，恢复周期计数和定义属性。SMT定义、类型事实和义务保留到根出口。普通SMT沿用原反例查询，只有UNSAT可提交；自身成功条件和正常出口域不能证明自身。无SMT则额外要求完整守卫自身经既有`structural_bool`化简为假，不借用未认证的安全假设；化简不成恒假即Unknown、拒绝整个区域。
+
+5分钟真实运行中新增根出口死臂证明日志共0次；因此本轮未获得真实根出口签收样本，不能把单元测试签收转述成整条LOAD/STORE的语义签收。候选输出仍标记uncertified，PMP judge、完整DAG、全域等价及更长时间RSS均未验证。
+
+### 5分钟同程序对照
+
+| 指令 | 开关 | incompatible_state | 区域成功率 | 总终态/分钟 | 正常终态/分钟 | 总/正常终态 | RSS采样峰 GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | off | 12652 | 58.11% | 340.95 | 194.77 | 1712/978 | 4.204 |
+| LOAD | on | 5423 | 71.55% | 270.70 | 118.06 | 1362/594 | 5.444 |
+| STORE | off | 10200 | 62.57% | 337.03 | 196.28 | 1693/986 | 4.147 |
+| STORE | on | 4835 | 70.97% | 372.78 | 171.85 | 1872/863 | 4.377 |
+
+全部T32、本机`public-Super-Server`、同一冻结isarch-final、同一IR与完整PMP=64配置，只有新开关不同；沿用无SMT、defer/lazy/witness，诊断两侧均开启。同一主控串行调度，未改其它任务的线程数。程序墙钟300秒（保留逐路径`--timeout 300s`），包装收尾最多5秒、scheduler外限315秒；RSS达到24GiB即停止。实际都按预算结束，panic 0、未触RSS门槛。
+
+`incompatible_state`和成功率取最后一个完整15秒周期快照（各285, 285, 285, 285秒），成功率=successes/(successes+failures)；最深原因取结束信号快照，父传播另列，二者不能混成一个分母。终态取全部PATH_CACHE_TERMINAL日志，按实际墙钟算每分钟；“正常”只表示正常返回的未认证候选，不表示judge接纳。RSS为每秒采样峰。单次配对、诊断开启的结果不证明稳定加速或全域退化；本次未达到推广条件。
+
+### 验证、保留数据与收尾
+
+先30秒复现、再2分钟定位和4项开关短档，最后4项5分钟。短档LOAD总终态428→524、正常192→152；STORE总620→709、正常176→153；与5分钟形状不同，不以短档总终态增加签收收益。早期原样输出错误被scheduler按单项错误提前取消，后续包装保留raw.log并仅向scheduler输出结束摘要；各次失败和退出码均保留，不冒充跑满或PASS。
+
+性能受测v1的17项定向通过；最终v2的18项构造子定向测试、release构建、fmt和diff检查通过；覆盖符号重定义反例、配置默认关闭/错误位置、最小复现、区域覆盖和返回差分、自证反例SAT、Unknown拒绝、零check、事件与周期撤销、诊断完整守卫。一次未加--lib的命令被继承的path_cache_golden夹具Arc字段编译错误阻塞，未修历史夹具、未记为通过。未做完整make solve或真实judge。
+
+本任务15个已执行scheduler请求均已确认退出，无本任务在途或待清理后代；包装0只表示完成预算收尾，子程序-15不是完整探索成功。共享主控继续服务其它会话，未停止其它任务。代码、冻结程序、原始日志、配置、命令清单及补丁保留在指定工作树`output/ctor-unpack-20261118/`；根raw只留Markdown与处理数据。不开启默认、不合并，保留候选供后续决定。
+
+[源代码与轨迹核对](raw/ctor-unpack-20261118/source-audit.md) · [方案](raw/ctor-unpack-20261118/design.md) · [有限验证](raw/ctor-unpack-20261118/verification.md) · [局部审查](raw/ctor-unpack-20261118/review.md) · [原始指标](raw/ctor-unpack-20261118/comparison.json) · [普通SMT回放](raw/ctor-unpack-20261118/replay-results.json) · [退出审计](raw/ctor-unpack-20261118/exit-audit.json)。
+
+### 追问：具体条件为何仍执行不可能臂
+
+**结论：用户指出了一个通用实现缺口。这里不是执行器拿到`Val::Bool(false)`后仍执行两臂，而是执行器拿到`Val::Symbolic(v)`，其后台表达式已经是恒假，却在defer／无SMT分支入口没有读取这个恒值。** 上文“条件本已为假”说的是后台表达式，没有区分执行器的值类别；只归因为“不做可行性检查”不够准确。这个现场无需SMT搜索即可选定一边，应优先考虑在分支入口识别结构化恒值，而不是等解包失败后再补死臂义务。
+
+本次只读核对源码和已有日志，没有运行cargo、isarch、Z3或新实验，没有修改源码、配置或提交。源码行号以下均以`.worktree/isla-ctor-unpack-20261118`当前`a201c1c7`为准；主工作区`isla/`的HEAD为`fc7cc763`，本节涉及的Kind、Jump、feasible、note_jump_results及structural_bool逻辑在两者间未改，结论也适用于前述受测v1。仅本小节写入本文件，既有结论和历史状态保留。
+
+**1. 现场是“符号包装，后台已为恒假”，不是具体布尔值。**
+
+首份现场仍为`SymbolicCtor(v9607, {E_Load_Addr_Align: Unit, E_Load_Access_Fault: Unit})`，`v9607`的后台表达式是`#x000008d0`，即2256=`E_Load_Access_Fault`。IR的`exceptionType_to_str` pc13为`jump ze is zE_Load_Access_Fault goto 16`，对应Sail `core/types.sail:274:4`；pc14返回`load-access-fault`，pc15跳到出口81。**pc13是检查位置，pc16是条件为真时的跳转目标，不是同一检查的第二个位置。**
+
+[executor.rs:703–710](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L703)明确区分：`Val::Ctor`的Kind直接返回`Val::Bool`；`Val::SymbolicCtor`则调用`define_const(tag != ctor)`，始终返回`Val::Symbolic(b)`。首份快照的定义元数据恰有`v9832`，源码为274:4、依赖`v9607`，所以结合这条求值路径，可确定该次Jump的条件包装是`Val::Symbolic(v9832)`，不是`Val::Bool(false)`。这是现场元数据与源码共同推出的结果，原日志没有另行打印Jump返回值。
+
+[smt.rs:2691–2705](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt.rs#L2691)在处理DefineConst时已经翻译并调用AST化简：此处是`#x000008d0 != #x000008d0`，后台值为false；但[define_const:2819–2822](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt.rs#L2819)的接口仍返回Sym，不会把它提升成执行器的`Val::Bool`。**化简已经发生，缺的是在分支处分辨并使用其结果。** 现场与来源为既有`output/ctor-unpack-20261118/ctor_diag_load_120s_r1/ctor-dumps/ctor-0.json`及同名SMT2，位于上述候选树内。
+
+**2. 真正的具体条件现在只取一臂；note_jump_results不决定分支。**
+
+| 条件与入口 | 当前处理 | 是否进入两臂候选 |
+| --- | --- | --- |
+| `Val::Bool(false)` | [executor.rs:2343–2349](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2343)直接`pc += 1` | 否 |
+| `Val::Bool(true)` | 同处直接`pc = target` | 否 |
+| `Val::Symbolic(v)`、defer区域 | [feasible:133–147](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor/region_merge.rs#L133)先命中延迟检查，直接返回`Ok(true)`，没有先读恒值 | 两个方向均返回true |
+| `Val::Symbolic(v)`、无SMT／跳过分支检查 | [executor.rs:2197–2211](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2197)直接把两个方向设为true，甚至不调用feasible | 是 |
+
+Jump在[2101–2104](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2101)先求值，在2185处分派上述值类别；具体值路径对普通执行、defer区域和循环区域共用，没有“具体false也必须走两边”的设计。限制采样分支的具体值处理在2164–2176，同样只取一边或按限制截断。
+
+`branch_checks_skipped`在[smt.rs:3024–3025](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt.rs#L3024)包括`skip_branch_checks || no_smt`。defer的设计是把尚未判定的符号分支保留为两臂候选，避免臂内SAT查询；[region_merge.rs:838–847](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor/region_merge.rs#L838)随后执行两个带守卫的臂。这种保守处理有其目的，但不要求连已经恒真的／恒假的条件也保留两臂。
+
+[executor.rs:2215–2216](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2215)先调用`note_jump_results`，再检查两边是否均可行；[dedup.rs:62–65](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/dedup.rs#L62)只在非defer且未跳检查时缓存“两边已证可满足”。它不剪枝，也没有把defer的两个true冒充成SAT证明。控制流缺口在它之前，改它不能解决问题。
+
+**3. 有现成的无查询工具；当前Jump捷径没有使用它。**
+
+[structural_bool:45–51](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/no_smt.rs#L45)会读取符号对应的AST，尝试结构化比较，必要时做AST化简并读取布尔恒值。它不查询路径可满足性、不取求解模型，也不调用check_sat；因此适合在保留无SMT要求的同时识别此处恒假。它已有用途，例如同文件83行的结构化标量取值，但上述Jump／feasible捷径没有调用它。
+
+`smtlib::Exp::eval`是另一层的语法树处理：[419–478](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/smtlib.rs#L419)能折叠显式布尔常量的And／Or／Not；[549行](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/smtlib.rs#L549)让Var等未匹配项原样返回，不查Solver的定义表。Eq／Neq的分支在433–434行也只是递归处理子项。因此只对`Var(v9832)`调用`eval()`，不会找出它的false定义；这里应复用`structural_bool`，不必新写一套变量展开或常量传播。
+
+**4. 最小修法与已有数据可支持的估计——仅方案，不实施。**
+
+建议在共用Jump条件求值成功后、进入执行限制决策和值类别分派前（executor.rs:2104之后），对`Val::Symbolic(v)`先尝试一次`structural_bool(Var(v))`；至少覆盖defer／skip_branch_checks／no_smt这些将要跳过查询的模式。返回`Some(b)`时，把本次已求值条件按`Val::Bool(b)`处理，复用现有单臂路径、执行限制与追踪；返回None则保留原符号处理和原有查询／候选语义。只使用这次已经求得的Sym，不重跑可能记录读取副作用的IR表达式，不使用模型见证或正常出口条件作证明，不把None当作不可行。
+
+**不能只在feasible里补化简**：无SMT的Jump在调用feasible之前就把两边设为true，区域外的无SMT分叉也不经它。只针对Kind特殊返回Bool可以解决局部现象，但共用Jump入口能覆盖其它运算产生的恒值条件，更符合通用最小修改方向。
+
+本次仅逐行读取已有5分钟关闭侧raw.log，按`ctor_unpack_failure`记录重计标签文本，未运行任何模型或求解器：
+
+| 已有数据 | 区域内解包失败记录 | 其中标签为常量且对应可用载荷 | 构造子解包占结束时最深叶原因 |
+| --- | ---: | ---: | ---: |
+| LOAD关闭侧300秒 | 1488 | 1488/1488，全部E_Load_Access_Fault | 1488/1504，98.94% |
+| STORE关闭侧300秒 | 1310 | 1310/1310，其中E_Load_Access_Fault 1182、E_SAMO_Access_Fault 128 | 1308/1308，100% |
+
+STORE的1310条是在解包处打印的现场记录，1308条是随后进入叶原因统计的记录；二者采集位置不同，结束边界差2，不能替换分母。区域外另有LOAD 251条、STORE 227条同类失败，标签也全部是常量；只修区域内部会漏掉这部分。先前80份完整导出现场也全部具有常量标签，旧普通SMT回放均为UNSAT；本轮未重跑回放。
+
+这些常量标签都应在前面的对应match项选定单臂：例如E_Load_Access_Fault在pc13跳转为假，E_SAMO_Access_Fault在其对应match项亦同。因此**对已观察到的这批构造子解包失败，预计可阻止接近100%；折算成旧5分钟最深叶原因，目标量级是LOAD约98.94%、STORE约100%。** 这是根据固定标签、匹配控制流和既有日志作出的静态估计，不是补丁实测消除率。没有把这个比例外推到原2小时日志中的每个错误，也没有估计含父传播的incompatible_state会按同一比例下降。
+
+未验证项：方案未实施、未编译或运行；修后可能暴露其它字符串／I64／载荷位宽限制，运行轨迹及失败分母也会变化；构造子错误消失不代表同等比例的终态增益或完整DAG完成。结构化检查自身的时间开销、修后吞吐、RSS与真实judge均未测。此次仅修正诊断解释并给出下一步最小方案，不改源码。
+
+
+## 平铺合并第二轮
+
+**结论：配置合并和预算内循环支持已提交，限定回归通过；真实PMP循环仍被死臂拒绝，性能证据不支持合入，两种事件模式的PMP2 judge均未完成。** 指定工作树已提交 `76235a36`，合入固定 `isarch@fc7cc763`，没有合入 isarch、没有 push。循环支持与配置迁移已完成限定回归；PMP64 30秒和2分钟的12项对照均无64轮成功提交，正常终态增长混有普通分叉恢复路径，查询成本明显增加，不建议据此合并。
+
+### 实施、设计和支持边界
+
+[实施前设计](raw/flat-merge2-20261118/plan.md)、[来源及测试版本](raw/flat-merge2-20261118/provenance.json)、[相对固定isarch增量](raw/flat-merge2-20261118/flat2-final.patch)、[有限审查](raw/flat-merge2-20261118/review.md)。工作树 `.worktree/isla-flat-merge-20261118`，分支 `exp/flat-merge-20261118`；合并父提交为原flat `4ef44861` 与固定 `fc7cc763`。原有未跟踪 artifacts 保留；树外源码、模型、IR及其它分支未改。
+
+- `merge_strategy` / `ordered_events` 从旧顶层迁到 `[execution_limits.path_merge] strategy/ordered_events`；旧位置与错误类型报错，无兼容别名。CLI 名称保持 `--merge-strategy` / `--ordered-events`，只覆盖显式值，默认 recursive / false。README、CLI文档、配置与CLI测试同步。
+- 原平铺队列的两个“遇回边即拒绝”删除。循环继续状态按调用作用域、函数、调用深度、PC、出口和轮次匹配；本轮其它臂到达后，退出状态并入累计前沿，继续状态进入下一轮，所有片段仍只共享1个根保存点；本轮平铺沿用整个区域共享步数预算，尚未复制递归的只读单轮续配和预算切段优化。嵌套循环完成后恢复外层等待项，没有调用递归执行器代跑。
+- 退出前沿共享原递归的记录重编号和状态合并核心，递归调用方的原限制和算法保留。平铺汇合前清理死局部值，保留后续赋值槽位；累计前沿参与初值提升。内层循环的出口约束受原父臂保护，最终仍经根义务与出口认证才发布。
+- 支持定长循环、符号条件提前退出、循环体内if、嵌套循环、每轮独立符号判断。每个轮次只有一个可继续前沿的形状可按轮折叠；两臂同时继续、不同实际出口等不能收敛形状明确拒绝 `flat_loop_shape` / `region_escaped`。未知迭代数且无法收敛的循环受区域预算拒绝并计数，不猜测其终止，也不静默截掉补集。无限预算下的任意无界循环没有终止保证，未签收。
+- 有序模式保留访问偏序校验；无序模式只规范访问足迹，SMT定义依赖、断言和真实访存事件仍有顺序与守卫。死臂仍沿原flat显式拒绝 `flat_dead_arm`，根回滚后依原adaptive契约继续普通执行；本轮没有实现任意死臂的跨片段足迹清理。
+
+### 限定验证
+
+最终区域 **137通过、5忽略**；配置55、运行时选项1、去重义务18、共享历史5、执行限制31、isla库CLI1通过。fmt、diff检查与release构建通过。[最终区域](raw/flat-merge2-20261118/flat2-regions-signoff.log)、[构建](raw/flat-merge2-20261118/flat2-release.log)。区域忽略项需要外部IR，未追加整套make solve；没有过度扩大测试。循环支持限于区域预算内可完成的形状，未声称长循环均能收敛。
+
+新增循环用例在 eager/defer-lazy × 两事件模式中实际执行；四独立判断的普通5条路径合并为1条，覆盖域与128位返回关系经SMT检查相同；另检查父if分支域保留、无界形状拒绝和根回滚、无回边拒绝计数。递归原区域／循环回归通过。TDD初版独立循环实际为4条而非1条，暴露退出前沿死局部值问题；修复后通过。最初提前返回夹具漏设RETURN是夹具错误，不作为功能红测。初次遗漏`--lib`编译到继承的path_cache_golden，10个Arc接口错误，后改为限定库测试，不把该失败写成全仓构建通过。
+
+### 同输入、同T32、同二进制对照
+
+复用原完整PMP64配置与rv64d.ir，仅追加新版诊断表；平台、前态、PMA配置逐字段相同。官方Z3 d6c9b4fbb / 5.4.0，默认tactic，defer/lazy/witness开启。全部通过现有scheduler、固定4090、32GiB scope（低于62.46GiB），不改其它任务或线程数；未设置任务环境变量。使用包装器`ulimit -s 65536`保留栈余量。[提交前预算](raw/flat-merge2-20261118/budgets.md)、[30秒任务](raw/flat-merge2-20261118/batch-30s.json)、[120秒任务](raw/flat-merge2-20261118/batch-120s.json)。
+
+逐路径30秒；程序30/120秒，TERM后5秒收尾，scheduler外限50/140秒。12项均按窗口退出124，后者包含逐路径Timeout，不能说clause完整通过。数据足以判断当前收益不足，停止在2分钟，不升级5分钟。
+
+| 秒／输入／策略 | 正常／总终态 | 正常／总终态每分钟 | check数／线程秒 | scope峰GiB | RSS弦斜率GiB/min | 最远区域轮号／PMP64提交 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30／LOAD／递归 | 1／8 | 2.0／16.0 | 1019／41.989 | 2.433 | 2.347 | 41／0 |
+| 30／LOAD／平铺无序 | 209／217 | 418.0／434.0 | 4522／616.469 | 1.892 | 0.675 | 13／0 |
+| 30／LOAD／平铺有序 | 211／218 | 422.0／436.0 | 4740／601.976 | 1.938 | 0.832 | 14／0 |
+| 30／STORE／递归 | 0／9 | 0.0／18.0 | 977／32.302 | 2.321 | 2.710 | 45／0 |
+| 30／STORE／平铺无序 | 195／203 | 390.0／406.0 | 4527／608.816 | 2.308 | 1.967 | 10／0 |
+| 30／STORE／平铺有序 | 210／217 | 420.0／434.0 | 4517／629.228 | 2.160 | 1.433 | 14／0 |
+| 120／LOAD／递归 | 85／122 | 42.5／61.0 | 4239／154.006 | 3.033 | 0.584 | 47／0 |
+| 120／LOAD／平铺无序 | 350／356 | 175.0／178.0 | 12377／3341.858 | 2.240 | 0.284 | 20／0 |
+| 120／LOAD／平铺有序 | 375／381 | 187.5／190.5 | 11093／3275.953 | 2.253 | 0.277 | 16／0 |
+| 120／STORE／递归 | 39／74 | 19.5／37.0 | 3849／84.420 | 2.840 | 0.596 | 46／0 |
+| 120／STORE／平铺无序 | 355／365 | 177.5／182.5 | 17338／3344.302 | 6.242 | 1.430 | 21／0 |
+| 120／STORE／平铺有序 | 322／327 | 161.0／163.5 | 11811／3306.164 | 2.560 | 0.300 | 17／0 |
+
+[完整统计及终态来源](raw/flat-merge2-20261118/tables.json)、[分析入口](raw/flat-merge2-20261118/analyse.py)；逐项内存CSV与状态JSON见同目录。
+
+真实check数和线程秒仅统计已返回查询，在途尾段不计；线程秒可超过程序墙钟。STORE两个120秒flat日志各有1行JSON在TERM边界截断，已保留malformed计数，不补造该尾段事件。RSS斜率按MEMORY_STATS时间戳的首尾弦计算，另留末30秒斜率和CSV，短窗不能外推长期内存。scope峰是整任务内核口径。根结果来自完整attempt_end事件，周期merge_timing快照作为交叉记录；flat内部等待项不作为递归子尝试登记，不能用inclusive次数比算法收益。
+
+所有真实窗口的`has_back_edge`拒绝均0，但未观测到`flat_loop_iteration_fold`真实按轮成功；实际PMP64成功提交均0。轮号只是区域推演观测，普通执行的轮号未完整采集，不能用最远区域轮号宣布全部路径停在那里。新增终态诊断显示每条终态都带合并记录且继承过根拒绝；因此属于“合并成功＋普通恢复执行混合”来源，没有纯合并成功或纯普通路径终态可用于归因。`fork_count`还包含递归切段的继续任务，不能直接当拒绝次数；`region_fallbacks`才标记路径继承的根拒绝。
+
+| 秒／输入／策略 | 已结束根区域结果分布 |
+| --- | --- |
+| 30／LOAD／递归 | exit=2；region_escaped=78；solver_unknown=23；state_effect=4；success=114 |
+| 30／LOAD／平铺无序 | exit=2；flat_dead_arm=271；region_escaped=68；solver_unknown=317；state_effect=6；success=703 |
+| 30／LOAD／平铺有序 | flat_dead_arm=288；region_escaped=67；solver_unknown=327；state_effect=1；success=744 |
+| 30／STORE／递归 | region_escaped=71；solver_unknown=24；state_effect=8；success=117 |
+| 30／STORE／平铺无序 | flat_dead_arm=273；region_escaped=65；solver_unknown=287；state_effect=21；success=747 |
+| 30／STORE／平铺有序 | flat_dead_arm=271；region_escaped=62；solver_unknown=293；state_effect=23；success=806 |
+| 120／LOAD／递归 | exit=58；region_escaped=108；solver_unknown=23；state_effect=93；success=495；timeout=119 |
+| 120／LOAD／平铺无序 | flat_dead_arm=1069；region_escaped=65；solver_unknown=542；state_effect=2；success=1984；timeout=232 |
+| 120／LOAD／平铺有序 | exit=2；flat_dead_arm=894；region_escaped=67；solver_unknown=525；state_effect=4；success=1743；timeout=192 |
+| 120／STORE／递归 | exit=52；region_escaped=95；solver_unknown=24；state_effect=53；success=482；timeout=115 |
+| 120／STORE／平铺无序 | flat_dead_arm=1639；region_escaped=75；solver_unknown=527；state_effect=11；success=2779；timeout=207 |
+| 120／STORE／平铺有序 | flat_dead_arm=973；region_escaped=69；solver_unknown=508；state_effect=23；success=1943；timeout=185 |
+
+真实PMP循环的已结束根尝试进一步定位为：`pmpCheck@76` 在四个flat 120秒窗口的死臂拒绝分别252/219（LOAD无序/有序）、374/254（STORE无序/有序），另有17/16/28/15次timeout；循环入口success均0。其后91/105位置的局部合并成功不能算循环提交。[按位置结果](raw/flat-merge2-20261118/root-outcome-sites.json)。这解释了为何移除无条件拒绝回边后，真实PMP循环仍未成功。下一步优先处理通用死臂及其足迹清理，保留安全义务和根回滚边界，再评估长循环预算续配；本轮不擅自扩展。
+
+### PMP2两输入语义签收
+
+沿用 `owed-verify-20261118/local-task.json` 的原LOAD、PMP2配置、两份完整r4输入和默认32路径一批resident恢复，改用同一候选二进制并分别启用两种事件模式。输入文件结构逐字段相同，不以文件/二进制哈希作语义门。预定语义比较要求两输入接纳、完整Sample的前后寄存器/内存、terminal/result/ret_val/isa_state与唯一后态一致；路径签名、全局记录编号与守卫向量只作来源，不要求两种算法产生相同合并结构。[两任务参数](raw/flat-merge2-20261118/judge-batch.json)、[判定脚本](raw/flat-merge2-20261118/analyse-judge.py)。
+
+| PMP2 / LOAD | 无序flat | 有序flat |
+| --- | ---: | ---: |
+| 程序限时 / scheduler外限 | 900 / 920秒 | 900 / 920秒 |
+| 末探索快照保留路径 | 7167 | 6867 |
+| 末次进度秒数 | 898.915 | 898.832 |
+| scope峰GiB / 上限 | 6.322 / 32 | 6.321 / 32 |
+| OOM / panic | 0 / 0 | 0 / 0 |
+| 已完成恢复批次 / 接纳输出 | 未进入 / 0 | 未进入 / 0 |
+| 程序返回码 | 124 | 124 |
+
+两项均耗尽900秒仍在探索；没有`JUDGE_RESIDENT_SAVED/REPORT/MEASUREMENTS`，没有完成任何bind或逐字段对照，不能签有限语义PASS。末次快照路径数仅为当时保留候选，不是完整DAG或已判定样本数。**未签收不表示发现前后态不一致；目前没有接纳结果可比较。** 不继承原recursive版本的旧PASS，不把空输出当成两输入均未接纳。[无序结果](raw/flat-merge2-20261118/flatmerge2_20261118_judge_flat-signoff.json)、[有序结果](raw/flat-merge2-20261118/flatmerge2_20261118_judge_flat_ordered-signoff.json)。未追加更长窗口或换用缩小输入域的验证。
+
+
+### 风险、推荐与收尾
+
+建议保留默认关闭的实验候选，**不合入isarch**。本轮消除了原型无条件拒绝循环的缺口，并通过合成语义回归；真实模型的死臂拒绝／solver_unknown仍阻止平铺循环发挥作用，窗口内更多终态不能替代完整DAG、PMP64提交或同域加速证据。完整LOAD/STORE收敛、真实循环64轮成功提交、任意规模内存保证、任意无界循环、真实缓存往返和全域等价均未验证。
+
+14项请求全部在本回合轮询到真实结果，均`execution_confirmed=true`、包装返回124；OOM=0，全部监督器/timeout PID与进程组已退出，14个scope均inactive、ControlGroup为空。[退出审计](raw/flat-merge2-20261118/exit-audit.json)。共享controller仍服务他路，未停止或接管；本任务无在途。未使用nohup/setsid/后台shell或自写排队器，准备与监控脚本分别只生成任务/读取证据。源码工作树已跟踪文件干净，仅保留原artifacts；父gitlink及isarch分支未动、不push。
+
+下一步如继续，应先实现通用死臂处理并保留安全义务和完整足迹清理，再评估平铺循环的预算续配/切段，随后重做真实PMP2签收。单纯增加运行时间不能替代这些缺口，本轮不作主线合入建议。
+
+
+## 基线回归核对
+
+**本次LOAD对照未复现PMP64提交从32降到0的基线回归：`fe2c9e08`与当前isarch主线`fc7cc763`同限时均32次成功提交、最远轮号64。** 旧表的32次是完整循环成功；平铺第二轮递归表的0在其原实验设置下也成立。主要已确认的比较差异是逐路径预算：旧采样为120秒，平铺第二轮虽有120秒包装窗口，传给isarch的`--timeout`始终是30秒；后者还使用含flat改动的候选构建，不是原版fc7cc763。现有数据不支持以该跨实验差异判定配置迁移或无SMT合入使主线退化。
+
+### 口径与差异来源
+
+旧`ast-simplify/analyse.py`数`region_progress(function=pmpCheck,outcome=success)`，原筛选没有显式限定轮号；本轮复核LOAD/STORE全部32条均为`pmpCheck@76`，回边`$17`到64，同日志各有32条对应`region_commit`和32条`loop_call_return`。新表按`region_commit`关联同attempt的`round`，以最大`$17>=64`计数。统一重算仍是旧LOAD/STORE各32、新递归各0，**不是单纯统计名称不同**。
+
+新递归LOAD/STORE分别有153/144条目标`region_progress(timeout)`、无目标success，`range_subset:22`返回次数均0；原日志bucket2在96.972/100.284秒触250000条上限。因此47/46仅代表已记录区域轮号，不能当作完整探索最大值，单凭截断后的提交事件缺失也不能证明全程无提交。
+
+`raw/flat-merge2-20261118/prepare.py`对所有窗口固定`argv[argv.index('--timeout')+1]='30s'`；其`budgets.md`原本也注明逐路径30秒。旧采样32个提交在LOAD55.809–67.714秒、STORE55.853–65.719秒才出现，与30秒路径预算下反复超时的现象相符。这里是跨实验限时口径不同，未改写原任务或历史表。
+
+此外，平铺递归对照实际运行`76235a36`候选（recursive策略），旧采样还开有界慢查询导出及统计环境。本轮A/B统一环境和诊断、两侧都不导出慢查询，仅比较fe2c9e08与fc7cc763。完整核对见[口径与输入审计](raw/baseline-regress-20261118/source-audit.md)。未补跑同一B二进制30/120秒的单变量对照，因此不宣称全部历史差异只由限时一项造成。
+
+### 同输入T32实测
+
+复用A的ast-simplify冻结构建及B的构造子任务初始冻结`isarch-baseline`（fc7cc763，不使用ctor候选构建）；当前构造子工作树已是a201c1c7，未拿其当前编译结果冒充基线。相同原IR、完整平台/PMP64/32/10和符号前态、官方Z3 5.4.0、default tactic、defer/lazy/witness、三项诊断、环境、加载器和32GiB scope。配置副本去除`execution_limits`后逐表相同；A用旧表、B用`execution_limits.path_merge`，两侧显式step_budget=8192，源码默认也均8192，无SMT等开关均默认关闭。
+
+提交前预算为逐路径120秒、整进程包装130秒、scheduler外限150秒，T32/4090顺序运行。`--timeout`是路径活动时间预算，不是整clause墙钟；下表终态速率按共同130秒包装窗口归一。所有计算沿用既有scheduler及continue-on-timeout/error；不调整线程、不碰他路任务。
+
+| LOAD | A：fe2c9e08 | B：fc7cc763 |
+| --- | ---: | ---: |
+| PMP64成功进度／提交事件／关联64轮 | 32／32／32 | 32／32／32 |
+| 最远已记录轮号／调用返回 | 64／32 | 64／32 |
+| 首／末次目标提交（秒） | 49.268／66.233 | 54.863／62.483 |
+| range_subset已返回数量 | 19 | 22 |
+| range_subset累计／中位／最大（线程秒） | 789.448／40.942／60.810 | 1015.438／42.524／70.236 |
+| 全部已返回check数／累计线程秒 | 1057／889.964 | 1097／1046.202 |
+| 正常／模型异常终态 | 0／5 | 0／7 |
+| 正常／全部终态每分钟 | 0.000／2.308 | 0.000／3.231 |
+| RSS采样峰／scope峰（GiB） | 8.126／8.151 | 8.035／8.059 |
+| scheduler耗时／退出码 | 130.952秒／124 | 130.880秒／124 |
+| 探针截断／scope OOM | 无／0 | 无／0 |
+
+B仍有32次完整目标提交，末次提交时间与RSS未明显变差；range_subset中位40.942→42.524秒，B返回22次而A19次，累计线程秒还受返回数量与限时未返回查询影响。单次各一条短窗不足以给稳定加速比或精确性能回归比例，不能把累计线程秒增长直接当单查询慢28.6%。按brief的条件未触发提交二分，不额外跑ae8db4b3/6ff879d5探针，避免无依据扩测。
+
+### 退出、交付与未验证项
+
+两项均由130秒包装限时退出124，scheduler标FAILED/timeout；这是观测窗结束，**没有完整clause或完整DAG PASS**。原始业务日志仍有逐路径Timeout（A 1次、B 4次），说明120秒路径预算也在部分路径上耗尽；scheduler将其归超时，error_count=0不表示没有路径超时。逐项execution_confirmed=true，scope OOM及max事件均0，监督器确认无剩余进程组清理。另行只读查验两个scope均inactive/dead，监督器PID和进程组均不存在；本任务无在途，保留共享controller服务其他会话。
+
+初次排队因cwd未创建而被driver拒绝，没有worker执行；创建目录后仅将本任务priority 0→1触发队列重新校验，最终每项一个实际attempt。无源代码/生产配置/模型修改，无Git写操作、提交、合并或push。
+
+未验证：当前版STORE动态对照、同一二进制只改30/120秒路径预算的因果拆分、flat候选对递归的独立影响、长时稳定性能、完整DAG及全域语义等价。它们不影响本次“同条件LOAD未复现主线PMP64计数归零”的有限结论。
+
+证据：[计划](raw/baseline-regress-20261118/plan.md)、[版本与参数](raw/baseline-regress-20261118/provenance.json)、[A/B任务](raw/baseline-regress-20261118/batch.json)、[统一重算脚本](raw/baseline-regress-20261118/analyse.py)、[完整数据](raw/baseline-regress-20261118/comparison.json)、[退出证据](raw/baseline-regress-20261118/exit-audit.json)、[远端收尾核对](raw/baseline-regress-20261118/remote-exit-check.json)。复核命令：仓库根目录执行`python3 agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/baseline-regress-20261118/analyse.py`；本轮提交使用既有`append_queue.py --queue-file .../ast-simplify-20261118/scheduler/queue.json --batch .../baseline-regress-20261118/batch.json`，原始task含完整argv、配置和构建来源，不重复提交同id。
+
+
+## 区域默认值语义签收
+
+**2026-11-18：d9491ef9 的新默认与显式旧默认均通过 PMP=2 两输入有限语义签收。** 两侧 sample0 均未接纳，sample1 均恰好接纳一次、guard_unique/post_unique 均为真；148个前态寄存器、147个后态寄存器、前后各1条内存记录、终态、result、ret_val、isa_state，以及按顺序对齐的99个守卫赋值，均与 owed-verify 已签收结果一致，两侧彼此也一致。**本次两侧最大区域深度均为12，没有触发16层上限或8192步回退，因此未验证越过旧边界的新增路径，也不签放宽预算的收益。** 探索仍为partial，有限签收不等于完整DAG或全域等价。
+
+[任务简报](brief-region-defaults-signoff.md) · [提交前计划与选择](raw/region-defaults-signoff-20261118/plan.md) · [版本与预算](raw/region-defaults-signoff-20261118/provenance.json) · [退出审计](raw/region-defaults-signoff-20261118/exit-audit.json)。
+
+### 受测条件与实际调度
+
+受测工作树 `.worktree/isla-region-util-20261118`，提交 `d9491ef9e4a2defb131f0e3a7810a45f9b5c6c4c`，跟踪源码干净。核对构建使用该树独立 `target-region`、release、`RUST_MIN_STACK=67108864`、官方 Z3 d6c9b4fbb／5.4.0；本轮cargo构建31.84秒完成，运行显式loader和官方库链接，与两份任务共用同一程序。没有重算哈希或把二进制身份当成语义门。
+
+沿用 owed-verify 的本机任务、原LOAD指令 `0x00008103`、原IR和两份完整r4输入。基础配置副本内容与冻结参照一致，只在实验scenario副本添加新结构 `[execution_limits.path_merge]`；新默认**完全省略**max_merge_depth和step_budget，旧默认只多两字段16／8192。defer_exit_check、lazy_z3_scope、witness_eval开启；defer_range_proofs、defer_ctor_checks显式false；solver的no_smt及两个跳查询开关沿用关闭默认，没有CLI覆盖。两输入内容相同已核对，无前态具体化增量。
+
+两项都固定本机 `public-Super-Server`、T32、逐路径30秒、程序900秒、TERM后最多5秒收尾、scheduler外限1000秒、96GiB user scope、MemorySwapMax=0。900秒为上限，两项均在上限前自然返回partial的退出码1；scheduler因此记outcome=error，不能把签收PASS写成完整求解成功。
+
+本机已有带watch-queue、continue-on-timeout、continue-on-error的正式主控，使用append_queue追加，不争抢owner锁。该主控本机配置没有启用memory_guard，所以仅本轮任务argv显式包裹96GiB systemd scope，未修改共享节点配置、线程数或他路任务。`scheduler.conf`是提交时配置快照，实际主控位置见provenance。首次队列解析拒绝相对可执行名，修为绝对路径；随后r1两项因本机不自动stage inputs、缺少启动文件而各0.26秒返回127，均未进入模型。r2在新cwd逐项链接声明输入后重提，失败证据保留，没有覆盖或计入有效实验。
+
+[最终任务数组](raw/region-defaults-signoff-20261118/batch.json) · [原启动失败](raw/region-defaults-signoff-20261118/startup-failures.json) · [解析拒绝](raw/region-defaults-signoff-20261118/submission-rejection.json) · [输入与配置核对](raw/region-defaults-signoff-20261118/input-config-checks.json) · [构建日志](raw/region-defaults-signoff-20261118/build.log) · [运行库列表](raw/region-defaults-signoff-20261118/runtime_linker-version.txt)。
+
+### 有限比较与资源证据
+
+| 项目 | 新默认（不限深度、步数预算关闭） | 显式旧默认（16／8192） |
+| --- | --- | --- |
+| scheduler实际耗时（秒） | 507.602 | 293.166 |
+| 探索耗时（秒） | 382.116 | 238.607 |
+| 保存并判定的路径数 | 3025 | 1567 |
+| resident批数／峰值solver数 | 95 / 32 | 49 / 32 |
+| 全部输入×路径bind次数 | 6050 | 3134 |
+| 恢复累计墙钟／判定累计墙钟（秒） | 37.664 / 52.081 | 14.808 / 20.637 |
+| resident全程墙钟（秒） | 108.548 | 41.934 |
+| scope峰值（GiB） | 4.940 | 3.952 |
+| 进程最大RSS（GiB） | 4.798 | 3.868 |
+| 最大区域深度／准入时活动事务深度 | 12 / 22 | 12 / 22 |
+| nesting_limit／step_budget回退 | 0 / 0 | 0 / 0 |
+| 逐路径超时／模型异常 | 268 / 3 | 296 / 3 |
+| 程序退出码／探索状态 | 1 / partial | 1 / partial |
+| OOM／残留进程 | 0 / 0 | 0 / 0 |
+
+复用 owed-verify 的analyse.py，仅增加其本机与4090结果为直接参照，原有关闭侧、普通历史模型、lazy／共享历史／resident分批签收参照仍保留。两侧均扫描完所有保存路径与两份输入，bind总数分别为路径数的两倍；恢复批数、判定批数和最终报告一致。全部必需字段比较通过。普通历史模型按其原规则比较执行状态和唯一性，不要求普通执行具有相同合并结构。
+
+两侧与owed参照的路径签名、guard_vector、守卫数量和按序赋值也相同。不同次探索的守卫记录编号字面不同；按简报按guard_order对齐赋值，未改输出追平编号。每个寄存器和每条内存记录的比较结果另存独立JSON。
+
+[新默认全部检查](raw/region-defaults-signoff-20261118/new-summary.json) · [旧默认全部检查](raw/region-defaults-signoff-20261118/old-summary.json) · [两侧互比](raw/region-defaults-signoff-20261118/cross-default-comparison.json) · [新默认各参照逐字段](raw/region-defaults-signoff-20261118/new-field-comparison.json) · [旧默认各参照逐字段](raw/region-defaults-signoff-20261118/old-field-comparison.json) · [新默认逐寄存器／内存](raw/region-defaults-signoff-20261118/new-per-entry-comparison.json) · [旧默认逐寄存器／内存](raw/region-defaults-signoff-20261118/old-per-entry-comparison.json)。
+
+深度来自开启summary诊断后每次真实区域尝试累积的最终 `region_depth_summary`，新默认最终snapshot33／旧默认19；不是由调用栈深度猜测。两侧最大区域12、最大调用27；诊断的事务22是在准入时采集，不冒充所有事务内部的全程峰值。最终MERGE_STATS均没有nesting_limit或step_budget失败项。3025与1567的路径数量差异出现在受逐路径墙钟预算影响的两次独立探索，不能归因预算放宽带来的新增覆盖或性能提升。
+
+[新默认深度与合并统计](raw/region-defaults-signoff-20261118/new-depths.json) · [旧默认深度与合并统计](raw/region-defaults-signoff-20261118/old-depths.json) · [正式scheduler四请求结果](raw/region-defaults-signoff-20261118/scheduler-results.json)。
+
+### 未验证项与收尾
+
+- 新默认268条、旧默认296条逐路径超时，两侧各3条模型异常；没有完整DAG、全域覆盖或全域等价结论。
+- 此PMP=2窗口未超过16层，旧默认侧未触发8192步回退；更深区域、超8192步路径、PMP=64及任意深度的栈安全未由本轮签收覆盖。不追加与简报无关的长档或候选修复。
+- 两个延后证明候选保持关闭，未签开启侧；没有修改源码、模型、IR或现用配置，没有提交、合并、push或移动gitlink。
+- 共4个执行请求全部确认退出（2次启动127、2次实际模型执行1）；本任务两scope均inactive、ControlGroup为空、已采样模型PID均不存在、cwd无残留进程，OOM0、在途0。共享主控保留供其它会话使用。
+
+复核命令（均针对已经完成的产物，不会重跑模型）：
+
+```sh
+python3 agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/region-defaults-signoff-20261118/analyse-final.py new
+python3 agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/region-defaults-signoff-20261118/analyse-final.py old
+```
+
+## PMA 查询搜索成本拆解
+
+**结论：有通用、保持语义的离线加速候选。五份完整查询用“数据 ITE 的相等判断展开＋位掩码恒等式”后，check 为 2.261–3.340 秒；两份同期确认分别从 6.768→2.063 秒、4.587→2.259 秒。** 两项规则单独及组合均先做差异 UNSAT 证明，组合结果的模型也逐条满足原公式。**增量复用值得进一步验证，但收益依赖前缀、目标及顺序；没有一种已测参数能保证所有检查都降到几秒。** 本轮只做离线分析，不改源码、模型、基础配置，不运行 isarch，无 Git 写操作或在线实现。
+
+慢的结构可进一步定位：PMP 断言携带累积匹配条件，包含大量 128 位有符号比较、地址计算和嵌套枚举数据 ITE；不是 65 个独立的小条件，也不是当前那一个简单范围目标本身复杂。删除最后一条仍慢、只保留最后一条也慢，因为这些断言的内部已经包含前面多项的条件。NAPOT 掩码只是其中一部分，现有实验不能给各部分分摊独立时间或证明某个条目在语义上可删除。
+
+### 输入、版本与测量边界
+
+2026-11-18 执行 [brief-pma-search.md](brief-pma-search.md)。输入是前次 `fe2c9e08`／完整 PMP=64 采样的 LOAD 001/002/003、STORE 001/002，保留原 SMT-LIB 与伴随 JSON；没有重新采样、裁剪指令域或改变配置。原件在 [前次 LOAD 采样](raw/ast-simplify-20261118/astsimp_capture_load_120s_r1/queries/)及[STORE 采样](raw/ast-simplify-20261118/astsimp_capture_store_120s_r1/queries/)。官方 Z3 `d6c9b4fbb`／5.4.0，本机 AMD EPYC 7543，每个 solver 单线程。Python 绑定的枚举常量按同库头文件重新生成；未使用系统 Z3 4.16 作主对照。
+
+新 solver 的 assert／首次 check 与增量 solver 的 push／assumptions 分开计时。表中都是 **check 墙钟**，不含解析、Python 改写和离线等价证明；这些额外成本另记。逐条筛选每 check 1 秒，后续每 check 30 秒，没有升级至 60/120 秒。单检查进程外限40秒；含证明的进程70秒；两目标70秒、四目标140秒、五查询序列180秒，序列中的各个 check 仍各限30秒。共享机负载变化明显，不能拿最早的4–8秒原式与稍后20–30秒原式直接计算收益；主要比较使用交错顺序及同期确认。
+
+[计划与预算](raw/pma-search-20261118/plan.md)、[环境、失败与修正](raw/pma-search-20261118/execution-notes.md)、[处理后完整统计](raw/pma-search-20261118/summary.json)。原在线12–55秒与本轮离线表不是同进程搜索状态，不承诺相同线上加速比。
+
+### 1. 贡献者：累积表达式，不是65条独立约束
+
+五份总断言数83/83/83/83/84。其中17或18条普通前缀、65条PMP来源断言、最后1条目标。来源以 JSON 的 `preceding_source` 定位：PMP64条来自 `pmp_control.sail:50–54`，最后一条来自同文件123行；这只是导出关联位置，不把缺失的直接source补成精确来源。STORE-002 的PMP索引18..82，其余17..81，均为0起始。
+
+每份从目标单独开始，逐条添加前缀，每一步用新 solver：**416次1秒筛选全部完成**。耗时随加入条目总体增长，有局部波动，未出现“固定少数几条一加就解释全部成本”的证据。30秒分组确认如下，所有保留断言都按原始顺序送入solver：
+
+| 原式的删除／保留诊断 | 五份结果／check范围 | 解释 |
+| --- | --- | --- |
+| 删除全部65条PMP | 5 SAT，0.016–0.052秒 | 简单前缀和目标本身很快 |
+| 只保留最后一条PMP＋普通前缀＋目标 | 4 SAT，17.400–24.830秒；STORE-001 Unknown 30.238秒 | 单个顶层断言已可承载慢结构 |
+| 仅删除最后一条PMP | 4 SAT，15.731–25.053秒；LOAD-002 Unknown 30.283秒 | 成本也存在于前面累积断言 |
+| 只保留前16／32／48条PMP | LOAD-001依次0.502／10.288／22.063秒，均SAT | 同一代表上随累积结构增长 |
+| 保留后半部分PMP及最后一条 | 3 SAT，20.195–29.534秒；2 Unknown | 后半断言内部仍引用前半结构，不能当“独立32个条目” |
+
+LOAD-001 最后一条PMP断言已有3045个唯一AST节点，完整查询3688个。PMP子图含 **315个枚举数据ITE、380个128位有符号比较、126个64位数据ITE、63个64位XOR、62个64位无符号比较**。典型掩码是 `p ^ (p+1)`，低端点含 `~(~p | (p ^ (p+1)))`；128位端点由零扩展、常数乘4及加法构成，TOR还比较相邻条目。不能把常数乘法误称为非线性整数求解，也未观察到变量移位是此组的主结构。
+
+再对 LOAD-001／STORE-002做结构弱化：将枚举数据ITE换成自由变量后0.040／0.050秒，将有符号比较换成自由布尔量后0.278／0.274秒，将位掩码运算换成自由变量后仍7.742／6.320秒。这定位了值得改写的交互结构，**弱化本身不保持语义，不能上线**；这些时间不可相加成归因百分比。
+
+完整查询均为SAT或限时Unknown，没有可解释搜索成本的UNSAT core。删除实验量的是成本，不证明可删约束；“只保留最后一条已慢”也不是正式的最小不可满足子集或全局最小慢公式。
+
+[逐步数据](raw/pma-search-20261118/ladder-load-001.jsonl)、[全部分组](raw/pma-search-20261118/groups-v2.jsonl)、[节点与来源](raw/pma-search-20261118/structure.json)、[结构弱化](raw/pma-search-20261118/ablation.jsonl)。其余四份ladder在同目录。
+
+### 2. 参数与策略：三种候选，未继续扫参数
+
+最终固定如下三种候选，对照默认；各做五份、每check30秒：
+
+| 策略／精确参数 | 结果 | check墙钟 |
+| --- | --- | --- |
+| 默认 `Solver()` | 3 SAT、2 Unknown | SAT 20.920–24.325秒；Unknown约30秒 |
+| `smt.bv.solver=2` | 1 SAT、4 Unknown | SAT 29.876秒；其余约30秒，无收益依据 |
+| `smt.phase_selection=5` | 5 Unknown | 均约30秒，不采用 |
+| `simplify → elim-term-ite → dt2bv → simplify → bit-blast → sat` | 5 SAT，模型核对通过 | 8.870–13.630秒，有离线收益，但未到稳定几秒 |
+
+最初直接 `simplify + bit-blast + sat`，以及仅增加 `dt2bv`，仍残留枚举数据ITE，约0.5秒返回Unknown；**不能把快速Unknown当提速成功**。`elim-term-ite` 后才得到完整SAT。曾试的 `sat.branching.heuristic=chb` 不被该solver接受，5项退出1，已记录并停止；不把它列为有效策略。`rlimit count`、conflicts、decisions、子句与布尔变量统计均保留；没有再扫rlimit，也没有通过降低资源上限把超时包装成优化。
+
+[最终20项策略数据](raw/pma-search-20261118/summary.json)、[tactic剩余类型检查](raw/pma-search-20261118/probe-v2.log)。默认与增量模式选择的内部路径不同，不能直接把这条tactic替换进所有线上查询。
+
+### 3. 通用等价改写：先证明，再重放完整公式
+
+候选没有模型名、函数名或来源位置特判，不增加前态限制：
+
+1. **数据ITE相等判断展开**：`ite(c,a,b) == k` 改为 `ite(c,a==k,b==k)`，递归处理嵌套数据ITE，并复用相同子表达式。实际每份改写63个相等判断，消除相关嵌套枚举数据项，让判断落到布尔层。
+2. **位掩码恒等式**：`~(~a | (a ^ b)) == a & b`，保留原位宽及回绕。实际每份命中63处；不以 `b=a+1` 为准入条件。
+3. **无符号比较换向**：`ULE(a,b) == !ULT(b,a)`，五份无条件差异UNSAT；重放约11.5–17.7秒，没有稳定收益依据。
+4. **符号扩展与常量比较**：若n位操作数是m位x的符号扩展，且 `2^(m-1)-1 ≤ C < 2^(n-1)`，则 `ULE(sext(x),C)` 等价于x符号位为0。五份各命中目标1处，差异均UNSAT，check4.517–6.365秒。实际五份目标都是12位量符号扩展到64位后与 `0x10000000` 比较，因而非常简单；不是每份都含完整三个64位范围比较的合取。未证明任何一般的 `a+b-c` 无回绕前提，不作该改写。
+
+证明方式：按AST自底向上，用已证明的子节点同余构造每个局部前后式，再检查所有局部差异的析取UNSAT。数据ITE的布尔条件抽象为独立布尔量，证明更一般的实例；实际条件代回即得原式等价，不依赖路径。首次直接整组原式差异检查30秒Unknown已保留，**只在后续证明成功后才计入候选**。最终有效证明43次均UNSAT；组合与确认中的SAT模型也逐条满足原始全部断言。单纯SAT一致不被当作等价证明。
+
+两项主要规则以新进程／新Context交错正反顺序各一轮，结果均SAT。下表前三列为两轮check中位，组合为另一轮五份；由于共享机负载，组合列不直接与旧中位计算严格加速比：
+
+| 查询 | 原式两轮中位 | 数据ITE相等判断展开 | 位掩码恒等式 | 两者合用（单轮） |
+| --- | ---: | ---: | ---: | ---: |
+| load-001 | 15.669秒 | 3.960秒 | 4.503秒 | 2.373秒 |
+| load-002 | 11.487秒 | 3.719秒 | 8.366秒 | 2.455秒 |
+| load-003 | 12.341秒 | 4.086秒 | 5.469秒 | 2.360秒 |
+| store-001 | 9.996秒 | 3.148秒 | 7.662秒 | 3.340秒 |
+| store-002 | 8.943秒 | 3.222秒 | 4.585秒 | 2.261秒 |
+
+最后同期确认：LOAD-001原式6.768秒、组合2.063秒；STORE-002原式4.587秒、组合2.259秒。组合Python改写另约0.36–0.37秒，加上改写后总约2.43／2.62秒，收益仍在。每份组合的离线UNSAT证明另需约19–23秒，**不含在check表里**；将来若实现已证明的通用规则，不应在线为每次应用再跑这项证明。
+
+另以已证明的同两份输入做全新进程、**本进程不运行证明**的冷重放，排除证明阶段Context分配对收益的影响：LOAD-001组合check3.010秒，STORE-002为3.262秒，均SAT且模型满足原式；改写另0.481／0.389秒。新进程准备、解析和模型核对计入后，进程总3.974／4.174秒，同期原式进程总7.081／6.780秒。仍有收益，但不能只取最优的2秒档代表所有调用。[冷重放与同期对照](raw/pma-search-20261118/cold.log)。
+
+收益并非靠公式节点数减少几个数量级：组合只从3688→3498（LOAD-001）、3696→3506（STORE-002）。但数据ITE展开后统计转为SAT层；LOAD-001默认868618次decisions／2360次conflicts，对应展开后的SAT统计28136／669。两种引擎的指标不可当相同工作量单位，只能与完整耗时一起支持“搜索组织改变”的判断，不能把布尔变量数差额当全部收益。
+
+[改写与证明脚本](raw/pma-search-20261118/rewrite.py)、[所有有效证明](raw/pma-search-20261118/rewrite-proofs-v2.jsonl)、[证明构造口径](raw/pma-search-20261118/proof-definition.jsonl)、[完整交错数据](raw/pma-search-20261118/summary.json)、[同期确认](raw/pma-search-20261118/confirm.log)。
+
+### 4. 增量复用：有条件有效，不能只归因学习子句
+
+**先修正输入假设：这五份的目标表达式完全相同，变化在路径前缀。** LOAD-001／003共有81条前缀，仅一条普通布尔路径断言相反；五份全部共同的前缀只有8条。因此五份串联不是“同一PMP前缀上的五个不同目标”。所有共有部分按精确AST相等提取，差异断言每次作为后缀恢复；未忽略或串入其他路径条件。
+
+- 真实近似前缀对，assumptions复用：正向首项29.418秒、次项0.177秒；反向首项27.575秒、次项0.181秒。fresh-assumptions对应次项分别12.588／11.586秒，两个首项30秒Unknown。push/pop复用正向次项0.215秒；反向首项Unknown后次项4.955秒，仍有顺序差异。Unknown未当作解出。
+- 五份全部串联，只共有8条普通前缀：没有稳定收益，复用的30秒Unknown可比新建更多。不能把上面的局部收益推广到跨线程／跨路径统一solver。
+- 同一真实完整前缀配四个不同模拟目标：原目标、其否定、阈值1024、阈值512。阈值目标间复用可到0.083–0.906秒；否定目标大多30秒Unknown。它们是离线模拟目标，不冒称导出的真实后续查询。
+- 为排除旧见证复用，又用互斥目标 `a≤512` 与 `1024≤a≤2047`，正反顺序分别对照新建／同solver assumptions。**第二项前的旧模型在四组中均不满足新目标**，所有完成结果逐条模型核对：
+
+| 互斥目标顺序 | 新建solver各次check | 同solver各次check |
+| --- | --- | --- |
+| 低区间→高区间 | 8.254／9.759秒 | 8.312／0.115秒 |
+| 高区间→低区间 | 7.844／6.609秒 | 9.511／4.536秒 |
+
+这证明同一真实前缀、不同且互斥目标也可能大幅受益；反向收益较小。首个检查成本不能省。当前没有分离学习子句、已内部化约束、相位及其它启发式状态各自的贡献，结论应叫**复用搜索状态有效**，不能独称学习子句收益。
+
+[真实前缀定义](raw/pma-search-20261118/reuse-definition.jsonl)、[真实查询复用](raw/pma-search-20261118/reuse.jsonl)、[四目标模拟](raw/pma-search-20261118/multigoal.jsonl)、[互斥目标结果](raw/pma-search-20261118/disjoint.jsonl)。
+
+### 在线方向、风险与收尾
+
+优先方向是**通用表达式规则**：在发送断言／assumptions前，按实际运算与类型应用上述两项恒等式，保留位宽、守卫和共享DAG；不按PMP/PMA函数名匹配。数据ITE展开可能增大布尔结构，需记忆化及增长控制；本轮只对五份公式证明、测量，不签其它BV/FP/递归数据类型全域收益。此前“再次默认化简无收益”的结论仍成立于默认化简规则；本轮是新增了明确的通用等价规则，不改写旧结果。
+
+第二方向是**在确实相同的路径前缀上保留solver**，用作用域或assumptions轮换目标。符号重绑定、断言撤销、事务恢复和Context边界必须正确失效；搜索状态会增长，需控制生命周期。五份共同前缀实验已有反例，不能全局混合查询。完整tactic仅作后备研究方向，不能因位向量单测变快就替换所有类型或把Unknown丢弃为不可达。
+
+本轮未实施在线方案，未验证原生未化简事务assumptions、线上T32收益、完整DAG、完整LOAD/STORE、judge或语义覆盖。已保存check的进程RSS高水位最高约348MiB，AST清点另超过500MiB，中断诊断未完整采样；不能当作本轮总体峰值或生产内存数据。各批检查及诊断全部退出，无本任务遗留；早期绑定／参数／索引修正、被中断的诊断与短暂总装载进程超出上限的偏差均在执行记录中说明。数据足以支持方向后停止，没有运行isarch、scheduler或更长预算。
+
+复现：先运行 [setup-bindings.sh](raw/pma-search-20261118/setup-bindings.sh)，再在本目录用 `bash run.sh baseline --query load-001 --limit 30`、`bash run.sh script rewrite.py combined load-001`、`bash run.sh script disjoint.py reuse 0`。脚本只有离线Z3入口；全部证据、阶段退出记录、脚本与统计位于 [raw/pma-search-20261118](raw/pma-search-20261118/status.md)。
+
+
+## 平铺合并第三轮
+
+选项 B 获授权后的实现、短测与签收见[第三轮续测](#flat-merge3-signoff)。
+
+**按用户追加第5条停在设计阶段：复用审计与共享核心设计已交付，共享引擎重构、死臂补全、统一口径重测与PMP2签收尚未实施。不建议合入。** 当前FIFO队列与递归的保存点、死臂撤销和循环完成条件不同，统一它们必须改动递归的挂起／恢复及事务协议，已超出“机械、局部抽取”的本轮边界。
+
+### 版本与已经完成的工作
+
+指定 `.worktree/isla-flat-merge-20261118`／`exp/flat-merge-20261118` 内完成合并提交 `f0f916bf`，父提交为 `76235a36` 与固定 `isarch@220d30c1`。三处冲突保留strategy／ordered_events，采用上游 `DEFAULT_REGION_STEP_BUDGET: Option<usize> = None` 与不限区域深度默认值；CLI帮助同步。`step_budget=-1` 时，两实现均不创建预算计数器；**有限预算下flat没有递归的只读逐轮续配及预算切段**，未伪装成已对齐。
+
+没有引入其它四个并行分支，没有新增平铺死臂实现或修改默认递归算法。原artifacts与其它工作区内容保留；未合回isarch、未push，父仓gitlink未移动。
+
+完整[复用审计](raw/flat-merge3-20261118/reuse-audit.md)逐项列出执行、汇合、出口／义务、死臂、循环、预算、见证、记录、事件与分类的共用／重复／缺失情况及行数；[一页设计](raw/flat-merge3-20261118/design.md)说明共享片段状态、核心输出与两个组织者的边界、实施顺序和验收门。计数以合并解决树为准：region_merge.rs 2123行，flat_region_merge.rs 426行，普通execute_region 161行，循环execute_loop_region 425行；功能范围可能重叠，不把全部行数都称作重复。
+
+### 复用审计的关键结论
+
+- **已经共用**：真实run_loop、finish_region／merge_states、fold_exit_frontiers的重编号和折叠、promote_initials、根try_region的义务与出口认证／提交、底层check_sat_for_arm与witness_fast_sat。不能把flat说成完全没有见证快路或根出口检查。死臂判定和处理尚未在两组织者间共用；本轮没有新增这部分代码。
+- **仍是两套协议**：recursive逐臂创建有守卫保存点，成功提交、失败回滚；flat只持根保存点，用临时完整守卫在FIFO片段间切换。前者的commit_dead_transaction会恢复声明表、cycles、义务和事件，后者没有相同的可回滚逻辑臂。
+- **跨片段死臂需要重新设计所有权**：A写a、B写b、A后继死亡；对A起点删连续后缀会连b一起删除，不删则泄漏a。现有discard_transaction_effects_since只表达连续后缀；直接对flat根调用commit_dead_transaction会撤销整个区域。
+- **循环不能只换容器**：递归的single_work、exit_spine、arm_start、exit_prefix、largest_round与return_guard一起决定完整轮、续配、查询前缀压缩及切段；FIFO须将这些DFS脊柱条件改成显式依赖完成条件。主要影响425行循环组织逻辑和事务／run_loop挂起交界，超出搬函数。
+- **策略还改变支持域**：flat的prepare_states独自裁剪槽位并在无序模式排序读写足迹，递归merge_states不读ordered_events。把排序推广给recursive会改变其既有行为，不能在要求“递归不变”时静默实施。
+
+推荐后续以统一逻辑事务与循环依赖状态为新的实施边界，共享核心保管判定、死亡撤销、预算、出口和记录；组织者只选下一片段和保存等待关系。仅机械搬已有共用函数不能满足追加要求，继续单独补flat也不能满足要求；本轮未采用这两种方式冒充完成。
+
+### 上游合并的有限验证
+
+命令均在指定树内执行，源码为f0f916bf的同一解决树；无新环境变量开关。完整日志与命令见[validation.json](raw/flat-merge3-20261118/validation.json)。
+
+| 检查 | 实际结果 | 适用边界 |
+| --- | --- | --- |
+| `cargo fmt --check`、工作树／暂存diff空白检查 | PASS | 合并解决树 |
+| `cargo test -p isla-lib --lib smt::dedup::tests -- --test-threads=8` | 19项通过 | 公共去重／义务库内测试 |
+| `cargo test -p isla-lib --lib shared_history -- --test-threads=8` | 5项通过 | 共享历史 |
+| `cargo test -p isla-lib --lib config::tests -- --test-threads=8` | 56项通过 | 配置解析 |
+| 未限定--lib的region_merge筛选 | FAIL，退出101 | path_cache_golden集成测试的Vec／Arc类型不匹配，10处编译错误；夹具文件在两个父提交间无差异；未扩展本轮范围修它 |
+| 库内完整region_merge筛选 | FAIL，退出101／SIGABRT | loop_iteration_frontiers_finish_sixty_four_rounds_in_one_region栈溢出，不能签区域137项全过 |
+| 排除sixty_four_rounds后的有限复查 | FAIL，退出101／SIGABRT | loop_iteration_frontiers_nested_call_preserves_complete_relation仍栈溢出；保留原失败，停止继续扩大／重复测试 |
+
+栈溢出发生在现有循环测试，未修改这些测试或默认递归循环主体；**未在合并前版本用相同进程栈重新复现，不能确定是既有资源问题还是新默认带来的影响**。不使用环境变量增栈绕过，也不声称递归行为已经验收不变。
+
+### 性能与语义签收状态
+
+设计停止发生在共享核心实施前，不能用旧程序重测来代替目标候选；本轮未提交scheduler任务，未构建新release程序。
+
+| 必需验收项 | 本轮结果 |
+| --- | --- |
+| 默认小样本逐字节一致、recursive／defer＋lazy／120秒LOAD PMP64保持32次提交 | 未执行，不能移署旧PASS |
+| LOAD／STORE、PMP64、同程序同输入T32、三组织配置 | 未执行；逐路径120秒、程序120／包装130／外限150秒为后续预算 |
+| PMP64提交次数及首末时间、根结果分布、flat_dead_arm降至接近0 | 未测；旧flat_dead_arm仍存在 |
+| 分来源终态与正常／总终态每分钟 | 未测；需保留“成功合并＋曾回退”的混合来源，不能误当互斥两类 |
+| 真实查询线程秒、range_subset次数／耗时、RSS斜率 | 未测 |
+| 同位置真实查询断言数／AST规模对照 | 未测；共享solver积累导致慢查询的归因尚未确立 |
+| PMP2两输入，有序／无序各1800秒程序／1900秒外限，逐字段比对owed参照 | 未执行，未签收 |
+
+用户指出的3342／154约21.70倍为旧数据，存在逐路径30秒、支持域差异与回退普通执行等混杂；不把它记为本版本结果，也不将全部差距归因共享solver积累。
+
+### 停止依据、风险与交付
+
+直接依据追加第5条：“如果重构需要大幅改动递归实现（超出机械抽取），先停下写设计，不要硬改。” 本轮选择停止并交付共享逻辑事务／循环依赖方案；没有要求用户实时答复，没有继续危险改造或耗费长实验资源。区域回归栈溢出另记为未解决风险；未签完整DAG、全域等价、有限样本语义或性能收益。
+
+全部本任务测试进程已退出，新模型实验请求0、在途0；既有共享controller继续服务其它会话，未暂停、重启或清队列。[来源记录](raw/flat-merge3-20261118/provenance.json)／[退出记录](raw/flat-merge3-20261118/exit-audit.json)。下一步选择与推荐见[设计](raw/flat-merge3-20261118/design.md)，本轮至此结束。
+
+## 条件恒值折叠
+
+2026-11-18。**通用缺口已在指定候选树修复，真实窗口中已定位的构造子解包死臂被阻止；整体性能门未通过，建议保持默认关闭，按简报不启动PMP=2 judge。** LOAD正常终态/分钟 136.44→25.48（-81.3%）；STORE正常终态/分钟 120.92→36.00（-70.2%）。局部死臂消除不等于完整指令提速。未提交、未合入、未push，未改主工作区源码、基础配置或模型。
+
+### 实现与统一逻辑
+
+基线 `fc7cc763`，工作树 `.worktree/isla-fold-const-20261118`、分支 `perf/fold-const-cond-20261118`。Jump 在 `eval_exp` 成功后、执行限制决策和类型分派之前，用既有 `structural_bool(Var(v))` 读取本次求得的符号表达式。Some转成具体Bool，复用原单臂控制流和追踪；None保持原Symbolic处理。没有SMT查询、模型见证、出口域自证或IR重复求值，没有函数/模型/源码位置特判。没有实现解包失败后的删臂补救。
+
+新增 `[execution_limits.path_merge] fold_constant_conditions` 与 `--fold-constant-conditions=true/false`，默认false；旧位置和非布尔类型直接报错。**有SMT与无SMT共用这一结构判定和后续单臂路径，新增生产代码无no_smt/skip_*分叉。** 未知仍交原符号判定入口，沿用既有完整守卫与认证处理；局部恒值被证明不把整个无SMT结果改成已认证。无SMT沿用Z3 AST构造/化简，只关闭求解查询。用户新增原则已同步指定树 `agents/guides.md`。
+
+### 五分钟同二进制对照（本机/T32/无SMT）
+
+| 档位/输入 | 开关 | 折叠真/假¹ | 不兼容² | 解包/不兼容叶³ | 区域成功率² | 总/正常终态 | 总/正常终态每分钟 | RSS峰GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 300s/LOAD | off | 0/0 | 14211 | 1679/1684 (99.70%) | 67.57% | 1304/685 | 259.74/136.44 | 5.806 |
+| 300s/LOAD | on | 201/1 | 90 | 0/95 (0.00%) | 97.69% | 386/128 | 76.82/25.48 | 5.811 |
+| 300s/STORE | off | 0/0 | 11560 | 1360/1360 (100.00%) | 63.69% | 1227/608 | 244.03/120.92 | 4.368 |
+| 300s/STORE | on | 394/122 | 0 | 0/0 (—) | 99.58% | 263/181 | 52.31/36.00 | 8.501 |
+
+全部无SMT运行真实查询次数和查询线程秒均为0。对照采用相同冻结程序、IR、PMP=64配置和8192步区域预算；A/B只切此开关，defer/lazy/witness沿用ctor-unpack任务。程序30/120/300秒，外限45/135/315秒；每项应用RSS24GiB停止，未因此停止。时长包含启动/加载和收尾，和既有报告一样按实际程序墙钟计算每分钟。
+
+这里normal表示未认证的正常终态，不等于经judge接纳的有效用例；未逐项认证少生成的终态是否原本不可行，不能把原始终态数下降全部解释为有效用例吞吐下降。性能门仅按简报要求的当前候选终态指标判断。
+
+历史ctor-unpack五分钟关闭侧：LOAD总/正常340.95/194.77每分钟，STORE337.03/196.28每分钟。历史数值仅作同口径参照，不把共享机不同时刻的差异归因于补丁；因果比较以本轮同二进制关闭/开启为准。
+
+¹ 折叠真/假计数来自最后观察到的ExecutionStats快照，含后来回滚的尝试，SIGTERM前最后一段可能尚未进入周期快照，故是已观察下界，不冒充全运行精确总数。² 不兼容为最后ExecutionStats的`incompatible_state`，含嵌套传播；成功率=successes/(successes+failures)，有在途尝试。³ 解包占比只在同一完整诊断快照的最深`incompatible_state`叶子内部计算；不把最深解包叶子除以含传播的区域拒绝数。两类快照采样时点不同，计数不能相加或互作分母。全部原终态日志、诊断及时间采样留在指定树output；[处理数据](raw/fold-const-20261118/comparison.json)。
+
+### 小档与SMT对照
+
+| 档位/输入 | 开关 | 折叠真/假¹ | 不兼容² | 解包/不兼容叶³ | 区域成功率² | 总/正常终态 | 总/正常终态每分钟 | RSS峰GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30s/LOAD | off | 0/0 | 0 | 130/130 (100.00%) | 97.04% | 106/4 | 206.99/7.81 | 3.279 |
+| 30s/LOAD | on | 12/0 | 0 | 0/5 (0.00%) | 97.19% | 99/8 | 192.70/15.57 | 3.234 |
+| 30s/STORE | off | 0/0 | 0 | 112/112 (100.00%) | 97.95% | 106/18 | 206.66/35.09 | 3.143 |
+| 30s/STORE | on | 42/0 | 0 | 0/0 (—) | 98.19% | 122/44 | 237.84/85.78 | 3.271 |
+| 120s/LOAD | off | 0/0 | 8569 | 1024/1025 (99.90%) | 66.24% | 770/339 | 381.78/168.08 | 4.095 |
+| 120s/LOAD | on | 94/4 | 41 | 0/48 (0.00%) | 97.60% | 226/63 | 111.74/31.15 | 4.676 |
+| 120s/STORE | off | 0/0 | 11288 | 1328/1328 (100.00%) | 62.06% | 575/162 | 284.88/80.26 | 4.169 |
+| 120s/STORE | on | 243/57 | 0 | 0/0 (—) | 99.43% | 232/155 | 114.98/76.82 | 5.131 |
+
+4090/T32、有SMT、defer+lazy每项程序120秒/外限135秒，32GiB scope上限加应用24GiB停止。四项零OOM、未触发RSS停止。正常终态均为0，不能据此声称SMT吞吐提速或完整DAG完成。4090通用命令未输出ExecutionStats，折叠次数未采集，不能当作0；该表不兼容和成功率由最后同组merge_timing_summary的已结束outcomes求得（success/finished，in_flight=0），不是本机ExecutionStats。为遵守不用环境变量及不过度测试的范围，未另设ISLA_STATS重跑；这项计数缺失保留为未验证项。
+
+| 输入 | 开关 | 折叠真/假¹ | 不兼容² | 区域成功率² | 总/正常终态每分钟 | 真实查询/线程秒 | RSS峰GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | off | 未采集 | 0 | 99.46% | 4.47/0.00 | 1050/771.493 | 8.355 |
+| LOAD | on | 未采集 | 0 | 99.44% | 3.47/0.00 | 1065/872.730 | 8.050 |
+| STORE | off | 未采集 | 0 | 99.50% | 4.46/0.00 | 998/779.110 | 8.019 |
+| STORE | on | 未采集 | 0 | 99.49% | 5.46/0.00 | 1020/866.428 | 8.143 |
+
+真实查询线程秒为各线程已返回受保护Z3调用的累计墙钟，可大于120秒，不是进程CPU秒；进行中调用尚未计入。
+
+### 剩余限制与语义门
+
+开启侧五分钟的最深解包叶子和当前表示限制，逐项见[分类](raw/fold-const-20261118/leaf-causes.json)。这里的“解包”沿用旧报告已定位的`exceptionType_to_str`/`exceptionType_bits_forwards` pc79分类；报告用函数名做定位，执行器代码没有这些特判。没有把短窗口归零外推为全模型不存在其它未知构造子场景。五分钟LOAD开启侧剩余载荷位宽95、I64必须具体95，另86行extension限制（总执行错误日志94行）；STORE开启侧最深值合并拒绝0。这里是观察窗口的分类，不代表其它位置已全量排除。具体错误次数见处理数据。
+
+两分钟LOAD开启侧最深拒绝为`clint_load`返回载荷位宽不一致66、`vmem_read_addr` I64必须具体48，已定位解包0；另有48行“无SMT无法继续：extension”执行错误，属于无SMT具体形状能力限制。五分钟也保留实际错误记录，不将scheduler的正常预算收尾当作求解无错误。无SMT输出均为uncertified候选；没有完整DAG、全域等价或CPU fuzzing全流程验收。性能数据不好，按简报跳过PMP=2两输入judge；未取得真实语义签收，不建议改默认。
+
+### 验证、调度和结束状态
+
+TDD真实红测：恒值条件仍启动额外区域；修复后五种独立进程模式均覆盖恒真/恒假/未知，配置类型和位置检查通过。有限回归：区域执行122、区域分析24、去重义务18、共享历史5、配置55+1、CLI5项通过；新测试独立子进程已由父测试运行，不把ignored子入口记作漏测。继承的可选真实IR项未运行。release、cargo fmt --all --check、git diff --check通过；一次bin CLI过滤匹配0已改用正确lib测试入口，不记为通过。详见[验证](raw/fold-const-20261118/verification.md)与[增量审查](raw/fold-const-20261118/review.md)。
+
+先复用已有本机/4090 scheduler，均带continue-on-timeout/error；五分钟入队后共享队列因另一会话已删除cwd重载失败，未实际启动。只移走本任务四个未启动条目，转指定树独立scheduler-300顺序执行，未修改或停止其它会话。原共享主控继续服务其它会话，不是本任务遗留。退出确认另见[审计](raw/fold-const-20261118/exit-audit.json)；版本和配置见[来源](raw/fold-const-20261118/provenance.json)。
+
+最终退出审计：16/16请求均execution_confirmed、scheduler返回0，监督器记录remaining_group_cleanup=false、sent_sigkill=false；程序均按预算SIGTERM收尾，无本任务在途，OOM0。scheduler成功仅说明调度/预算收尾正常，不代表求解完整或无执行错误。独立scheduler有限批次已退出，共享主控为其它会话保留。
+
+<!-- unify-smt-nosmt-20261118 -->
+
+## 有/无 Z3 逻辑统一
+
+2026-11-18 收尾：**完成审计、20处主流程判定下沉和有限行为对照；保留1处D，未扩大结构剪枝范围，未签全量准则达成，不合入。** 指定分支 `refactor/smt-nosmt-unify-20261118`，实际起点 `6faf20b7`（相对 `fc7cc763` 只有指南文档）；全部源码改动留在 `.worktree/isla-unify-20261118`，未提交/合并/push。其它工作树和原有未提交改动保留。
+
+### 审计和整改
+
+改代码前用brief原式检索 `no_smt\(|branch_checks_skipped|skip_branch_checks|skip_bool_proofs|no_smt_keep_bool_proofs`：79行，生产60、测试19。后续查漏把 `.no_smt`、`keep_bool_proofs` 字段访问及模块声明一并列入：**105行，生产79、测试26；A判定16、B认证/诊断4、C配置37、D主流程21、E模块声明1**。逐处包含原文件行号、函数、判断和整改方案；计数按匹配行而非单行词数。
+
+- [改前逐处审计](raw/unify-20261118/audit-before.md)、[扩展清单及剩余项](raw/unify-20261118/audit-complete.md)；整改后原式61行，不能仅按模式词减少声称所有流程已统一。
+- 复用 `SmtResult`、`dedup`、`deferred_assertions` 与完整查询；没有新建合并器或化简器。可选判定返回 `Option<SmtResult>`：`None`表示未知、未查询、未认证；`Some(Unknown)`表示实际查询不确定，继续报错/拒绝。去掉臂关闭处伪装的Sat，分支/出口/构造子/初态/编码/终态统一消费可选结果。断言在一个入口决定立即检查或登记义务；必需查询拒绝及布尔证明开关仍走原实现。
+- **剩余D一处**：`region_merge.rs`原541行的候选帧复制，改为能力谓词但依然按是否验证选择复制帧/使用原帧。若彻底统一帧所有权，会改变复制成本和回滚策略，本轮不扩成内存/所有权改造；没有把改名记作消除。
+- **普遍结构优先剪枝未实施**：改前特征证明，skip/defer连符号形式的false也保留为完整守卫候选。把 `structural_bool` 插到所有分支前会改变无SMT行为，与本轮“固定现有行为再机械整改”冲突。继续复用既有结构安全检查/具体化，不扩大剪枝范围；严格指南的全量达成仍待单独处理。
+- 诊断变化明确记录：无SMT根出口现在通过统一接口，新增 `obligation/exit_check` 阶段，结果为null；本次444条阶段结束事件均未作查询，不能当成认证。未发现已测默认样本变化。
+
+实现补丁及范围见 [implementation.patch](raw/unify-20261118/implementation.patch)、[自查](raw/unify-20261118/review.md)。
+
+### 验证和预算
+
+先新增3项改前特征测试并实际通过，再重构；最终加1项区分未查询候选与真实Unknown并保留义务的回归。`cargo fmt`/`cargo fmt --check`/`git diff --check`及release isarch构建通过。
+
+| 验证 | 结果 |
+| --- | --- |
+| 区域 | 122通过、5忽略（基线121加本轮1；本树没有平铺分支新增至137的测试） |
+| 去重/义务 | 原18及本轮3，共21通过 |
+| 共享历史 / 配置 | 5 / 66通过 |
+| 原语 / 查询资源边界 | 10 / 13通过 |
+| isarch配置CLI / 主入口 | 5 / 27通过 |
+| 新增特征及可选Unknown | 改前3、最终4通过；与上述测试有重叠，不能相加 |
+
+误用 `executor::tests::region_loop_merge_tests` 与 `--bin isarch region_options::` 各筛出0项，**不计PASS**；真实循环测试已嵌在region_merge_tests内，CLI改在 `--lib` 下运行。首次从根目录cargo调用未加载工作树构建配置，在测试运行前取消，随后从指定树构建；不冒充失败测试或性能数据。[测试清单](raw/unify-20261118/lib-checks.json)、[最终去重](raw/unify-20261118/dedup-final.log)、[最终特征](raw/unify-20261118/tdd-final.log)。
+
+所有实验通过scheduler，T32、原冻结 `rv64d.ir`，不新设环境变量，不使用preston。本机另一主控持有owner锁，首项未启动即取消、其余3项未入队；改用4090共享主控，未绕过锁或改他路配置。默认逐路径30s/包装40s/外限50s；无SMT逐路径120s/程序30s/外限50s；有SMT逐路径120s/包装130s/外限150s。均带continue-on-timeout/error。详见 [任务与版本](raw/unify-20261118/provenance.json)、[节点决策](raw/unify-20261118/scheduling-decision.md)。
+
+| 对照 | 整改前 | 候选 | 结论 |
+| --- | --- | --- | --- |
+| 默认ITYPE / 0x00000013 | 48,945字节；真实check28 | 48,945字节；真实check28 | samples.jsonl逐字节一致，双方退出0 |
+| 无SMT LOAD，30s | check0；69异常候选，全部uncertified | check0；77异常候选，全部uncertified | 双方观察器ready，无正常终态；零真实查询及认证边界保持 |
+| 无SMT区域分布，最终累计快照 | success24811 / region_escaped617 / state_effect74 | success25113 / region_escaped630 / state_effect76 / exit10 | 成功占比97.2904% / 97.2279%，差0.0625个百分点；短窗口接近，不能据此证明逐路径相同 |
+| 有SMT defer/lazy LOAD | 历史fc7cc763：PMP64成功提交32、最远64 | 成功进度32、提交事件32、最远64 | 与整改前数量一致；scope峰8.727GiB，历史8.059GiB，OOM均0 |
+
+无SMT RSS采样峰1.920/1.938GiB；只作短窗数据，不签内存收益。候选有SMT共12终态（2正常、10异常），包装限时124；历史SMT对照有RUST_MIN_STACK等基础设施环境，本轮按brief不设置，因此不签精确耗时/内存等价。两项无SMT均按30秒包装退出124；这些是预算窗口结束，不是complete/PASS整条clause。数据见 [comparison.json](raw/unify-20261118/comparison.json)，历史参照仍归 [基线回归核对](#基线回归核对)。
+
+### 收尾及未验证
+
+5项实际执行全部取得退出凭据；五个scope均inactive/dead、监督进程和进程组不存在，OOM0。本机入队的1项确认取消且未执行，无本任务在途；共享4090主控继续服务其它会话，不停止共享主控。[退出凭据](raw/unify-20261118/exit-audit.json)、[远端复查](raw/unify-20261118/remote-exit-check.json)。
+
+未运行完整DAG、STORE、PMP=2新版本judge或全域等价验证；没有修改IR、模型或现用配置。20处下沉及本轮有限行为门可供review；剩余帧所有权差异和结构优先范围需要另行设计/行为签收。本轮依brief不合入。
+
+## 区域合并具体值
+
+候选已实现并通过合成语义差分。它能保留两臂的不同字符串和 I64，在消费者真正需要具体值时按守卫拆开。真实短测尚未显示吞吐收益；异常路径大多在更早的构造子解包处停下，字符串分支没有得到足够曝光。不建议合入或改默认。
+
+历史构造子候选开启的 LOAD／STORE 五分钟窗口中，具体值合并失败 1,468 次，1,460 次是字符串（99.46%），8 次是 I64（0.54%）。字符串既流向日志，也流向 `internal_error` 的错误信息；I64 决定非对齐访存循环的计数和下一次地址。两类都必须保留差异。三个位置、Sail 行号、调用链及能从 IR 验证的值例子见[消费者核对](raw/merge-values-20261118/source-audit.md)。原历史统计未保存实际字面量或调用关联，不能把静态例子当作现场采样，也不能分配日志和错误路径的动态占比。
+
+本轮选择 `Val::Guarded`，冻结守卫，传递左右具体值。一般消费者在当前指令拆分；区域内复用两臂事务，按照同一汇合点重新合并；普通路径保留两臂检查点和份额。有查询时先排除不可行臂；无 SMT 时保留未认证候选。开关为 `[execution_limits.path_merge] merge_concrete_values`／`--merge-concrete-values`，默认关闭。同类型叶子及已支持复合载荷可合并；寄存器合流、缺失载荷与其它类型检查依旧严格。详见[方案](raw/merge-values-20261118/design.md)和[审查](raw/merge-values-20261118/review.md)。
+
+先红测 3 项按预期失败，v2 后 8 项定向、区域 128 项（5 忽略）、去重 20 项（其中义务 18）、共享历史 5、配置 66、CLI 6 和 release／fmt 通过。简报所列区域137项与指定基线实际不同；报告按实测项数记录。详见[验证](raw/merge-values-20261118/verification.md)。
+
+[开关对照表](raw/merge-values-20261118/metrics.md)按本机 T32、同一档内同二进制和配置记录。30秒／120秒均使用v1；30秒未触发候选，120秒仅LOAD开启创建2个候选，没有消费者分裂。120秒LOAD正常终态/分114.0→42.5，STORE 23.7→18.8。候选曝光极低、单次窗口且出路径次序有波动，不能据此量化本机制的成本。五分钟 v2 四项（程序300秒、外限330秒）在共享本机队列等待30分钟未启动，按简报只取消本批。八项实际运行均退出确认，子进程由包装限时终止；scheduler退出0表示包装收尾，不代表模型完成。最高采样RSS 4.107GiB，无panic、无完整DAG、无本轮在途。没有达到真实性能门，不启动PMP=2两输入judge。
+
+复验入口是本机队列有可用窗口时重投同一v2四项；要覆盖主要String现场，再做单独的构造子方案对照，不能据此转署本轮结果。详见[退出审计](raw/merge-values-20261118/exit-audit.json)。
+
+本文件在简报指定的独立树内提供同名报告章节，父仓库既有 `iter/result.md`、模型和配置均保持，源码未提交／合入／push。
+
+## 进展指标重定
+
+**结论。终态／分钟应退出 path merge 的性能门。** 折叠在完整 PMP 的同二进制对照缩小了积压，但在 PMP=2 无 SMT 反而增大积压。构造子 v2 在 PMP=2 的末队列较小、已结束根更少，在完整 PMP 的末队列更大。两支候选都未证明更快完成或持续排空，现有数据不足以验收整条探索提速。平铺第二轮两种平铺模式采到的终态全部带根拒绝后的恢复记录，原终态吞吐优势不能作为合并性能依据。
+
+本次选 LOAD 复现简报举出的 1304→386 对照，T32、冻结 IR、PMA 和前态固定。只在实验配置把 `sys_pmp_count` 改为 2、4、8、16 或保留 64，`sys_pmp_usable_count` 保持 32。共同显式设置区域预算 8192，避免基线新版本默认关闭预算引入差异。两个候选分别从 `fc7cc763` 分出，开关因果比较采用各自冻结二进制。另跑 `220d30c1` 作为版本参照。无 SMT 在本机，有 SMT 在 4090。详细命令、版本和限时见[来源](raw/progress-metric-20261118/provenance.json)和[实验计划](raw/progress-metric-20261118/plan.md)。
+
+### 完整 PMP=64 的五分钟证据
+
+本机 LOAD 无 SMT，冻结折叠二进制关闭→开启，终态 1304→386，正常 685→128，五分钟末的队列 2334→941，两侧仍各 32 个活动执行作用域。开启侧从 60 秒附近约 500 个待处理任务增长到 941，五分钟内未排空。PMP 区域推演记录已经观察到第 64 轮，两侧尚有下游探索。已结束根 4,564→3,050，根成功率 13.3%→51.7%。早先的 67.6%→97.7% 含嵌套区域。队列取最近一次运行时采样并保留样本年龄，轮号按可见 `pmpCheck` 调用的 `$17` 统计。日志对逐轮输出和根细节都有上限，普通执行的轮号未完整采集。旧构造子 v1 五分钟 LOAD 的末队列 1228→1523，仍有 32 个活动执行作用域。v1 证据单列，最终 v2 使用独立运行复验。[15 秒历史快照](raw/progress-metric-20261118/historical-pmp64-snapshots.json) [完整 PMP 曲线](raw/progress-metric-20261118/pmp64-progress.png)
+
+新基线五分钟到期时有 1,813 个终态，其中正常 1,050，最后采样队列 891，活动执行作用域 32，已结束根 3,406。最后五个周期点的队列拟合为 −201 项／分钟，末点仍有活跃工作。折叠关闭／开启两侧末段为 +293／+123 项／分钟，表示增长变慢。三个程序对照的源码版本有差异，折叠效果以冻结的开关配对为准。[五分钟数据](raw/progress-metric-20261118/tables.md)
+
+构造子 v2 在 PMP=64 的末队列为 1,164→1,215，终态 1,935→1,244，根结束量 3,710→3,694。队列末段斜率从约 +97 增至 +316 项／分钟，开启侧末次仍有 26 个活动作用域，未见收敛优势。[五分钟数据](raw/progress-metric-20261118/tables.md)
+
+### PMP=2 的统一窗口
+
+无 SMT 折叠开关采用 `1e243a99` 冻结程序。同约五分钟内，关闭→开启的总／正常终态为 11,059／7,253→3,092／1,384，已结束根 17,519→22,572，根成功率 6.3%→53.8%，末队列 3,796→6,139。开启侧在 225／240／255／285 秒的队列为 5,418／5,660／5,910／6,139。折叠改善了局部合并，待处理工作仍持续增长。两个版本参照在约五分钟时的状态分别为无 SMT 3,927 项待处理、12,087 个终态，有 SMT 201 项待处理、597 个终态。两种求解模式分别比较。[统一窗口表](raw/progress-metric-20261118/tables.md)
+
+PMP=2 无 SMT 构造子 v2 关闭→开启的末队列为 5,691→5,105，总／正常终态 11,349／7,139→8,937／4,075，根成功率 6.1%→13.8%，已结束根 19,916→16,750。开启侧在 225 秒队列 4,349，270 秒 5,372，285 秒 5,105，仍有 32 个活动作用域。末队列略低，根完成量也低，且没有持续排空趋势。[统一窗口表](raw/progress-metric-20261118/tables.md)
+
+有 SMT 折叠关闭→开启，末队列 260→266，已结束根 2,683→2,931，根成功率 64.3%→65.3%，终态 693→746，真实查询线程秒 8,636→8,492。两侧仍有 32 个活动作用域，开启侧从第 225 秒队列 258 增到 266。两侧都到限时，未见收敛加速。[统一窗口表](raw/progress-metric-20261118/tables.md)
+
+有 SMT 构造子 v2 关闭→开启，末队列 288→229，已结束根 3,600→2,444，根成功率 65.6%→64.8%，终态 925→629，真实查询线程秒 8,540→8,645。开启侧从第 225 秒的 220 项逐步增到 229，活动量仍为 32。五分钟仍在增长，未延长。PMP=2 四项开关配对均已完成限时窗口，未出现排空。[统一窗口表](raw/progress-metric-20261118/tables.md) [队列和终态曲线](raw/progress-metric-20261118/pmp2-progress.png)
+
+### PMP=4、8、16 的大小对照
+
+这些档位使用三份冻结构建，版本差异使开关效果只能由 PMP=2 同二进制配对确立。PMP=4、8 的候选末队列大多高于 `220d30c1`。PMP=16 折叠开在两种求解模式都呈现较小的末队列、较多的已结束根和较高的根成功率。以有 SMT 为例，末队列为 182→163，已结束根 1,291→1,567，根成功率 61.0%→62.3%，但候选末段队列从 140 增到 163。无 SMT 的构造子开在第 210 秒达到 3,542 项，到期时仍有 3,070 项，且高于第 180 秒的 2,443 项。末段回落没有形成持续排空，活动量仍为 32。未加长这些档位。[按 N 与模式的墙钟、终态、RSS 和根结果](raw/progress-metric-20261118/tables.md) [较大档位的队列曲线](raw/progress-metric-20261118/pmp-bounded-queues.png)
+
+### 按档位汇总
+
+| PMP | SMT | 基线总／正常终态 | 折叠开总／正常终态 | 构造子开总／正常终态 | 完成状态 |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 2 | 无 | 12,087／7,852 | 3,092／1,384 | 8,937／4,075 | 三者未排空 |
+| 2 | 有 | 597／585 | 746／733 | 629／616 | 三者五分钟超时 |
+| 4 | 无 | 11,482／7,519 | 2,653／1,197 | 8,094／3,506 | 三者五分钟超时 |
+| 4 | 有 | 458／446 | 610／596 | 573／561 | 三者五分钟超时 |
+| 8 | 无 | 9,409／6,252 | 1,971／902 | 7,508／3,316 | 三者五分钟超时 |
+| 8 | 有 | 399／387 | 410／395 | 364／353 | 三者五分钟超时 |
+| 16 | 无 | 5,283／2,985 | 1,266／539 | 5,009／2,118 | 三者五分钟超时 |
+| 16 | 有 | 302／292 | 415／405 | 350／338 | 三者五分钟超时 |
+
+PMP=2 无 SMT 基线使用原长档名义第 300 秒快照。其实际退出时间单列在本轮任务状态。其余数字为五分钟限时结束时的原日志计数。
+
+### 终态来源与平铺第二轮
+
+已有平铺第二轮日志同时记录 `merged_records` 和 `region_fallbacks`。120 秒 LOAD 递归／平铺无序／平铺有序分别为 122／356／381 个终态，三组均 100% 同时带成功合并记录与根拒绝恢复标记，纯合并成功和仅根拒绝恢复均为 0。STORE 及 30 秒组也全为混合。更多终态与“恢复执行参与其中”相符。源数据无法推出新增终态中有多少能独立归因于恢复分叉。旧平铺记录的 PMP64 根完整提交仍是 0，120 秒 LOAD 真实查询线程秒从递归约 154 增到约 3342／3276，完成性仍未证实。[来源比例](raw/progress-metric-20261118/flat2-terminal-origins.json) [第二轮数据](raw/flat-merge2-20261118/tables.json)
+
+三份新受测构建的终态日志没有 `region_fallbacks`，已记录为来源未知。仅凭该运行的区域失败总数、路径分叉数或成功合并数无法还原每条终态的来源。本轮沿用现有诊断。
+
+### 候选性能门
+
+1. 固定输入、配置、二进制、线程数和节点。主比较队列排空及结束摘要写出所需墙钟；同时列出退出状态、未完成路径、错误、峰值 RSS、真实查询线程秒和终态总数／正常数。有 SMT 的性能通过需要完整摘要，含截断或执行错误的自然排空只报告机械完成时间。无 SMT 的终态整体保持未认证。
+2. 达到预算时报告观测下界及停因。同一窗口内，待处理项更少、已结束根更多且根成功率更高，三项一致时才记短窗优势。根成功率按成功根数除以全部已结束根数，历史报告包含嵌套区域的比例另列。完整 PMP 报告队列末段斜率、活动量和可见 PMP 轮号。单点低积压只解释窗口状态，持续下降才用于决定是否延长。
+3. 终态总数和终态来源用于解释分叉与合并。加速还需与相同输入域的语义验证一起判断。
+
+### 本轮任务状态
+
+用户更新了预算。PMP=2 在 1202 秒仍有 7527 项待处理，继续让其余开关各占一个 20 分钟长档代价高，且会推迟取得能比较的队列曲线。本轮改为统一约五分钟窗口，程序 300 秒、包装 330 秒、scheduler 外限 360 秒。无 SMT 基线用原长档约 300 秒处的周期快照，保留整段作不收敛证据。取消原队列中尚未开始的 1500 秒项。仅当五分钟末段持续下降且活动量也显示排空迹象时，才考虑 10–20 分钟确认；N=4/8/16 原 360 秒项照跑。[队列取消](raw/progress-metric-20261118/long-queue-cancellation.json)
+
+原长档基线结果单列。本机无 SMT，PMP=2，`220d30c1` 于 1202.03 秒退出 124，20,943 个终态，其中正常 13,596，RSS 峰 9.14 GiB、真实查询线程秒 0。信号快照仍有 7,527 个待处理任务、32 个活动执行作用域、33,227 个已结束根区域，未排空也未写出结束摘要。[完成性表](raw/progress-metric-20261118/tables.md)
+
+按修订后的预算，新跑 30 个五分钟请求，均在 300.40–302.51 秒以 124 退出，确认无遗留进程组、OOM 或 RSS 停止。N=2、4、8、16 两种模式均未排空及写出结束摘要。五分钟档 RSS 峰值无 SMT 5.77 GiB、有 SMT 6.48 GiB。无 SMT 真实查询线程秒为 0，有 SMT 为 8,316.09–8,699.17，计入各线程已返回调用的累计耗时。没有候选达到持续排空的加长条件，本轮无等待或在途请求。[独立退出审计](raw/progress-metric-20261118/exit-audit.json) [仪表数据](raw/progress-metric-20261118/measurements.json)
+
+初版 5 项无 SMT 因逐路径错误被 scheduler 即时结束，后续按既有任务写法将原日志独立落盘，保留退出与资源保护。原 4090 主控因旧共享队列的清单缺失退出，SQLite 核对本实验无启动记录，随后转独立 scheduler 目录。会话中断后复核两个活跃控制器、报告与三个受测工作树，从已有请求继续。等待过长时仅调整本轮等待项的优先级以匹配同批请求，保持队列位置。本轮只写实验文件和报告。未提交 Git。[续接审计](raw/progress-metric-20261118/resume-audit.json) [队列调整](raw/progress-metric-20261118/size-queue-position-audit.json)
+
+完成性、完整 DAG 与有 SMT 语义等价本轮未验证。无 SMT 的正常终态沿用未认证口径。三个受测构建缺逐终态恢复标记，因此源占比只交付平铺第二轮已覆盖的旧窗口。[完整 15 秒快照](raw/progress-metric-20261118/snapshots.csv)
+
+## 区域测试并行隔离
+
+两处开启全局诊断的区域测试已改为在各自的单用例子进程中运行。修复前的八线程套件三次都因查询计数串扰失败。修复后连续五轮每轮 124 项通过，单线程仍为 124 项通过，指定回归全部通过。改动留在 `fix/test-global-isolation-20261118` 工作树，由 Claude 接手 Git 操作。
+
+### 修复前复现
+
+2026-11-18，指定工作树 `.worktree/isla-test-isolation-20261118`，分支 `fix/test-global-isolation-20261118`，干净基线 `isarch@ef5e571b`。在该树内用独立的 `CARGO_TARGET_DIR="$PWD/target"`，`LIBRARY_PATH` 与 `LD_LIBRARY_PATH` 指向官方 Z3 `z3-official-d6c9b4fbb/lib`，先连续运行以下命令三次，再修改测试。每次外限 1200 秒，测试本身没有单项限时。
+
+```sh
+export CARGO_TARGET_DIR="$PWD/target"
+export LIBRARY_PATH="$HOME/.local/opt/z3-official-d6c9b4fbb/lib"
+export LD_LIBRARY_PATH="$LIBRARY_PATH"
+mkdir -p "$CARGO_TARGET_DIR/test-isolation-logs"
+for run in 1 2 3; do
+    RUST_MIN_STACK=67108864 timeout 1200 cargo test -p isla-lib --lib region_merge -- --test-threads=8 \
+        > "$CARGO_TARGET_DIR/test-isolation-logs/baseline-parallel-$run.log" 2>&1
+done
+```
+
+三次均退出 101，每次 123 通过、1 失败、5 忽略。唯一失败均为 `merge_diagnostics_execution_is_observational`（基线 `isla-lib/src/executor/tests/region_merge_tests.rs:4546`），进程级 `all_smt.queries.sum` 依次为 30、34、30，当前测试线程的 `on_queries` 三次均为 5。区域套件本身耗时依次为 33.57、30.95、34.25 秒。
+
+### 源码清点
+
+在基线上执行简报给出的 `rg -n "test_query_count|summary_for_test|diag::configure|merge_timing::|reset_for_test" isla-lib/src`，并补查 `merge_diagnostics` 的别名、未限定的 `configure` 及 `execution_stats`。下表路径和行号相对于 Isla 基线 `ef5e571b`。原查询没有命中 `reset_for_test`，计时汇总由 `configure` 调用 `reset`。
+
+| 状态 | 直接读写的测试及入口 | 被测函数和共享范围 |
+| --- | --- | --- |
+| 进程级诊断开关与汇总 | `merge_diagnostics_execution_is_observational`（`isla-lib/src/executor/tests/region_merge_tests.rs:4504`，开关、诊断和计时读取在 4530–4638）；`loop_segment_sixty_four_rounds_keep_first_match_and_reduce_paths`（`isla-lib/src/executor/tests/region_loop_segment_tests.rs:162`，168、173 开关）；`merge_diagnostics_snapshot_child`（`isla-lib/src/executor/stats/merge_diagnostics_tests.rs:97`，99 开启，120、159 是已用子进程隔离的周期和信号父测试）；`memory_stats_snapshot_child` 也在独立进程创建快照报告器（`isla-lib/src/executor/stats/memory_stats.rs:454,461,500`）。 | `isla-lib/src/executor/stats/merge_diagnostics.rs:19` 保存全局开关和计数，`:23` 的 `configure` 重置汇总，`:46` 的 `enabled` 读取开关，`:504` 的 `emit`、`:525` 的 `record_depth`、`:532` 的 `record_deferred_query`、`:550` 的 `propagated` 写入汇总，`:680` 的 `print_with_trigger` 和 `:821` 的 `summary_for_test` 读取汇总。区域执行入口 `isla-lib/src/executor/region_merge.rs:414` 的 `try_region` 在 454–458 建立尝试并记录深度，后续执行和合流经 `:750,1061,1126,1668` 记录诊断。延后查询记录由 `isla-lib/src/smt/deferred_assertions.rs:60` 的 `note_deferred_mandatory_query` 写入。 |
+| 进程级合并计时 | 同一观察性测试在 `isla-lib/src/executor/tests/region_merge_tests.rs:4543` 读取汇总。快照子进程由 `isla-lib/src/executor/stats/merge_diagnostics_tests.rs:120,159` 驱动，其中周期测试在 147–150 检查计时输出。 | `isla-lib/src/executor/stats/merge_timing.rs:131` 是进程级汇总，`:142` 重置，`:149,170` 的 `AttemptGuard` 写入尝试起止，`:189` 的 `record_smt_call` 写入 `all_smt`，没有活动区域时也写入 `outside_smt`。`:216,230` 分别为快照与测试读取。诊断 `AttemptGuard::start`（`isla-lib/src/executor/stats/merge_diagnostics.rs:476`）启动计时，快照在同文件 715 调用计时输出。通用 `record_path_smt_call`（`isla-lib/src/smt/z3_timeout.rs:115`，122 写入）接收 check/check assumptions/deadline 和 model eval 返回的计时（357、382、426、448）。 |
+| 原有线程局部测试查询计数 | 观察性测试（`isla-lib/src/executor/tests/region_merge_tests.rs:4531–4539`）；`temporary_guard_restores_unchanged_caller_witness`、`witness_native_sat_refreshes_pool_after_fast_miss`、`witness_eval_fast_sat_keeps_symbolic_both_arms_and_never_skips_unsat`、`witness_eval_rechecks_current_assertions_after_symbol_rebinding`（`isla-lib/src/smt/query.rs:342,430,459,490`）；`default_bitvector_queries_keep_original_backend`（`isla-lib/src/smt/query_tests.rs:32`）；`probe_transaction_snapshot_counts_guarded_assertions_without_solver_work`（`isla-lib/src/smt/transaction_tests.rs:763`）；`witness_local_completion_solves_only_new_variables_and_preserves_source`（`isla-lib/src/smt/witness_shadow.rs:225`）；`memory_stats_savepoints_report_each_layer_without_queries`（`isla-lib/src/executor/stats/memory_stats.rs:437`）。 | `TEST_QUERY_COUNT` 在 `isla-lib/src/smt/z3_timeout.rs:26–34` 以 `#[cfg(test)] thread_local!` 定义，三种 check 包装在 365、391、434 递增。测试经 `isla-lib/src/smt.rs:4783` 转发或直接从 `z3_timeout` 读取。 |
+| 实例级执行统计 | 本案两项测试分别在 `isla-lib/src/executor/tests/region_merge_tests.rs:4507,4534–4541` 和 `isla-lib/src/executor/tests/region_loop_segment_tests.rs:164–174` 创建、重置或读取各自的实例。 | `SharedState.execution_stats` 是随实例传递的 `Arc<ExecutionStats>`（`isla-lib/src/ir.rs:1140–1144,1252,1322`）。`isla-lib/src/executor/region_merge.rs:460,484,533,690,728,731` 向调用方提供的实例记账，`isla-lib/src/executor/stats.rs:202,287` 重置和读取该实例。 |
+
+另外，`merge_diagnostics_value_failures_and_paths` 在当前线程启用 `ValueTrace::start_for_test`（`isla-lib/src/executor/stats/merge_diagnostics_tests.rs:12,36,45`；线程局部开关见 `isla-lib/src/executor/stats/merge_diagnostics.rs:90–102`）。`merge_diagnostics_off_sampling_and_summary_limits` 使用自己构造的 `DiagnosticCounts`（`isla-lib/src/executor/stats/merge_diagnostics_tests.rs:63`）。计时的两个单元测试各自构造 `Counts`（`isla-lib/src/executor/stats/merge_timing_tests.rs:11,35`）。这些局部读取与上述其他线程局部查询计数测试可继续并行。
+
+### 方案与实现
+
+进程级汇总会计入任何线程经通用 Z3 包装返回的查询。对直接读写诊断的两个测试加互斥，只能避免这两个测试相互重置汇总。其它区域用例和库内 SMT 回归仍会在诊断开启期间写入汇总。若用同一把锁覆盖所有潜在写入者，需要在库测试中广泛接入，或者改动被测统计路径。
+
+选择单用例子进程，沿用同一测试模块既有的 `current_exe + --exact` 隔离做法（基线 `isla-lib/src/executor/tests/region_merge_tests.rs:4805`）。两项区域用例通过共享的 `run_in_diagnostics_process` 启动当前测试程序，完整匹配子进程参数后才运行原测试体。父测试核对退出成功且确实通过 1 项，避免筛到 0 项时误报通过。出错时父测试回显子进程的标准输出和标准错误。两个测试文件共新增 29 行，测试继续使用原断言及生产统计路径。进程隔离使用标准库和命令行参数。
+
+### 修复后验证
+
+受测版本为 `ef5e571b2dbfb958a4514a6598dd1bd98e0f644d` 加上述测试补丁。Cargo 和 rustc 均为 1.93.1，确认测试程序实际链接官方 Z3 5.4.0（`d6c9b4fbb`）。沿用复现环境、独立 target、64 MiB 测试栈和每次 1200 秒外限。表中耗时取自测试框架，所有进程均已退出。
+
+| 命令或轮次 | 通过 | 失败 | 忽略 | 测试耗时 |
+| --- | ---: | ---: | ---: | ---: |
+| `cargo test -p isla-lib --lib region_merge -- --test-threads=8` 第 1 轮 | 124 | 0 | 5 | 38.68 秒 |
+| 同命令第 2 轮 | 124 | 0 | 5 | 54.64 秒 |
+| 同命令第 3 轮 | 124 | 0 | 5 | 53.69 秒 |
+| 同命令第 4 轮 | 124 | 0 | 5 | 38.16 秒 |
+| 同命令第 5 轮 | 124 | 0 | 5 | 37.95 秒 |
+| `cargo test -p isla-lib --lib smt::dedup -- --test-threads=8` | 22 | 0 | 0 | 0.35 秒 |
+| `cargo test -p isla-lib --lib shared_history -- --test-threads=8` | 5 | 0 | 0 | 0.20 秒 |
+| `cargo test -p isla-lib --lib config::tests -- --test-threads=8` | 55 | 0 | 0 | 0.01 秒 |
+| `cargo test -p isla-lib --lib region_merge -- --test-threads=1` | 124 | 0 | 5 | 99.98 秒 |
+| `cargo test -p isla-lib --lib merge_diagnostics -- --test-threads=8`（五轮前的定向检查） | 6 | 0 | 0 | 0.71 秒 |
+
+`cargo fmt`、`cargo fmt --check` 和 `git diff --check` 均成功。本地原始日志位于指定工作树的 `target/test-isolation-logs/`。未运行完整库套件、`make solve` 及原有的 5 项忽略测试（4 项真实 IR、1 项 16,384 类压力验证）。本轮没有提交、合并或推送。
+
+
+## 臂内执行错误叶子
+
+2026-11-18。候选支持结构判死、带守卫的未认证失败叶子和 SMT 出口证明。五分钟对照中两个指令的 `incompatible_state` 均下降，STORE 正常终态吞吐下降 24.5%。性能门未过，按简报跳过 PMP=2 两输入 judge。开关默认关闭。候选分支已按追加要求同步 `isarch@ef5e571b`，未并回主线。
+
+### 设计和验证
+
+`[execution_limits.path_merge] arm_error_leaf` 默认 `false`，也可用 `--arm-error-leaf` 设置。普通非 defer 的 SMT 行为沿用基线。启用后，区域内只接收白名单里的值、类型或原语执行错误，既有控制信号、求解器错误和不变量保持原处理。结构可以证明守卫恒假时，直接提交死臂处理，保留路径剪枝所需约束，去掉失败叶子与该臂的事件。具体失败断言沿用已有死臂机制。
+
+其余错误先冻结完整到达守卫、前序约束和事件，再排除正常执行域中的错误臂。两种模式共用此过程及存活臂合并。无 SMT 时没有出口求解结果，区域提交后才发布带独立分叉信息的 `execution_error` 叶子，标为 `uncertified`。有 SMT 时，根出口义务 UNSAT 才丢弃失败叶子，SAT 或真实 Unknown 拒绝推演。外层后来发现继续臂已死并回滚时，仍检查已冻结的早期失败快照。judge 对绑定前态后 UNSAT 的叶子忽略，SAT 报可达执行错误。失败叶子有独立终态和缓存计数。
+
+首轮实测发现失败任务缺少 Fork 元数据，开启 LOAD/STORE 在 22.009/20.007 秒触发 panic。v2 使用既有分叉提交接口冻结守卫和位置，补了统计开启时提交、及外层回滚后保留较早义务的回归。首轮八项退出确认，数据仅供诊断。v2 定向 6 项及 7 个子模式通过，合并前还验证了区域 122、去重义务 18、共享历史 5、配置 55、isarch 缓存和 CLI。双格式缓存测试验证错误终态的往返和计数，合成 judge 测试验证 UNSAT 忽略与 SAT 报错。[设计](raw/arm-error-leaf-20261118/design.md) · [验证](raw/arm-error-leaf-20261118/verification.md) · [首轮退出](raw/arm-error-leaf-20261118/r1-exit-audit.json)
+
+### 合并前 v2 的对照
+
+本机 T32/PMP64，分别使用 30/120/300 秒程序预算、35/125/305 秒包装和 60/145/325 秒 scheduler 外限。4090 T32/PMP64 的有 SMT defer＋lazy 各 120 秒，包装 125 秒，外限 145 秒。每组关开使用同一冻结程序、IR 与配置，只有开关不同。每分钟以实测墙钟为分母。“可比总终态”只合计正常和 Sail 异常，包括错误叶子的总数另列。区域成功率取最后一次完整统计快照。4090 任务无周期区域统计，保留缺数。
+
+| 节点和模式 | 程序限时 | 指令 | 不兼容状态 关→开 | 区域成功率 关→开 | 正常终态/分钟 关→开 | 可比总终态/分钟 关→开 | 含错误总终态/分钟 关→开 | RSS 峰 GiB 关→开 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 本机无 SMT | 30s | LOAD | 0→0 | 97.00%→97.13% | 1.95→5.84 | 173.11→169.30 | 173.11→169.30 | 2.961→3.097 |
+| 本机无 SMT | 30s | STORE | 0→0 | 97.81%→97.70% | 54.41→52.64 | 202.08→222.24 | 202.08→224.19 | 2.977→3.092 |
+| 本机无 SMT | 120s | LOAD | 9,385→3,641 | 63.04%→74.64% | 166.66→80.36 | 413.68→324.42 | 413.68→347.24 | 4.077→4.201 |
+| 本机无 SMT | 120s | STORE | 8,568→4,733 | 67.58%→70.36% | 80.26→90.13 | 330.94→366.94 | 330.94→395.66 | 4.254→4.598 |
+| 本机无 SMT | 300s | LOAD | 11,561→7,049 | 71.34%→65.80% | 11.34→93.66 | 95.90→260.89 | 95.90→278.39 | 5.608→5.124 |
+| 本机无 SMT | 300s | STORE | 14,144→5,825 | 55.49%→57.80% | 281.21→212.31 | 430.97→435.94 | 430.97→466.53 | 4.074→4.304 |
+| 4090 有 SMT | 120s | LOAD | 缺 | 缺 | 0→0.50 | 3.97→3.97 | 3.97→3.97 | 8.104→8.409 |
+| 4090 有 SMT | 120s | STORE | 缺 | 缺 | 0→0.50 | 4.96→5.96 | 4.96→5.96 | 8.190→8.341 |
+
+构造子专项历史五分钟关闭侧的可比总/正常终态每分钟为 LOAD 340.95/194.77、STORE 337.03/196.28，本轮关闭侧分别是 95.90/11.34 和 430.97/281.21。两轮绝对吞吐偏差较大。LOAD 在两分钟和五分钟的开关方向相反。这些单次墙钟窗口不足以确认稳定收益，也不能把错误叶子的计数当成正常进展。
+
+### 两类错误臂及来源
+
+“结构判死”只计新增白名单错误触发的恒假裁定。“待保留”是在推演期间生成的候选，祖先回滚会取消发布。发布数是已提交给调度器的任务数，在限时窗口结束前完成收集的数量单列。
+
+| 本机开启侧 | 结构判死 | 待保留 | 发布 | 收到错误终态 | 另有既有确定死臂 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD 30s | 58 | 29 | 2 | 0 | 1,881 |
+| STORE 30s | 86 | 43 | 3 | 1 | 1,884 |
+| LOAD 120s | 1,158 | 579 | 59 | 46 | 4,006 |
+| STORE 120s | 1,701 | 850 | 97 | 58 | 4,351 |
+| LOAD 300s | 2,336 | 1,168 | 131 | 88 | 5,656 |
+| STORE 300s | 2,037 | 1,018 | 173 | 154 | 4,362 |
+
+五分钟结构判死集中在 `exceptionType_to_str` IR pc 71/75（`core/types.sail:295/296`，LOAD 各 1,112 次、STORE 各 910 次）和 `exceptionType_bits_forwards` IR pc 71/75（261/262 行，LOAD 各 56 次、STORE 各 108 次），均为缺少构造子载荷。STORE 另有一次位宽错误，位置为 `clint_dispatch` IR pc 11（`sys/platform.sail:130`）。待保留出现在两个函数的 IR pc 79（299/265 行），LOAD 各 1,112/56 次、STORE 各 910/108 次。发布 LOAD 75/56、STORE 65/108。4090 开启每项只观察到已有结构死臂 2,048 次（`pmp/pmp_control.sail:77`），新增错误叶子及新增 SMT 出口判定均为零。[逐次计数与位置](raw/arm-error-leaf-20261118/comparison.json)
+
+### 版本边界和收尾
+
+程序实测使用独立工作树的合并前 v2，对应 WIP `847ed6a1`（父 `fc7cc763`）。合并 `isarch@ef5e571b` 后的分支 HEAD 为 `07aa32fa`。区域测试文件尾部同时新增用例，解决时保留两边测试。串行区域测试匹配 137 项，125 项通过，12 项默认忽略。其中 7 个为已由父测试执行的子进程模式。去重 22、共享历史 5、配置 56 项通过，isarch 缓存及 CLI 定向测试、release 构建通过。出口断言义务冲突采用上游 `Option<SmtResult>`，并把回滚丢失的义务用冻结失败快照接回该接口。区域消费 `None` 保留未认证候选，只有真实 UNSAT 才认证并丢弃，SAT/真实 Unknown 仍拒绝。保留上游不限深度及步数预算、两项默认关闭的 defer 选项和诊断。性能数据仅适用于合并前 v2。[验证与冲突](raw/arm-error-leaf-20261118/verification.md)
+
+24 个请求均退出确认，共 8 项首轮、16 项正式。正式任务无 panic、OOM 或 RSS 超限，按程序预算停，子进程 TERM 有记录，包装返回 0。没有发布完整缓存。PMP=2 judge、实模型新增 SMT 出口义务、完整 DAG、全域等价及合并后的性能仍未验证。保留合并前冻结程序和调度原日志在指定工作树。实验复用两个主控，未停止共享主控。解除本机队列重载阻塞时，只移除 8 个已完成、退出已确认且工作树已不存在的旧条目，旧 results 留存，备份与逐条依据留在指定树。[退出审计](raw/arm-error-leaf-20261118/exit-audit.json) · [逐项时间与 RSS](raw/arm-error-leaf-20261118/run-timing.json)
+
+
+## 调度器热交接补完与验收
+
+2026-11-18。**真实 4090 SSH、本机 systemd cgroup、两端 controller 和 driver 同时崩溃恢复均通过。Scheduler 全量 316 项通过，另有 198 个子用例通过。建议合入代码，首次部署等旧批次正常结束。** 交付分支为 `feat/sched-handover-20261116@62408cf5`，实现提交为 `5430a439`。按简报由用户合入 master。
+
+### 复核与修复
+
+- 原分支已有稳定 run／attempt／owner 身份、计划交接、独立执行管理进程、代次拒绝和结果唯一登记，实机验证尚缺。复核发现原分支把 durable 和 systemd 的 `KillMode=process` 变成默认。本轮让 `sched_ctl start/restart --durable` 显式开启，普通 daemon 保留原启动方式和 `KillMode=mixed`。独立执行后端通过参数选择。README 补上旧批次排空、从新代码启动和 `check_handover.py --require-durable` 检查步骤。[合并前复核](raw/sched-handover-20261118/review-before-merge.md)
+- 交接前的最后续租和新代次认领均验证原 owner 和 attempt 的截止。过期的远端控制记录不会被刷新。崩溃恢复在发布就绪前续上原 attempt。两项租约检查均先做红测。[初始红测](raw/sched-handover-20261118/tdd-red.log) [旧代次交接红测](raw/sched-handover-20261118/tdd-old-attempt-red.log)
+- 修了两处会丢结果的竞态。批次停止时，proxy 会等仍存活的 controller 写出退出证据。启用 durable 时，controller 若在 driver 一轮循环的中途死亡，由下一轮恢复，避免误取消原任务。队列状态测试改为给每个子用例独立的队列 ID 和 job ID，以符合结果唯一登记约束，原分类断言保留。[停止红测](raw/sched-handover-20261118/tdd-stop-red.log) [崩溃竞态红测](raw/sched-handover-20261118/tdd-controller-race-red.log) [崩溃竞态绿测](raw/sched-handover-20261118/tdd-controller-race-green.log)
+
+### 实机证据
+
+每次只有一个 `sleep` 假任务，预约 1 核、`--threads 1`，队列项用 `nodes` 限定到单节点，scope 上限 128 MiB，swap 上限 0。配置仅从原节点表读取地址与已有参数，另建独立 queue、run 和 work_dir。4090 使用严格已知主机密钥 SSH，且用专用远端 work_dir。程序／调度外限分别为 4090 30／55 秒、本机 100／120 秒，本机在恢复后立即取消。计划交接请求上限 20 秒。测试的 attempt／owner 租约为 60／120 秒。
+
+| 验收 | 结果 |
+| --- | --- |
+| 4090 真实 SSH | controller 代次 0→1→2，原 attempt `f3576724193c47f69c4bdc236c94ea97`、owner session、远端 worker 90367 和监督器 90368 均不变。旧代次 owner 续租、observe 取消及策略修改、释放 owner、launch 均被拒绝。启动标记一行，任务退出 0。 |
+| 本机真实用户 scope | 计划交接后杀掉测试自己的 controller 和 driver，再用 `--resume-run` 恢复。原 proxy、监督器、本机 owner 和管理进程均存活，原 cgroup 在两进程退出期间保持 active。`reload.py cancel` 后任务退出 143、证据确认、scope inactive、cgroup 目录与成员身份均消失。 |
+| 唯一登记及收尾 | 两例各有一条 `results.jsonl`、一条 controller 完成记录和一条 driver 完成记录。三次远端检查及两次本机检查均报告 `durable_ready=true`。两端本轮 unit／scope 全部 inactive，远端 worker 与监督器退出，owner 锁已释放，本机审计无残留。 |
+
+[实机摘要](raw/sched-handover-20261118/accepted-scenarios.json) · [4090 命令与日志](raw/sched-handover-20261118/ssh-5.log) · [本机命令与日志](raw/sched-handover-20261118/local-6.log) · [退出和锁审计](raw/sched-handover-20261118/units-and-owners-audit.json) · [本机进程审计](raw/sched-handover-20261118/process-audit.json)
+
+复验脚本为 [verify_handover.py](raw/sched-handover-20261118/verify_handover.py)。从仓库根目录运行以下命令。用新的标签创建独立 run，并提供指定工作树中的 Isla 监督器。脚本记录原生 `run_remote.py --durable --execution-backend=systemd`、`handover.py`、`check_handover.py`、`--resume-run` 和 `reload.py cancel` 的完整参数。
+
+```bash
+LAB=agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sched-handover-20261118
+TREE=.worktree/sched-handover-20261116
+ln -s "$(mktemp -d "/run/user/$(id -u)/isla-sched-handover-20261118.XXXXXXXX")" "$LAB/scratch"
+/usr/bin/python3 "$LAB/verify_handover.py" ssh ssh-new --crash-remote --state-root "$LAB/scratch" --source "$TREE" --repo .
+/usr/bin/python3 "$LAB/verify_handover.py" local local-new --state-root "$LAB/scratch" --source "$TREE" --repo .
+```
+
+### 合并与全量回归
+
+| 版本 | `python3 -m pytest scheduler/tests -q` |
+| --- | --- |
+| master `ca9f84c1` | 273 通过，196 子用例通过。[日志](raw/sched-handover-20261118/pytest-master-ext4.log) |
+| 初次合并 `1e541919` | 309 通过、7 失败，191 子用例通过。失败来自分支的停止／恢复竞态和复用任务身份的夹具，master 对照通过。[日志](raw/sched-handover-20261118/pytest-merged-ext4.log) |
+| 最终实现 `5430a439` | **316 通过，198 子用例通过**。`git diff --check` 和修改文件语法检查通过。[日志](raw/sched-handover-20261118/pytest-acceptance.log) |
+
+两次合并均无冲突。首次合入 `ca9f84c1` 为 `1e541919`。期间 master 更新到 `80414954`，仅涉及状态文档和 Isla gitlink，因此再次合并为 `8e701813`。该合并的 scheduler 127 个文件与三份 Isla 夹具同受测版本逐字节一致。最终 `62408cf5` 仅调整 README 中检查的次序及清理一处文件尾空行，未重跑实验。队列 `nodes`、`skip_blocked_head` 和新 TOML 路径识别均随全套回归通过，节点配置与最新 master 的已提交版本一致。[受测版本](raw/sched-handover-20261118/tested-source.json)
+
+初跑遇到独立树缺少 Isla 测试夹具，按 gitlink 提取三个原文件。其后共享 Btrfs 上 SQLite 建库耗时超过启动预算，两项假任务均在派发前退出。全量测试使用独立 ext4 快照。实机状态通过证据目录的临时链接写入用户 tmpfs，本机节点 work_dir 仍在指定证据目录，完成后有效记录复制回该目录并移除临时状态。续接时两端假任务已经完成，沿用原在跑的最终 pytest，按原日志核对结果，未重复提交。先前失败和中止的日志保留。[初跑 pytest](raw/sched-handover-20261118/pytest-merged.log) [首次 SSH](raw/sched-handover-20261118/ssh-1.log) [首次本机](raw/sched-handover-20261118/local-1.log)
+
+### 部署影响与未验证项
+
+生产 daemon、队列和节点配置均未操作，工作区现有 `scheduler/nodes.conf` 改动保留。driver 启动时 `freeze_code(..., activate=True)` 把 Python 和集成入口复制到 `RUN/code/scheduler`，并重定向运行中的包搜索路径；controller 和 proxy 从该快照启动。合代码不会更新现用进程。首次使用新能力时，须先排空旧批次，再通过 README 步骤显式启用 `--durable`。
+
+实机验收覆盖了独立执行服务和任务 scope，以及原 driver/controller 的接管。整个 systemd 包装单元的 replace/recover 链路为隔离测试，未做生产部署或安装、自启、linger 生命周期验收。多节点并发、慢链路下租约耗尽、执行管理进程或主机本身死亡、掉电和跨协议升级不在本次实机签收范围。恢复窗口受原租约约束，需要保留旧批次结束证据。
+
+### 选项 B 实施、断点恢复与最新上游
+
+阶段 1 和阶段 2 的递归门均通过。阶段 1 `f9a9da57` 抽取共享单臂和汇合核心；与上游 `ef5e571b` 同步为 `52543a17`，可选判定保持 `None` 未认证与真实 `Unknown` 分离。阶段 2 `5788d469` 增加可跨原生作用域的逻辑臂归属，以及显式循环汇合依赖。重启时阶段 2 的两项任务仍在原 scheduler 队列，没有重新投递。先提交源码再合入最新 `isarch@966486b7`，合并提交 `3f4d8706`；唯一冲突在 64 轮的测试，保留显式 64 MiB 深测试栈和上游的诊断子进程隔离。生产文件与阶段 2 已冻结程序所用树相同。
+
+三版本、两用例、两种测试线程栈共 12 个独立进程：`76235a36`、`220d30c1`、`f0f916bf` 默认栈均两项溢出，64 MiB 均两项通过；进程主栈 RLIMIT 统一为 8 MiB。旧默认也复现，因此是既有测试线程栈限制。[栈矩阵](raw/flat-merge3-20261118/option-b/stack-matrix.json)／[上游冲突与验证](raw/flat-merge3-20261118/option-b/sync.md)。
+
+阶段2：区域144项通过/5忽略，去重义务22、共享历史5、配置56通过；原事务套件一个缓存模型断言的失败在 `220d30c1` 同样复现。新交错事务测试证实 A 与后代死亡只撤其事件和周期，保留 B 以及先前冻结的义务；新依赖图测试证实两侧均到达后才可关闭。同步后指定串行大栈区域144项复验通过；不把该命令算作默认线程栈通过。
+
+| 4090/T32 任务 | 退出 | 样本字节 | 120秒内PMP64完整提交 | 首末完整提交（秒） | scope峰（GiB） |
+| --- | ---: | ---: | ---: | --- | ---: |
+| sync_upstream_itype | 0 | 48948 | — | — | 0.202 |
+| sync_stage1_itype | 0 | 48948 | — | — | 0.202 |
+| sync_upstream_load | 124 | — | 32 | 60.027–66.565 | 8.277 |
+| sync_stage1_load | 124 | — | 32 | 55.799–64.714 | 8.060 |
+| stage2_itype | 0 | 48948 | — | — | 0.202 |
+| stage2_load | 124 | — | 32 | 51.433–70.071 | 8.384 |
+
+三版 ITYPE 的 48,948 字节逐字节相同。LOAD 逐路径120秒、包装130秒、外限150秒，均按窗口退出124；不代表完整 DAG。六项均确认退出，scope OOM0；旧派发前取消项和已退出的旧版本 ITYPE 保留来源，不重复运行。[调度及查询数据](raw/flat-merge3-20261118/option-b/sync-gate-metrics.json)。
+
+### 更正：内层汇合失败只影响本汇合点
+
+已把 [单页设计](raw/flat-merge3-20261118/option-b/nested-rejection-design.md) 并入总设计。新合成 IR 的对称四路每路内有字符串汇合，字符串在内层活跃、在顶层前被覆盖；旧树复现普通 8 条、合并仍 8 条，11 次拒绝均 `incompatible_state`，覆盖与返回相同但顶层记录缺失。此处是汇合失败，不是臂执行错误。
+
+逐 hunk 索引收录基线 25 条可达提交的 314 个补丁片段，含合并的第一父版本差异。逐调用索引收录基线 131 处定义、调用或封装。后续保留 `5f1a0de0` 的循环外指令分派和掩码算术。各 `funct6` 臂执行的运算不同，饱和指令还写 `vxsat`。这一改动不属于把同一次访存按操作数宽度复制成多份。[逐 hunk 索引](raw/sail-revert-20261118/history-hunks.tsv) · [逐调用索引](raw/sail-revert-20261118/p2-sites.tsv)
+
+运行时使用原样 `riscv64_difftest.toml`。固定语义对照用生产版 Isla 和同一组寄存器钉值，保留配置允许的特权级，并以导出样本的完整寄存器前态与访存前字节逐组配对。符号探针使用同一 Isla 提交加默认关闭的临时诊断，只在专用试验二进制打开。编码诊断对每个 `encdec_forwards` 启动检查点取字段候选，并检查该检查点能否再接受不同取值。重试诊断记录 IR 函数 ID、PC、源码位置、候选和是否有其余值。编译快照在指定 Sail 工作树构建目录，生产 Isla checkout 沿用原提交。[任务和数据](raw/sail-revert-20261118/)
+
+每项使用 `--timeout 30s`、scheduler 墙钟外限 60 秒、T32。isarch 的选项限制单条执行路径，整项墙钟以调度器记录为准。共享主控已开放两项继续策略。固定语义对照和 P1/segment 探针先用本机。设置本任务短测优先权以避开共享队列已有较长作业，仍等待已运行项自然退出。原实验的缓存 IR 只以历史来源引用，本轮重建基线并与同一新插件、同一配置的候选比较。
+
+## 内层合并失败不影响外层：能力测试
+
+2026-11-18。基于 `isarch@966486b7`，在 `.worktree/isla-nested-fail-tests-20261118` 的任务分支 `test/nested-merge-failure-20261118` 提交 `ddddefc8338e643e4866ec88141d7c2d5a16d897`。提交包含合成 IR 测试、测试模块注册和所复用辅助的可见性调整。任务分支留待用户合入，本地工作树干净。 [测试源码](../../../../../.worktree/isla-nested-fail-tests-20261118/isla-lib/src/executor/tests/nested_merge_failure_tests.rs)
+
+六项能力测试全部复现预期红灯。六项等值对照全部通过，单独执行的汇合点边界也通过。每项先用 `equivalent_paths` 检查返回值关系、覆盖等价和普通分叉的完整输入域，再检查局部拒绝及根合并记录。基线保留了语义，但内层拒绝仍会使本可合并的祖先回滚。LOAD 形状用两个符号布尔值选择宽度 1、2、4、8，四臂调用同一 `access`。汇合处的字符串仍会被读一次，祖先只需合并布尔结果。三层嵌套用例在根下放置三个区域，要求根和两个中间区域各自提交。
+
+第二种失败选用同一联合类型标签下的 %bv 载荷宽度 8/16。两种载荷均能正常执行，汇合时记录 `union_payload`。基线的非循环子区域共用祖先的步数计数器，独立压小内层步数会把祖先预算也卷入对照。边界用例单独运行时，内层正常汇合，自己的汇合点拒绝后留下两条路径（普通执行三条）。套上祖先后根也被拒绝，因此这个封装版本与其它五项同样标了 `ignore`。
+
+### 手动运行的红灯
+
+`cargo test -p isla-lib --lib nested_merge_failure -- --ignored --test-threads=1` 退出 101，六项失败。下面摘录实际断言。括号内数字依次是普通分叉和启用合并时的完成路径数。
+
+```text
+nested_inner_merge_failure_outer_merges_load_shape
+根 outcome=rejected，完成路径数=8
+  left: ("rejected", (16, 8))
+ right: ("success", (16, 1))
+
+nested_three_levels_innermost_fails
+根 outcome=rejected，完成路径数=5
+  left: ("rejected", (5, 5))
+ right: ("success", (5, 1))
+
+nested_callee_region_fails_caller_merges
+根 outcome=rejected，完成路径数=3
+  left: ("rejected", (5, 3))
+ right: ("success", (5, 1))
+
+nested_inner_failure_reasons
+incompatible_state：完成路径数=3
+union_payload：完成路径数=3
+根 outcome=rejected，完成路径数=3
+  left: ("rejected", (3, 3))
+ right: ("success", (3, 1))
+
+nested_failure_is_local_to_its_join
+根 outcome=rejected，完成路径数=3
+  left: ("rejected", (4, 3))
+ right: ("success", (4, 1))
+
+nested_failure_defer_and_immediate
+immediate（exit status: 101）
+根 outcome=rejected，完成路径数=8
+  left: ("rejected", (16, 8))
+ right: ("success", (16, 1))
+deferred（exit status: 101）
+根 outcome=rejected，完成路径数=8
+  left: ("rejected", (16, 8))
+ right: ("success", (16, 1))
+
+test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 1088 filtered out
+```
+
+LOAD、被调函数和两种出口检查模式的根拒绝均指向 `nested_access` 的 PC 1。三层用例中，PC 0、3、6 都转报 PC 10 的失败。两种原因用例分别在 PC 4 记录 `incompatible_state` 和 `union_payload`，根 PC 0 两次都指回 PC 4。边界用例套上祖先后，根同样指向实际失败的 PC 4。完整输出在任务工作树的 `target/nested-red-z3.log`。
+
+### 常规验证
+
+使用 Rust/Cargo 1.93.1、官方 Z3 5.4.0（`d6c9b4fbb`）及 `RUST_MIN_STACK=67108864`。构建与运行时通过 `LIBRARY_PATH`、`LD_LIBRARY_PATH` 选择项目现有的官方库 `.local/opt/z3-official-d6c9b4fbb/lib`（相对用户主目录）。首次试跑链接到系统 Z3 4.13.3，两个出口检查子进程的精确筛选名也带了 crate 前缀。切换到官方库并修正测试名后重跑。下表均为修正后的结果。Cargo 测试均使用 `-p isla-lib --lib` 和 `--test-threads=1`。
+
+| 检查 | 结果 |
+| --- | --- |
+| `cargo fmt`、`cargo fmt --check`、Git diff 空白检查 | 通过 |
+| `nested_merge_failure` | 7 通过，6 按预期忽略 |
+| `region_merge` | 124 通过，5 项原有忽略 |
+| `smt::dedup::tests` | 22 通过 |
+| `shared_history` | 5 通过 |
+| `config::tests` | 55 通过 |
+
+当前 `strategies()` 只运行递归策略。共享区域核心实现局部拒绝并允许祖先继续多路合并后，由 flat-merge3 取消这六项的 `ignore`，接入真实平铺配置。有序和无序事件由平铺任务另测。本轮使用合成 IR，验收范围为库内单测。
+
+
+## 合并限制全关后的整 clause 合并
+
+LOAD 和 STORE 均未整条合并。本机无 SMT、T32、PMP=64 的 120 秒窗口内，LOAD 成功 **0/24**，STORE 成功 **0/4**。延后调用效应检查消除了首个静态拒绝，随后 28 次失败都发生在内层区域的臂执行阶段。状态合并、出口认证和循环折叠阶段首发失败均为 0。
+
+### 恢复与整合
+
+恢复时整合分支已有三个候选提交，工作树干净，scheduler 没有本任务 ID，报告也没有本节。初次构建日志显示具体值候选仍引用旧的固定深度和查询返回类型。修正后，具体值分叉使用现有 `Option<SmtResult>` 接口，只有已证不可达才剪枝，深度仍沿用可配置上限。两个候选来源提交漏跟踪的三个源码或测试文件从各自工作树补齐。臂内执行错误叶子按 `07aa32fa` 相对其第二父提交 `ef5e571b` 的差异移植。
+
+在基线 `966486b7` 上依次形成 `4ddc2a8f` 恒值折叠、`e1984ece` 错误叶子、`f77dab2b` 具体值合并。逐根诊断为 `8e32b849`，可选延后静态效应检查为 `f38c7843`，分支最终为 `5b1b4d56`（仅文档整理）。两个受测版本分别冻结为 `8e32b849` 和 `f38c7843`，构造子解包和按需求解候选均未进入分支。 [版本和输入](raw/merge-all-20261118/provenance.json)
+
+### 判据与实测
+
+原 IR 以 `execute` 首个 width 分支为根，LOAD 为 pc 804 → `extensions/I/base_insts.sail:291:2`，STORE 为 pc 976 → 同文件 `333:2`。逐根 JSON 用 attempt ID 关联起止，在后代实际返回拒绝时保留最内层首发记录，再区分准入、臂执行、状态合并、出口义务、出口认证、循环折叠及预算或深度。旧 `merge_value_propagated` 用于核对全局值差异传播。例如整合版 LOAD 120 秒的全局累计为 144，目标根的自身准入拒绝仍是 24 次。逐根输出只在 `--merge-diagnostics detail` 开启时生成。 [原 IR 坐标](raw/merge-all-20261118/source-map-original.json) · [逐根记录与统计](raw/merge-all-20261118/analysis.json)
+
+全部探针开三个候选，`step_budget=-1`、`max_merge_depth=-1`，启用 defer＋lazy 和 witness，使用同一 PMP=64（可用 32 项）、T32 的输入配置，逐路径限时 1200 秒。本机无 SMT 的程序／scheduler 限时为 30／45 秒、120／135 秒，4090 有 SMT 使用 120／135 秒。队列和活动任务取日志中最后一次有效的同批 census。根耗时为每次尝试的墙钟时间，表中按平均和最大列出。
+
+| 版本与本机无 SMT 窗口 | 指令 | 根尝试 | 成功 | 自身失败 | 后代失败 | 后代合并阶段失败 | 根耗时均值／最大（ms） | 队列／活动 | 峰值 RSS（GiB） |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 整合版 30s | LOAD | 24 | 0 | 24 | 0 | 0 | 16.39／37.72 | 232／32 | 3.02 |
+| 整合版 30s | STORE | 4 | 0 | 4 | 0 | 0 | 2.27／3.05 | 93／32 | 2.92 |
+| 整合版 120s | LOAD | 24 | 0 | 24 | 0 | 0 | 16.24／43.56 | 600／32 | 4.28 |
+| 整合版 120s | STORE | 4 | 0 | 4 | 0 | 0 | 1.69／3.44 | 93／32 | 4.70 |
+| 延后效应检查 30s | LOAD | 24 | 0 | 0 | 24 | 0 | 190.29／334.16 | 226／32 | 2.60 |
+| 延后效应检查 30s | STORE | 4 | 0 | 0 | 4 | 0 | 55.43／93.85 | 94／32 | 2.94 |
+| 延后效应检查 120s | LOAD | 24 | 0 | 0 | 24 | 0 | 315.92／514.69 | 565／32 | 4.25 |
+| 延后效应检查 120s | STORE | 4 | 0 | 0 | 4 | 0 | 63.19／141.91 | 97／32 | 6.05 |
+
+八个本机原 IR 窗口的目标根均有结束记录，成功合并后的终态数无样本。整合版及延后效应检查版在 4090 有 SMT 的四个 120 秒窗口都未记录到指定根，成功率上界无分母。全局分别记录到 LOAD 281／276、STORE 283／270 次其他根开始。指定根的缺席不足以判断条件是已具体化、已证明只有一臂可行，还是该实例在限时前未走到。 [逐次统计](raw/merge-all-20261118/analysis.json)
+
+### 根拒绝的首发位置
+
+下表按每版 120 秒内的根失败占比排序，30 秒窗口复现同一分布。被调函数在静态摘要中提供的拒绝位置仍归当前根自身。只有实际进入后代区域并从那里返回拒绝，才归后代。
+
+| 版本 | 首发阶段与拒绝类别 | 首发 IR → Sail | LOAD | STORE | 占该版根失败 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 整合版 | 根自身准入 · `state_effect` | `htif_store` pc 400 的 `print` → `sys/platform.sail:321:18` | 24 | 0 | 85.7% |
+| 整合版 | 根自身准入 · `state_effect` | `vmem_write_addr` pc 108 的 `match_reservation` → `sys/vmem_utils.sail:208:21` | 0 | 4 | 14.3% |
+| 延后效应检查 | 后代臂执行 · `region_escaped` | 第 7 层 `privLevel_bits_forwards` 区域入口 pc 126，实际拒绝 pc 133 的 `internal_error` → `core/types.sail:78:22` | 24 | 4 | 100% |
+
+`defer_call_effect_checks` 默认关闭。它将已定义函数的传递 `state_effect` 延后到实际指令，继续执行对直接副作用和非返回调用的原检查。有／无 SMT 共用判定路径。测试覆盖开启后绕过未触达的副作用，以及真正到达该指令时拒绝并回滚。首发拒绝从根自身准入移到后代，根成功率保持 0%。 [先失败的测试](raw/merge-all-20261118/test-defer-effects-red.log) · [修复后测试](raw/merge-all-20261118/test-defer-effects-green.log)
+
+**当前最大阻塞是内层对模型异常分支的推演拒绝。** `effectivePrivilege` 用 `privLevel_bits(m[MPP], 0b0)`。输入约束允许 MPP 为 `00/01/11`，对应的模型错误臂要求三项均不匹配。无 SMT 的结构判定只读表达式自身，当前推演未用这条初始前态约束排除错误臂。记录在调用 `internal_error` 之前产生，表明推演拒绝扩大到了根。局部失败如何保留片段由 flat-merge3 处理。这里保留证据，未改变嵌套传播和输入语义。
+
+按更正后的反事实口径，只计首发于后代合并阶段的根失败。即使这些拒绝全部成为局部事件，**本轮已结束样本的顶层成功率上界仍为 LOAD 0/24、STORE 0/4**。初始效应与特权错误臂先后挡在实际内层汇合之前，后续还会出现哪些失败仍待复测。120 秒已复现短档根尝试数和首发分布，因此停在一轮修复，未放宽到五分钟。下一步的两个依赖是使用前态有限域排除该臂，以及在能到达真实内层汇合后用 flat-merge3 检查局部拒绝。 [逐根首发数据](raw/merge-all-20261118/analysis.json)
+
+### 还原宽度写法的试验 IR
+
+用 Sail 任务已产出的 `trial/rv64d.ir` 和同一整合版二进制完成规定探针。该试验版已把四路 width 分派替换为带 `width` 的单次访存调用，LOAD 为 `execute` pc 802 → `extensions/I/base_insts.sail:291:8`，STORE 为 pc 881 → 同文件 `323:8`，原宽度根在该 IR 中没有对应点。30 秒和 120 秒本机无 SMT 都提前以 1 退出。LOAD 在 `zeros` 需要具体长度（`prelude/prelude.sail:93:21`），STORE 在 `subrange_internal` 需要具体范围（`extensions/I/base_insts.sail:322:13`）。两项 4090 有 SMT 实验均按 120 秒结束，分别记录 267 和 279 次全局根尝试。试验 IR 包含源版本和其他试验改动，故这里比较阻塞和根位置，未把其结果解释为单一模型改写的性能收益。收尾时 `final/rv64d.ir` 尚未产出。 [试验 IR 来源](raw/sail-revert-20261118/trial/provenance.txt) · [试验 IR 坐标](raw/merge-all-20261118/source-map-trial.json) · [试验窗口](raw/merge-all-20261118/analysis.json)
+
+### 验证和收尾
+
+最终生产代码的串行区域测试 134 项通过、17 项忽略。逐根诊断 7 项通过（另有 1 个由父测试调用的忽略子用例），去重 24、共享历史 5、配置 69、区域 CLI 8、isarch 命令测试 27、静态效应摘要 4 项通过。release 构建、格式和 Git diff 空白检查通过。候选保留在整合分支，默认关闭。整条 clause 的合入门未过，PMP=2 两输入 judge 未触发。 [区域测试](raw/merge-all-20261118/test-region-merge-final.log) · [诊断测试](raw/merge-all-20261118/test-root-trace.log) · [原始证据](raw/merge-all-20261118/)
+
+20 项 scheduler 请求均已确认退出。14 项按程序墙钟以 124 退出，4 项试验 IR 无 SMT 明确以 1 退出，2 项本机首次提交因本地执行不复制输入而在程序启动前以 127 退出，改为绝对输入路径后只重试这两项。三个 30 秒日志各有一条截止时截断的 JSON 尾行，所有已见目标根起止配对，120 秒日志均可完整解析。共享主控继续服务其他任务。普通请求用自身优先级 11／12，最后一个 STORE 单独提高到 14，避免队列等待超过 30 分钟停滞门槛，原请求 ID、线程及限时照旧。没有 OOM。分支内完成全部提交，没有 push 或改动 isarch。 [调度退出审计](raw/merge-all-20261118/scheduler-exits.json)
+
+### 第二轮：并入有限域枚举
+
+原 IR 的 LOAD 和 STORE 仍未整条合并。有限域枚举令首发拒绝越过第一轮的 MPP 兜底臂，来到 XLEN 的无效编码。候选掩码切片推导排除了该首发原因，新的阻塞是 `translationMode` 的无效 SATP 模式。**后代合并阶段失败已在最终还原 IR 的访存调用内出现**，现有归因能逐次指到状态合并发生拒绝的位置。
+
+#### 整合与测量口径
+
+从 `5b1b4d56` 合入 `perf/finite-domain-enum-20261118@bb0f4448`，合并提交 `161bc512`。README 冲突保留两边的开关说明，并补齐候选工作树中未跟踪的有限域实现及测试模块。区域测试夹具在 `3a12f215` 适配既有重试入口字段。有限域判定沿用 `Option<SmtResult>` 路径。 [版本记录](raw/merge-all-20261118/round2/provenance.json)
+
+本机无 SMT、T32、PMP=64，逐路径 1200 秒，步数预算和嵌套深度不限。程序／scheduler 外限先为 30／45 秒，再为 120／135 秒。开启有限域、延后效应检查及三个原候选。掩码候选只再开启 `finite_domain_masked_slices`，使用独立冻结二进制。八个 120 秒窗口的最后查询统计均为 0。 [配置、日志与退出](raw/merge-all-20261118/round2/)
+
+原 IR 的整条判据为 `execute` 的首个 width 跳转，LOAD pc 804 → `extensions/I/base_insts.sail:291:2`，STORE pc 976 → 同文件 `333:2`。最终还原 IR 使用 `final/rv64d.ir`，指定位置是普通调用，LOAD pc 802 → 同文件 `291:8`，STORE pc 881 → `323:8`。该调用点本身的区域尝试为 0。`65d228c0` 在详细根诊断中记录调用者 IR 坐标，因而可统计仍在这个调用下的最外层区域。该分母覆盖调用内的区域，整条 clause 没有对应的 width 根。 [原 IR 坐标](raw/merge-all-20261118/round2/source-map-original.json) · [最终 IR 坐标](raw/merge-all-20261118/round2/source-map-final.json)
+
+#### 根结果与首发失败
+
+下表只使用结束状态计算成功率上界。假定所有首发于后代合并阶段的失败都能局部化并挽回对应根，按（已成功＋这些失败）／已结束计算。截尾尝试不参加估计。队列／活动项取最后一次同批 census。
+
+| 120 秒窗口 | 范围与指令 | 根开始／结束 | 成功 | 自身拒绝 | 后代拒绝 | 后代合并阶段 | 上界 | 队列／活动 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 五开关 | 原 IR width 根 LOAD | 15／15 | 0 | 0 | 15 | 0 | 0.00% | 156／32 |
+| 五开关 | 原 IR width 根 STORE | 4／4 | 0 | 0 | 4 | 0 | 0.00% | 13／32 |
+| 五开关 | 还原 IR 调用内 LOAD | 603／571 | 429 | 53 | 89 | 42 | 82.49% | 68／32 |
+| 五开关 | 还原 IR 调用内 STORE | 360／343 | 228 | 41 | 74 | 36 | 76.97% | 20／32 |
+| 加掩码切片 | 原 IR width 根 LOAD | 15／15 | 0 | 0 | 15 | 0 | 0.00% | 132／32 |
+| 加掩码切片 | 原 IR width 根 STORE | 4／4 | 0 | 0 | 4 | 0 | 0.00% | 8／32 |
+| 加掩码切片 | 还原 IR 调用内 LOAD | 426／394 | 310 | 28 | 56 | 28 | 85.79% | 43／32 |
+| 加掩码切片 | 还原 IR 调用内 STORE | 318／291 | 187 | 34 | 70 | 27 | 73.54% | 16／32 |
+
+30 秒的原 IR 已复现 15 个 LOAD、4 个 STORE 根拒绝。还原 IR 的 30 秒基线在 STORE 观察到 1 次后代合并阶段失败，加掩码后为 3 次。两套 120 秒原 IR 的目标根均完成，成功合并后的终态数没有样本。各窗口根耗时、截尾、峰值 RSS、局部终态候选与全部首发位置见逐次数据。 [逐次统计](raw/merge-all-20261118/round2/analysis.json)
+
+120 秒窗口的后代**合并阶段**首发拒绝如下。百分比以同一窗口的全部根拒绝为分母。出口义务、出口认证和循环折叠在这些根拒绝中的首发次数均为 0。
+
+| 还原 IR 窗口 | 指令 | 后代合并拒绝 | 首发 IR → Sail | 次数／根拒绝 | 占比 |
+| --- | --- | --- | --- | ---: | ---: |
+| 五开关 | LOAD | `union_payload` | `translateDataAddr` pc 53 → `sys/vmem_utils.sail:138:10` | 42／142 | 29.58% |
+| 五开关 | STORE | `union_payload` | `translateDataAddr` pc 53 → `sys/vmem_utils.sail:138:10` | 24／115 | 20.87% |
+| 五开关 | STORE | `register_sequence` | `clint_store` pc 92 → `sys/platform.sail:162:9` | 12／115 | 10.43% |
+| 加掩码切片 | LOAD | `union_payload` | `translateDataAddr` pc 53 → `sys/vmem_utils.sail:138:10` | 28／84 | 33.33% |
+| 加掩码切片 | STORE | `union_payload` | `translateDataAddr` pc 53 → `sys/vmem_utils.sail:138:10` | 16／104 | 15.38% |
+| 加掩码切片 | STORE | `register_sequence` | `clint_store` pc 92 → `sys/platform.sail:162:9` | 11／104 | 10.58% |
+
+`translateDataAddr` pc 53 是实际状态合并。详细记录显示一个臂已初始化 `Ok` 载荷，另一个臂的对应槽位未初始化，合并在符号 BV64 与 `Poison` 之间拒绝。相同位置也有根自身拒绝，表中只计从后代传上的记录。`clint_store` pc 92 的 `register_sequence` 同属状态合并拒绝。这两类是真实还原 IR 上内层汇合拒绝扩大到祖先的证据。上表 82.49%／76.97% 和 85.79%／73.54% 分别是各组**调用内**上界。原 IR 整条根的上界仍为 0%。 [逐根首发日志](raw/merge-all-20261118/round2/)
+
+#### 一项通用修复与退出条件
+
+整合后原 IR 的 19 个根首发都在后代臂执行阶段，`architecture_bits_backwards` pc 42 → `core/types.sail:61:20`，拒绝 `region_escaped`。XLEN 来自已钉住的位切片，经 ITE 合流后旧有限域未能推出其值。先用合成 IR 复现该缺口，再以 `aac06dcc` 增加默认关闭的 `finite_domain_masked_slices`。只有现有等式的掩码完全覆盖切片时才得到该切片的固定值，ITE 按两臂的值域并集推导。有／无 SMT 共用结构推导，测试覆盖部分覆盖仍未知和事务回滚后约束消失。 [失败测试](raw/merge-all-20261118/round2/test-masked-slices-red.log) · [修复后测试](raw/merge-all-20261118/round2/test-masked-slices-green.log)
+
+开启后相同 19 个原 IR 根首发全部移到后代臂执行阶段的 `translationMode` pc 63 → `sys/vmem.sail:214:17`，`region_escaped`。这是 `satpMode_of_bits` 得到 `None()` 后的模型 `internal_error`。受测配置的 SATP 全符号，修改合法域会改变输入口径。还原 IR 中还出现 `satp_mode_width_forwards` pc 21 的编译生成 `exit match`，IR 无独立 Sail 坐标，对应 `sys/vmem.sail:335–340` 的映射。保留这两种模型边界，局部化状态合并失败由 flat-merge3 处理。第二轮做了一项修复，120 秒已复现首发链，未延长到五分钟。候选保持默认关闭，PMP=2 judge 的合入前提未触发。
+
+合并后串行区域测试 135 通过、17 忽略，有限域 8、去重 24、共享历史 5、配置 70、区域 CLI 8 通过。逐根调用位置诊断测试通过，掩码候选的有限域定向测试 9 项通过。两个 release 构建及格式检查通过。16 项 scheduler 请求均按程序限时以 124 退出且确认结束。整合分支为 `aac06dcc`，工作树干净。 [区域测试](raw/merge-all-20261118/round2/test-region_merge.log) · [调度审计](raw/merge-all-20261118/round2/scheduler-exits.json)
+
+
+## 有限域符号量枚举
+
+在 Isla `966486b7` 的独立工作树 `.worktree/isla-finite-domain-20261118` 实现，分支为 `perf/finite-domain-enum-20261118`。开关默认关闭。追加复验确认还原 IR 的 LOAD 能通过 `zeros`，STORE 能通过 `subrange_internal`。默认 IR 的无 SMT 对照还记录到 MPP 兜底条件分别为 LOAD 64 次、STORE 25 次不可达。短窗口内仍未完成整条 clause，原有 SMT 窗口也未观察到枚举查询减少。 [任务简报](brief-finite-domain.md) · [全量计数](raw/finite-domain-20261118/metrics.json)
+
+### 实现与约束形态
+
+- 编码映射把每条成功路径产生的断言、定义和守卫接回执行检查点。Type assume 可形成嵌套的等式析取，编码分支也留下等式与排除项。结构层读取已发布断言、事务缓冲断言和活动守卫，识别等式、析取、合取、否定、ITE 和别名。每次读取当前事务可见的数据，重绑时退出结构判定，回滚后重新提取。 [源码梳理](raw/finite-domain-20261118/source-audit.md)
+- 对有限输入的候选做表达式代入，复用现有 AST 化简。还原 IR 中的 `8 * width`、`8 * width - 1` 和中间位宽转换因而可以得到具体值。结构能确认每个候选可行时，沿用原二叉分叉、等式守卫和余量守卫。只能确认上界时，仍可证明唯一取值或否定一个分支。可查询的普通路径用原前缀检查处理未认证的唯一上界。无法确认多值域时，有 SMT 沿用模型枚举，无 SMT 报无法继续。
+- 区域事务仍保留原语义。唯一值可在当前臂继续，多值需要离开本次推演，由区域外分叉重放。达到执行限额且原策略要求保留当前模型时，继续使用原限额决策。分支可行性接口接受结构证明的不可达结论，未查询的另一臂继续保留未认证状态。域为 `{0,1,3}` 时可直接排除 `x == 2`。活动守卫排除 0 和 1 后，也能证明最后的 `x != 3` 不可达。
+- `[execution_limits.path_merge]` 中的 `finite_domain_enumeration` 控制具体值与条件判定，CLI 为 `--finite-domain-enumeration=true/false`。同一节的 `finite_domain_max` 为正整数，缺省 64。
+
+### 测试与默认行为
+
+红测先复现无 SMT 四值枚举失败。另有重绑红测和追加的两个红测，分别复现旧断言被误读、含活动守卫的穷尽 match 无法剪枝、派生长度和范围不能具体化。最终 8 个定向测试通过。对照逐路径核对返回值及其守卫，显式四值域在两种求解模式下都可用零次实际 SMT check 枚举。有 SMT 且域超过配置上限时观察到原模型查询。未知域在无 SMT 下返回现有错误类型。区域 125 项通过、5 项原有忽略，去重义务 22 项、共享历史 5 项、配置 56 项通过。最终 release 构建、`cargo fmt --all -- --check` 和 `git diff --check` 通过。 [初始红测](raw/finite-domain-20261118/red.log) · [重绑红测](raw/finite-domain-20261118/rebind-red.log) · [追加红测](raw/finite-domain-20261118/addition-red.log) · [最终定向](raw/finite-domain-20261118/addition-green.log) · [区域回归](raw/finite-domain-20261118/test-addition-region_merge.log) · [CLI 回归](raw/finite-domain-20261118/cli-addition.log) · [构建](raw/finite-domain-20261118/release-addition.log)
+
+固定 `ITYPE/0x00000013` 同输入、同 T32 默认关闭对照双方退出 0。各导出一条 41,513 字节的样本，逐字节相同。此对照与下表原简报批次使用先冻结的候选，后加的重绑保护与两个新消费者用最终源码作定向和追加验证。 [字节比较](raw/finite-domain-20261118/default-byte-comparison.json) · [版本及输入](raw/finite-domain-20261118/provenance.md)
+
+### 原简报 LOAD 对照
+
+枚举列按 `fork_symbolic_value` 调用数／结构候选数／模型候选数／已返回调用中的实际 SMT check 数记录。终态列按正常／Sail 异常记录，箭头为关闭到开启。区域根列给出成功根数，完整结果分类和期末状态见数据文件。
+
+| IR 与窗口 | 枚举 | 终态 | 成功区域根 | 整个窗口实际 SMT check |
+| --- | --- | --- | --- | --- |
+| 默认，无 SMT 30 秒 | 0/0/0/0 → 0/0/0/0 | 9/86 → 1/79 | 227 → 231 | 0 → 0 |
+| 默认，无 SMT 120 秒 | 0/0/0/0 → 0/0/0/0 | 63/520 → 50/482 | 363 → 353 | 0 → 0 |
+| 默认，有 SMT 120 秒 | 0/0/0/0 → 0/0/0/0 | 0/7 → 0/7 | 118 → 121 | 1210 → 1237 |
+| 还原，有 SMT 120 秒 | 0/0/0/0 → 0/0/0/0 | 0/13 → 0/11 | 125 → 129 | 1265 → 1243 |
+| 还原，无 SMT 30 秒 | 0/0/0/0 → 24/0/0/0 | 0/0 → 0/0 | 96 → 96 | 0 → 0 |
+
+原始还原 IR 的无 SMT 两侧早退码均为 1。旧候选开启时 24 次都无法确认派生长度，因此没有把该组原样延时复跑。默认及还原 IR 的有 SMT 窗口均未进入枚举，当前数据不支持枚举减少真实查询或整体加速。 [初次批次](raw/finite-domain-20261118/batch-local-first.json) · [4090 批次](raw/finite-domain-20261118/batch-remote-120.json) · [默认 IR 120 秒批次](raw/finite-domain-20261118/batch-local-120-submitted.json) · [完整区域根分布](raw/finite-domain-20261118/metrics.json)
+
+### 追加复验
+
+本机无 SMT、T32、30 秒窗口。还原 IR 使用 `trial/rv64d.ir` 的冻结副本。关闭侧重现指出的具体值错误。开启侧在同一位置记录具体化，随后继续运行到窗口结束，实际 SMT check 全部为 0。终态为未认证候选。
+
+| 还原 IR | 关闭时具体值错误次数 | 开启时原位置具体化 | 正常／异常终态 | 退出码 |
+| --- | ---: | ---: | --- | --- |
+| LOAD `zeros`，`prelude.sail:93:21` | 24 | 7 | 0/0 → 18/28 | 1 → 124 |
+| STORE `subrange_internal`，`base_insts.sail:322:13` | 4 | 4 | 0/0 → 26/16 | 1 → 124 |
+
+MPP 最后一个有效匹配失败时才会进入 `core/types.sail:78:22` 的兜底臂。原 IR 的该跳转源码记录号为 1341，试验 IR 为 1344。开启后在原 IR 上分别记录 LOAD 64 次、STORE 25 次兜底条件不可达，在试验 IR 上分别记录 27 次和 16 次。原 IR 的 30 秒窗口中，LOAD 正常／异常终态从 2/92 到 0/0，STORE 从 23/85 到 24/36。成功区域根分别为 246→289 和 193→211。剪枝已复现，尚未重跑整合分支原有的 24/4 个目标根逐一归因，也未证明默认 IR 的终态吞吐改善。 [追加任务](raw/finite-domain-20261118/batch-addition-30.json) · [分位置及区域根数据](raw/finite-domain-20261118/metrics.json)
+
+### 调度与余项
+
+所有 20 个请求均已确认退出，scheduler 未记录 OOM。4090 使用 32 GiB scope，逐路径 120 秒、程序 120 秒、外限 145 秒。本机默认 IR 无 SMT 先 30 秒，枚举调用为零后追加 120 秒。还原 IR 新候选 30 秒已记录实际具体化和后续终态。沿用两台节点已有的共享控制器及两个 continue 参数。为避免短诊断滞留在新加入的长队列中，仅调整了本任务尚未启动项的优先级，原 ID、节点、线程数与时限继续有效。 [提交前预算及调度决定](raw/finite-domain-20261118/budgets.md) · [本机状态](raw/finite-domain-20261118/local-queue-status.json) · [4090 状态](raw/finite-domain-20261118/4090-queue-status.json)
+
+结构层仍会把不能归约为单一有限输入、多个输入之间约束复杂、或没有精确多值可行性证明的情况交回既有求解路径。最终候选保留在指定工作树，未合入。
+
+### 2026-11-19 同步 isarch 并取消有限域上限
+
+候选 `perf/finite-domain-enum-20261118@6cdce385`。合并提交 `56673f17` 的第二父提交为 `isarch@2731b181`。合并时补跟踪上一轮已在工作树的结构层模块和用例，保留上游的区域分组、过滤诊断、位向量改写配置与求解超时路径丢弃规则。候选工作树干净，未合入 isarch。 [提交版本](raw/finite-domain-20261118/sync-20261119/version.txt)
+
+`finite_domain_enumeration` 仍默认关闭。开启后，从断言和定义取得的显式有限集合没有候选数量上限。自由位向量即使有固定位宽，也不会按整个 `2^n` 值域展开。结构层判为未知时仍沿用原模型枚举，逐次排除已处理值，或在无 SMT 时报告无法确定。删除 `finite_domain_max`，以免留下额外截断入口。旧字段和放在错误节的枚举开关由配置解析拒绝。 [红测](raw/finite-domain-20261118/sync-20261119/red.log) · [有限域与旧字段测试](raw/finite-domain-20261118/sync-20261119/finite-domain.log)
+
+官方 Z3 5.4.0 下，`cargo test -p isla-lib --lib finite_domain -- --test-threads=1` 通过 10 项，65 个显式候选全部保留，实际 SMT 查询为 0。配置 62 项、求解器 Unknown 8 项通过。`RUST_MIN_STACK=67108864 cargo test -p isla-lib region -- --test-threads=1` 通过 257 项库测试和 1 项集成测试，7 项既有忽略。最终 release、`cargo fmt --all -- --check` 和 `git diff --check` 通过。 [配置](raw/finite-domain-20261118/sync-20261119/config.log) · [Unknown 回归](raw/finite-domain-20261118/sync-20261119/unknown.log) · [串行区域](raw/finite-domain-20261118/sync-20261119/region.log) · [构建](raw/finite-domain-20261118/sync-20261119/build.log)
+
+还原 `trial/rv64d.ir` 的无 SMT 冒烟在本机 T32 完成。程序限时 30 秒、逐路径 120 秒、调度外限 50 秒。LOAD 在 `zeros` 原位置具体化 7 次，记录 19 条正常、28 条 Sail 异常终态。STORE 在 `subrange_internal` 原位置具体化 4 次，记录 20 条正常、16 条 Sail 异常终态。两侧均为未认证候选，实际 SMT 查询为 0，均到达 30 秒窗口并以 124 确认退出。验收覆盖两个具体值入口和后续终态，整条 clause 仍未跑完。 [任务与预算](raw/finite-domain-20261118/sync-20261119/budget.md) · [冒烟指标](raw/finite-domain-20261118/sync-20261119/metrics.json) · [调度状态](raw/finite-domain-20261118/sync-20261119/queue-status.json)
+
+第一版组合 IR 重新跑了 LOAD、STORE、AMO、VVTYPE、VLSEGTYPE 共五个默认配置定向任务。基线与最后版本各导出 9 组同前态样本，架构字段全部一致。另用绑定该 IR SHA-256 的实际 VVTYPE workaround 临时副本，以 `strict=true` 运行同一编码及前态，退出 0，1 条正常终态。自带 CTest 使用仓库默认 RV64/VLEN256 配置，符号 IR 和样本对照使用 RV64/VLEN128。[最终逐字段比较](raw/sail-revert-20261118/combined-fixed-field-comparison.json) · [严格绑定日志](raw/sail-revert-20261118/cases/sailrevert_combined_strict_vvtype/raw.log)
+
+
+<a id="flat-merge3-signoff"></a>
+
+## 平铺合并第三轮：续测与签收
+
+**局部汇合验收通过；目前不建议合入。** 合成 IR 的对称顶层在内层字符串不兼容时仍合成一条路径，被调函数、三层嵌套、联合载荷及即时／延迟出口的对照也通过。真实 PMP64 短测中，三策略都完成 32 次提交，平铺首次提交更晚，正常终态最多一条。实际差异包含尚未统一的策略，不能据此把性能变化全归给 FIFO 或调用栈。
+
+### 新上游验收
+
+先核对现有 scheduler 请求和工作树。阶段 3 WIP 已提交且无半途合并。以 `c4417aa8` 合入 `isarch@ddddefc8`，无冲突。打开上游六项 `ignore`，同一 `strategies()` 比较递归、平铺无序、平铺有序。首次运行六项能力测试均在“本地拒绝须出现在统计”处失败：平铺队列已保留片段，但根外的拒绝从未写入统计。将当前汇合点与实际拒绝位置记录到共享的 `finish_arrivals`，移除递归重复计数（`9b70967e`）。再以 `0bc1af75` 共用完整臂守卫构造、单段推进和关闭，原 LIFO 逻辑只归递归组织者。
+
+最终串行指定 64 MiB 测试栈：新增验收 **13 通过、0 忽略**，区域 **148 通过、5 忽略**。同步后去重义务 22、共享历史 5、配置 57 通过，最终 fmt、release 和 Git 空白检查通过。此前冻结的 `ef42b028` 实测门仍记录在其原版本：默认 ITYPE 的 48,948 字节与参照逐字节相同，递归 LOAD 120 秒仍有 32 次 PMP64 提交。本轮不重复投递原门；PMP=2 judge 使用最新推进边界抽取后的 `0bc1af75`。 [阶段细节](raw/flat-merge3-20261118/option-b/stage3.md) · [验收日志](raw/flat-merge3-20261118/option-b/upstream-acceptance/)
+
+### PMP64 短测
+
+以下六项均使用冻结 `ef42b028`、同一 IR、完整 PMP64、4090/T32、32 GiB scope、defer＋lazy＋witness。逐路径限时 120 秒，程序观察 120 秒、包装 130 秒、scheduler 外限 150 秒。均确认以 124 退出，OOM 0，无完整 DAG。耗时是已返回查询的线程秒，未计窗口截止时仍在求解的查询；RSS 斜率取首末快照，保留原样本。
+
+| 指令／策略 | PMP64 提交数，首至末秒 | 已返回 check 次数／线程秒 | `range_subset` 次数／线程秒／最长秒 | 正常／总终态每分钟 | RSS 斜率 GiB/分钟／scope 峰 GiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／递归 | 32，66.71–82.07 | 1035／357.01 | 10／331.45／39.69 | 0.5／4.5 | 3.72／8.06 |
+| LOAD／平铺无序 | 32，85.47–101.77 | 1046／86.48 | 1／18.99／18.99 | 0.5／3.5 | 2.87／6.86 |
+| LOAD／平铺有序 | 32，87.53–103.64 | 1048／80.68 | 1／21.52／21.52 | 0.0／3.5 | 2.90／6.77 |
+| STORE／递归 | 32，72.59–80.48 | 994／266.24 | 9／246.40／44.66 | 0.5／5.5 | 3.78／8.04 |
+| STORE／平铺无序 | 32，86.24–103.50 | 996／154.73 | 5／91.92／24.36 | 0.5／4.5 | 2.91／6.75 |
+| STORE／平铺有序 | 32，80.73–108.73 | 1073／262.86 | 6／123.09／26.42 | 0.0／4.0 | 2.75／6.76 |
+
+用最后一次诊断汇总对照已报告的根结果；`flat_dead_arm` 已移除，各组均 0。PMP64 的 32 个根各自成功。表中“混合”指终态既含成功合并记录，又继承过根拒绝后的普通执行。纯合并、仅普通回退和无这两种标记的终态各组均 0；混合组例外路径和正常路径分别列数，不能把它们全算作合并完成的终态。
+
+| 指令／策略 | 根成功 | `region_escaped` | `solver_unknown` | `state_effect` | `exit` | 混合正常／Sail 异常 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD／递归 | 160 | 77 | 23 | 5 | 2 | 1／8 |
+| LOAD／平铺无序 | 149 | 78 | 23 | 6 | 2 | 1／6 |
+| LOAD／平铺有序 | 150 | 79 | 23 | 6 | 0 | 0／7 |
+| STORE／递归 | 158 | 72 | 24 | 8 | 2 | 1／10 |
+| STORE／平铺无序 | 153 | 70 | 24 | 8 | 2 | 1／8 |
+| STORE／平铺有序 | 154 | 83 | 24 | 5 | 0 | 0／8 |
+
+平铺的首次 PMP64 提交比递归晚约 8–21 秒，因此两分钟内有更少时间做下游 PMA 查询。LOAD 平铺两组各仅返回一次 `range_subset`，递归返回十次。两个窗口的查询总线程秒不能解释为等量工作加速。两分钟已回答 PMP64 能否推进以及旧死臂拒绝是否仍出现；不延长到五分钟，也不从低而混合的终态数给出全流程加速比。此批只证明 PMP64 子区域和短窗推进，未证明实际 LOAD/STORE 的整个宽度分派能合并。 [逐项指标、日志和退出证据](raw/flat-merge3-20261118/option-b/performance/)
+
+### 同一位置的查询规模
+
+两项 1 秒门槛探针各导出 8 份相同版本的真实查询。按源码范围、检查用途、结果、主／辅助求解器角色匹配：`sys/vmem_utils.sail:89:11–51` 最早一对均为辅助求解器的 `check_sat_with`、UNSAT。递归与平铺无序分别为 15+1、15+1 条断言，306／304 个共享 AST 节点，28,994／28,993 个展开节点，用时 2.296／3.805 秒。这个位置没有显著的公式大小差距；用时的单样本差不能归因给规模。无序平铺的 8 份额度在第一条 `range_subset` 返回前用完，因此补采只提高导出门槛到 12 秒、最多 5 份，逐路径和墙钟预算照旧。 [首次查询数据](raw/flat-merge3-20261118/option-b/query/metrics.json)
+
+12 秒门槛的递归短项导出 5 份主求解器范围查询；同档平铺在第 118.32 秒返回首个 `range_subset`，导出目录为空。只给平铺补一个 300／310／330 秒程序／包装／外限的采样窗口；仍 T32、逐路径 120 秒，拿到 5 份后按原请求销项，188.05 秒退出 143，无 OOM。没有重跑旧 ID。按两个调度项各自第一份、同源码范围 `core/range_util.sail:22:2–20`、主求解器、`check_sat_with`、SAT 配对：
+
+| 样本 | 含目标的断言数 | 共享 AST 节点 | 展开 AST 节点 | check 秒 |
+| --- | ---: | ---: | ---: | ---: |
+| 递归 120 秒档 | 83 | 3,687 | 5,715,839 | 27.269 |
+| 平铺无序补采 | 82 | 3,564 | 5,715,453 | 26.998 |
+
+同位置、同用途样本没有发现平铺断言数或 AST 扩张。五份主求解器样本的耗时仍有重叠且变化，导出不是相同输入和求解器历史的控制实验，不能排除 Z3 在不同搜索状态、前缀或在途工作量下出现差距。 [主求解器查询与退出](raw/flat-merge3-20261118/option-b/query-range/)
+
+### PMP=2 两输入 judge
+
+使用 `0bc1af75` release、同一冻结 IR 与 `owed-verify` 原两输入，4090/T32、32 GiB scope。逐路径 30 秒、程序 1800 秒、scheduler 外限 1900 秒。核对实际读取的两个 JSON 样本、全部收集路径与两个输入的成对绑定、接纳次数，以及样本 1 的完整前态、后态、访存、返回值和唯一性。参照使用已经签收的 4090 `owed-verify`。按序和字面守卫另外比较。
+
+无序模式已完成有限签收：全部 3062 条收集路径按 96 批复查，样本 0 未接纳，样本 1 一次接纳且后态唯一，全部 Sample 字段与参照一致；独立的 guard order/vector/assignment 不同（98 对 99），守卫赋值唯一性一致。开始探索后的摘要仍是 `partial`（400 条逐路径超时），不会推广成全域签收。 [无序逐字段签收](raw/flat-merge3-20261118/option-b/judge/flat3b_20261118_judge_flat-signoff.json)
+
+有序模式也通过同样的有限签收：样本 0 未接纳，样本 1 仅接纳一次，完整 Sample 字段全部相同；守卫向量和编号与参照不同（同为 98 对 99，守卫分配唯一性一致）。 [有序逐字段签收](raw/flat-merge3-20261118/option-b/judge/flat3b_20261118_judge_flat_ordered-signoff.json)
+
+| 事件模式 | 执行墙钟秒 | 收集路径／批次 | 逐路径超时 | scope 峰 GiB | 退出／本次结论 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 无序 | 529.76 | 3062／96 | 400 | 4.89 | 1／两输入有限签收 |
+| 有序 | 482.59 | 2911／91 | 398 | 4.77 | 1／两输入有限签收 |
+
+两项都在程序时限内完成判定并写出报告，退出 1 对应探索 `partial` 与样本 0 未接纳。样本 1 的 148 项前态寄存器、147 项后态寄存器、各一组读写内存项及返回值均逐字段相同，路径签名也相同。逐批绑定只覆盖实际收集到的路径；不能据此断定未收集的路径也满足等价。
+
+### 收尾与建议
+
+指定工作树分支 `exp/flat-merge-20261118` 已提交到 `0bc1af75`；追踪文件干净。共享 4090 控制器上的 25 个本任务请求均已收尾，21 项确认实际启动并退出（含达到数据要求后取消的范围采样），另 4 项派发前取消；OOM 0。不改共享控制器的生命周期，不合回 `isarch`、不 push、不移动父仓 Git 子模块指针。 [逐项退出审计](raw/flat-merge3-20261118/option-b/exit-audit.json)
+
+**保留候选，暂不建议合入。** 局部汇合、死臂、守卫及 n 路合并已有两种组织者的共同验收，真实两输入的前后态也一致。完整“策略只选组织者”尚未达到：FIFO 仍在独立处理准入、活跃槽、虚拟出口和访问偏序，递归的预算切段与部分循环资格／出口认证边界尚未统一。旧平铺测试明确要求在这几处得到与现行递归不同的汇合结果；直接统一为平铺规则会改变被要求保持的默认递归行为。保留现行默认，按[设计中的后续步骤](raw/flat-merge3-20261118/design.md#remaining-policy-unification)把这些规则先独立成共同策略及显式配置，再对同配置、同工作量比较组织方式。完整 DAG、实际 LOAD/STORE 顶层四路合并及全域等价仍未签收。
+
+<a id="flat-merge3-merge-ready"></a>
+
+### 合入前核对
+
+**按本次列出的默认递归参数，暂不建议合入 `0bc1af75`。** 这次唯一未达到的验收门是 PMP64 的 120 秒完整提交数。仅显式开启 SMT defer＋lazy 时，LOAD／STORE 的候选分别提交 0／1 次，少于每条指令 32 次的要求。ITYPE 逐字节、PMP=2 两输入和八线程区域测试均通过。平铺的策略差异按用户本轮要求单列。
+
+受测候选固定为 `0bc1af75`，`isarch` 参照固定为 `ddddefc8`。两者的 release 使用同一 Rust、运行库与冻结 IR。按用户的新边界核对本次局部汇合能力和默认递归的回归表现。平铺作为显式配置保留，策略差异详列在设计页。
+
+- **默认 ITYPE 通过。** 两侧以相同默认合并配置、`ITYPE/0x00000013`、4090/T32 运行，逐路径 30 秒，包装／外限 40／60 秒。各正常退出且产出一条样本，完整 JSONL 各 48,948 字节并逐字节一致。 [逐字节对照](raw/flat-merge3-20261118/merge-ready/default-comparison.json)
+- **默认递归 PMP=2 通过两输入有限签收。** 使用原两份输入、逐路径 30 秒，程序／外限 1800／1900 秒。合并开启，策略、defer、lazy 和见证选项取缺省。墙钟 33.18 秒，恢复 9 条路径，完成全部 18 个路径与样本绑定。样本 0 未接纳，样本 1 一次接纳且后态和守卫赋值均唯一。与 4090 owed-verify 的完整前态、后态、访存、返回值及其余语义字段一致。守卫数 87／99，路径签名和守卫编号、向量、赋值不同。退出 1，探索摘要 `partial`，含 6 条逐路径超时。 [逐字段对照](raw/flat-merge3-20261118/merge-ready/flat3_merge_ready_20261118_judge-signoff.json)
+- **并行回归通过。** `cargo test --locked -p isla-lib --lib region_merge -- --test-threads=8` 运行一次，148 通过、5 项既有忽略，耗时 37.77 秒。未设置全局测试线程栈，深用例沿用其自身的显式栈。 `merge_diagnostics_execution_is_observational` 通过。 [并行测试](raw/flat-merge3-20261118/merge-ready/region-parallel.log)
+- **有／无 Z3 审计通过。** `git diff -U0 isarch...0bc1af75 -- '*.rs'` 的新增行里没有 `skip_*` 求解模式判断。唯一涉及 `no_smt` 的行在 `src/isarch/exec.rs:2106`，旧有的 `uncertified/checked` 终态标签判断随格式参数列表改动而出现在补丁中。`region_engine.rs:358` 的 `.skip(...)` 跳过已记录的寄存器读前缀。`region_engine.rs:66` 复用 `check_sat_for_arm`，由 `isla-lib/src/smt/dedup.rs:70` 提供 `Option<SmtResult>`。区域分支、臂关闭和出口继续共同消费查询结果，区分 `None` 与真实 `Unknown`。 [增量命中清单](raw/flat-merge3-20261118/merge-ready/smt-diff-audit.json)
+- **策略差异清单。** 记录了嵌套准入、活跃槽、虚拟出口、事件偏序、预算切段、循环资格与出口认证的实际代码位置、影响与统一所需改动。 [设计补充](raw/flat-merge3-20261118/design.md#remaining-policy-unification)
+
+PMP64 六项均使用同一冻结 IR、完整 PMP64 配置、4090、T32、32 GiB scope，逐路径和程序均为 120 秒，包装／外限 130／150 秒。`merge_strategy` 均缺省，使用递归。默认参数组额外开启 defer＋lazy 和诊断，保留默认不限步数、关闭见证快路。历史配方另外设置 `step_budget=8192`、`witness_eval=true`。按调用实例匹配到达第 64 轮和真正提交，只计程序窗口内的提交。
+
+| 版本与参数 | LOAD 次数／首末提交 | STORE 次数／首末提交 |
+| --- | ---: | ---: |
+| ddddefc8，默认＋defer／lazy | 0 | 5（81.64–111.25 秒） |
+| 0bc1af75，默认＋defer／lazy | 0 | 1（97.77–97.77 秒） |
+| 0bc1af75，历史配方 | 32（70.44–86.95 秒） | 32（68.60–74.98 秒） |
+
+默认加 defer／lazy 的两版本都完成 32 次区域执行，延迟义务检查均为 UNSAT。在窗口内未提交的区域仍在等待出口认证。LOAD 两侧均启动 32 次出口查询且在截止时无返回。STORE 基线有 5 次出口返回 SAT，候选有 1 次。候选的 STORE 在约 67.97–82.90 秒进入出口查询，基线在约 54.51–67.11 秒进入。单次定时对照仍不足以确认 5→1 是稳定的代码退化。历史配方在精确的最终候选上恢复了两边各 32 次，证明旧性能门能复现。此补测同时改变见证和步数配置，对二者没有作单因素归因。 [PMP64 指标及各项退出证据](raw/flat-merge3-20261118/merge-ready/jobs.json)
+
+9 个调度请求均确认启动并退出，OOM 0。六项 PMP64 到程序时限退出 124，两项 ITYPE 退出 0，PMP=2 完成报告后退出 1。候选仍为 `0bc1af75`，`isarch` 仍为 `ddddefc8`，本轮仅写验收报告和证据。若用历史配方定义第 1(b) 项，则该口径连同其余门槛均已通过，合入时缺省策略仍是递归。当前合入建议以上文默认参数门槛为准。
+
+<a id="flat-merge3-unified"></a>
+
+### 统一完成
+
+本轮以 `f983744c` 为代码基线。在 `d2591776`，两种组织者都进入 `try_region`，共用准入、活跃槽处理、虚拟函数出口、事务、状态／足迹合并、循环轮次、预算切段和根认证。生产执行器读取 `merge_strategy` 的位置是就绪片段容器，`recursive` 使用栈，`flat` 使用 FIFO。局部合并失败后，独立片段按组织者的次序推进，折叠时按逻辑分支的顺序归组。活动保存点仍保持调用作用域，因此两种组织者都会使用原生嵌套事务栈。旧平铺的跨嵌套作用域排队不再使用。 [统一决策与剩余差异](raw/flat-merge3-20261118/design.md#unified-region-policy)
+
+`ordered_events` 在同一入口读取，两种组织者缺省无序。每条臂按真实数据流读取自己的最新赋值，合并按最终值和到达守卫计算。前态读足迹按寄存器及字段汇总。无序模式跳过访问偏序构建和环检测。显式有序保留既有严格判定。区域步数、深度和片段数缺省不限。显式正预算仍共用续配和切段，既有执行限制与 workaround 保持原接口。
+
+先从 `0bc1af75` 的 LOAD 120 秒 4090/T32 历史配方取数，`probe_round_cost` 在 2,048 个 PMP64 轮次里记录了 2,184.45 线程秒，`StateMerge` 为 105.61 线程秒（4.83%）。它还包含状态和值合并，访问日志本身只占其中一部分。本轮保留访问记录的数据结构，完成共享无序足迹所需的改动。 [取数和分账](raw/flat-merge3-20261118/unification/access-log-baseline.json)
+
+**成对验证。** `differential` 经同一入口分别运行两个组织者，对每边用 Z3 检查与普通执行的覆盖及返回等价，再比较完成路径数、记录数分布及拒绝类别计数。寄存器用例额外比较最终赋值。写后读红测从两条路径变为一条，严格模式仍留下两条。相反读写次序及 relaxed 旧值用例同时覆盖两种组织者。旧的平铺“裁掉已经存在的基帧槽”改为共享递归规则，“不同 End 必须拒绝”改为共同虚拟出口。原 Force 和回滚用例显式采用严格次序，保留原拒绝断言。有限预算用例比较了返回、后态和前沿记录数。
+
+`cargo test --locked -p isla-lib --lib region_merge` 分别跑 1 及 8 个线程，各 150 通过、5 项既有忽略。24 层深用例使用已有的显式深测试栈，覆盖两个组织者。13 项内层失败验收无忽略。默认 ITYPE 的两个组织者均为一条、48,948 字节，逐字节相同，也等于上轮 `0bc1af75` 归档。[测试日志](raw/flat-merge3-20261118/unification/) · [样本对照](raw/flat-merge3-20261118/unification/default-comparison.json)
+
+**真实模型。** `d2591776` release 用于下面八项 4090/T32 实验。分支后续 `dc88afe0` 修正了组织者选择测试的夹具，令它实际启用合并，同时更新两个 CLI 选项的帮助文字。选择测试、配置 57 项与 CLI 定向测试均通过。`git diff isarch...d2591776` 的新增 Rust 行没有 `no_smt` 或 `skip_*` 求解模式分叉。 [版本与构建](raw/flat-merge3-20261118/unification/provenance.json) · [求解模式审计](raw/flat-merge3-20261118/unification/smt-diff-audit.json)
+
+PMP64 使用缺省组织者和缺省无序事件。两套配置都开启 defer／lazy。历史配方另使用 8192 步预算与见证快路。逐路径／程序／包装／外限为 120／120／130／150 秒。按调用实例同时确认第 64 轮与程序窗口内的 `region_commit`。
+
+| 配方 | LOAD 次数／首末秒 | STORE 次数／首末秒 |
+| --- | ---: | ---: |
+| 默认参数＋defer／lazy | 1（114.22–114.22） | 2（98.07–117.79） |
+| 历史配方 | 32（67.46–78.08） | 32（67.20–81.66） |
+
+历史配方仍达到 32／32 次。默认参数的 1／2 次仍低于 32 次门槛。两项均完成 32 次区域执行和延迟义务检查，窗口内未提交的区域在等待出口认证。 [PMP64 数据](raw/flat-merge3-20261118/unification/jobs.json)
+
+PMP=2 两边均为缺省无序。原两份输入各以逐路径 30 秒、程序／外限 1800／1900 秒执行。每边收集 9 条路径，完成 18 个绑定，并在约 33 秒内写全判定报告。样本 0 未接纳，样本 1 恰好接纳一次，后态和守卫赋值均唯一。与 4090 owed-verify 的语义字段一致。两边探索均为 `partial`，各 6 条逐路径超时。 [递归签收](raw/flat-merge3-20261118/unification/flat3_unify_20261118_judge_recursive-signoff.json) · [平铺签收](raw/flat-merge3-20261118/unification/flat3_unify_20261118_judge_flat-signoff.json)
+
+两边的完整 Sample、路径签名、守卫向量、按序守卫赋值和唯一性均相同。两边各有 87 个守卫，字面编号及以编号为键的映射不同。 [组织者间逐字段对照](raw/flat-merge3-20261118/unification/judge-cross-strategy.json)
+
+8 项请求均确认执行并退出，OOM 0。代码保留在 `exp/flat-merge-20261118`，分支为 `dc88afe0`，本次未合入或推送。默认参数下的 PMP64 出口耗时仍待改善。
+
+<a id="flat-merge3-isarch-sync"></a>
+
+#### 并入最新 isarch
+
+**建议将 `exp/flat-merge-20261118@b0e89796` 合入 `isarch`，缺省组织者仍为 `recursive`。** 本轮以简报指定的 `41321334` 为起点，随后同步 `77cc26fe` 的缺省关闭 SMT 改写和 `94250843` 的模型异常及 match 失败过滤。所有正式测试和实模型验收冻结在 `b0e89796`。验收期间 `isarch` 继续推进至 `80e794c8`，新增 Sail property 用例、测试运行器及求解器文本导出。以该版本试算合并无冲突，试算树未参与本轮实跑。候选留在实验分支，待用户合入。 [版本及试算](raw/flat-merge3-20261118/isarch-sync-41321334/provenance.json)
+
+- `region_engine.rs` 同时保留共享汇合点 `merge_states` 的 Poison 槽位检查和就绪片段组织者。两种组织者进入同一 Poison 判定。测试夹具 `paths_with_solver_state` 保留 `Option<SmtResult>`、类型错误计数和拒绝类别分布。Poison 测试以显式关闭合并的普通执行为参照，其余断言在 `strategies()` 的递归与平铺两种配置下执行。
+- 保留 A1 枚举及样本输出缺省不限、A2 的 DAG 缺省合并及循环分析、可选的 `on_limit_reached`、零编码公告缺省关闭、计数加宽、property 入口限额调整和 workaround 目录删除。后续 README 冲突同时保留共享组织者说明与 SMT 改写配置说明。
+- `cargo build --locked --release --bin isarch`、`cargo fmt --all -- --check` 和 Git 差异检查通过。区域测试串行和 8 线程各 161 项通过、5 项既有忽略。定向测试通过数为内层合并失败 13、Poison 4、SMT 去重 22、共享历史 5、配置 61、合并枚举 25（另有 2 项既有忽略）、执行限制 63、SMT 改写 6。 [测试与构建日志](raw/flat-merge3-20261118/isarch-sync-41321334/tests/)
+
+四项在 4090/T32 执行，均有退出证据，OOM 为零。ITYPE 使用旧档同一 IR 和平台配置，逐路径／包装／外限分别为 30／40／60 秒。两种组织者各输出一条 `ITYPE/0x00000013` 样本、48,948 字节，三方逐字节一致，第三方为上一轮 `d2591776` 的递归样本。 [字节对照](raw/flat-merge3-20261118/isarch-sync-41321334/default-comparison.json) · [退出证据](raw/flat-merge3-20261118/isarch-sync-41321334/scheduler-verified/results.jsonl)
+
+PMP=2 使用 `LOAD/0x00008103`、旧档原两输入、缺省 DAG 合并及缺省无序访问。递归使用缺省组织者，平铺显式传 `--merge-strategy=flat`。逐路径／程序／外限为 30／1800／1900 秒。每边完成 9 条路径的 18 个输入绑定，样本 0 未接纳，样本 1 恰好接纳一次，后态与守卫赋值均唯一。进程约 33 秒写全报告并因有未接纳输入退出 1。两边的完整样本、路径签名及按序守卫赋值一致，87 个守卫的字面编号不同。与已签收的 owed-verify 参照相比，接纳及前态、后态、返回和终止字段一致，路径签名和守卫表示随探索结果变化，参照为 99 个守卫。两边各有 6 条路径到达逐路径时限，探索均为 `partial`，结论限于这两份输入。 [递归](raw/flat-merge3-20261118/isarch-sync-41321334/flat3_sync413_20261118_judge_recursive-signoff.json) · [平铺](raw/flat-merge3-20261118/isarch-sync-41321334/flat3_sync413_20261118_judge_flat-signoff.json) · [两组织者对照](raw/flat-merge3-20261118/isarch-sync-41321334/judge-cross-strategy.json)
+
+恢复时核对了实验分支、冻结二进制、测试日志和原队列。磁盘上的 scheduler 主控两次超过启动时限，另一次在预建运行目录时即退出，均未派发本轮实验。将主控状态目录改到本机内存文件系统后，由同一 scheduler 派发四项，每项只有一次已确认执行。PMP64 继续引用上一轮记录，本轮只执行简报新增的验收。 [初次调度](raw/flat-merge3-20261118/isarch-sync-41321334/scheduler-console.log) · [完成队列](raw/flat-merge3-20261118/isarch-sync-41321334/scheduler-verified/queue-status.json)
+
+
+## Sail 模型符号写法还原
+
+独立分支 `2edce019` 恢复六处泛型访存和有显式守卫的 SEW 写法。段字段 `assert_nfields` 经负长度 panic 复现后保留。最终 IR 的 9 组定向样本逐字段一致，3 项原生单测通过。全符号 LOAD/STORE 的 60 秒短档仍退化，无 SMT 仍缺少所需的具体值。
+
+### 改动前审计
+
+基线为 Sail-RISC-V `d877550e`、Isla `966486b7`。恢复会话时独立 Sail 分支干净且仍在基线，报告尚无本章节，原生构建配置及 Isla release 已落盘，基线 IR 生成进程仍在运行。检查现有主控的队列和结果，未发现本任务 ID，未重复启动已在运行的 IR 生成。[计划](raw/sail-revert-20261118/plan.md)
+
+以 `d877550e` 的可达历史作为恢复边界。`--follow` 仅适合单文件，目录审计用 `git log -m d877550e --author=msuad -- model/`，逐提交读取 `git show` 的 `model/` 补丁。另保存本地引用上其余同作者提交，供追溯来源。每个条目以首次引入的补丁和父版本为准，沿历史复用的合并提交不重复计为新增写法。[基线历史](raw/sail-revert-20261118/base-model-commits.txt) · [所有本地引用历史](raw/sail-revert-20261118/all-model-commits.txt) · [逐提交补丁](raw/sail-revert-20261118/history/)
+
+| 基线文件与位置 | 函数 | 提交 / 类别 | 父版本写法、等价范围及验证门槛 |
+| --- | --- | --- | --- |
+| `extensions/I/base_insts.sail:285,327` | LOAD、STORE | `aad1e554` / P1 | 分别一次带 `width` 的读写。STORE 先切片 `X(rs2)[width * 8 - 1 .. 0]`。保留符号执行短跑能完成且后态一致的还原。 |
+| `extensions/A/zalrsc_insts.sail:39,68` | LOADRES、STORECON | `aad1e554` / P1 | 泛型预留读、泛型有条件写。LOADRES 的旧展开多了兜底非法指令，映射 `lrsc_width_valid` 约束合法编码为 4/8；试验保留兜底行为并共用一个读调用。STORECON 恢复动态切片和单次写。 |
+| `extensions/A/zaamo_insts.sail:63,135` | AMO、execute_amo_width | `aad1e554` / P1 | `let 'width = width` 后在 execute 内使用依赖类型，不用五个常量构造调用。回到父版写法时保留现行 AMO 操作和参数。 |
+| `extensions/FD/fext_insts.sail:280,315` | LOAD_FP、STORE_FP | `aad1e554` / P1（仅 STORE_FP） | LOAD_FP 当前已经是一次泛型读。STORE_FP 父版为动态切片和一次泛型写，保留原错误分派。 |
+| `extensions/V/vext_control.sail:28–99` | assert_sew、assert_lmul_pow、assert_widened_sew、assert_sew_32、assert_sew_32_or_64、assert_widened_lmul_pow、assert_nfields | `0a6375a5` / P2 | 父版本没有这组枚举辅助函数。一般 SEW/LMUL 来自 `vtype`，宽化来自其派生值，32/64 类由相应执行合法性检查收窄。访存的 `nf` 则由 `encdec_nfields` 或 `encdec_nfields_pow2` 的映射给出。 |
+| `extensions/V/vext_control.sail:101–277` | assert_vector_num_elem_upto_32/64/128/256/512/1024、assert_vector_num_elem、assert_vector_num_elem_value | `0a6375a5` / P2 | 父版本直接使用元素数。前七项匹配后返回 unit。value 逐臂返回相同的具体常量，直接换回原数值仍需验证依赖位宽和向量长度的消费者。元素数由 VLEN、SEW 和 LMUL/EMUL 派生。 |
+| `extensions/V/vext_control.sail:307–530` | get_num_elem、read_vreg_default/extra/num_elem/extra_by_sew、write_vreg_default/extra、read_vmask、read_vmask_carry、write_vmask | `0a6375a5` / P2 | 删除新增域断言是待验证候选。保留现行寄存器读写、掩码和外部原语分派。 |
+| `extensions/V/vext_utils_insts.sail`、`vext_fp_utils_insts.sail`、`vext_mask_insts.sail`、`vext_arith_insts.sail`、`vext_vm_insts.sail` | 向量辅助函数及算术 clause 中的调用 | `0a6375a5`、`f8ce8490` 等 / P2 | 父版直接传入 SEW、LMUL 和元素数。普通算术编码没有这三个字段。具体化时机必须通过符号执行核对。 |
+| `extensions/vector_crypto/{zvbb,zvkg,zvkned,zvknhab,zvksed,zvksh}_insts.sail` | 宽化移位、GHASH、AES、SHA2、SM3、SM4 调用处 | `0a6375a5` / P2 | 父版使用 execute 内已有的 SEW 合法性检查。32/64 仍取自 vtype。SHA2 的另一份实现是原语分支，保留。 |
+| `extensions/V/vext_utils_insts.sail:36` | assert_vstart | 原生实现及后续标准策略 / P4 | 返回用于控制非法指令和非陷阱检查的布尔值，保留。 |
+
+`aad1e554` 共七个文件，五个属于 `model/`。四个执行文件有 P1，`sys/vmem_utils.sail` 的 `zeros` 赋值是依赖类型形状调整（P5）。同提交的配置和说明不在还原范围。`isla-changelog.md` 已明确说原来的 width 覆盖四个值，失败来自当时 `subrange_internal` 不能接受符号上界。这份历史记录支持“旧执行器无法消费符号值”，没有提供“当时 width 取值无界”的证据。
+
+`0a6375a5` 的算术、掩码、寄存器读写和 SHA2 同时引入了具体与符号后端的实现分派、原语和类型调整。逐臂常量复制与那些用原语实现同一数据运算的分派有不同作用，后者按 P3 保留。保留 `e1e4f089`、`d91d5ca3`、`da73b441`、`b88854b1`、`bc5aa9a2`、`12ce9bba` 的原语、查表和接线，以及全部标准行为修补。
+
+`fork_symbolic_value` 可在受支持的消费者收到多值符号量时取一个模型候选并查询剩余域。若编码映射已经给每个启动检查点固定了 width，消费者也可能直接求出唯一值，分叉计数为零仍可证明该条路径能处理符号位宽。无 SMT 路径的 `SymbolicLength` 会在 `retry_symbolic_length` 早退，实测区分“未进入重试”和“进入后被拒绝”。
+
+### 第一轮固定输入与原生单测
+
+试验 IR 结合六处 P1 与 `assert_nfields` 的移除。以基线和试验 IR 各跑七个访存 clause、`VVTYPE` 的 `vadd.vv`、`VLSEGTYPE` 的 `vle8.v`。两侧各 17 个样本，17 组完整前态相同，全部成功退役。每组比较完整后态寄存器、访存前后字节、返回、终态类型与 ISA 状态。样本序号、类号、路径签名作为来源元数据保存。[逐字段比较](raw/sail-revert-20261118/fixed-field-comparison.json)
+
+Sail-C++ 原生 Release `cmake --build … --target unit_tests -j4`、`ctest -R '^unit_tests$' --output-on-failure -V` 完成。1/1 CTest 下的 3 个 Sail 单测通过，分别为非对齐访问策略、mstatus 的 SXL/UXL 复位和范围子集。这套自带单测覆盖共用模型及平台辅助逻辑，访存 clause 的行为由上面的固定编码对照核对。[原生构建](raw/sail-revert-20261118/trial/native-build.log) · [原生结果](raw/sail-revert-20261118/trial/ctest.log)
+
+旧源码验证器在基线即因硬编码 79 份配置而退出。当前基线配置已迁到 `execution_limits.path_merge.regions`，按现行结构校对 78 份 TOML、129 个有文件坐标的 region、22 处注释锚点。基线范围和锚点均有效。试验删除 `assert_nfields` 后，受影响范围有 21 个，包含 5 个失效范围及一个失配锚点。若采用该删除，随提交迁移对应的行号和锚点。文件现均为 `strict=false`，IR 哈希只用于来源和配置绑定检查。[基线核对](raw/sail-revert-20261118/baseline/workarounds-current.json) · [候选核对](raw/sail-revert-20261118/trial/workarounds-current.json)
+
+### P1 符号宽度与短跑
+
+有 SMT 时六个改写 clause 的编码启动检查点都给 width 固定了唯一值。每个检查点上的「取不同值」查询均为 UNSAT，合起来覆盖下表中的合法宽度。诊断没有记录到 P1 消费者取得新的 `fork_symbolic_value` 候选。单值在消费者处直接可证，因而无需按候选拆成多个任务。AMO 候选在墙钟外限停止，结论只覆盖已走的前缀。另补固定编码 `amocas.q`，两侧各 4 组相同前态，完整架构后态相同，覆盖其中的 16 字节寄存器对路径。[逐项日志](raw/sail-revert-20261118/cases/) · [编码域与摘要](raw/sail-revert-20261118/case-summary.json)
+
+| clause | 宽度字节 / 编码检查点数 | 30 秒档墙钟，基线→候选 | fork，基线→候选 | 导出终态，基线→候选 |
+| --- | --- | ---: | ---: | ---: |
+| LOAD | 1/2/4/8，7 | 8.82→35.25 秒 | 19→19 | 19→13，候选 6 条路径超时 |
+| STORE | 1/2/4/8，4 | 8.03→36.81 秒 | 20→19 | 21→18，候选 2 条路径超时 |
+| LOADRES | 4/8，8 | 8.31→8.46 秒 | 24→24 | 24→24 |
+| STORECON | 4/8，8 | 11.65→12.00 秒 | 56→56 | 56→56 |
+| AMO | 1/2/4/8/16，164 | 两侧均触发 60 秒外限 | 714→227（候选末快照） | 712→无最终导出，候选末快照已完成 76 个执行任务 |
+| STORE_FP | 2/4/8，3 | 9.93→36.45 秒 | 39→32 | 18→14，候选 1 条路径超时 |
+| LOAD_FP（原已为泛型） | 2/4/8，3 | 34.04→40.02 秒 | 21→19 | 9→7，候选 2 条路径超时 |
+
+LOAD/STORE 再做一次同节点 T32 的逐路径 60 秒和外限 85 秒对照。LOAD 10.60→65.90 秒，19→16 终态，3 条路径超时。STORE 9.54→82.48 秒，21→19 终态，2 条路径超时。两侧结束任务数分别同为 19/21。LOAD 的合并拒绝多次报告 `matching_pma_bits_range` 超时。两档都显示候选在短窗内推进更慢，未把耗时归因为枚举不收敛。未改写的 LOAD_FP 也出现耗时和终态变动，当前短窗尚不足以分解共享主机负载与符号表达式形状的各自影响。固定输入语义签收与全符号性能分别记录，分支保留供审核。[30 秒和 60 秒的调度退出证据](raw/sail-revert-20261118/scheduler-results.json)
+
+无 SMT 模式没有成功取得候选。还原版 LOAD 在 `prelude/prelude.sail:93` 的 `zzzeros` IR PC 0 早退 24 次，STORE 在泛型数据切片 `extensions/I/base_insts.sail:322` 的 `zexecute` IR PC 875 早退 4 次，退出 1。两条的 `fork_symbolic_value` 候选数均为 0。基线两条均到外限 124。其短跑也看到更下游的未支持消费者，LOAD 为 `extension` 和 `read_mem`，STORE 为 `vmem_write_addr` 里的 `subrange_internal`。这说明已知编码域与无 SMT 下能具体化该派生值是两件事。Sail 还原候选以有 SMT 的语义对照为交付依据，无 SMT 的有限域枚举仍由单独议题验证。[无 SMT 日志与计数](raw/sail-revert-20261118/case-summary.json)
+
+### P2 还原和保留依据
+
+| 处理 | 定义 / 调用边界 | 依据 |
+| --- | --- | --- |
+| 还原 | `assert_nfields` / `read_vreg_seg` | 七个段访存入口都由 `encdec_nfields` 取得 `nf`，调用也受 Sail 的 `nfields_range` 类型约束。整寄存器访存有单独的 `encdec_nfields_pow2`，不调用该辅助函数。 |
+| 还原 | `assert_sew_32` 和 `assert_sew_32_or_64` / GHASH、AES、SHA2、SM3、SM4 | 映射守卫和原有执行断言已经检查同一集合，且两类辅助函数只有匹配分派与失败断言。SHA2 的 `ZVKSHA2TYPE` 符号实现本来走另一执行体，删去的调用在普通 Sail 执行体，仍有原 `assert(SEW == 32 \| SEW == 64)`。 |
+| 保留 | `assert_sew`、`assert_lmul_pow`、两个 `assert_widened_*` | 普通向量编码通常允许多个 `vtype` 值。宽化和访存 EMUL 还取决于运行时合法性检查及派生运算。见下述去断言短跑，尚无适用于调用全域的动态签收。 |
+| 保留 | `assert_vector_num_elem`、六个 `assert_vector_num_elem_upto_*`、`assert_vector_num_elem_value` | 元素数从 VLEN、SEW、LMUL/EMUL 派生。value 版本返回具体的数字，调用 LOAD/STORE 的编码域证明不能用在这里。另有 VLEN 边界，模型配置类型允许 VLEN 大于 1024，而现有函数的最高分派集合止于 1024。整体删除会改变这些配置的断言边界。 |
+| 保留 | `assert_vstart` 以及已有语义断言、寄存器组/页表/PMP/PMA 检查 | `assert_vstart` 是用于判定指令是否合法的布尔条件。已有行为检查继续经各自的调用者执行。 |
+
+扩大删除范围的试验只用在独立快照 `p2-state`。以同样为 `MOVETYPEI` 的两个编码检查点为例，Z3 实查仍允许 SEW=8/16/32/64，共覆盖七个合法 LMUL 指数。18 个终态完成，`zsign_extend` PC 0 触发 2 次、2 个不同候选，`zread_vreg_extra` PC 156 触发 12 次、6 个不同候选。MASKTYPEV 和 NVSTYPE 在同档留下部分终态。此试验说明当前重试能处理一些派生向量参数，但不足以覆盖共享辅助函数的调用全域。保留这些调用及域断言。[逐调用原始位置和归属](raw/sail-revert-20261118/p2-sites.tsv) · [逐项候选和 PC](raw/sail-revert-20261118/case-summary.json)
+
+### 第一次组合 IR
+
+独立分支 `fix/sail-revert-symbolic-patterns-20261118` 的第一版组合提交为 `c7e11a79`。P1 按文件提交 `5a6a5a2c`、`a657f87b`、`5c3cd779`、`bb249792`，P2 为 `7358bb23` 和 `c7e11a79`。检查 `git diff --check d877550e` 通过。最终生成以 Sail 0.20.1、`-D SYMBOLIC`、严格类型检查、全模块、RV64/VLEN128/ELEN64 运行，Isla 插件和运行时固定在 `966486b7`。组合生成快照与提交模型逐文件相同，最终 IR 独立保存。没有修改旧缓存 IR。没有合入或推送。[中间组合 IR](raw/sail-revert-20261118/combined/rv64d.ir) · [版本和来源](raw/sail-revert-20261118/combined/provenance.txt) · [实际生成命令](raw/sail-revert-20261118/combined/provenance.txt)
+
+29 个区间的行号随删行更新，涉及 24 份 TOML。逐区间核对新旧首尾锚定的源码行完全相同，列号、配置字段和预算保持原值。最终 78 份配置、129 个源码区间、22 个注释锚点全部有效。组合模型的原生 Release 也重新构建，3 个 Sail 单测通过。[迁移明细](raw/sail-revert-20261118/combined/region-migration.json) · [配置验证](raw/sail-revert-20261118/final/workarounds-current.json) · [最终模型原生单测](raw/sail-revert-20261118/combined/ctest.log)
+
+### 段字段实测修正
+
+上面的 P2 表中，删除 `assert_nfields` 是中间候选。后续符号探针推翻了该判断。基线 VLSEGFFTYPE 有 32 个编码检查点，4 个检查点还允许不同的 `nf`。Z3 已从其中取到 `nf=0`。生成 IR 的 `zencdec_nfields_backwards` 检查 1 到 7，最后的 `0b111` 是剩余域的兜底，依赖 Sail 静态类型已限制 `nf`。isarch 创建符号载荷时只看到 IR 的 `%i64`，没有该依赖域。这使非法的符号载荷可以通过编码检查。按简报的保留条件，撤回 `7358bb23`，恢复 `assert_nfields` 及其调用和对应配置坐标。固定真实编码译码给出的 `nf` 一直合法，因而最初的固定编码比较没有暴露此问题。前文 `c7e11a79` 和组合语义验收只适用于该中间版本。[编码域证据](raw/sail-revert-20261118/cases/sailrevert_baseline_symbolic_vlsegfftype/raw.log) · [基线 IR](raw/sail-revert-20261118/baseline/rv64d.ir)
+
+删去检查的试验里，VLSEGTYPE、VLSEGFFTYPE、VSSEGTYPE、VLSSEGTYPE 均在 `vector_init` 出现负长度 panic。VLSEGTYPE 的日志记录 `primop.rs:193` 和负长度 `-4611686018560925696`，随后进程退出 1。同一基线短档未出现这个 panic。VLXSEGTYPE 两侧都到外限。已停止排队中剩余三个该删除候选的对照，保留已运行的数据。[收集到的 panic](raw/sail-revert-20261118/cases/sailrevert_trial_symbolic_vlsegtype/raw.log) · [停止条目](raw/sail-revert-20261118/nf-rejected-cancelled.json)
+
+### 最终版本复验
+
+最终分支为 `fix/sail-revert-symbolic-patterns-20261118@2edce019`，保留六处 P1 泛型访存还原和两种有显式 SEW 守卫的 P2 删除，恢复 `assert_nfields`。工作树干净。最终差异涉及 10 个模型文件和 16 份执行区间配置。以该提交的干净源码重新生成完整 RV64/VLEN128 IR，Isla 插件和 isarch 保持 `966486b7`。最终 IR 和旧冻结 IR 各有独立路径。[最终 IR](raw/sail-revert-20261118/final/rv64d.ir) · [生成来源](raw/sail-revert-20261118/final/provenance.txt) · [Git 和坐标核对](raw/sail-revert-20261118/final/workarounds-current.json)
+
+| 验证 | 最终结果 |
+| --- | --- |
+| Sail CMake Release 原生单测 | 1 个 CTest 下 3 项 Sail 测试通过，退出 0。[记录](raw/sail-revert-20261118/final-kept/ctest.log) |
+| isarch 默认配置的固定编码对照 | LOAD、STORE、AMO、VVTYPE 和 VLSEGTYPE 共 9 组相同寄存器及内存前态，逐字段后态相同，全部正常退役。[结果](raw/sail-revert-20261118/final_kept-fixed-field-comparison.json) |
+| 绑定最终 IR 的 VVTYPE strict workaround | 实际 workaround 的临时副本启用 `strict=true`，退出 0，1 条正常终态。[记录](raw/sail-revert-20261118/cases/sailrevert_final_kept_strict_vvtype/raw.log) |
+| 配置坐标 | 78 份持久配置的 129 个区间和 22 个注释锚点有效。 |
+
+4090 的共用控制器预约了一项外限 1900 秒的既有任务，于是将本轮 13 个仍未启动的条目转回本机。先确认原队列全部取消，再沿用原任务 ID、输入、T32 和 30/60 秒预算提交。本轮已在跑与已完成的条目均从原运行取证。只有 VGMUL_VV 的基线和候选因此跨节点，记录各自墙钟供溯源，性能判断以同节点的对照为准。[迁移条目](raw/sail-revert-20261118/transfer-4090-to-local.json)
+
+### SEW 短跑与退出核对
+
+15 个显式 SEW 守卫的 clause 都取得了基线及候选结果。候选编码检查点只允许对应守卫的值。GHASH、AES、SM3、SM4 为 32，两个 SHA2 clause 为 32 或 64。双方各有 6 项完整退出，8 项报告逐路径超时，1 项到 60 秒外限。候选已观察到的运行报告没有新增 panic、类型错误或 unknown_extern。`VSHA2MS_VV` 两侧各 25 条终态，候选有 16 次模型候选检查。候选 SHA2 宽度的受限取值可证，较深的向量寄存器消费者仍可能为元素数等派生量调用重试。逐项表同时给出墙钟、fork、结束任务及导出数。遇外限时，fork 和结束任务仅为最后快照。早期四个 AES 对照没有开启 fork 统计，以缺数记录。[逐项短跑表](raw/sail-revert-20261118/paired-probes.tsv) · [候选值、次数与位置](raw/sail-revert-20261118/case-summary.json)
+
+共 110 个逻辑任务。107 个已执行且退出确认，其中 57 个完整退出、18 个到 scheduler 外限、32 个有逐路径超时或执行错误。3 个属已拒绝的 `assert_nfields` 删除候选，在启动前取消。13 个迁移 ID 只执行过一次。调度证据未报告 OOM，无本任务在途。保留最终分支供审核。[退出审计](raw/sail-revert-20261118/exit-audit.json)
+
+限定验证支持固定前态下的架构行为一致。全符号 LOAD/STORE 的短窗退化、AMO 的全域完成率、默认配置之外的全域等价，以及无 SMT 的新有限域消费者均未签收。已经证明宽度可由有 SMT 的编码检查点唯一确定，尚无证据表明手写宽度分派的删除可以提高全符号性能。
+
+## 区域内被过滤的模型异常臂
+
+按简报末尾的更正，普通符号执行和区域推演都在 Sail 抛出匹配异常的指令处结束该路径。原 IR 的 LOAD、STORE 开启过滤后均越过 `translationMode` pc 63。120 秒窗合计观测到 128 次异常臂丢弃。整条 clause 的根合并成功率仍为 0%，新的首发阻塞为 `satp_mode_width_forwards` 的 `exit match`。 [探针汇总](raw/region-filtered-exception-20261118/analysis.json)
+
+### 实现与验证
+
+候选 `c92f9079` 提交在 `perf/region-filtered-exception-20261118`。起点为 `ddddefc8`，按简报合入 `aac06dcc` 得到基线 `7f04c9a9`，无合并冲突。Sail IR 先写 `current_exception`，再设 `have_exception = true`。执行器在第二步读取具体构造子并精确匹配解码后的名称，命中时返回 `Run::Dead`。区域沿用死臂事务回滚事件、定义、周期和义务，并断言该臂到达守卫的否定。静态准入只放行能证明到达匹配 throw 的终止调用。空列表保持原准入和输出格式。 [定位记录](raw/region-filtered-exception-20261118/inspection.md) · [构建与版本](raw/region-filtered-exception-20261118/provenance.md)
+
+终态与旧缓存仍使用同一个精确匹配函数过滤已保存的异常。现行抛出时策略也适用于原本可能进入 Sail 捕获处理的匹配异常。旧缓存中的这部分历史执行需重新探索才能应用新策略。
+
+先写小 IR 测试。红灯复现了旧代码不在普通执行中丢弃路径，以及区域回退到普通分叉。修复后比较了普通执行加终态过滤与合并的返回关系和覆盖。测试同时核对即时与延迟、嵌套、双死、空配置、未匹配异常和诊断计数。普通执行测试在两层调用之内的 `have_exception` 写入处收到 `Run::Dead`，没有后续寄存器写事件。区域用例也确认存活路径不含该写事件。 [红灯](raw/region-filtered-exception-20261118/test-red.log) · [区域回归](raw/region-filtered-exception-20261118/final-test-region_merge.log)
+
+串行区域 138 项通过，17 项保持既有忽略。嵌套失败组 7 项通过，6 项保持既有忽略。有限域 9、去重 24、共享历史 5、配置 70、匹配相关 2 项通过。isarch 原有终态过滤和旧缓存回读测试各通过 1 项。release 构建及格式、差异检查通过。 [测试日志](raw/region-filtered-exception-20261118/)
+
+### 原 IR 对照
+
+同一候选 release、本机、T32、PMP=64、无 SMT，步数和嵌套深度不限，逐路径 1200 秒。开启侧仅多配置 `Error_internal_error` 和 `Error_reserved_behavior`。LOAD 根是 `execute` pc 804 → `extensions/I/base_insts.sail:291:2`，STORE 根是 pc 976 → 同文件 `333:2`。程序／scheduler 限时为 30／45 秒和 120／135 秒，所有末次快照实测 SMT 检查数均为 0。 [任务和限时](raw/region-filtered-exception-20261118/budgets.md) · [原 IR 坐标](raw/merge-all-20261118/round2/source-map-original.json)
+
+| 程序限时 | 指令 | 关闭，根成功／结束 | 开启，根成功／结束 | 开启时丢弃的异常臂 |
+| ---: | --- | ---: | ---: | ---: |
+| 30 秒 | LOAD | 0／15 | 0／15 | 71 |
+| 30 秒 | STORE | 0／4 | 0／4 | 28 |
+| 120 秒 | LOAD | 0／15 | 0／15 | 100 |
+| 120 秒 | STORE | 0／4 | 0／4 | 28 |
+
+所有已开始的目标根都有结束记录。关闭侧以及用 `aac06dcc` 重跑的关闭基线，首发全为后代臂执行阶段的 `region_escaped`，位置是 `translationMode` pc 63 → `sys/vmem.sail:214:17`。开启后同阶段首发全为 `exit`，位置是 `satp_mode_width_forwards` pc 21。该指令是生成的 `exit match`，IR 无独立源码坐标，对应 `sys/vmem.sail:335–340` 的 SATP 模式到宽度映射。无 SMT 探针尚未判定该分支的可达性。 [逐项首发原因](raw/region-filtered-exception-20261118/analysis.json)
+
+两个窗口全部异常臂记录都来自 `translationMode` pc 63。载荷为 `sys/vmem.sail:214: invalid translation mode in satp`，实际 throw 为 `internal_error<ESATPMode%>` pc 13 → `prelude/errors.sail:21:41`。实测普通路径丢弃计数为 0，未观测到 `Error_reserved_behavior`。计数包含后来被外层回滚的推演。每次到达该 throw 后少执行至少两条 IR 指令，即 `throw_location` 和 `arbitrary`。120 秒档的 128 次推演合计至少跳过 256 条，后续跨调用传播未计入。 [诊断位置分布](raw/region-filtered-exception-20261118/analysis.json)
+
+本机 scheduler 的 10 项任务全部退出确认，由程序限时触发 124。峰值 RSS 约 5.84 GiB，未触发 OOM。各窗口未生成完整路径缓存。候选保留在独立分支供审核，未合入 isarch 或推送。由于整条根仍全部被拒绝，本轮不建议将它作为整 clause 性能方案合入，PMP=2 两输入 judge 未触发。 [退出证据](raw/region-filtered-exception-20261118/scheduler-exits.json)
+
+### 第二轮：match 失败出口与签收
+
+**建议将两轮过滤的功能增量合入 isarch，`filter_match_failures` 保持缺省关闭。** PMP=2 两输入开关两侧的接纳和完整架构结果与历史签收一致。原 IR 开启后越过了 `exit match`，整条根区域尚无成功合并。第二轮提交为 `5e11baee`，父提交为第一轮 `c92f9079`。当前 isarch 已有新的区域共用执行核心，合入时将过滤接到该核心的 `Run::Dead` 路径，实验组合的其他提交独立处理。本轮提交只在 `perf/region-filtered-exception-20261118`。 [逐字段签收](raw/region-filtered-exception-20261118/round2/judge-comparison.json)
+
+原 IR 的 `exit match` 由解析器直接标为 `Instr::Exit(ExitCause::MatchFailure, …)`。关闭时普通执行返回 `ExecError::MatchFailure`，区域按 `SpeculativeRejectReason::Exit` 拒绝。`[execution_limits].filter_match_failures = true` 或 `--filter-match-failures` 开启后，执行器在该指令处走与模型异常共用的计数、诊断和 `Run::Dead`，区域沿用死臂事务。终止调用的准入也识别该 IR 类型。普通 `exit` 和断言保留各自的处理。 [只读核对](raw/region-filtered-exception-20261118/round2/inspection.md)
+
+先写测试，红灯复现普通路径仍报错、区域未按死臂处理。修复后覆盖普通执行、关闭侧、显式退出和断言、嵌套终止调用、双死、即时与延迟、返回与覆盖等价及诊断计数。定向 2 项、区域 140 项、嵌套 7 项、配置 71 项通过。区域和嵌套组各保留 17 项和 6 项既有忽略。`cargo fmt --check`、release 和 CLI 帮助核对通过。 [红灯](raw/region-filtered-exception-20261118/round2/test-red.log) · [区域回归](raw/region-filtered-exception-20261118/round2/test-region_merge.log) · [构建](raw/region-filtered-exception-20261118/round2/build.log)
+
+原 IR 探针使用同一候选 release、本机、PMP=64、T32、无 SMT、逐路径 1200 秒及不限步数和深度。两侧均启用第一轮模型异常过滤，仅切换 match 开关。程序／scheduler 限时为 30／45 秒和 120／135 秒。所有快照的 SMT 检查数为 0。 [预算和任务](raw/region-filtered-exception-20261118/round2/budgets.md)
+
+| 程序限时 | 指令 | 关闭，根成功／结束／开始 | 开启，根成功／结束／开始 | 开启，丢弃的 match 臂 |
+| ---: | --- | ---: | ---: | ---: |
+| 30 秒 | LOAD | 0／15／15 | 0／9／15 | 54 |
+| 30 秒 | STORE | 0／4／4 | 0／4／4 | 38 |
+| 120 秒 | LOAD | 0／15／15 | 0／9／15 | 57 |
+| 120 秒 | STORE | 0／4／4 | 0／4／4 | 41 |
+
+关闭侧首发均为 `satp_mode_width_forwards` pc 21 的 `exit`，对应 `sys/vmem.sail:335–340` 的映射。开启侧所有已结束的根首发于臂执行阶段，诊断为 `translateAddr` pc 13 的 `smt_error`，诊断源码位置为 `sys/vmem.sail:390:15`。两个窗口中开启侧 LOAD 各有 6 个根在限时前未结束。丢弃记录均为 `satp_mode_width_forwards` pc 21，直接调用点为 `translateAddr` pc 48 → 原 IR 绑定的 `sys/vmem.sail:382:17`。普通路径丢弃计数均为 0。 [探针汇总与位置分布](raw/region-filtered-exception-20261118/round2/analysis.json)
+
+PMP=2 judge 复用 owed-verify 的原 IR、LOAD 编码 `0x00008103`、两份前态及 resident 配方。两侧均配置 `Error_internal_error` 和 `Error_reserved_behavior`，仅 match 开关有别。沿用有 SMT、T32、逐路径 30 秒及程序／scheduler 900／1000 秒签收预算。本机运行开启侧，4090 并行运行关闭侧。关闭侧从 scheduler 取回日志与样本，核对了暂存的配置和输入。 [预算](raw/region-filtered-exception-20261118/round2/budgets.md) · [远端暂存核对](raw/region-filtered-exception-20261118/round2/judge-off-input-staging.json)
+
+| match 开关 | 保留路径 | 完成批次 | 两输入 bind 次数 | 接纳数（样本 0／1） | 丢弃的 match 臂 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 关，4090 | 980 | 31 | 1960 | 0／1 | 0 |
+| 开，本机 | 1082 | 34 | 2164 | 0／1 | 2 |
+
+两侧恢复且逐条检查了全部保留路径。样本 1 的守卫和后态均唯一。开关两侧的 `sample` 全部字段、路径签名、规范守卫向量及按序守卫赋值相同，原始守卫编号不同。与历史本机和 4090 签收比较，148 个前态寄存器、147 个后态寄存器、前后内存各 1 项、终态、返回与 ISA 状态逐字段相同。历史守卫数为 99，本轮两侧均为 107，历史路径签名和守卫结构有差异。两次探索仍是 `partial`，逐路径超时分别为 115 和 70，两个 judge 报告均完整。节点不同，耗时与保留路径数用于记录本批次。 [逐字段与批次审计](raw/region-filtered-exception-20261118/round2/judge-comparison.json)
+
+调度 11 项均确认退出。8 项探针因程序限时退出 124，两个完成 judge 因探索 `partial` 退出 1。另一次本机启动缺少本地暂存的 `launch.sh`，退出 127，模型尚未启动。补齐该任务的本地链接后完成开启侧签收。探针和签收均未触发 OOM。 [调度退出证据](raw/region-filtered-exception-20261118/round2/scheduler-exits.json)
+
+### 基于最新 isarch 的可合入分支
+
+**可合入 isarch。** `perf/filtered-exception-isarch-20261118` 在验收时的 `isarch@77cc26fe` 上只有两个提交。`3c4542c7` 移植 `c92f9079` 的模型异常抛出过滤，`94250843` 移植 `5e11baee` 的 match 失败过滤。工作树干净。Git reflog 记录另一个会话已将 `isarch` 快进到 `94250843`，本会话只提交和移动了独立分支。 [提交谱系](raw/region-filtered-exception-20261118/isarch-ready/final-commits.txt) · [增量文件](raw/region-filtered-exception-20261118/isarch-ready/final-features-files.txt) · [主线快进记录](raw/region-filtered-exception-20261118/isarch-ready/final-isarch-reflog.txt)
+
+先在简报指定的 `bebb68fd` 上 cherry-pick，手工保留主线的平铺配置、测试矩阵和统计结构。期间主线推进到 `fe60a503`、`41321334` 和 `77cc26fe`，依次在独立分支上重放两个功能提交。第一次保留了主线的未初始化槽处理及测试，第二次保留了新默认值和 `solver.model_timeout_ms`，第三次在主线 SMT 改写合入后无冲突重放。增量扫描未发现实验组合的恒值折叠、臂内错误叶子、具体值合并、有限域或延后效应检查。`filter_match_failures` 位于 `[execution_limits]` 顶层，缺省 `false`。CLI 与路径合并开关独立。 [中间版本退出记录](raw/region-filtered-exception-20261118/isarch-ready/scheduler-exits.json)
+
+两种过滤都由真实执行循环返回 `Run::Dead`。递归和平铺共用 `region_engine::advance_arm`／`close_arm` 回滚死臂，`finish_arrivals` 处理存活片段或双死。共享区域核心和两个组织者相对主线无增量。过滤测试复用 `strategies()` 的递归、平铺无序和平铺有序矩阵，覆盖即时与延迟出口检查。现有 `Option<SmtResult>` 查询分派保持原样。
+
+| 最终提交验证 | 结果 |
+| --- | --- |
+| `RUST_MIN_STACK=67108864 cargo test -p isla-lib --lib region_merge -- --test-threads=1` | 159 通过，5 项既有忽略。[日志](raw/region-filtered-exception-20261118/isarch-ready/final-test-region-merge-t1.log) |
+| 同组 `--test-threads=8` | 159 通过，5 项既有忽略。[日志](raw/region-filtered-exception-20261118/isarch-ready/final-test-region-merge-t8.log) |
+| `nested_merge_failure`、`config::`、`dedup`、`shared_history` | 分别 13、73、24、5 项通过，均无失败。[日志](raw/region-filtered-exception-20261118/isarch-ready/) |
+| `cargo fmt --check`、`git diff --check` 和基线／候选 `cargo build --locked --release --bin isarch -j 8` | 通过。[基线构建](raw/region-filtered-exception-20261118/isarch-ready/final-build-baseline.log) · [候选构建](raw/region-filtered-exception-20261118/isarch-ready/final-build-candidate.log) |
+| 空过滤配置的 ITYPE 默认样本 | 本机 T32、原 IR、固定编码 `0x00000013`。`77cc26fe` 和 `94250843` 均退出 0、各导出 1 条，完整 JSONL 各 48,948 字节，逐字节一致。[对照](raw/region-filtered-exception-20261118/isarch-ready/final-default-comparison.json) |
+
+4090 共用控制器在接受最终请求前已退出，撤回未派发条目后转本机。最终提交在本机 T32 上使用原 IR、PMP=2、LOAD 编码 `0x00008103` 和同两份输入，开启 `Error_internal_error`、`Error_reserved_behavior` 和 `filter_match_failures`。逐路径 30 秒，程序／scheduler 限时 900／1000 秒。1178 条保留路径全部恢复，共 37 批和 2356 次输入绑定。样本 0 未接纳，样本 1 接纳一次且守卫、后态均唯一。与第二轮开关两侧相比，完整 `sample`、路径签名、规范守卫向量和按序守卫赋值相同，原始守卫编号不同。与更早的本机和 4090 签收相比，全部架构字段逐项一致，历史路径签名和 99 位守卫结构与本轮 107 位有差异。现场丢弃了 748 次模型异常臂、1 条普通模型异常路径、2 次 match 失败臂。探索为 `partial`，报告有 94 次逐路径超时和 43 次终值查询超时，程序退出 1，两输入 judge 报告完整。进程峰值 RSS 约 3.84 GiB，调度无 OOM。三套基线共 9 个实际执行请求均确认退出。 [预算](raw/region-filtered-exception-20261118/isarch-ready/budgets.md) · [逐字段签收](raw/region-filtered-exception-20261118/isarch-ready/final-judge-comparison.json) · [任务转移](raw/region-filtered-exception-20261118/isarch-ready/final-judge-transfer.json) · [最终退出证据](raw/region-filtered-exception-20261118/isarch-ready/final-scheduler-exits.json)
+
+第二轮 `translateAddr` pc 13 是合并起点，`smt_error` 内层错误的准确位置是原 IR 绑定的 `sys/vmem.sail:390:15–48`，对应 `zsubrange_bits` 对虚拟地址取切片。错误类型是 `ExecError::Smt(SmtError::NoSmt)`，原因为 `symbolic_value_enumeration`。当时结构化有限域推导未能提供候选枚举所需的信息，而无 SMT 没有后续查询结果。该窗口实测 Z3 检查数为 0。这是执行器 SMT 层拒绝继续枚举，求解器未运行。本轮仅核对第二轮的证据。 [原始错误](raw/region-filtered-exception-20261118/isarch-ready/translateaddr-error.txt)
+
+
+## 联合体未激活槽合并与 register_sequence
+
+`merge_poison_slots` 已在独立候选 `37f56282` 实现，默认关闭。还原 IR 的 120 秒对照中，`translateDataAddr` pc 53 的首发 `union_payload` 降为 0，LOAD 原有 42 次，STORE 原有 24 次。开启后窗口内的任务和已结束区域根也减少，因此成功率按各自已结束的根计，固定工作量下的加速幅度仍未测。
+
+### 原因与合并规则
+
+`translateDataAddr` 的 `Some(e)` 臂直接返回 `Err(e, ())`。`None()` 臂写入 `$1 = Ok(paddr, ())` 后返回。`return` 在两臂均已初始化。实际被拒绝的槽是 `$1`，在提前返回臂仍为 `UVal::Uninit`。原合并器在 `ddddefc8` 的 `region_merge.rs:1207–1215` 为它构造符号联合体，并为每个候选标签初始化载荷。动态宽度位向量 `%bv` 类型未提供位宽，`primop_util.rs:792` 生成 Poison。成功臂已持有符号 BV64，位宽比较在 `primop_util.rs:833` 拒绝这对值。拒绝经 `primop_util.rs:876–879` 标为 `IncompatibleUnionPayload`。 [实施前定位与原始证据](raw/merge-poison-slots-20261118/location.md)
+
+候选复用完整控制流和活跃性数据，只有旧内容在被读前必然被完整覆盖、重建或随帧结束，才跳过普通局部槽的内容合并。槽位和类型仍在，后续赋值照常命中该局部槽。对于实际包含 Poison 的联合局部值，先证明臂守卫内相应标签不可能匹配，再证明下游每次读取经该构造子的匹配分支。既有合并随后取另一臂的活动载荷，标签仍按臂条件组成 ITE。无条件解包、槽位逃逸、地址可能被引用或证明不足时保留原严格规则及拒绝计数。寄存器、全局槽和逃逸的返回值沿用严格规则。有、无 Z3 共享结构判定和合并逻辑。TOML 入口是 `[execution_limits.path_merge]` 的 `merge_poison_slots`，CLI 为 `--merge-poison-slots=true/false`。
+
+### 还原 IR 对照
+
+同一探针二进制 `fca69a8a` 在指定树中临时合并候选 `37f56282` 与整合第二轮 `aac06dcc`。本机 T32、PMP=64、无 SMT、步数与嵌套深度不限、逐路径 1200 秒。程序／调度外限依次为 30／45 秒、120／135 秒。八个窗口最后记录的求解检查数均为 0。统计范围是访存调用内的最外层区域根，截止时尚在进行的根不计入成功率分母。
+
+| 程序窗口 | 指令 | 关闭时成功／结束 | 开启时成功／结束 | pc 53 首发 `union_payload` 关 → 开 |
+| --- | --- | ---: | ---: | ---: |
+| 30 秒 | LOAD | 86／128（67.19%） | 86／128（67.19%） | 0 → 0 |
+| 30 秒 | STORE | 20／44（45.45%） | 20／44（45.45%） | 0 → 0 |
+| 120 秒 | LOAD | 310／394（78.68%） | 100／142（70.42%） | 42 → 0 |
+| 120 秒 | STORE | 197／295（66.78%） | 66／110（60.00%） | 24 → 0 |
+
+LOAD 的 42 次包括 28 次后代与 14 次根自身。STORE 的 24 次包括 16 次后代与 8 次根自身。每组关闭侧还各记录了 3 条 `$1` 原始槽明细，开启侧均为 0。LOAD 120 秒开启后只剩臂执行阶段首发，`satp_mode_width_forwards` pc 21 的 `exit` 28 次，`translationMode` pc 63 的 `region_escaped` 14 次。STORE 开启后臂执行 24 次，主要是同一 SATP 宽度分派的 `exit` 16 次。其余首发为 `vmem_write_addr` pc 135（`sys/vmem_utils.sail:246:21`）准入阶段 `state_effect` 12 次，以及 `clint_store` pc 92 后代状态合并阶段 `register_sequence` 8 次。STORE 的 `state_effect` 在关闭侧已出现 8 次。 [逐根首发、截尾和原始统计](raw/merge-poison-slots-20261118/analysis.json)
+
+120 秒的最后运行快照中，LOAD 提交任务 108 → 66，保留终态候选 7 → 7。STORE 提交任务 103 → 36，保留终态候选 34 → 12。八项均按程序限时以 124 退出，调度确认全部结束，无执行错误或 RSS 终止。进程峰值 RSS 约 5.40 GiB。LOAD 关闭侧尾部有一条截断 JSON，按已配对的根起止统计。此对照未产出完整 clause 的 DAG，终态候选数量不能用于认证覆盖。 [预算与配置](raw/merge-poison-slots-20261118/budgets.md) · [调度退出记录](raw/merge-poison-slots-20261118/scheduler-results.json)
+
+### PMP=2 两输入 judge
+
+STORE 的终态候选数变化，触发一次有限语义对照。采用欠账验证的原 IR、TOML 和两份固定 LOAD 输入，沿用已验证的默认递归短窗，设置 `--merge-poison-slots=true`。本机 T32，逐路径 30 秒，程序／外限 120／135 秒。选择默认递归短窗是因为欠账验证的 defer/lazy 模式在本机耗时约 600 秒，超出本轮预算。
+
+35.12 秒结束，恢复 9 条路径，完成 18 个路径与输入的绑定。样本 0 未接纳，样本 1 只接纳一次，后态及守卫赋值均唯一。与历史欠账验证逐字段比较，前后态寄存器、访存、返回值及其余语义字段全部相同。Sample 内部的路径签名有变化，外层路径签名、守卫顺序、向量和赋值也不同，守卫数为 87 对 99。调度确认退出 1，探索摘要为 `partial`，含 6 条逐路径超时。有限签收范围是这两份 LOAD 输入和已收集的路径，120 秒 STORE 的全域等价仍未验证。 [逐字段比较和运行摘要](raw/merge-poison-slots-20261118/judge-pmp2/comparison.json)
+
+### register_sequence 的原因和待选方案
+
+`clint_store` pc 92 对应高半字 `mtimecmp` 的地址和宽度检查。高半字臂先读改写 `mtimecmp`，再进入 dispatch 读 `mip.bits`。后续的 `mtime` 子臂先写或读改写 `mtime`，到 dispatch 时先读 `mip.bits`，再读原 `mtimecmp`。按前态足迹过滤和去重规则，这两臂形成 `mtimecmp → mip.bits` 与 `mip.bits → mtimecmp` 的共同读偏序环。日志里的统一标签未携带边，具体读环由还原 IR 和访问算法重建。
+
+建议在递归中显式复用平铺的 `ordered_events=false` 语义，保持各臂内部执行和 SMT 定义顺序，用完整守卫记录前态读足迹和后态写出。按寄存器分别校验也是可选方案，会移除跨寄存器顺序边，需要另行约定事件消费者的语义。两种方案都可能改变路径缓存事件次序、DAG 守卫和路径签名。judge 和 `--check-samples` 要验证接纳与前后态等价，依赖精确事件顺序的消费者需要保持有序配置。本轮保留原校验，方案待决。 [访问细节、风险和消费者清单](raw/merge-poison-slots-20261118/register-sequence.md)
+
+### 回归和交付
+
+先写失败测试，死槽和 guarded Poison 两项复现原拒绝，最终四项新增测试全部通过。串行和 8 线程区域组各 128 通过、5 项既有忽略。嵌套失败组 7 通过、6 项既有忽略，去重 24、共享历史 5、配置 67、区域 CLI 7 通过。格式、Git 空白检查和整合探针 release 构建通过。九项调度请求均已确认退出。指定工作树已切回 `perf/merge-poison-slots-20261118`，干净。 [验证命令与日志](raw/merge-poison-slots-20261118/validation.md)
+
+### 并入最新 isarch
+
+**可合入 isarch（开关缺省关闭）。** 最终候选为 `perf/merge-poison-slots-20261118@fe60a503`。先合并 `f983744c`，保留 `0bc1af75` 的共享核心和内层拒绝局部化，解决三处冲突后得到 `5961614e`。准备构建时主线推进至 `bebb68fd`，继续同步并在该版本单独构建对照基线。候选没有并回 `isarch`。
+
+递归和平铺都经 `finish_arrivals` 到 `region_engine.rs` 的 `merge_states`。Poison 槽判定只接在该共享的局部状态合并点，保留上游的片段保留与拒绝计数。新增回归复用 `strategies()`，覆盖递归、平铺有序和平铺无序，比较返回关系和覆盖，并确认无条件解包仍产生错误。寄存器读写次序规则沿用上游，`register_sequence` 的放宽由平铺合并任务负责。 [验证命令、版本和日志](raw/merge-poison-slots-20261118/isarch-merge/validation.md)
+
+- **回归通过。** 串行和 8 线程区域组各 152 项通过、5 项既有忽略。内层合并失败组 13 项全部通过。有限域 5、去重 24、共享历史 5、配置 69、区域 CLI 7 项通过。两版 release、格式和 Git 空白检查通过。
+- **默认关闭对照通过。** 同一本机、T32、同一 IR 和 TOML，以 `ITYPE/0x00000013` 比较 `bebb68fd` 与 `fe60a503`。两侧退出 0，各输出 1 条、48,948 字节，经 `cmp` 逐字节一致。逐路径 30 秒，程序／调度外限 40／60 秒。 [字节对照](raw/merge-poison-slots-20261118/isarch-merge/default-comparison.json)
+- **PMP=2 两输入有限签收通过。** 使用最终候选、默认递归及 `--merge-poison-slots=true`，复用前轮 IR、配置和两份 LOAD 输入。本机 T32，逐路径 30 秒，程序／调度外限 120／135 秒。42.43 秒结束，9 条路径对两输入的 18 次绑定均完成。样本 0 未接纳，样本 1 唯一接纳，后态和守卫赋值均唯一。与欠账验证的前后态、访存、返回值和其余语义字段逐项相同。路径签名和守卫记录有变化，守卫向量长度为 87 对 99。探索仍为 `partial`，有 6 条逐路径超时，程序退出 1。签收范围限于两份输入和已收集路径。 [逐字段比较](raw/merge-poison-slots-20261118/isarch-merge/judge-pmp2/comparison.json)
+
+三项调度任务都已确认退出，指定工作树干净。 [调度记录](raw/merge-poison-slots-20261118/isarch-merge/scheduler-results.json)
+
+## workaround 目录删除
+
+2026-11-18 按用户更正，Sail-RISC-V 从 `d877550e` 基线删除模型侧 workaround 目录及其中全部 78 份 TOML。Isla 从 `f983744c` 基线移除 77 条默认加载绑定。现在 `make solve-<clause>` 使用 `-C` 中的路径合并和求解器设置。
+
+| 项目 | 审计数 | 实际删除数 | 说明 |
+| --- | ---: | ---: | --- |
+| TOML 文件 | 78 | 78 | 删除前逐份解析，删后 Git 文件清单与解析清单一致 |
+| `max_forks_per_branch` | 75 | 75 | 值均为 1 |
+| `fork_limit` 区域 | 129 | 129 | 122 个预算 1，7 个预算 0 |
+| 带采样偏置的区域 | 24 | 24 | 两个采样键随区域删除，已计在 129 个区域内 |
+| `on_limit_reached` | 78 | 78 | 值均为 `concretize` |
+| `case_quota` 表 | 2 | 2 | 两表均为 `Illegal_Instruction = 2` |
+| 执行限制及其处理策略合计 | 284 | 284 | 其中 6 项来自仅显式加载的 `vfmerge.toml`、`vfmv.toml` |
+| `strict`、`ir_sha256` | 各 78 | 各 78 | 均为 `strict=false` 和同一旧 IR 哈希 |
+| 需要迁移的有效非限制字段 | 0 | 0 | `path_merge` 仅含上述区域。无独立的合并开关、求解器设置或其他区域类型 |
+| 绑定到现有文件的 Make 目标 | 76 | 76 | 全部取消默认加载 |
+| 绑定到缺失文件的 Make 目标 | 1 | 1 | `solve-MVVCOMPRESS` 原本指向缺失的 `mvvcompress.toml` |
+
+按内容对账的 [Python 脚本](raw/no-limits-impl-20261118/audit_configs.py) 和 [逐文件 JSON](raw/no-limits-impl-20261118/config-audit.json) 已保留。Git 已确认候选的旧目录消失，旧文件可从 Sail-RISC-V 的 `d877550e` 取回。Isla 现用的 16 份 TOML 只改了注释，前后解析值相同。 [实际删除清单](raw/no-limits-impl-20261118/deleted-tomls.log)
+
+Isla 的 `--execution-limits-config` 和 Make 的 `EXECUTION_LIMITS_CONFIG` 仍支持显式指定独立 TOML。此时保留原有整体替换语义。isarch 删除了执行配置里的 IR 哈希告警与拒绝，IR 来源沿用生成清单和求解摘要中的实际输入哈希。配置解析仍兼容旧 `ir_sha256` 字段及 `strict=true` 的必填约定，isarch 仍按实际 IR 检查区域匹配。独立的 `isla-execute-function` 仍可执行其显式严格模式哈希校验，这是通用配置接口的既有行为。
+
+父仓库候选清除了 scheduler 对旧目录的自动镜像及 README、IR 工作流和 difftest smoke 注释中的旧引用。调度器仍根据实际 argv 收集显式指定的独立 TOML，difftest smoke 仍使用自己的 `campaign.toml`。对三个候选工作树搜索新旧配置路径和已退役生成器名，现用文件均无匹配。父仓库另建隔离分支，是因为更正要求同步修改调度器和文档，而主工作区有并行任务的未提交内容。父仓库候选同时固定下面两个子模块提交。 [引用核对](raw/no-limits-impl-20261118/active-reference-check.log)
+
+### 命令行与测试
+
+同一组 `make -n solve-MRET solve-MVVCOMPRESS solve-VVTYPE solve-VXTYPE solve-VABS_V` 前后比较如下。省略共有的调试、线程和超时参数。
+
+```text
+MRET 前后  -A ./rv64d.ir -C ./configs/riscv64_difftest.toml … solve-state --clause=MRET
+MVVCOMPRESS 前  -A ./rv64d.ir -C ./configs/riscv64_difftest.toml --execution-limits-config ../sail-riscv/configs/isla/workarounds/mvvcompress.toml … solve-state --clause=MVVCOMPRESS
+MVVCOMPRESS 后  -A ./rv64d.ir -C ./configs/riscv64_difftest.toml … solve-state --clause=MVVCOMPRESS
+```
+
+VVTYPE、VXTYPE 和 VABS_V 也只少了旧 TOML 参数。VXTYPE 的外层 90 分钟、逐路径 85 分钟及 VABS_V 专用 `-C` 仍在。新增 Make 回归在基线复现了 MVVCOMPRESS 和 VVTYPE 的默认覆盖，候选两项通过，同时覆盖显式独立 TOML。 [改前](raw/no-limits-impl-20261118/make-before.log) · [改后](raw/no-limits-impl-20261118/make-after.log) · [基线回归](raw/no-limits-impl-20261118/make-test-before.log) · [候选回归](raw/no-limits-impl-20261118/make-test-after.log)
+
+- `cargo test --locked -j 4 -p isla-lib --lib config::tests -- --test-threads=1`，57 项通过，含内嵌独立 TOML 加载夹具。 [配置测试](raw/no-limits-impl-20261118/cargo-config.log)
+- `cargo test --locked -j 4 --bin isarch -- --test-threads=1`，25 项通过。另用 `cargo test --locked -j 4 -p isla --lib -- --test-threads=1 path_merge_options::tests region_options::tests solve_summary::tests` 验证 6 项。Rust 测试按简报使用 `RUST_MIN_STACK=67108864`，链接本机已安装的 Z3 `d6c9b4fbb`。 [入口测试](raw/no-limits-impl-20261118/cargo-isarch-cli.log) · [CLI 配置和摘要测试](raw/no-limits-impl-20261118/cargo-isarch-config.log)
+- `python3 -B -m unittest scheduler.tests.test_inputs_sniff -v`，11 项通过。 `cargo fmt --check` 和三个提交的差异检查通过。 [调度器测试](raw/no-limits-impl-20261118/scheduler-inputs.log)
+
+### 历史归档与验证边界
+
+按原版本保留的引用包括旧 IR 绑定和源码区域核对脚本（如 `agents/v_symbolic_ir_workarounds/verify.py`）、旧位置与配额的方案及结果、浮点和向量求解批次的命令、全符号审计旧输入与迁移补丁、嵌入的旧源码快照，以及带当时文件数的 IR 生成清单。直接依赖旧目录的历史命令或验证脚本需在其记录的旧版本上使用。 [历史文本命中清单](raw/no-limits-impl-20261118/historical-references.txt)
+
+真实指令求解、IR 重生成、远端调度和差分测试未运行。
+
+| 仓库 | 本地分支 | 提交 |
+| --- | --- | --- |
+| Sail-RISC-V | `fix/sail-workaround-no-limits-20261118` | `8b454ed135ffae5e663cf3b78ec2e60aa34e9064` |
+| Isla | `fix/isla-run-mk-no-limits-20261118` | `bebb68fdfdfe854922e76beef3593b32b4a511f3` |
+| 父仓库 | `fix/runner-workaround-refs-no-limits-20261118` | `cec54996085b3e8c550f04a94f3e73f07caacfd8` |
+
+三个提交留在本地独立分支，未合入、未推送。
+
+
+## 去除限制 B：父仓库
+
+2026-11-18，父仓库基线 `62bbc7e9`，对应 Isla `f983744c` 和 Sail-RISC-V `d877550e`。本地提交 `b422f8e2d8fceb0220e2e9263d72800eacd8301f` 位于 `fix/no-limits-parent-20261118`，工作树为 `.worktree/parent-nolim-20261118`。提交留在独立分支，未合入、未推送。 [任务简报](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-no-limits-impl-B.md) · [提交统计](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/git-show.txt)
+
+### smoke 配置和脚本
+
+- `campaign.toml` 和 `export.toml` 各删除了 TLB 与页表遍历两条 `branch_limit` 区域规则，以及 `on_limit_reached="truncate"`。路径合并仍显式启用。匹配到旧规则时，执行器本来即使未到 4096 次分叉也会停用自适应循环逐轮合并。
+- 导出配置给 `class_cap=1` 加了注释。初始 corpus 每个已枚举的守卫类选一个 corpus entry。**按简报保留 `path_cap=1000000`。** 当前版本省略该项会降到 65536。A1 随 Isla gitlink 合入并确认省略即不限后，再删除该行。
+- `run.py` 去掉了默认附加的 `--smt-timeout 5`，调用方仍可显式传入此选项。采用支持单次 Z3 操作时限的基线构建时，省略后沿用 isarch 的 60 秒缺省。smoke 的逐路径 60 秒、进程外限 360 秒、20 次变异与成员认证口径照旧。 [两份 TOML 解析](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/smoke-config.log) · [命令行替身记录](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/smoke-argv.log)
+
+### scheduler
+
+| 情况 | 改动前 | 本次处理 |
+| --- | --- | --- |
+| 已有输出后日志停写 | worker 缺省在超过 1800 秒后设置 `problem` 并触发停止 | 缺省为 0，继续记录 `log_idle_seconds`。显式设置正数 `log_stall_seconds` 后仍按原判据停止 |
+| 空闲空间低于 10 GiB | worker 中止任务，主控的资源检查可停整批 | 普通运行保持阈值保护。不限探索批次用独立配置的 `[native]` 设 `storage_threshold_action = "warn"`，worker 写 `progress.json` 的 `storage_warning`，主控写 `storage.json` 的 `warning` |
+| 节点缓存与输出合计超过 150 GiB | 主控写 `problem.json` 和 `stop` | 同一个批次配置可将该阈值降为告警 |
+| 实际 I/O 故障 | 调度器自身 I/O 故障走基础设施处理。任务只打印磁盘写满等错误时，非零退出可能被当作普通执行失败 | 将任务日志中明确的磁盘写满、超配额和 I/O 错误记为 `infrastructure_error`。批次失败退出 125，单项保留监督器确认的原退出码。资源查询本身失败继续暂停该节点新派发并退避 |
+
+选择批次启动配置是为了只改变本轮不限探索运行的预防性阈值处置。完整 DAG 的文档命令沿用 `--continue-on-error --continue-on-timeout`，只隔离已确认的单项执行错误和纯外部墙钟超时。示例中的进程外限、单路径预算和显式单次 Z3 操作时限均保留。 [scheduler 入口](/data1/baiyifan/workplace/isla-runner/.worktree/parent-nolim-20261118/scheduler/README.md#直接-isarch-与批量实测2026-11-10)
+
+### 文档与脚本复核
+
+`README.md` 和 `specs/TODOs.md` 写明了版本边界。8192 步、16 层嵌套和 64 层保存点属于 `0c985a9f` 之前的缺省。基线 `f983744c` 已取消这三项。该基线启用通用枚举后的每类 1024、每路径 65536，以及单二进制样本后端的 25 GB 限额仍适用。带版本和实验配置的冻结记录保留原文。
+
+复扫 `scripts/`、`tools/`、根 Makefile 和 difftest 脚本。额外命中包括 `scripts/sched_probes.py` 对现有超时参数的读取，以及 `difftest-xiangshan/remote-emu/emu.py` 的 emu 槽位、SSH 等待和 core dump 限制。它们属于监控、远程执行或诊断。历史 Python fuzz 与重放脚本沿用原配方。
+
+### 验证
+
+指定工作树的子模块未检出。基线和候选都在 `/var/tmp` 的隔离目录执行，使用父仓归档及其 gitlink 所固定的 `run.mk`、`run_ctrl_c.mk`、`solve_process.py` 夹具。较早的测试受空子模块、原文件系统 I/O 等待及 `/dev/shm` 工作目录校验影响，以下统计以相同的 `/var/tmp` 环境为准。Python 3.13.9。
+
+| 验证 | 结果 |
+| --- | --- |
+| 基线 `python3 -m pytest scheduler/tests -q` | 315 通过，1 项远端模拟测试的 `observe` 查询触发 3 秒超时，该项在同基线单独复跑通过 |
+| 旧实现运行新增定向测试 | 5 项按预期失败，9 项通过。显式启用停写仍能终止 |
+| 候选运行定向测试 | 14 项通过 |
+| 候选 `python3 -m pytest scheduler/tests -q` | **321 项通过，198 个子测试通过** |
+| smoke TOML 与启动参数 | 两份由 `tomllib.load` 成功解析，确认合并开关、删除项及配额。替身核对默认参数和显式 `--smt-timeout 5` |
+| 两项本地调度，首项模拟磁盘写满日志 | 批次退出 125。首项保留退出 1 和确认凭据，后项未执行 |
+| `git diff --check` | 通过 |
+
+真实 isarch smoke、完整 DAG、硬件差异测试和远端节点未运行。 [基线全套](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/scheduler-baseline-valid.log) · [基线单项复跑](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/scheduler-baseline-observe-retry.log) · [改前定向红测](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/scheduler-tdd-red-tmpfs.log) · [候选定向](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/scheduler-targeted.log) · [候选全套](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/scheduler-final.log) · [I/O 批次测试](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-B-20261118/scheduler-io-batch.log)
+
+### 改动规模
+
+`git diff --stat`
+
+```text
+ README.md                                          |  2 +
+ STATUS.md                                          |  2 +
+ difftest-xiangshan/smoke/isarch-fuzz/README.md     |  2 +-
+ difftest-xiangshan/smoke/isarch-fuzz/campaign.toml | 19 ----------
+ difftest-xiangshan/smoke/isarch-fuzz/export.toml   | 20 +---------
+ difftest-xiangshan/smoke/isarch-fuzz/run.py        |  4 +-
+ docs/RESULTS.md                                    |  5 +++
+ scheduler/MAKE_INTEGRATION_PLAN.md                 |  4 +-
+ scheduler/README.md                                | 25 ++++++++----
+ scheduler/native/common.py                         |  2 +
+ scheduler/native/controller.py                     | 17 +++++----
+ scheduler/native/live.py                           |  5 ++-
+ scheduler/native/local.py                          |  3 +-
+ scheduler/native/resilience.py                     |  5 ++-
+ scheduler/native/worker.py                         | 32 ++++++++++++----
+ scheduler/scripts/run_remote.py                    |  4 +-
+ scheduler/tests/test_log_liveness.py               | 44 ++++++++++++++++++----
+ scheduler/tests/test_resource_retry.py             | 34 ++++++++++++++++-
+ specs/TODOs.md                                     |  2 +
+ 19 files changed, 153 insertions(+), 78 deletions(-)
+```
+
+## 去除限制 A2：执行核心
+
+2026-11-18。实现提交为 `b8b3a026`，位于 `fix/no-limits-core-20261118`。指定工作树起点 `f983744c` 在简报基线 `0bc1af75` 上只多一条指南提交，本轮接续并保留该提交。两个完整探索入口现在默认尝试合并。定向验收通过，全库仍有 23 项基线已失败的测试。工作树干净，提交留在任务分支。[工作树](/data1/baiyifan/workplace/isla-runner/.worktree/isla-nolim-core-20261118) · [验证记录](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A2-20261118/validation.md)
+
+### 缺省行为
+
+| 项目 | 旧缺省 | 新缺省 |
+| --- | --- | --- |
+| `isla-property` | 每循环 1000 次回跳、100 万控制流步、每分支 1024 次 fork | 直接用 `TaskState::new()`，省略全部三项额度 |
+| `on_limit_reached` | 运行时字段为 `Truncate` | 字段为 `None`。遇到显式有限额度时，省略策略仍截断，以保留现有 TOML 和库调用的语义。显式 `Concretize` 的采样标记照常记录覆盖收缩 |
+| `solve-state` 及其 DAG 导出、`isla-execute-function` | 路径合并关闭 | 缺省 `Adaptive`，启用全局状态与循环区域分析。TOML 的 `path_merge.enabled=false` 或 CLI 的 `--no-path-merging` 可关闭。开启合并时，局部 `Off`／`Force` 继续覆盖缺省。库通用入口沿用原缺省 |
+| 零编码公告 | `TaskState::new()` 默认提前退出 | 缺省记录公告并继续。axiomatic litmus 已按 `zero_announce_exit` 显式选择哨兵，PC 上限仍缺省 `None` |
+| 无 SMT 结构证明 | 一次上界计算最多访问 256 次 | 显式栈后序计算，同一 AST 的上界只算一次。加法可能回绕时使用位宽上界，保留未能判定的结果 |
+| SMT 调用限时报告 | 未传参数时报告省略 60 秒缺省，终态错误可能显示全局限时 | 直接调用构建报告无单次限时。线程中断构建显示实际限时（缺省 60 秒），终态错误携带独立限时 |
+
+控制流步数、fork ID 和相关路径计数扩为 64 位。fork ID 通过 `checked_add` 防回绕。有限回跳预算允许用尽额度，下一次尝试报告触限并以宽计数显示该编号。缓存写入 schema 4。schema 3 的 JSON 可单独读取，schema 3 的固定宽度二进制需重新生成。配置显式关闭合并只影响 DAG 入口的合并选择，其他调用方沿用现有策略。
+
+具体化和重试继续使用互补守卫。区域局部推演遇到两侧均可达时交由普通执行重新提交两侧。两侧均不可达时，重试直接交付路径死亡。无预算用例保留所有受测候选，无 SMT 继续标未认证。路径级时间安全点、外层资源边界、诊断以及独立的证明资源配置沿用原实现。
+
+### 验证
+
+- Rust 1.93.1、Z3 5.4.0。区域串行和八线程各 163 通过，含 13 项嵌套汇合失败测试，5 项既有忽略。去重、共享历史、配置、执行限额共 129 项通过。isarch 有限域、入口配置、缓存共 21 项通过。库缓存 16 项、显式关闭合并 CLI 与线程中断各 1 项通过。三个命令的 release 构建、格式及 Git 空白检查通过。
+- 全库在 `RUST_MIN_STACK=67108864` 下为 1096 通过、23 失败、7 忽略。基线为 1091 通过、23 失败、7 忽略，失败清单逐项一致。覆盖深共享 AST、可能回绕的表达式、宽 fork ID、零编码哨兵以及无预算重试。保留显式预算及全局探索额度缺省 `None` 的对照。[全库失败清单对照](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A2-20261118/lib-failure-comparison.json)
+- **ITYPE／0x00000013**。同一冻结 IR、配置及本机 T32，逐路径 30 秒，包装 40 秒，调度外限 60 秒。旧缺省与新缺省均退出 0，各一条样本（48,947／48,948 字节）。唯一差异是样本的 `mode` 由 `fork` 变为 `merge`，导出器按合并配置写入该字段。与旧版显式开启合并的已签收样本比较，48,948 字节逐字节一致。[ITYPE 对照](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A2-20261118/itype-comparison.json)
+- **PMP=2 两输入 judge**。以 `owed-verify` 的冻结 IR、场景、base 配置和两原输入运行，采用 `0bc1af75` 已签收的默认递归配方，省略显式合并 flag。逐路径 30 秒，包装 90 秒，调度外限 105 秒。约 34 秒收尾，共恢复 9 条路径并完成 18 个绑定。样本 0 未接纳，样本 1 接纳一次且后态和守卫赋值均唯一。与同配方基线相比，完整样本、报告、路径签名和按顺序对齐的 87 项守卫赋值一致。进程级守卫编号不同，按顺序重编号后赋值字典相同。与早期 `owed-verify` 的语义字段和接纳报告也一致，该配方有 99 个守卫且路径签名不同。探索仍为 `partial`，含 6 次逐路径超时，退出 1。签收限于实际收集的路径和这两份输入。[PMP=2 对照](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A2-20261118/judge-comparison.json)
+
+4090 队列当时已有待派任务，本轮复用本机 scheduler 以保持 ITYPE 同节点对照。首个基线任务因本机通用任务需要在工作目录准备输入链接，包装层退出 127。补齐链接后，三个有效请求均完成并确认退出，公共会话未记录 OOM。[调度退出证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A2-20261118/scheduler-exits.json)
+
+### 交由统一完成任务的区域项
+
+平铺内层挂起仍缺递归同款 `max_merge_depth` 检查。将其并入正在重构区域执行的 `exp/flat-merge-20261118`，避免同时修改三个区域引擎文件。后续合并能力还包括独立保留循环继续臂和退出臂、从根区交付多个带守卫片段，以及用带到达条件的出口保存异常、真实失败和未认证候选。
+
+
+## 去除限制 A1：枚举与样本输出
+
+独立分支 `fix/no-limits-enum-20261118` 已提交 `4f3683ab1f3c5185d37cec698ccd73c6709292a6`，工作树干净，提交留在本地任务分支。保留工作树原有的指南提交 `f983744c`，它与简报基线 `0bc1af75` 的 Rust 源码相同。 [工作树](/data1/baiyifan/workplace/isla-runner/.worktree/isla-nolim-enum-20261118) · [简报](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-no-limits-impl-A1.md)
+
+### 缺省值与显式配置
+
+| 项目 | 原缺省 | 本轮 |
+| --- | --- | --- |
+| `class_cap` | 每守卫类 1,024 组 | `None` 不限。显式正数继续限制每类。初始 corpus 显式使用 `Some(1)` |
+| `path_cap` | 每完成路径 65,536 组 | `None` 不限。显式正数继续限制每路径 |
+| `sample_stride` | 1 | 1 |
+| 单 binary 的 `max_output_bytes` | 25,000,000,000 字节 | `None` 不限。步长为 1 时继续用 schema 2 流式落盘。显式预算达到边界且仍需写入时记录 `output_budget`，保存截断统计和正常结束标记 |
+| 写入进度 | 每 60 秒检查，3600 秒无新增组合即停止 | 每 60 秒刷新并记录进度。显式 `.stop` 记录 `stop_file` 并正常收尾。旧二进制原因码 2 仍可读，新文件使用原因码 3 表示 `stop_file` |
+| `mode="predict"` | 每分量核验 256 组，超出后探测 256 次 | 缺省精确计数。用 `predict_probes` 显式启用近似，才使用 `predict_domain_cap`，此时默认 256。精确数用十进制字符串，超出浮点范围可省略浮点统计 |
+| 终值重解时限 | `ISLA_RISCV_MODEL_TIMEOUT_MS` 缺省 30,000 毫秒 | 缺省沿用路径剩余时间和请求的 `--smt-timeout`。显式毫秒限时迁移到 `[execution_limits.solver].model_timeout_ms`，用适用时限的最小值 |
+| 读取 judge 输入 | `None` 经 `take(usize::MAX)` | `None` 直接读到 EOF。显式 `--check-samples-limit` 仍读指定前缀 |
+
+完整守卫类目录按每类登记一次的规则遍历。串行枚举、并行分区和流式消费者共用可选额度。显式预测参数转换溢出返回解析错误，粘合诊断的 256 保留。旧 `gen` 为每个可编码分支具体化一个代表，投影枚举按原路径导出完整见证。根仓 [difftest smoke 配置](/data1/baiyifan/workplace/isla-runner/difftest-xiangshan/smoke/isarch-fuzz/export.toml) 的 `path_cap=1000000` 是显式配额，按简报的工作树边界保留。 [CLI 说明](/data1/baiyifan/workplace/isla-runner/.worktree/isla-nolim-enum-20261118/specs/isarch-cli.md#投影枚举与样本输出)
+
+### 验证
+
+先在基线复现单 binary 自动补 25 GB 的红测。首轮还发现系统 Z3 4.13.3 低于库要求，随后使用已安装的 Z3 `d6c9b4fbb / 5.4.0.0` 重跑。参考夹具显式清空额度后，用完整解集校验有限枚举。小夹具比较省略、显式小额度和恰好完整三种情形，并比较单线程、并行和流式输出的 256 组守卫类及投影。模拟连续 61 个轮询无进展后仍能追加，显式停止保存文件尾。精确预测用单分量 511 组和总数 `2^1024` 覆盖旧分量额度与浮点范围。 [基线红测](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/tdd-red-z3.log) · [枚举回归](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/final-lib-merge_enumeration.log) · [输出回归](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/final-lib-samples-outputs.log)
+
+Rust/Cargo 1.93.1。Rust 单测使用 `RUST_MIN_STACK=67108864` 和上述 Z3。表中枚举与区域筛选可能命中同一测试。
+
+| 命令或筛选 | 结果 |
+| --- | --- |
+| `cargo test -p isla-lib --lib config::tests` | 59 通过 |
+| `cargo test -p isla-lib --lib merge_enumeration` | 25 通过，2 忽略，覆盖并行、预测和粘合诊断 |
+| `cargo test -p isla-lib --lib samples::outputs` | 5 通过 |
+| `cargo test -p isla-lib --lib region_merge -- --test-threads=1` | 148 通过，5 忽略 |
+| `cargo test -p isla-lib --lib nested_merge_failure -- --test-threads=1` | 13 通过 |
+| `cargo test --bin isarch` | 27 通过 |
+| `cargo test -p isla --lib isarch::samples::` 及定向 `exec` 回归 | 分别 10、7 通过，覆盖缓存枚举、初始 corpus 代表及认证 |
+| Python 二进制样本读回 | 5 通过 |
+| `cargo fmt --check`、`git diff --check`、普通 release 和 `smt-thread-interrupt` release | 通过 |
+
+额外的整组 `exec` 回归在共享文件系统多次等待写入，已主动停止并改跑上述 7 项定向回归。 [整组日志](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/final-isarch-lib-isarch-exec-tests-.log) · [定向日志](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/final-isarch-exec-targeted.log) · [原始证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118)
+
+默认小样本以同一 IR、同一 TOML 和同一参数在本机调度。两侧均为 `-T 32`、`ITYPE/0x00000013`、逐路径 30 秒、调度外限 45 秒，普通 release。基线 `0bc1af75` 和候选各退出 0，调度器均已确认退出。两份 `samples.jsonl` 各一条、48,948 字节，逐字节一致。旧 `gen` 的 JSON 差异只在 `provenance.command[0]` 的可执行文件路径。调度墙钟分别为 3.024 秒和 36.222 秒，程序记录的探索阶段分别为 0.183 秒和 0.201 秒。本轮验收限于样本一致性。 [逐字节对照](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/default-comparison.json) · [基线退出](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/baseline-scheduler.json) · [候选退出](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/no-limits-impl-A1-20261118/candidate-scheduler.json)
+
+## Sail 端到端：内层合并失败不连累外层
+
+**语义全部通过，外层按内层结果分组的能力未通过。** 在 Isla `bebb68fd` 上，S1 关闭合并 9 条，递归和平铺各剩 6 条，均超过预期 2 条。Z3 重放了每条守卫。每个 a 各自留下 z=1 与 z∈{2,3} 两组，证明 c2/c3 已合并，外层 a 尚未归并。旧基线 `966486b7` 的递归也输出这 6 组。 [S1 对照](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/s1-summary.log) · [实际守卫](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/s1-candidate-64-recursive.shape.log)
+
+### 提交与验收边界
+
+测试分支 `test/sail-nested-merge-20261118`。审核 `3aa21c87` 先单独提交，测试框架首次提交后才开始构建和运行。首次构建发现参数解析类型错误，首次运行发现 Ruby 批次状态初始化遗漏，均在测试提交中修正。最终测试提交 `fbbbc6ba`，验收记录 `35e05846`。三个提交留在任务分支。被测区域合并实现保持 `bebb68fd`。两个 property 入口复用 `-C` 配置和原性质收集器，另加计数及 JSON 导出。本次 B64 的旧探测限制保留在无执行限制配置的默认入口，有配置时使用显式执行限制。与 A2 的交叉在 B64 的限制初始化，合并时保留配置传递和诊断回调。 [审核](/data1/baiyifan/workplace/isla-runner/.worktree/isla-sail-nested-tests-20261118/test/path-merge/REVIEW.md) · [测试说明](/data1/baiyifan/workplace/isla-runner/.worktree/isla-sail-nested-tests-20261118/test/property/README-nested-merge.md)
+
+本机使用 Sail 0.20.1（`446fb477c508853595ccc937ed60765aa685ae31`）、Rust 1.93.1、Ruby 3.3.8、Z3 `d6c9b4fbb`。在单独目标目录执行 `cargo build -j 12 -p isla --bin isla-execute-function --bin isla-property --bin isla-property129`。验收由 `ruby test/run_tests.rb --property-bin-dir target/debug --property-filter '^nested_merge_'` 使用 B64 和 B129 各跑一次，`-T 2`，每次性质和守卫检查限时 60 秒。独立 S1 重放每步外限 15 秒且正常结束。 [构建](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/build-final.log) · [完整验收](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/acceptance-final-with-timing.log) · [IR 来源](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/ir-sha256.txt)
+
+### 路径数与语义
+
+| 场景 | 不合并 | 递归 | 平铺 | 合并预期 | 语义 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| S1 | 9 | 6 | 6 | 2 | 通过 |
+| S2 | 9 | 1 | 1 | 1 | 通过 |
+| S3 | 9 | 9 | 9 | 3 | 通过 |
+| S4 | 12 | 8 | 8 | 2 | 通过 |
+| S5 | 9 | 6 | 6 | 2 | 通过 |
+| S6 边界 | 4 | 2 | 2 | 2 | 通过 |
+| S6 | 8 | 4 | 4 | 2 | 通过 |
+| S1 控制（仅改 b1 的字符串） | 9 | 1 | 1 | 1 | 通过 |
+| 故意写错的规格 | 9 | 6 | 6 | — | 每种配置均找到反例 |
+
+两套位向量的结果相同。48 个正向性质全部为 UNSAT，6 个错误对照均为 SAT。带计数及形状的 Ruby 用例合计 34 通过、20 失败。计数不符时 property 退出 2，并单独打印性质结果。B64 的 S1 不合并／递归／平铺实测 834／594／754 毫秒，B129 为 508／393／481 毫秒，含 Z3 形状检查。其余场景逐项耗时在表格。 [逐项数据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/acceptance-summary.tsv)
+
+旧基线只应用测试基础设施，使用同样的 Sail IR。32 个正向性质通过，4 个错误对照均找到反例。旧 TOML 不接受 `strategy`，所以用默认递归及关闭合并。S1 在 B64、B129 上均为 9→6，和候选递归的守卫分组一致。这组测试指出两版都缺少目标分组能力。 [旧基线语义](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/old-semantics-summary.log) · [旧基线守卫](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/s1-old-64-recursive.shape.log)
+
+原框架按原运行顺序到第一处既有错误停止，已有 31 项通过。用扩展后的 Ruby 批次调度重跑原程序以收集全部对照，再用新程序重跑同样的原有用例。B64 和 B129 各自都是 139 通过、2 失败，前后 282 个结果逐项一致。两项既有失败为 `linearize_slice.unsat.sail` 和 `source_region_foreach_match.unsat.sail`，都输出 `fail`。 [原框架](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/regression-before.log) · [改前全量](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/regression-before-final.log) · [改后全量](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/regression-after.log) · [逐项对账](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/regression-comparison.tsv)
+
+### 原因与最小复现
+
+S1 的 Sail IR 保留了每个 a 臂内的二叉 z 分支、活跃字符串及位向量写入。候选合并的三个 z∈{2,3} 守卫均有一条合并记录，三个 z=1 守卫均无合并记录；等字符串对照可跨三个 a 合成一条。共享合并核心的 `finish_arrivals` 会在同一侧先调用 `fold_exit_frontiers` 将片段折叠成单帧。两个具体字符串在该步骤互不兼容时，代码保留输入片段或向根回退。当前路径在尝试跨臂合并兼容组之前就遇到拒绝。S3、S4、S5、S6 的计数与同一限制一致。 [同侧折叠](/data1/baiyifan/workplace/isla-runner/.worktree/isla-sail-nested-tests-20261118/isla-lib/src/executor/region_engine.rs#L252) · [局部拒绝处理](/data1/baiyifan/workplace/isla-runner/.worktree/isla-sail-nested-tests-20261118/isla-lib/src/executor/region_engine.rs#L273) · [S1 JSON](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/s1-candidate-64-recursive.json)
+
+在测试工作树的 `test/property` 下，将 Z3 库目录加入 `LD_LIBRARY_PATH` 后执行以下命令。递归输出 `Paths: 6`、性质 `ok`，计数断言使退出码为 2，Ruby 给出实际六组守卫。
+
+```bash
+sail -plugin ../../isla-sail/plugin.cmxs -isla nested_merge_s1.unsat.sail include/config.sail -o nested_merge_s1.unsat
+../../target/debug/isla-property -A nested_merge_s1.unsat.ir -p prop -T 2 -C include/nested_merge_recursive.toml --path-merging --expect-paths 2 --dump-paths /tmp/isla-nested-s1.json
+ruby include/check_paths.rb /tmp/isla-nested-s1.json nested_merge_s1.unsat.shape
+```
+
+[重放脚本](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118/replay-s1.sh) · [全部证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-20261118)
+
+### 并入最新 isarch 与 XFAIL
+
+**测试分支 `test/sail-nested-merge-20261118@80e794c8` 可合入 isarch，留给用户合入。** 首次合入 `77cc26fe`，它已包含简报列出的 `41321334`。验收期间 isarch 前进到 `94250843`，随后在测试分支合入并复验。B64 冲突按 A2 保留默认 `TaskState::new()`，仅在有显式配置时附加执行限制，保留 `-C` 策略和路径收集。原有用例无需补回探索限额。相对 `94250843` 的增量限于测试基础设施和用例。 [B64 初始化](/data1/baiyifan/workplace/isla-runner/.worktree/isla-sail-nested-tests-20261118/src/property.rs) · [XFAIL 约定](/data1/baiyifan/workplace/isla-runner/.worktree/isla-sail-nested-tests-20261118/test/property/README-nested-merge.md)
+
+S1、S3、S4、S5、S6 各标记递归及平铺的路径条数和守卫断言。期望条数与谓词仍用原用例文件。性质符合预期、路径断言存在差异时报告 XFAIL，性质和路径全部通过时报告 XPASS 并使整组失败。参数错误、语义错误、求解错误、超时和导出错误继续硬失败。临时对照单独运行 XPASS，两个位宽均报告 XPASS，整组退出 1。守卫不符且计数正确的对照报告 XFAIL。非法计数参数以及预期路径数和性质同时不符的对照继续报告失败。 [反向验收输出](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118/check-xfail-final.log)
+
+| 验证 | 结果 |
+| --- | --- |
+| 新增 B64 | 17 通过、10 XFAIL，全部性质与规格一致或找到预设的反例 |
+| 新增 B129 | 17 通过、10 XFAIL，结果同 B64 |
+| 原有 property 用例 | 282 项逐项一致，278 通过、4 项既有失败 |
+| Rust 区域合并与内层失败 | 172 通过、5 忽略、0 失败 |
+| 格式与语法 | `cargo fmt`、`cargo fmt --check`、`git diff --check`、两个 Ruby 文件语法检查通过 |
+
+两版位向量下共 48 个正向性质全部通过，6 个错误规格均找到反例。S1 关闭合并为 9 条，两种策略仍为 6 条，守卫仍按三个 a 分开。S3、S4、S5、S6 的两种策略分别为 9、8、6、4 条，属于已知缺口。新用例整组退出 0，无 XPASS 或硬失败。既有用例仍在两个位宽各失败 `linearize_slice.unsat.sail` 与 `source_region_foreach_match.unsat.sail`，旧用例整组仍退出 1。旧程序取自纯 `77cc26fe`，用同一 Ruby 框架记录，测试分支在两次合入后分别对账。 [新增用例](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118/nested-final.log) · [逐项回归对账](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118/regression-comparison.tsv) · [退出状态](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118/latest-exits.txt)
+
+环境同上一轮，Sail 0.20.1（`446fb477`）、Rust 1.93.1、Ruby 3.3.8、Z3 `d6c9b4fbb`，独立 debug 目标目录。使用 `cargo build -j12 -p isla --bin isla-property --bin isla-property129`，再执行 `ruby test/run_tests.rb --property-bin-dir target/debug --property-filter '^nested_merge_'`。原有用例用 `^(?!nested_merge_)`；性质和守卫检查各限 60 秒，保留 `.timeout` 原有 1 秒约定。Rust 执行 `cargo test -j12 -p isla-lib --lib -- region_merge nested_merge_failure --test-threads=1`。 [构建](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118/build-latest.log) · [Rust 测试](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118/rust-tests-latest.log) · [证据目录](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sail-nested-tests-xfail-20261118)
+
+> 当前约束：配置二分已结束；以下旧“模型侧建议”不作为解决方案。后续只优化Isla通用机制，见文末“用户纠正后”章节。
+
+# 配置二分：主因是符号PMP检查，非对齐进一步放大（2026-11-16）
+
+**PMP启用组是本轮最明确、能独立重现的主要预算失败诱因；非对齐是第二个明显成本来源。PMA的 `misaligned` 字段不是已测主因，九段地图有开销，但保留它也能在关闭PMP和非对齐后完整结束。** 同程序、同IR、同T16、本机的12分钟窗口：旧配置1999个终态，现配置73个；仅在旧配置上启用PMP64/32/10便降到192个，预算失败成本占比从30.48%升到96.73%。这给出了比历史跨程序耗时更直接的配置证据。
+
+**这既有配置扩大语义工作的合理代价，也有实现造成的明显放大，不能把9小时不收敛视为平台参数的必然代价。** 现配置94.57%的已结束根区域成本以step_budget失败收尾，然后回退普通路径；PMP16仍是94.04%。**此处原推论“所以不只是64这个数值太大”已撤回：16×626≈10016步仍超过8192，见文末结构性主线更正。**最值得先查的是PMP合法运行态的表达，再处理循环、提前返回与页表遍历组成的长合并区域。本轮不改源码、不提交，也没有重新尝试缓存方向。
+
+## 配置差异清单
+
+逐键比较得到 **70个变化键**；缺省与显式值分开，数组完整逐条展示。完整清单见 [config-diff.md](raw/config-bisect-20261116-154612/config-diff.md)，机器可读见 [config-diff.json](raw/config-bisect-20261116-154612/inputs/config-diff.json)。主要分组如下：
+
+| 分组 | 旧配置 → 现配置 |
+| --- | --- |
+| PMP | count=0/enable=false → count=64、usable=32、grain=10/enable=true；旧usable/grain未覆盖，冻结IR缺省为16/0。实际有效开关是count，旧plat_enable_pmp不在此IR中。 |
+| 非对齐 | plat_enable_misaligned_access=false → true。 |
+| PMA、CLINT、内存 | 无pma_regions → 九段地图（六段MMIO access_fault、一段RAM no_fault、两段hole）；CLINT base 0x02000000→0x38000000、size 0xc0000→0x10000；删除旧clint_symbolic符号内存区。clint_enabled均为false。 |
+| 符号域 | misa完全符号→钉MXL/保留位；新增mstatus SXL/UXL钉值、cur_privilege M/S/U约束；新增5条initial表达式（扩展掩码、I位、MPP、vtype/vl、vstart）；新增12个stateen符号声明，移除mtime显式声明。 |
+| 身份/复位默认值 | 新增mvendorid、marchid、mimpid、mhartid、mconfigptr、pc_reset_address六项。 |
+| 其他常量/原语 | writable_misa/fiom true→false；match_reservation true→undefined；移除打印、回调、部分扩展与平台常量覆盖，完整名称/原值见逐键清单。 |
+| 工具链 | 移除macOS工具链；默认assembler的march由rv64imac→rv64imafdcv；其他公共基础参数不变。 |
+
+变化的const_primops中20个名字存在于冻结IR，24个没有直接IR绑定；这只是词法检查，不是完整可达性证明。部分被移除的回调在IR中原本就是return ()，print_instr配置函数原本return false。见 [绑定核查](raw/config-bisect-20261116-154612/inputs/ir-binding-audit.json) 与 [静态分析](raw/config-bisect-20261116-154612/model-analysis.md)。未为工具链等低优先项另跑探针。
+
+## 运行口径与12分钟对照
+
+固定原9小时复验的 `9b182bdd` 二进制、原 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`，全部单独运行 **STORE、T16、default、path merging、DAG-only**，启用merge/memory诊断。九项分三批、每批最多三项；实际全部由scheduler派到本机。每项路径预算15m、测量截止13m以取得完整12m周期，scheduler实际外限20m并带30s强杀宽限。priority=1只用于自己的短任务，以绕过已有节点限定队首阻塞；未修改他人任务、节点或全局策略。
+
+历史3d的LOAD45.98m、STORE17.15m来自3c程序和T32，不能与本轮直接相除。现配置与9小时复验的冻结配置解析值相同；本轮旧/现控制组使用同一个9b程序。各批负载和探索顺序仍可能不同，数据均为单次短测，不外推完整LOAD/STORE耗时。
+
+时间取15s周期序号对应的名义12m；step_budget分母是已结束根尝试的累计线程墙钟，非CPU占比，也不包含在途尝试。热点列只计pmpCheck@76的预算失败根线程秒。成功合并同时给inclusive总数和root数，避免把嵌套合并混成根成功。
+
+| 变体 | step_budget成本 | pmpCheck@76线程秒 | 终态/12m（每分钟） | 成功合并/终态：总／根 | 结果 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 现配置 | 94.57% | 5400.1 | 73（6.08） | 251.38／8.71 | 13m测量截止，未完整 |
+| 旧配置 | 30.48% | 0.0 | 1999（166.58） | 28.05／3.44 | 13m测量截止，未完整 |
+| 现配置＋恢复旧PMP组 | 18.13% | 0.0 | 289（24.08） | 78.73／5.08 | 13m测量截止，未完整 |
+| 现配置＋关非对齐 | 95.04% | 5081.0 | 121（10.08） | 140.29／5.70 | 13m测量截止，未完整 |
+| 现配置＋删PMA misaligned | 95.13% | 5016.4 | 61（5.08） | 252.39／8.70 | 13m测量截止，未完整 |
+| 恢复旧PMP组＋关非对齐 | 13.81% | 0.0 | 475（39.58） | 50.80／4.01 | complete，588.6s |
+| 现配置＋PMP16/usable16 | 94.04% | 5282.5 | 62（5.17） | 283.95／9.40 | 13m测量截止，未完整 |
+| 双关＋旧地图/CLINT/内存 | 34.45% | 0.0 | 475（39.58） | 40.93／3.89 | complete，489.4s |
+| 旧配置＋PMP64/32/10 | 96.73% | 7708.9 | 192（16.00） | 107.97／6.07 | 13m测量截止，未完整 |
+
+提前complete的两项以final累计计数在12m窗口内持平，终态/分钟仍除以12，不补造退出后的RSS；按实际运行时间算的产出率另不混入主表。配置回退改变输入域/模型行为，跨变体的终态总量与合并比例不能当作固定语义工作量或A–D优化准入门槛。两项完整运行均为471正常＋4模型异常终态；没有执行judge，不签全域输入/后态等价。
+
+| 变体 | 成功合并总数／根数 | 正常／模型异常终态 | 12m RSS MiB | RSS拟合区间（分钟） | 斜率 MiB/分钟 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 现配置 | 18351／636 | 70／3 | 2875.6 | 2—10 | 42.67 |
+| 旧配置 | 56079／6879 | 1853／146 | 1642.3 | 2—10 | 26.20 |
+| 现配置＋恢复旧PMP组 | 22754／1469 | 285／4 | 11808.1 | 2—10 | 962.24 |
+| 现配置＋关非对齐 | 16975／690 | 117／4 | 2178.4 | 2—10 | 48.24 |
+| 现配置＋删PMA misaligned | 15396／531 | 58／3 | 2750.5 | 2—10 | 53.02 |
+| 恢复旧PMP组＋关非对齐 | 24128／1904 | 471／4 | 已退出 | 2—9.5 | 32.84 |
+| 现配置＋PMP16/usable16 | 17605／583 | 59／3 | 2739.6 | 2—10 | 61.72 |
+| 双关＋旧地图/CLINT/内存 | 19440／1848 | 471／4 | 已退出 | 2—8 | 11.60 |
+| 旧配置＋PMP64/32/10 | 20731／1165 | 171／21 | 2139.0 | 2—10 | 38.79 |
+
+RSS采用区间内周期点的最小二乘拟合；提前结束项用实际可得区间，末点可能包含释放，完整拟合点见JSON。仅关闭PMP后2—10m斜率达962.24 MiB/分钟，12m约11.53 GiB；再关闭非对齐则588.621s完整结束。因此预算占比低并不自动代表更省内存或已收敛。
+
+## 因果判断与模型侧建议
+
+1. **优先查符号PMP的状态域和检查表达。** 旧配置单独加PMP即重现96.73%预算失败成本，排除了“必须先加九段地图/非对齐才慢”。PMP16也仍失败；本轮定位到PMP启用组，未单独量化grain与count的独立贡献。现配置热点40次预算失败平均980.5次查询，95.55%热点时间在SMT；pmpCheck@76占根成本约53.8%，其余主要预算失败位于pt_walk@157/210/226。说明PMP成本也可能嵌在页表遍历的大区域里，不能只盯一个函数入口。
+
+2. **先明确硬件合法前态，不能随意删后32条。** 当前Sail注释称usable之外read-only-zero，但PMP读辅助/检查直接读数组，usable只限制写入；solve-state不执行复位，数组自然建符号。需核对只读零、保留位、WARL权限组合、grain下可用匹配模式是否由模型入口表达。正常复位流程、任意全符号前态和硬件可达运行态是不同验收域；本轮未证明正常初始化模型算错。建议模型侧提供明确合法域或只读零读法，并用TOR前驱、部分覆盖与最低条目优先的回归验证；不能直接将count改为usable作为语义修复。
+
+3. **缩短每条目匹配与优先选择的控制流。** 冻结IR的pmpCheck按count循环并提前返回；Isla嵌套区域共用8192步，长循环尾部可能推演许久后失败再回退。模型侧可试分离单条目匹配计算和最终优先选择，使每条目的局部结果更容易合并；保持最低索引优先、PMP_PartialMatch、TOR前驱、Machine/锁位及R/W/X规则。该建议需要语义回归和同窗口测量，不承诺改成某种公式就一定更快；Isla侧也需将这类长区域当实现问题处理，不能把失败重试全部归于硬件64项的合理成本。
+
+4. **非对齐和地图单列。** 单关非对齐仍有95.04%预算失败，说明它不是PMP热点的唯一原因；但PMP关闭后保留非对齐在12m未完整且RSS迅速增长，双关则9.81m完整，表明拆分带来的额外路径和状态是显著成本。双关再恢复旧地图/CLINT/内存为489.437s完整，保留九段为588.621s；该单次差异说明地图有成本，但不足以解释数小时不收敛。初始约束等剩余差异未逐项定量，不能据终态速率把它们定罪。
+
+5. **不要把删misaligned字段当作模型修复。** 删除字段会把六段MMIO的AccessFault改回缺省AlignmentFault，RAM仍NoFault；本轮预算失败仍95.13%、61个终态，没有性能收益证据。冻结旧IR先拆分，allowed_within_exp=0，通常传给PMA的是自然对齐子访问；它不包含已合入新Sail的拆分前PMA/PBMT策略。后续模型侧应保留正确异常类型与跨页访问顺序，独立核验新IR；本轮不重生成IR，也不把旧IR结果转署新模型。
+
+最保守的下一步是先做PMP合法状态域审计和每条目检查/优先选择的模型方案；继续用当前平台参数验证，不能通过关PMP、关非对齐或随意减少条目来宣称生产提速。缓存A/B/C/D方向保持暂停，本轮不实现这些建议。
+
+## 输入、证据与收尾
+
+PMP回退变体精确恢复旧组：count=0、enable=false，删除usable/grain覆盖；因此实际usable回到IR缺省16。它沿用历史诊断输入，不是经过启动validate_config证明合法的生产平台配置。没有测试count=32，因为当前Sail类型只允许0/16/64。所有变体均为独立完整TOML快照，不修改生产配置。
+
+九项scheduler均return_code=0、execution_confirmed=true；其中七项的0来自测量截止映射，不代表探索完成、也没有complete manifest。两项自然结束有complete manifest，errors/execution-timeouts/smt-timeouts/unfinished/omitted均0、模型异常终态各4，model-coverage仍not-measured。各12m窗口记录的TERMINAL_QUERY_REJECT与REGION_SMT_REJECT均0。没有长跑、LOAD复测、judge或源码测试；本轮仅做TOML解析/差异审核和真实STORE探针。
+
+- [完整计划](raw/config-bisect-20261116-154612/plan.md)、[输入与版本](raw/config-bisect-20261116-154612/provenance.json)、[九项任务声明](raw/config-bisect-20261116-154612/all-batch.json)。
+- [同窗口完整数据](raw/config-bisect-20261116-154612/comparison.json)、[只读分析脚本](raw/config-bisect-20261116-154612/analyse_config.py)、各任务目录的raw.log及两份complete manifest。
+- [scheduler最终结果](raw/config-bisect-20261116-154612/scheduler-final.json)、[实际20m外限及遗留进程核查](raw/config-bisect-20261116-154612/final-check.json)。
+
+所有本轮任务已结束，本机探针并发未超过3；未修改Isla/Sail源码、生产配置或旧基线日志，未提交、合并或push。以下保留此前迭代历史，其“下一步”仅代表当时结论。
+
+---
+
+# undo短探针实测结果（2026-11-16中午接续）
+
+**undo没有解决主要的长区域预算失败，暂不作为性能已接纳的优化。** 固定12分钟窗口，LOAD的step_budget成本占比93.29%→92.59%，STORE92.88%→94.98%；仍是主要成本。LOAD的RSS增长趋平，STORE早期RSS增长较慢，但10分钟后增长更快。STORE终态更多；线程、节点、负载和探索进度不同，不能把这些变化都归于undo。
+
+**下一步最值得试的是减少长区域预算失败前的查询／重试，而不是继续优化表复制。** 热点每次预算失败仍要约975—986次SMT查询，undo基本没有减少查询数量；热点内SMT仍占94—96%。建议以通用的短预算试探与定期完整重试作下一候选，细节见后文。本轮只跑了两项候选短探针，没有提交基线、长跑或执行器源码改动。
+
+## 运行与收尾
+
+| 候选 | scheduler节点 | 实际运行 | 最后完整周期（名义分钟） | 已完成终态 | 期间VmHWM MiB | 退出 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| LOAD | public-4090server | 802.773秒 | 13.25 | 38 | 3200.4 | 143／主动取消，已确认 |
+| STORE | public-Super-Server | 811.031秒 | 13.25 | 153 | 3545.8 | 143／主动取消，已确认 |
+
+两项均T16、程序`--timeout 15m`，scheduler实际命令均含 `timeout --signal=TERM --kill-after=30s 20m`。按用户允许的10—15分钟窗口主动结束，143不是外限命中或模型错误。全部 `execution_confirmed=true`，无本轮遗留进程。新任务ID为 `tmo-iter-resume-20261116-042658-undo-load`／`...-store`。
+
+复用9b182bdd＋原undo补丁和冻结release，IR／配置与原探针相同，无固定指令或前态。候选执行器源码没有变化、不重跑cargo；原38项定向及构建结论仍限其原范围。本轮未提交、合并、push，也未运行六份judge或120分钟长跑，不能据此签语义接纳或完整性。
+
+[任务／输入声明](raw/resume-20261116-042658/batch.json)、[原始任务最终结果](raw/resume-20261116-042658/scheduler-final.json)、[外限及进程核查](raw/resume-20261116-042658/final-check.json)。LOAD通过scheduler派到4090，完成后fetch完整原始日志；STORE原地保留完整日志。
+
+## 12分钟窗口及10分钟检查点
+
+旧基线来自已被用户停止的9小时64GiB复验，按原T32配置；候选为T16。旧两项均在本机，候选LOAD在4090、STORE在本机；旧负载与本轮空闲程度不同。下表按15秒周期编号取名义10／12分钟，不是逐行精确墙钟。
+
+所有计时是**已结束根尝试的累计线程墙钟**，不包括在途尝试，也不是CPU秒。step_budget占比的分母是所有已结束根尝试；热点列仅取 `pmpCheck@76` 的step_budget根尝试，斜线后是其占全部根成本的比例。
+
+| Clause | 分钟 | 版本 | step_budget成本占比 | 热点线程秒／占根成本 | VmRSS MiB | 终态数／每分钟 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| LOAD | 10 | 旧基线 T32 | 92.61% | 11676.3／92.61% | 4555.7 | 38／3.80 |
+| LOAD | 10 | undo T16 | 92.29% | 4537.5／78.53% | 3090.6 | 26／2.60 |
+| LOAD | 12 | 旧基线 T32 | 93.29% | 11676.3／81.08% | 4599.8 | 38／3.17 |
+| LOAD | 12 | undo T16 | 92.59% | 6315.6／67.78% | 3079.3 | 34／2.83 |
+| STORE | 10 | 旧基线 T32 | 92.45% | 8995.0／92.45% | 3709.4 | 27／2.70 |
+| STORE | 10 | undo T16 | 94.60% | 4491.3／51.79% | 3040.1 | 129／12.90 |
+| STORE | 12 | 旧基线 T32 | 92.88% | 9571.2／87.43% | 3839.4 | 31／2.58 |
+| STORE | 12 | undo T16 | 94.98% | 4926.9／47.35% | 3215.9 | 147／12.25 |
+
+正常返回终态包含架构异常，不等于访问成功；模型异常单列于处理后数据。12分钟时LOAD基线32正常＋6模型异常、候选32＋2；STORE基线26＋5、候选144＋3。两项候选完整日志中均未观察到 `TERMINAL_QUERY_REJECT`、`REGION_SMT_REJECT` 或执行期SMT超时文本；这不代表所有在途路径都能完成。
+
+### RSS斜率
+
+用窗口内所有周期VmRSS作线性拟合，单位MiB／分钟，未把峰值差除以时间冒充斜率。
+
+| Clause | 版本 | 2—10分钟 | 10—12分钟 | 10—13.25分钟 |
+| --- | --- | ---: | ---: | ---: |
+| LOAD | 旧基线 T32 | 103.43 | 18.26 | 22.48 |
+| LOAD | undo T16 | 41.27 | 0.47 | -3.20 |
+| STORE | 旧基线 T32 | 129.02 | 63.27 | 55.96 |
+| STORE | undo T16 | 70.18 | 92.41 | 128.31 |
+
+LOAD候选早期增长更慢，后段基本持平；STORE候选2—10分钟更慢，后段却从基线55.96升至128.31 MiB／分钟。**因此不能说undo使两项RSS斜率持续下降，也没有证明长期内存问题解决。** STORE候选保留终态和队列都更多，RSS增长与工作进度交织，不能把新增RSS全归某个对象。
+
+### 单位工作量与归因边界
+
+下表固定12分钟，箭头为基线→候选。每终态线程秒包含被回滚工作，但没有计入在途根尝试，只作辅助观察。
+
+| Clause | 根线程秒／终态 | 热点查询数／失败尝试 | 热点内部SMT占比 | 容器估算MiB／已采样活动实例 |
+| --- | ---: | ---: | ---: | ---: |
+| LOAD | 379.0→274.0 | 986.1→974.5 | 95.07%→96.03% | 1.94→1.15 |
+| STORE | 353.1→70.8 | 984.0→978.2 | 94.91%→94.17% | 2.07→1.30 |
+
+SAVEPOINT副本减少的局部资源回归及本轮容器估算支持保留undo为独立候选；LOAD在10分钟时的每活动实例容器估算仍为1.70→1.68MiB，收益也不是各时点都明显。T减半、Z3状态与探索顺序均会改变总RSS和终态数，所以**不计算跨节点或不同负载的版本加速比，不签“性能无损”**。STORE虽完成更多终态，预算失败占比反而更高，主要浪费没有被消除。
+
+[完整周期数据与拟合](raw/resume-20261116-042658/comparison.json)、[LOAD候选全量原始日志](raw/resume-20261116-042658/candidate-load-final.log)、[STORE候选全量原始日志](raw/resume-20261116-042658/candidate-store-final.log)。
+
+## 基线取数与长期背景
+
+`scheduler/runtime/fullsym-mem-20261116/fsm64_*/snapshots.log` 保留了终态和内存快照，但没有merge_timing行；`raw/mem64-direct/*-last-timing.json` 实际为空。计时从同目录 `raw.log` 只读补取，按 `merge_value_summary` 末行标记确认整组完成。前80个周期（20分钟）的RSS／终态数已与snapshots.log逐点核对一致，未修改任何基线文件。
+
+周期日志没有逐行时间戳，按名义15秒间隔近似对齐；诊断输出与启动耗时会带来少量偏差。因此报告同时保留scheduler实测运行802.773／811.031秒和53个完整周期（13.25分钟），不伪造精确时间线。分析入口为通用的 [analyse_probe.py](analyse_probe.py)，热点函数／PC通过参数传入，未改通用执行代码。
+
+从只读raw日志补齐的长基线最后完整快照为LOAD2260、STORE2259：step_budget分别占根成本67.89%／58.17%，其中热点占47.85%／41.08%；路径timeout另占约23.6%／30.4%。保存的进程RSS峰值为19.42／34.26GiB、终态1899／1747，均为长基线数据，不转署给候选。旧9小时数据说明早期与后期热点比重会变化，不能将13分钟外推成两小时或全Clause结论。[末次长基线与来源](raw/resume-20261116-042658/baseline-long-last.json)。
+
+## 下一步建议：先减少必败长尝试
+
+**建议候选B：在同一入口连续多次耗尽8192步后，让后续自适应合并先用较短预算试探，并定期恢复8192步重试。** 例如连续3次预算失败后试1024步，每8次给一次完整预算，成功后恢复默认。这些数字只是待测起点，不是性能承诺。
+
+- 目的：少支付每次约980个SMT查询后整段回滚的成本；不额外增加查询缓存或模型专例。
+- 边界：只作用于Adaptive；Force及显式规则保留原契约。失败后仍由现有普通执行继续覆盖路径，不截断输入、不改Sail／IR／标准行为。不能将一次动态失败永久写成静态“不可合并”。
+- 风险：短预算可能使原本可成功的区域改走普通fork，从而增加路径／RSS。必须保留内部短区域的正常尝试，并用低预算差分确认可达输入／结果，再看同样双Clause短探针；若预算失败比例下降却终态变慢或RSS更差，就撤回。
+- 判据：热点每个终态的预算失败线程秒／查询数减少，终态速率与RSS同时不恶化；模型judge与完整长跑仍是后续接纳步骤。
+
+本轮只提出该候选，没有实施。若短预算使分叉膨胀，再考虑更复杂的区域结果复用；当前不优先重复已撤回的普通查询快照实验。
+
+**模型侧建议：** `pmpCheck@76` 的长区域仍是最大单一浪费点。可另行讨论等价的局部汇合组织，但必须保持64项最低序号优先、完整范围匹配及异常行为。本轮没有改模型或在Isla按模型名称放宽拒绝。
+
+## 首轮历史与本轮边界
+
+早上首轮基线排队30.5分钟后取消，没有性能数据；原报告保存在[接续前结果](raw/resume-20261116-042658/result-before-resume.md)。本轮按用户新要求不重跑基线，仅新增两项undo短探针；本页的实测结论取代“性能未测”的阶段状态，原限定验证和排队记录仍按各自版本保留。
+
+
+## A／B预算候选实测（2026-11-16接续）
+
+**A、B均未通过成功合并／终态比例不得下降的条件，不接纳，也不为它们运行judge。** 缩预算确实减少了失败前的查询与部分耗时，但同窗口合并比例下降；即使只看排除了内层回滚的根成功，也没有过门。终态变多可能只是原来合在一起的情况被拆开，不能当作覆盖增长。
+
+A按位置、调用深度、符号规模桶记预算失败，后续1024步试探、每8次8192步完整重试；B默认1024步、每8次完整重试，完整成功后恢复该位置完整预算。两者均从9b182bdd＋undo派生，各独立工作树／分支／target，只作用默认Adaptive根区域，Force与显式规则保持。
+
+### 12分钟同窗口对照
+
+所有计时仍是已结束根尝试的累计线程墙钟；旧基线T32，其余T16。节点／负载不同，不计算纯版本加速比。RSS斜率用2—10分钟周期点拟合，单位MiB/min。
+
+| Clause | 版本 | step_budget占比 | 模型热点线程秒 | 终态／每分钟 | RSS斜率 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LOAD | baseline | 93.29% | 11676.3 | 38／3.17 | 103.43 |
+| LOAD | undo | 92.59% | 6315.6 | 34／2.83 | 41.27 |
+| LOAD | a | 87.52% | 6422.7 | 55／4.58 | 43.42 |
+| LOAD | b | 43.00% | 2380.1 | 279／23.25 | 180.95 |
+| STORE | baseline | 92.88% | 9571.2 | 31／2.58 | 129.02 |
+| STORE | undo | 94.98% | 4926.9 | 147／12.25 | 70.18 |
+| STORE | a | 83.88% | 3775.4 | 255／21.25 | 136.17 |
+| STORE | b | 67.60% | 3118.6 | 162／13.50 | 92.25 |
+
+| Clause | 版本 | 总成功合并数／每终态 | 根成功合并数／每终态 |
+| --- | --- | ---: | ---: |
+| LOAD | baseline | 11857／312.03 | 466／12.26 |
+| LOAD | undo | 8938／262.88 | 351／10.32 |
+| LOAD | a | 9337／169.76 | 513／9.33 |
+| LOAD | b | 17939／64.30 | 2476／8.87 |
+| STORE | baseline | 9869／318.35 | 376／12.13 |
+| STORE | undo | 37889／257.75 | 1288／8.76 |
+| STORE | a | 36807／144.34 | 2031／7.96 |
+| STORE | b | 9594／59.22 | 1263／7.80 |
+
+总成功沿既有inclusive口径，会包含被外层回滚的内层工作；根成功排除这部分，仍沿用原Dead记success的限制。两种口径都记录并用整数交叉乘积检查比例，A、B的LOAD／STORE均低于两个对照，不因速度快改判通过。[处理后数据及门槛](raw/ab-20261116-050030/comparison-final.json)。
+
+A的失败记忆是粗粒度成本预测，不是同一语义状态的证明；B的周期完整重试虽然能在小回归中恢复可合并区域，却不能维持本次有限窗口的合并比例。两者均让原来可合并的一部分尝试提前回到普通分叉。这是本轮拒绝它们的原因，不说明模型结果已被算错，也不证明完整Clause语义等价。
+
+### 回归、版本与收尾
+
+各候选TDD先红后绿；最终各6项有限检查（3项新增控制器／真实关系差分、3项已有策略／预算检查）、fmt／diff／release通过。真实小例确认预算拒绝后保留输入／返回关系，动态拒绝不污染静态缓存，定期完整重试恢复合并。完整性能和语义接纳仍不能由这些小例替代。
+
+| 探针 | 节点 | scheduler实际耗时 | 退出 |
+| --- | --- | ---: | --- |
+| A-LOAD | public-4090server | 812.820秒 | 143／取消确认 |
+| A-STORE | public-Super-Server | 817.072秒 | 143／取消确认 |
+| B-LOAD | preston | 812.794秒 | 143／取消确认 |
+| B-STORE | public-4090server | 997.888秒 | 143／取消确认 |
+
+均T16、程序12m、scheduler实际命令含 `timeout --signal=TERM --kill-after=30s 20m`。前3项运行时才保留第4项，前3项全确认退出后追加B-STORE，峰值同时3项。B-STORE在会话暂停／工具切换及取数延迟后未及时停在12分钟，尾段至约16分钟；如实列实际耗时，比较严格只取名义12分钟。所有4项已取消且execution_confirmed，无遗留。B-LOAD另有observe超过15秒的短暂断连，后恢复，未重跑，见关联基础设施记录。
+
+[完整退出](raw/ab-20261116-050030/all-final-status.json)、[限定审查](raw/ab-20261116-050030/review.md)、[A验证](raw/ab-20261116-050030/memory-validation.json)、[B验证](raw/ab-20261116-050030/probe-validation.json)、[A补丁](raw/ab-20261116-050030/memory.patch)、[B补丁](raw/ab-20261116-050030/probe.patch)、[基础设施事件](raw/ab-20261116-050030/infrastructure-events.json)。不提交／合并／push。
+
+### 按用户无人值守续令选择C（执行中）
+
+**保留完整8192步合并机会，只复用同一完整前提＋同一目标的Unsat证明。** 只针对事务内BooleanProof；不改General冷快照策略，不缓存Sat、Unknown、超时，不省略约束，不改模型或合并顺序。完整前提包括已发布断言、活动臂条件和事务缓冲断言；持有AST引用、逐项比对，同一Context内才可命中，容量和前提长度均设上限。
+
+选择它而非更激进的区域结果复用，是为了保持合并预算与状态保护，减少错误复用状态的风险。接下来直接在独立工作树实施、TDD及双12分钟探针对照；同样先看合并比例，有改善且过门才六份judge。为防暂停再留下长尾，C探针另有13分钟的测量窗停止装置，scheduler20分钟外限仍保留；预期停止单独标记，不当作模型完整完成。
+
+
+工具迁移分叉曾重复追加同一轮A／B汇总；重复段已[原样归档](raw/ab-20261116-050030/fork-duplicate-ab-summary.md)，不是另一轮验证。
+
+## C完整公式证明复用：恢复核对结果（2026-11-16）
+
+**C未通过既定窗口门槛，不接纳、不做六份judge。** LOAD的总成功／终态高于undo，但根成功／终态9.96低于undo10.32及旧基线12.26；STORE总成功／终态248.58低于undo257.75及旧基线318.35。C没有缩预算，不能据此把比例变化解释成主动减少合并机会；节点、线程数及探索前缀不同的限制仍在，但本轮不放宽用户设定的门槛。
+
+| Clause | 版本 | step_budget占比 | 热点线程秒 | 终态／每分钟 | RSS斜率MiB/min | 总成功数／每终态 | 根成功数／每终态 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | baseline | 93.29% | 11676.3 | 38／3.17 | 103.43 | 11857／312.03 | 466／12.26 |
+| LOAD | undo | 92.59% | 6315.6 | 34／2.83 | 41.27 | 8938／262.88 | 351／10.32 |
+| LOAD | C | 87.34% | 4957.8 | 120／10.00 | 86.62 | 35291／294.09 | 1195／9.96 |
+| STORE | baseline | 92.88% | 9571.2 | 31／2.58 | 129.02 | 9869／318.35 | 376／12.13 |
+| STORE | undo | 94.98% | 4926.9 | 147／12.25 | 70.18 | 37889／257.75 | 1288／8.76 |
+| STORE | C | 90.88% | 5083.2 | 123／10.25 | 73.52 | 30575／248.58 | 1103／8.97 |
+
+12分钟活动采样中的证明缓存计数为LOAD 2 hits／5360 lookups、STORE 0／6889；这是当前活动实例快照，不是全程累计命中率。每个失败热点仍约973／979次查询，几乎未减少。完整前提经常随臂和路径增长而变化，要求整个AST序列逐项相同导致复用机会极少，反而每次都需构造和比对完整键。这是转向下一候选的依据。
+
+三项新回归、事务相关及预算／内存有限检查、fmt／diff／release已通过。原红日志被工具迁移分叉的过滤命令覆盖成0项，**当前tests-red.log不能作为红证据或PASS**；任务日志有首轮失败记录，最终3项真实回归的断言与绿色结果保留，不能用0项测试冒充TDD证明。见 [验证命令](raw/c-20261116-055703/validation.json) 与 [分叉说明](fork-coordination.md)。
+
+两项各约780秒，由13分钟测量窗结束，包装器将预期窗口退出转换成0；scheduler外限20m保留，execution_confirmed均为true。退出0不是整Clause完成。已只读取回正式日志，比较只取12分钟。[完整退出](raw/c-20261116-055703/restored-final-status.json)、[窗口数据](raw/c-20261116-055703/restored-comparison.json)。不提交，无遗留C探针。
+
+### 下一候选D：规范化合取前提，复用单调增强后的UNSAT证明
+
+D保留完整8192步、同一查询策略和合并顺序。把完整公式的顶层AND分解为原子前提；如果新公式包含一份已经证明Unsat的全部原子前提，则新增约束也不可能使其变为Sat，可直接复用该证明。这是集合包含关系的逻辑结论，不是相近状态预测；撤去必要前提或修改符号定义后必须重新求解。只处理顶层合取，不拆Or／Not，不跨Context；AST持有引用、缓存上限8份，前提及遍历工作有上限，Unknown／错误不缓存。
+
+选择它是为了增加C因前提增长而错失的安全复用机会，不再缩预算。直接在独立工作树TDD与双12分钟探针验证，仍以成功合并／终态不下降为硬门；不额外请求确认，不提交。
+
+
+## D合取前提包含复用：实测收尾（2026-11-16）
+
+**D仍未整体过门，不接纳，不运行六份judge，也不延长到30／60分钟。** LOAD成功合并／终态211.90、根成功／终态8.64，均低于undo262.88／10.32及旧基线312.03／12.26。STORE308.60／9.76高于undo257.75／8.76，但仍低于旧基线318.35／12.13。两Clause没有同时满足硬条件，不以更多终态或更多缓存命中改判通过。
+
+D独立分支 `fix/fullsym-timeout-iter-subset-20261116`，工作树 `.worktree/isla-timeout-iter-subset`，基于C，不含A／B缩预算策略。完整8192步、区域／模型／查询策略／执行顺序不改；只将完整公式的顶层AND规范化，并在当前原子前提包含旧UNSAT证明全部前提时复用。不拆Or／Not、不跨Context，AST由拥有引用保活，最多8份证明、原始／规范化各≤512前提、遍历≤2048。不是按相近状态推断不可达。
+
+### 固定12分钟对照
+
+| Clause | 版本 | step_budget占比 | 热点线程秒 | 终态／每分钟 | RSS2—10分钟MiB/min | 总成功数／每终态 | 根成功数／每终态 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | baseline | 93.29% | 11676.3 | 38／3.17 | 103.43 | 11857／312.03 | 466／12.26 |
+| LOAD | undo | 92.59% | 6315.6 | 34／2.83 | 41.27 | 8938／262.88 | 351／10.32 |
+| LOAD | C | 87.34% | 4957.8 | 120／10.00 | 86.62 | 35291／294.09 | 1195／9.96 |
+| LOAD | D | 84.85% | 4948.8 | 39／3.25 | 43.66 | 8264／211.90 | 337／8.64 |
+| STORE | baseline | 92.88% | 9571.2 | 31／2.58 | 129.02 | 9869／318.35 | 376／12.13 |
+| STORE | undo | 94.98% | 4926.9 | 147／12.25 | 70.18 | 37889／257.75 | 1288／8.76 |
+| STORE | C | 90.88% | 5083.2 | 123／10.25 | 73.52 | 30575／248.58 | 1103／8.97 |
+| STORE | D | 87.78% | 4625.6 | 116／9.67 | 103.68 | 35798／308.60 | 1132／9.76 |
+
+口径与前轮一致：总成功含可能被外层回滚的内层工作，根成功排除这部分，Dead记success的原限制保留；比例用整数交叉乘积核对。不同节点、T32旧基线／T16候选、负载及探索前缀不同，不能据这些值计算纯版本加速比，也不能把比值变化直接当作语义损失。
+
+D活动快照的缓存命中为LOAD102／6166、STORE85／5256，约1.65%／1.62%，高于C活动快照2／5360与0／6889；不是全程累计命中率。热点每次预算失败的真实查询约968／963，仍接近undo975／978；省下的查询只占很小部分，没有改变长区域普遍耗尽预算的事实。缓存需要规范化、持有和比较完整前提，有限命中不足以支持性能无损或完整跑收益的结论。
+
+### 排除窗口末尾的路径超时影响
+
+程序12m会影响12分钟窗口末尾，C、D的该快照已出现根timeout，故不拿收尾时step_budget比例下降冒称提速。另核对共同11.5分钟、各项根timeout计数均为0的窗口：
+
+| Clause | 版本 | 总成功／终态 | 根成功／终态 | 根timeout数 |
+| --- | --- | ---: | ---: | ---: |
+| LOAD | baseline | 299.47 | 12.05 | 0 |
+| LOAD | undo | 259.76 | 10.21 | 0 |
+| LOAD | C | 302.24 | 10.25 | 0 |
+| LOAD | D | 255.52 | 10.03 | 0 |
+| STORE | baseline | 307.03 | 12.06 | 0 |
+| STORE | undo | 250.18 | 8.71 | 0 |
+| STORE | C | 249.16 | 9.08 | 0 |
+| STORE | D | 304.07 | 9.55 | 0 |
+
+无超时窗口里D-LOAD仍低于undo及旧基线；D-STORE仍低于旧基线，支持继续拒绝“已满足全部门槛”的判断。该补充只分析已取得的快照，没有追加运行或挑选更好看的停机尾段。
+
+### 验证与调度收尾
+
+TDD红例明确记录：C在增加合取前提后调用SMT由1增至2；D复用后不增加。撤去必要前提、换成Or及符号改绑仍重新求解。5项证明、36项事务及预算／内存各1项，共43项有限检查、fmt／diff／release通过；这是局部正确性回归，不是全域模型judge。[红日志](raw/d-20261116-062839/tests-red.log)、[真实命令与结果](raw/d-20261116-062839/validation.json)、[补丁](raw/d-20261116-062839/subset.patch)。
+
+两项T16／程序12m／测量窗13m／scheduler外限20m，实际LOAD 780.680秒、STORE 780.740秒，测量窗停止被包装器标记为退出0，不代表完整Clause完成。均execution_confirmed，所有本轮探针已结束。本轮从priority=0提交，因4090白名单队首挡住空闲节点，仅将这两项上调为1；由scheduler选择LOAD到4090、STORE到本机，未改他人条目、节点配置或抢占任务。[优先级调整及原因](raw/d-20261116-062839/priority-adjustment.json)。
+
+[完整指标](raw/d-20261116-062839/comparison-final.json)、[scheduler退出](raw/d-20261116-062839/scheduler-final.json)。原始日志为同目录subset-load-final.log／subset-store-final.log。旧基线／undo原始数据只读，A／B／C失败项均不judge。未提交／合并／push。
+
+### 当前结论与后续预算
+
+A／B通过缩预算省查询，却损失了窗口合并比例；C精确完整公式重复极少；D放宽到有逻辑保证的合取包含后命中增加，活动样本可缓存布尔查询的命中约1—2%（不是全程总调用节省比例），热点每次失败仍接近千次查询。当前没有可以整体接纳、值得延长运行的候选。下一步应先定位哪些**高成本**查询或已完成区域工作会真实重复，验证复用能覆盖主要热点，而不是再扩大低命中缓存或用长跑掩盖短测不足。
+
+按用户最新要求，之后每个探针从12分钟开始；只有数据有希望且合并比例未下降，才依次30、60分钟，最终至多120分钟，单次总外限（含停止宽限）不超过2小时。本轮不加大时间预算。
+
+## 用户纠正后：仅优化Isla通用机制（2026-11-16，本轮分析与实施）
+
+**全符号基础配置、PMP64/32/10、非对齐及九段PMA全部保留。配置二分结束，前文模型侧建议不作为解决方案。** 本轮只改独立工作树内Isla通用执行/诊断，失败仍回退普通路径，不改Sail、IR、基础配置或语义，不提交。
+
+现有94.57%根成本为step_budget，pmpCheck@76约53.8%，其余主要pt_walk@157/210/226；热点平均980.5次实际SMT查询、95.55%时间在SMT。源码确认区域两臂/调用/嵌套共用8192步；符号Jump先检查正反可行性，区域臂到汇合点后还做完整check_sat。已有SAT见证复用，因此接口调用数不等于实际Z3查询数，也尚无证据证明绝大多数分支双可行。不能直接把980查询全归分支。
+
+先添加可关闭、有界、通用诊断：每个根尝试的执行位置直方图；根函数回边的局部具体整数、累计步数/真实查询数；预算耗尽的当前位置；实际查询按分支可行性、其他布尔证明、范围证明、臂收尾/普通检查归类，分支正反结果另计。只打印前若干预算失败样本，不用模型名字过滤或改执行。用现配置12m诊断先确认循环推进和成本组成，再选候选。
+
+优先候选E是事务内延迟符号Jump正反可行性检查：先保留两个带guard的臂，在既有臂收尾用完整断言集判定。Sat才提交，Unsat丢死臂，Unknown/错误或推演无法完成则整个区域回滚，交普通路径；普通执行不变，assert/范围证明等安全检查不跳过。它可能多探索本可提前剪枝的死臂，降低合并率或增加RSS，必须以数据否决，不能将“少查询”自动当收益。若诊断显示分支检查占比低，不实施该方向，另据实际调用点选择。
+
+暂不同时实施循环退出点重构或自适应预算：它们涉及合并形状及更多不变量，先量化后单独决策；不增加默认8192预算，不使用A/B/C/D缓存或短预算方案。
+
+E的小回归须覆盖：两臂可达和一臂不可达的结果/守卫等价、死臂异常/未初始化访问只导致安全回退、嵌套循环/早返回、事务约束不泄漏、Unknown拒绝。先红后绿。真实探针仍现配置无固定输入、LOAD/STORE各12m、T16、scheduler外限20m、最多同时3项；比较step_budget、根成功合并/终态、终态/min、RSS。数据有希望且合并率不降才升级30/60m，含外限最多2h；有希望再做既有小规模完整judge。所有取舍在本节后补记录。
+
+### 本次提交预算（用户最新补充）
+
+诊断及候选首测均程序10m、scheduler外限16m、测量截止11m；诊断先单STORE，约5m样本足够即提前取消。候选双项按相同8/9m窗口比较，最多同时3项。只有缺数据才20/30/40m，已证有效才60m以上，单次总外限≤2h。
+
+### 诊断提交（提交前）
+
+现基础配置、原IR、诊断版9b、LOAD/STORE各一项T16；程序10m、测量截止11m、scheduler外限16m。约5m如足以量化失败位置/用途则取消确认。最多同时2项；不指定节点，由scheduler默认分配，不指定preston；仅自身priority=1绕过既有4090限定队首阻塞，不改他人任务。诊断不改执行策略。
+
+### 量化结果与E设计决定（实施前）
+
+
+代表样本从pmpCheck@76、循环计数0开始，8192步在计数13的pc111耗尽，即完成前13轮、未完成第14轮；第一次回边只含入口后半段61步/10查询，后续完整轮均626步/75查询，约0.120查询/步。该数字包括本次根尝试中所有嵌套推演，不是普通路径每轮成本，也不证明其他输入都同样推进。
+
+代表985次真实查询：分支355、其他布尔恒值证明353、臂收尾277；范围证明0。该代表的224个符号Jump里210双可行、14单可行；查询接口已有模型/常量命中不计入真实查询。
+
+diag-store-live：23个热点失败样本，分支查询8272/22512=36.74%，分支SMT时间占37.22%；双可行4705/5174=90.94%。
+
+diag-load-live：26个热点失败样本，分支查询9406/25474=36.92%，分支SMT时间占35.39%；双可行5292/5870=90.15%。
+
+诊断约6分钟已足够，已仅标记本轮两项取消，等待退出确认；原始样本见raw/query-20261116-165500/progress-analysis-live.json。
+
+据此实施E：只延迟区域内符号Jump的两侧可行性查询，不跳过其他布尔具体化证明、范围/断言检查、臂提交前完整SAT。E可能多走约一成死臂，失败则全回滚；先用小回归确保无伪路径/约束泄漏，再同基础配置LOAD/STORE各程序10m、外限16m短测。预算不变8192。
+
+### E安全收窄（实现前决定）
+
+延期只用于Adaptive区域；不把两臂标为“已证可达”。未验证的guard只能跨越结构指令/简单赋值，遇Call/原语/复杂表达式等先用完整SAT检查，Unsat死臂不执行，Unknown拒绝回退。原因是直接执行死臂可能触发宿主原语不变量，不能指望事后回滚。该保守屏障可能吃掉节省，短测将同时量它的真实查询成本。新增回归先红：3项中2通过、1失败，嵌套区域仍有4次即时分支查询；首次e-red.log因测试错误调用ExecutionLimits预算API编译失败，不计有效红，使用e-red-valid.log。
+
+### E探针和六份judge提交预算（提交前）
+
+E三项新回归、三项循环、两项退出/死臂读取足迹及Force/Adaptive错误回退共9项测试通过，release完成；完整配置/IR不变。LOAD/STORE各T16，程序10m、测量截止11m、scheduler外限16m，约5m先看同窗口；明显失败则提前取消。基线是本轮同诊断/同配置T16的5m窗口，不使用T32数据签纯版本加速。
+
+第三项为六份既有具体样本顺序judge，T1，每份程序路径限2m、总程序外限10m、scheduler外限16m；仍使用现基础配置，无semantic-fixed配置覆盖。旧样本只是各自具体输入，不能把其PMP OFF取值当性能工作负载。全部不指定节点，由scheduler默认分配，不指定preston，不改ablation队列项。总共最多3项并发。
+
+E首次提交未被scheduler接收执行：六份judge的可写输出父目录与其中只读cache输入重叠，使整次队列修订被拒。已只修正本轮judge输出为12个具体报告/结果文件，并更新该任务声明引用；原错误声明保留，未改他人任务或全局设置。
+
+### E收尾数据后的保守复核与短对照（提交前）
+
+5m时STORE根成功/终态10.55→8.31，故已提前取消，不签接纳；但7.5m辅助窗口中LOAD 8.58→9.78、STORE 8.72→9.46，说明比例受探索前缀影响，不能把E简单判为整体无效。LOAD基线在本机而E在4090，更不能凭吞吐下降判版本退化。
+
+因此只补一项同9b诊断版、现配置LOAD T16短对照，**程序10m、测量截止11m、scheduler外限16m，钉public-4090server**；这是为匹配E-LOAD节点，不指定preston，不动ablation节点设置。预先选择7.5m公共窗口，5m作辅助；达到可判断数据即取消，不升级20/30m。仍最多3项并发，本次只有1项。性能接纳保持未定，六份judge通过只限其输入。
+
+## 结构性主线：先按轮补测，再做边界分段（2026-11-16）
+
+用户已将A/B/C/D/E五项全部搁置；E补充对照已仅取消自身任务，不再分析其准入，不开发第六个缓存/缩预算/延迟查询变体。查询去重由另一会话在dedup工作树负责，本线不改该树和查询/见证语义。
+
+**更正前文PMP16推论：16×626=10016步，仍超8192；16条目也失败完全可由区域装不下解释。“PMP16仍失败所以不只是条目数大”不成立，撤回该推论。** 已有统计数据保留。64轮约40064步、4800查询是按代表完整轮估算，首段/尾段、函数调用与SMT成本会改变实际值，不能当实测全调用总量。
+
+问题范围为可穷尽的有限循环/有限DAG；不推断循环是否终止，不为无界循环另造策略。现loop merge最早支持一轮内共同join；loopregion用有环区域+显式LoopWork栈覆盖提前返回，但join取函数End，所有轮共用8192步，挂起到下一轮只压栈，不在回边收尾。这解释“能识别loop但仍整体装不下”。
+
+### 结构方案比较（实现前）
+
+| 方案 | 轮数/路径预期（推算，待测） | 语义与代价 |
+| --- | --- | --- |
+| 每轮双前沿：已返回值累积+继续状态 | 每轮约626步，理论64轮全容纳，至多两个逻辑前沿；总约4万步/4800查询 | 需把多出口续体作为第一类区域合并，保留提前返回优先级、状态/访存guard与事件；改动最大，不能把返回状态和继续状态直接当相同pc合并。 |
+| 每轮补预算、保留整体栈 | 64轮总约4万步，可越过13轮；仍64层逻辑尾部 | 不砍路径，但全部断言/退出状态仍同时驻留，旧大预算出现SMT超时不能定位轮号，收益未证；单独改预算不能证明状态每轮收敛，暂不选。 |
+| **在pending_branch处按轮切段** | 8192每段约11—13轮，64轮约5—6段，理想约6—7条返回路径；相对逐轮失败的约100条只是顾问估算 | 已完成出口按原finish_region汇合，继续臂携完整guard/检查点恢复普通路径；已完成前缀提交后才发任务，失败仍全回滚。每段只有“返回/继续”两个前沿；不改配置或查询策略。优先实现。 |
+
+切点是同调用层、同循环入口再次挂起，且已到出口的臂完整可合并；用已消耗步数与上一完整段最大步数留安全余量，只决定分段位置，不用于猜终止性。若无法安全分段，沿原拒绝回退，不把失败当Sat。必须先回归约束补集、早返回优先级、读取并集/记录、预算拒绝回退及普通任务派发。
+
+### Fable实验1（只读）
+
+已读取既有32768与131072日志。它们未记录失败时的局部轮号/累计步数，无法把REGION_SMT_REJECT准确对应到第几轮；file46第52行是失败查询位置，不能倒推循环轮号。因此“20轮以后变慢”尚未证明；不重跑旧大预算。详细计数见本轮experiment1-old-logs.json。
+
+### Fable实验2提交预算（先写后提交）
+
+按本次明确要求做**单STORE、T16、程序12m、测量截止13m、scheduler外限18m**（额外6m，强杀宽限30s），现基础配置与旧IR完全不变。只补通用诊断：每次根尝试的起始整数值/结果、每条回边累计步数/查询/SMT秒和分类快照；同时记录有限循环普通调用的ID/返回，以便分组统计输出路径，未完成调用须单列。仅1项，默认由scheduler按4090>本机>preston分配，不指定preston。若中途样本已足够判断提前取消；不直接上长测。后续结构候选按10→20→30m，外限多5—8m，每路至多2项并发。
+
+### 最新T32规则覆盖尚未提交的实验2预算（提交前）
+
+本次回边诊断尚未提交，改为STORE **T32、程序10m、测量截止11m、scheduler外限16m**，按最新要求从10m起步；不再按上节旧T16/12m安排。同步补一份相同程序/配置/IR/诊断的LOAD T32基线，供后续结构候选同-T对照；旧T16只作参考。两项是本路全部并发任务，最多2项；默认scheduler分配，不指定preston，不改查询去重会话。数据足够提前取消，必要时再20/30m。
+
+
+~~提交 tmo-segment-20261116-182218-profile-store｜-T 32｜程序限时 10m｜外限 16m｜节点 scheduler默认（未指定）~~ **未提交：append_queue因队列关闭拒绝；此行不算提交记录。**
+
+~~提交 tmo-segment-20261116-182218-baseline-load｜-T 32｜程序限时 10m｜外限 16m｜节点 scheduler默认（未指定）~~ **未提交：append_queue因队列关闭拒绝；此行不算提交记录。**
+
+用户正在重启共享daemon，期间不重试追加、不重启/stop。先完成结构夹具/独立原型及测试，待状态为运行中且队列开放后核对输入再提交。原profiling两项尚未启动。
+
+
+提交 tmo-segment-20261116-182218-profile-store｜-T 32｜程序限时 10m｜外限 16m｜节点 scheduler默认（未指定）
+
+提交 tmo-segment-20261116-182218-baseline-load｜-T 32｜程序限时 10m｜外限 16m｜节点 scheduler默认（未指定）
+
+节点已由scheduler分配，回读记录：
+
+提交 tmo-segment-20261116-182218-profile-store｜-T 32｜程序限时 10m｜外限 16m｜节点 public-Super-Server
+
+提交 tmo-segment-20261116-182218-baseline-load｜-T 32｜程序限时 10m｜外限 16m｜节点 public-4090server
+
+用户最新短测阶梯已覆盖上文起步规则：后续定位/候选先30s或1—2m，不够才5/10m；同-T32、每路≤2。当前T32两项已有完整逐轮分类与累计SMT时间样本，已仅取消本轮任务，待确认退出；不再等待10m。后续提交前逐项写预算，提交后记录固定格式。
+
+### 最新保留/合入规则
+
+用户已改为：语义保持（judge）、不退化（根合并/终态不降且关诊断开销可忽略）、通用即可保留，不要求每项独自解决完整热点；通用增强可叠加。分段主线据此整理独立可合入提交，查询去重由另一会话负责；本线不修改dedup树。E保持搁置（已有窗口不一致，未证明不退化），不因其有限judge通过而直接合入。诊断与分段分开记录，关闭诊断不做局部状态克隆或调用ID分配。
+
+### 结构红测与实现范围
+
+有效红测：64轮、64个独立符号判断、最早命中返回的完整SMT关系不变，但旧机制128步预算仍放出47条路径（目标≤16），另两项状态/零预算回退通过。前几次夹具的vector_access索引类型和未声明槽错误单列，不计有效红。新实现先限最外层、FunctionExit、沿同一循环入口的单继续脊柱、每层已有完整返回臂且无架构寄存器/内存写出的区域；不满足时沿用原执行。切点处建立返回/继续互补条件，保存继续帧、折叠返回臂，最外事务成功提交并发布记录后才提交普通继续任务。切段不重置已有根预算，也不重试已完成段；下一段是普通执行自然发起的新区域。分段成功计为独立segmented类，不混称走完64轮的完整success。
+
+补测STORE：36个热点样本含22步数失败、14路径timeout（尾段受程序限时影响，不能当60秒SMT超时）；同call_instance观测到0→1再试，但没有0—50均匀分布的证据。宽8的完整轮中位SMT时间随位置总体增加（例如第1轮4.87s、第8轮34.97s；非严格单调且有并发负载），不能由此精确外推20轮阈值。75查询代表轮为27分支、27布尔证明、21臂收尾；新增标签已将“臂收尾/普通兜底”分开。原始曲线见experiment2-analysis.json。
+
+### 分段收尾短对照（提交前）
+
+诊断调用编号已与执行侧访问编号隔离；对照采用同现基础配置、旧IR、-T32。先提交纯诊断基线LOAD/STORE：程序2m，测量截止130s，scheduler外限3m（强杀宽限30s）；本路最多2项，同时不含其他会话。候选在这两项结束后采用相同预算。默认调度，不指定preston；只用本路priority=1绕过既有4090限定队首，不更改其他任务。
+
+提交 segment-short32-control-load-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交 segment-short32-control-store-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+分段候选提交前：基线两项均已结束，本次LOAD/STORE仍-T32、程序2m、测量截止130s、scheduler外限3m；本路并发最多2。基线实际LOAD在本机、STORE由默认调度到preston（没有指定该节点）；跨节点仅报告数据，不签纯版本加速。
+
+提交 segment-short32-segment-load-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交 segment-short32-segment-store-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+六份既有完整judge提交前：分段候选-T32，总程序2m、scheduler外限3m、区域诊断关闭；仅判六个具体输入语义。分段LOAD/STORE两项已结束，本次只提交一项。
+
+提交 segment-short32-judge-six-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+### 首轮2分钟实测：切点到达，但尚未成功提交
+
+纯诊断提交`203b565d`、分段原型`7ca5be28`均保留在独立分支；叠加去重`53a83324`后为`504038c2`，六项结构回归通过，尚未签真实叠加性能。解决三处文本冲突时保留查询分类标签与去重专用API；查询证明失效规则未改。
+
+以下为共同前2分钟、T32，RSS斜率用0.5—2分钟7个快照拟合（MiB/min）。LOAD两版都在本机，STORE两版均由默认调度到preston；没有指定preston。不同批次并发与构建负载仍影响墙钟，不签加速倍数。success只算完整根合并，segmented另列，不能把抵达切点日志当作提交成功。
+
+| 版本/指令 | step_budget线程秒占比 | 根成功/终态 | 终态/min | RSS MiB | RSS斜率 | 分段提交 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| segment-short32-control-load-r1 | 0.00% | 3.432 | 22.0 | 3607.4 | 338.7 | 0 |
+| segment-short32-control-store-r1 | 87.20% | 10.706 | 17.0 | 3566.2 | 575.2 | 0 |
+| segment-short32-segment-load-r1 | 0.00% | 4.087 | 23.0 | 3778.8 | 362.0 | 0 |
+| segment-short32-segment-store-r1 | 0.00% | 10.333 | 18.0 | 3567.0 | 559.9 | 0 |
+
+STORE基线21次热点step_budget耗1937.67线程秒（SMT1846.23），分段版21次切点后全部incompatible_state耗1523.70线程秒（SMT1446.72）；LOAD5次切点同样全部incompatible_state，528.82线程秒（SMT496.14）。LOAD基线前2分钟没有已结束热点根尝试，不能把0预算占比当作没有瓶颈。末尾路径timeout来自短测限时，不算60秒SMT失败。原始证据见short-summary.json及逐任务-live.log。
+
+因此“步数失败归零”只是换拒绝原因，**不判性能接纳**，STORE根比例略降也不隐去。诊断summary_key已准确定位到热点`$17`，类型I64、base_present=true、concrete_required，21/21同源。它是各返回臂的循环计数，End只读取RETURN，调用者续体恢复调用者保存的vars。现merge_states只丢弃新建局部槽，故已有的死计数仍参加严格合并。先加“入口已存在、各轮不同的具体临时值在End不再使用”回归，再仅在双方都抵达End时舍弃非RETURN局部vars；lets、寄存器、返回值与事件保持原规则，中间继续前沿不丢局部值。这是结构分段的退出活跃性补全，不放宽机器整数的通用合并规则。
+
+7ca5be28六份既有judge已6/6通过（segment-judge-summary.json）；这些具体Machine/PMP OFF输入未覆盖符号循环分段，符号夹具另作验证。后续源码修改后须重验，不转署旧PASS。
+
+退出活跃性夹具首次补写时把跳转一起后移，误跳过了新增临时值赋值，测试通过但未覆盖目标，不能计红测；已修正分支目标后重跑。源码核实：Instr::End只读取RETURN，pop_call_stack交换回独立保存的调用者vars，故退出的非RETURN局部vars不再被调用者读取。
+
+修正跳转后的两值字符串夹具仍通过：它只让首轮拒绝，后续“later”相同可合并，≤16路径门槛不够复现逐轮拒绝。因此改用每轮不同的具体I64临时值（与已定位的拒绝类型一致）；前两次通过均不计有效红。
+
+提交 segment-short32-control-load-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 segment-short32-control-store-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 preston
+
+提交 segment-short32-segment-store-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 preston
+
+提交 segment-short32-segment-load-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 segment-short32-judge-six-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+以上首轮5项均SUCCEEDED、execution_confirmed=true；四探针为130s窗口包装正常收尾，不代表全域complete。六份judge25.29s结束。旧两项T32诊断已取消并确认退出，实际末快照LOAD9.75m、STORE10m，不能按新2m规则重述其实际运行时长。
+
+有效红测segment-dead-red-i64.log：每轮不同的I64死临时值导致65条路径，关系等价检查通过但收敛门槛失败；据此实施双方End处的局部槽活跃性。该改动没有将I64强行符号化，也没有丢弃继续帧的计数。
+
+出口活跃性修补`6c22584f`：七项结构回归通过（含新有效红测转绿），8项既有定向回归通过，见segment-dead-green.log与targeted-exit-regressions.json。叠加去重后为`e37858ba`（前置`504038c2`），正在新版本复验；未合生产主线、未改gitlink、未push。
+
+提交前：segment-short32-segment-exit-load-r2, segment-short32-segment-exit-store-r2；均-T32，程序2m、scheduler外限3m；探索测量截止130s，judge总程序2m。输入/本机链接/声明已验证；本路在途加本次最多2项；默认调度，不指定preston。
+
+提交 segment-short32-segment-exit-load-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交 segment-short32-segment-exit-store-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交前：segment-short32-segment-exit-judge-r2；均-T32，程序2m、scheduler外限3m；探索测量截止130s，judge总程序2m。输入/本机链接/声明已验证；本路在途加本次最多2项；默认调度，不指定preston。
+
+提交 segment-short32-segment-exit-judge-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交前：segment-short32-stack-load-r2, segment-short32-stack-store-r2；均-T32，程序2m、scheduler外限3m；探索测量截止130s，judge总程序2m。输入/本机链接/声明已验证；本路在途加本次最多2项；默认调度，不指定preston。
+
+提交 segment-short32-stack-load-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交 segment-short32-stack-store-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+提交前：segment-short32-stack-judge-r2；均-T32，程序2m、scheduler外限3m；探索测量截止130s，judge总程序2m。输入/本机链接/声明已验证；本路在途加本次最多2项；默认调度，不指定preston。
+
+提交 segment-short32-stack-judge-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 scheduler默认（未指定）
+
+## 本轮收尾：分段＋出口活跃性＋去重已保留，STORE非退化未通过
+
+**通用能力已实现并形成独立提交，没有因未单独解决64轮而撤回；尚不合入生产主线。** 原因是新口径的语义和通用性有限验证已通过，但STORE同窗口成功合并/终态下降，RSS斜率上升，不能签非退化PASS。短测已提供足够的正负证据，不追加5/10分钟或长跑，也不改配置或模型。
+
+### 可审查提交及整合顺序
+
+| 提交 | 内容 | 所在独立分支 |
+| --- | --- | --- |
+| 203b565d | 有界、默认关闭的区域/逐轮/查询分类诊断，诊断调用ID独立 | fix/fullsym-segment-profile-20261116 |
+| 7ca5be28 | pending_branch轮次边界分段，提交返回前缀后才派普通继续任务 | fix/fullsym-loop-segment-20261116 |
+| 6c22584f | 双方End处裁去死局部vars；保留RETURN、lets、架构状态及继续帧 | 同上 |
+| 53a83324 | 另一会话的去重生产提交，已收尾16项回归、6/6 judge | fix/fullsym-iter-dedup-20261116 |
+| 504038c2 → e37858ba | 将去重叠加到7ca5be28，再叠加出口活跃性修补 | fix/fullsym-segment-dedup-20261116 |
+
+共同基线9b182bdd，继承既有超时/改绑保护。纯分段整合顺序为203b565d→7ca5be28→6c22584f；叠加版为203b565d→7ca5be28→504038c2→e37858ba，不要再重复摘入53a83324或6c22584f。只修改/提交自己的独立Isla树；未改生产树、父gitlink或模型，未push。测试构建目录保留未跟踪，没有进入提交。
+
+三处实际文本冲突均已解决：普通跳转同时保留branch_result诊断与note_jump_results；两处臂收尾同时保留arm_close诊断范围与check_sat_for_arm。分段不修改查询证明契约，继续子任务新增guard仍按去重原规则使旧知识失效；没有删除或绕开未知结果检查。
+
+### 同-T32、共同前2分钟
+
+配置冻结副本与现基础配置cmp一致，PMP64/32/10、非对齐、九段PMA全部保留；原IR为exp/cache/inputs/rv64d.ir。每项程序2m、测量截止130s、scheduler外限3m；实际退出约130—132s。LOAD三版均本机、STORE三版均默认调度到preston（未指定preston），并发负载不同，表只作同窗口诊断，不签纯版本墙钟加速。终态是窗口内全部已完成终态；RSS斜率为0.5—2m七快照拟合，MiB/min。
+
+“完整根成功”沿旧success定义；“分段提交”单独列出，一次成功事务只算一次，不按两个前沿重复加数。“已提交合并/终态”=(完整根成功＋分段提交)/终态，不将segmented称作完整走完64轮。起止处的在途尝试不进已结束成本分母。
+
+| 版本/指令 | step_budget成本占比 | 完整根成功/终态 | 分段提交 | 已提交合并/终态 | 终态/min | RSS MiB | RSS斜率 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| control-load | 0.00% | 3.432 | 0 | 3.432 | 22.0 | 3607.4 | 338.7 |
+| segment-exit-load | 0.00% | 3.500 | 3 | 3.568 | 22.0 | 3719.4 | 301.1 |
+| stack-load | 0.00% | 3.432 | 1 | 3.455 | 22.0 | 3493.3 | 315.2 |
+| control-store | 87.20% | 10.706 | 0 | 10.706 | 17.0 | 3566.2 | 575.2 |
+| segment-exit-store | 0.00% | 8.939 | 21 | 9.576 | 16.5 | 3918.5 | 841.2 |
+| stack-store | 5.14% | 8.472 | 21 | 9.056 | 18.0 | 4009.8 | 858.8 |
+
+LOAD基线2m尚无已正常结束的热点根尝试，不能将其0%解释成问题消失。纯分段STORE21次热点正常收尾均为segmented，step_budget和incompatible_state为0；叠加版仍21次成功分段，新增整体5.14%预算失败来自pt_walk@157的2次根失败（98.43线程秒），不是pmpCheck@76。尾部仍有短测截止的timeout/在途删失，不能宣称所有尝试零作废或完整调用已完成。
+
+已结束热点线程成本：基线STORE21次预算失败1937.67线程秒/SMT1846.23；纯分段21次成功提交1582.83/1503.38；叠加21次成功提交1381.11/1315.08。原来同样的前缀被丢弃，现在能提交；跨批次墙钟仍受负载影响。匹配的15个7512步形状，查询900→732（少18.67%）；另外3个7183步形状858→704、3个7560步形状924→756，均来自真实计数。它们匹配执行形状，不是逐个具体输入相同的认证，不能当作全域加速倍数。见stack-query-shapes.json。
+
+观测到纯分段STORE继续尝试从计数12开始，宽8回边推进到15，超过旧根从0开始8192步内的13轮；这不是“完整64轮”实测。调用返回观测均有删失，未实现outstanding归零判据，不以每调用暂时只有一条返回路径冒称完整调用路径数已降低。64独立符号判断夹具的完整关系和65→4（普通无合并对新分段；原预算机制为47条）的路径收敛另有SMT证明，不能替代真实PMP调用的全部64轮完成证据。
+
+### 语义、开销与通用性
+
+纯分段最终7项结构回归＋8项既有出口/死臂/访存/错误回退回归通过；叠加版7项结构＋10项去重＋8项既有定向＋3项循环＋2项见证/增量模型＋2项诊断关闭/标签回归，共32项通过。两版各自release、cargo fmt和diff --check通过。未扩大到整仓测试或重跑长基线。
+
+6c22584f和e37858ba分别以现基础配置/T32/关闭区域诊断重新做六份完整judge，**各6/6通过**；源样本与judge结果的完整pre_registers（含指令）、post_registers、pre_memory、post_memory、result逐字段相同，无未接受或不一致输入。日志/12个具体结果文件在各自judge任务目录，摘要为segment-short32-segment-exit-judge-r2-summary.json及segment-short32-stack-judge-r2-summary.json。旧7ca5be28的6/6单列，不转署。这些Machine/PMP OFF具体输入没有实际触发循环分段；结构路径语义由符号回归另验，不冒称全符号全域认证。
+
+关闭诊断时没有JSON、位置表、调用ID分配、诊断状态克隆；两项关闭/标签回归与源码门控核对通过，仅保留固定判断和metadata字段。**未单独测量所有工作负载的关闭态墙钟开销**，不把源码分析包装成全域性能PASS。新增生产/测试行的通用性检索无模型/特定指令名字命中，见generality.json。架构/内存写出、有采样限制、非最外层或不适用出口形状仍走旧区域机制；没有假装全部循环都已覆盖。
+
+### 选择与下一步
+
+采用保守决定：保留并交付上述提交，不撤回去重或正确的分段能力；**不把STORE非退化签收，也不自动merge到生产分支**。目前完整根成功与加分段后的比例都低于基线，不能只用查询减少/预算失败下降掩盖它。已保留版本和数据，下一步先在5m阶梯做固定输入/固定展开前缀的非退化核对，区分减少重复推演带来的计数变化与实际合并能力损失，并量继续前沿/保存点增长；证据支持再延长。后续结构扩展应处理非End汇合点、嵌套区域或可事务化写出的两个前沿事件，优先以pt_walk@157的拒绝形状为诊断入口；不做模型特例，不恢复缓存/缩预算/延迟查询变体。
+
+本轮新增11项（8个2m探索＋3次六份judge）全部SUCCEEDED、execution_confirmed=true，无本路在途/排队。探索的SUCCEEDED是短窗包装正常退出，不代表整Clause complete；另有旧两项10m级诊断已取消确认。未取消/重启其他会话或共享daemon。short-final-states.json保存外限、实际节点与退出证据；每次提交预算及固定格式记录均已写入本文。
+
+提交 segment-short32-segment-exit-load-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 segment-short32-segment-exit-store-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 preston
+
+提交 segment-short32-segment-exit-judge-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 segment-short32-stack-load-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 segment-short32-stack-store-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 preston
+
+提交 segment-short32-stack-judge-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+## 按brief-merge-iterate合成单线并继续完整DAG目标（2026-11-16）
+
+先合isarch@96c41a82到指定独立分支。三处冲突保留已有诊断/去重组合，合并后isla-lib/src相对e37858ba无新增差异，去重保持一份；继承主线非对齐回归及配置注释澄清，参数/模型不变。先32项定向、fmt、release各一次，通过后独立提交合并，再继续优化，不维护纯分段/叠加两版。时间/节点以新简报为准：T32，30s/1—2m起步，缺数据5m；本机优先、再4090，少用preston；每路≤2，明确外限。完整DAG双项≤2h、无未完成路径仍未达成，不以短测或有限judge冒称完成。
+
+第一步完成：32项定向回归一次全过，cargo fmt --check与release一次通过。三处冲突只保留已有诊断包装，合并后isla-lib/src相对e37858ba无差异，dedup.rs与主线同一份；96c41a82已成为本分支祖先。仅继承主线现有测试与配置注释，没有修改配置值。证据见raw/merge-iterate-20261116/。
+
+合并提交a765e2f4后，STORE固定5m窗口基线提交前：T32，程序5m、测量截止310s、scheduler外限6m，最多本路1项；根据最新brief“本机优先”，本次钉public-Super-Server，避免旧对照跨节点。输入/目录/链接/声明完整。沿用同一原IR及全符号配置值，不固定具体前态。固定工作量先用区域相同步数/查询形状和32项SMT差分回归核对，不能将不同墙钟前缀当作同输入认证。
+
+提交 merge-iter-20261116-unified-store5-r1｜-T 32｜程序限时 5m｜外限 6m｜节点 public-Super-Server
+
+### 单线5m定位与下一结构选择（实施前）
+
+合并基线a765e2f4、本机T32、5m程序/6m外限，39终态、7.8/min、根成功/终态8.256、step_budget成本14.43%、RSS4159 MiB；热点分段21次但最大回边计数17，只有1个继续尝试从12开始。7次pt_walk@157预算失败共758线程秒，仍不能签完整DAG。
+
+旧2m根成功计数拆分：pmpCheck@91和@105各21次从“根”消失，因为现在处在成功父区域之内；根比例下降部分是层级分类变化，不能直接当覆盖丢失。仍需固定输入/完整SMT关系验证，而不能重命名计数来宣称非退化。旧快照队列检查点约6→21 MiB、活动检查点约24→41 MiB；仅这些容器不能解释数百MiB RSS差额。
+
+当前循环切段仍将继续任务交给普通路径；嵌套子循环不能发布任务，父区域依旧可能预算失败。对比：①继续仅优化查询资源寿命（安全小改，不能解决嵌套预算）；②扩大总预算（不压缩中间状态，不选）；③按迭代边界将完成出口滚动合成一个累计返回前沿，保留一个继续前沿，子循环预算按完整一轮计算而不耗尽调用者总预算。选③，预计64轮可在一个区域内收敛，前沿常数个、总工作仍精确覆盖每轮；不猜终止性，超时/单轮超预算或不适用形状仍回滚普通执行。先限Adaptive、无采样限制、无架构/内存写出、函数End出口/单继续脊柱；使用既有finish_region保持读取条件与合并记录。这个预期尚未实测。
+
+资源修补红测2项均因事务结束后辅助查询仍存在而失败；修补只在最外提交/回滚释放辅助solver，主solver/模型和活动嵌套复用保持。混合测试第一次因进程内tactic固定冲突失败，并非修补语义失败；改为既有子进程隔离惯例后20项通过，release进行中。
+
+资源释放候选提交前：STORE程序2m（测量130s）和六份judge总程序2m，均T32、外限3m，本机；本路总并发2。输入/链接完整，仅验证资源边界与短窗，不以其解决64轮。
+
+提交 merge-iter-20261116-release-store2-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-release-judge-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+用户再次明确：后续定位/验证一律30s或1—2m起步，有数据立即停；只有不足才5/10m，不为“性能测试”直接开长跑。前述5m基线在该追加前按旧brief完成，后续已停止默认5m。资源生命周期提交0cef1169的STORE2m与六份judge均退出确认；不据2m墙钟签性能加速。循环迭代前沿红测两个均语义等价，但完整函数分别4条、嵌套5条，未达到单状态；首次input usize/u32编译错误不计红测。
+
+提交前 merge-iter-20261116-frontier-store-30s-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交前 merge-iter-20261116-frontier-load-30s-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-frontier-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-frontier-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-frontier-store-2m-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交前 merge-iter-20261116-frontier-load-2m-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-frontier-store-2m-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-frontier-load-2m-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+滚动前沿提交1ea3b6e1：36项定向全过，release与fmt通过；源码注释已同步预算新定义。30s LOAD/STORE各正常收尾，分别125/93次pmpCheck逐轮收敛，返回记录上限246/337，RSS末约2421/1926MiB；没有完整64轮根收尾，截止timeout单列。为验证“能否越过13轮并完整返回”的缺失证据，按阶梯新开2m双项，而非延长30s任务。此处不宣称完整DAG或实际64轮已通过。
+
+提交前 merge-iter-20261116-frontier-judge-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-frontier-judge-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+1ea3b6e1的六份完整judge6/6通过，完整前/后寄存器、内存和结果字段一致，限这六份PMP OFF输入。2m真实热点最大10—11轮，未完整64轮；代表每轮653步64查询与前版626步61查询为不同执行形状，不冒称严格同输入的成本回归。具体尾部新红测2条→目标1条；4a9643b1在真实回边扣费成功后更新预算，23项定向通过，release通过，下一轮从30s起步。
+
+提交前 merge-iter-20261116-backedge-store-30s-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交前 merge-iter-20261116-backedge-load-30s-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-backedge-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-backedge-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+4a9643b1具体尾部预算修补23项通过；临时只读条件范围归还调用者见证39项通过（正例此前丢见证失败，负例新增约束/改绑始终清空）。不重用不同断言版本的SAT结论，不延期查询；只是纯定义范围退出后的所有权归还。下一项30s对比同二进制的已有default/qfaufbv后端：T32、程序30s、测量35s、外限1m，本路2项、本机；IR及配置值完全相同。检查已存在通用位向量后端是否更适合当前公式，不据此砍模型语义。
+
+提交前 merge-iter-20261116-tactic-default-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交前 merge-iter-20261116-tactic-qfaufbv-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-tactic-default-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-tactic-qfaufbv-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+现有后端30s同二进制对照：default最多7次滚动收敛、qfaufbv最多4次，无timed_out=true/REGION_SMT_REJECT/panic；早期终态前缀不同，不能由RSS低推后端整体更优。未采纳后端切换、未延长。继续单线Default/de9e1267（39项定向/fmt/release通过）：下一档2m补“越过旧13轮/完整64轮收尾”证据，数据足够即停；最终六份judge另按本路≤2项限制提交。
+
+提交前 merge-iter-20261116-witness-store-2m-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交前 merge-iter-20261116-witness-load-2m-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-witness-store-2m-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-witness-load-2m-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witness-judge-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-witness-judge-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+原生区域快照新红测在首次check前发现4层scope（目标0），随后原生路径在28项定向通过：父断言/缓冲断言/活动臂/目标全保留且返回模型满足四项，回滚后无臂条件泄漏。实验开关ISLA_REGION_NATIVE_SNAPSHOT=1只让原本需要snapshot的Default查询走既有完整快照分支，未设置时保留区域缓存路径；不删约束、不跳查询。下一项同二进制30s对照开关0/1，均STORE、T32、程序30s/外限1m，本路2项。
+
+提交前 merge-iter-20261116-native-cached-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交前 merge-iter-20261116-native-fresh-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-native-cached-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交 merge-iter-20261116-native-fresh-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-curve-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-curve-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+### 2026-11-17：30秒按轮曲线——主要成本在Z3，暂不实施翻译缓存A
+
+恢复后先核对scheduler：此前原生快照cached/fresh两项已结束，无自己的在途。cached/fresh同T32、STORE30s：终态16/12、RSS1679/1498MiB、最多滚动收敛7/5轮。进度不同，不能把fresh的较低RSS当改善；不切换查询路径，也不延长该实验。
+
+曲线版本以497d38d6为基础，仅增加可关闭诊断；9项定向回归、fmt、release通过。任务`merge-iter-20261116-curve-store30-r1`为T32、程序30s、外限1m，现配置、Default、native=0，已结束并取回。12终态、根成功/终态5.833、已结束预算失败成本0；这只说明短前缀，不能签完整64轮或完整DAG。
+
+计量口径：target翻译含目标简化；buffer翻译只包transaction_assertions；Z3 check只包真实C API，排除翻译、watchdog与查询准备。每轮首条真实查询复用已翻译AST采样，未额外求解；原始Exp树节点/载荷字节和Z3共享DAG节点分别计。关闭开关不读时钟、不做AST普查。每轮数值用同call_instance回边累计值作差；第1条是入口半轮，排除。代表调用490，第2–8轮采样位置均为pmpReadAddrReg@39/boolean_proof；每轮653步、64次查询。
+
+|轮号|缓冲断言|原始树节点|表达式载荷字节|上下文DAG节点|翻译ms|Z3 check ms|准备ms|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|2|2|12|480|372|2.20|618.50|38.04|
+|3|5|43|1720|438|3.85|829.47|49.72|
+|4|8|83|3320|503|6.29|1172.41|83.07|
+|5|11|132|5280|568|7.74|1856.37|98.20|
+|6|14|190|7600|633|10.97|2716.11|125.03|
+|7|17|257|10280|698|14.03|4061.93|138.40|
+|8|20|333|13320|763|13.69|8317.06|147.03|
+
+15次调用共109条回边，排除入口半轮后94个完整轮：翻译累计645ms，真实Z3累计245203ms（多线程秒之和）；翻译占二者合计0.262%。代表树节点增量31、40、49、58、67、76，确有二次增长；上下文DAG约每轮+65，仍是线性。没有AST普查截断；代表每轮普查约0.07–0.24ms。故用户判据“翻译占比高且节点平方增长”的前半不成立，**不做A**，不把原始树重复当成求解器DAG重复。不能从该样本证明具体的Z3内部慢因；已证明翻译缓存无法覆盖主要成本，单纯每轮重新起solver的30秒对照也未改善。
+
+原始证据：[curve-by-round.json](raw/merge-iterate-20261116/curve-by-round.json)、[日志](raw/merge-iterate-20261116/merge-iter-20261116-curve-store30-r1/raw.log)。拿到曲线即止，不升级时长。
+
+下一步先做B的30秒重复性普查，不实现摘要：记录函数/实参原始符号/调用父子关系及实际寄存器读值，区分完成调用和被30秒截断的调用；不跨不同求解上下文把相同数字符号当作同一输入。未完成调用的读集只算前缀，不能作为可复用摘要。诊断日志有条数上限并显式标记截断；关闭无值格式化/输出。只有同输入、同读状态且无写出与约束泄漏均有证据时才考虑摘要实现。
+
+通用性修补：寄存器读、普通写、合并提交写的硬编码过滤搬到`[registers] ignore_events`。缺省空集合，名字无特殊待遇；全符号配置只搬移原有轨迹政策，PMP/PMA/非对齐与状态更新不变。两条行为红测均实际失败（0事件而目标1），修补后配置开/关×合并开/关矩阵及已有诊断共5项通过；配置入口非法名字/类型回归与最终组合复验进行中。该项不删寄存器，也不影响区域读写集。
+
+提交前 merge-iter-20261116-census-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-census-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-census-judge-r1：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-census-judge-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+
+启动失败与修订：census-store30-r1、census-judge-r1均因显式`ignore_events=["_TLB"]`引用不存在的符号而在启动时失败，未产生测量或judge结果。输入文件/链接虽齐全，提交前没有检查符号是否存在，这是本轮遗漏。已核实当前IR只有`tlb`，旧`_TLB`硬编码在此IR本来就不生效；故撤去无效配置，不把它擅自换成`tlb`（否则会改变旧轨迹政策）。基础配置恢复逐字原值，默认空名单与此IR旧行为一致；通用过滤配置与正反测试保留。两项失败均收尾、daemon继续运行；使用新任务id重提同预算，不增时长。
+
+提交前 merge-iter-20261116-census-store30-r2：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-census-store30-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-census-judge-r2：-T32，程序2m、scheduler外限3m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-census-judge-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+
+#### 本轮收尾与B的选择
+
+最终源码为独立分支`fef41037`（只提交自己的分支，未push、未合生产、未移动gitlink）。10项定向回归、cargo fmt --check、release构建通过；两条原红测的失败日志及最终测试/构建日志保存在本轮raw。既有LOAD、STORE各3份judge均completed、accepted且consistent，前后寄存器（含指令）、前后内存和result逐字段一致，合计6/6；只支持这六份具体输入，不证明完整符号覆盖或性能非退化。参见[census judge汇总](raw/merge-iterate-20261116/merge-iter-20261116-census-judge-r2-summary.json)。
+
+最终未改基础配置：冻结的`current-event-policy-r2.toml`与`current.toml`逐字一致；因此本次通用过滤选项的默认空集合在当前IR与旧硬编码不匹配的行为等价。代码不含模型专名判断，旧名字只在针对原缺陷的测试fixture中保留。
+
+代表调用每完整轮64次真实查询：分支可行性25、布尔证明29、臂收尾10；原先“75次/轮”属于更早无去重版本，不能混用。每轮653步也属于当前滚动前沿形状，旧626步估算不替代当前实测。
+
+B普查：T32、STORE30s、外限1m，native=0，已完成取回；无日志条数截断。下面只在同task内比较原始实参符号身份，并将子调用的实际寄存器读值并入父调用。不同task中相同数字符号不视为同一输入；未返回的读集仅前缀，观察到return也不证明所有分支完成或函数纯性。
+
+|函数|调用数|观察到返回|同实参重复数|同实参＋观测读集重复数|
+|---|---:|---:|---:|---:|
+|pmpCheck|20|0|0|0|
+|pmpReadAddrReg|240|240|220|110|
+|pmpRangeMatch|239|226|0|0|
+|pmpMatchAddr|129|112|0|0|
+|pmpCheckRWX|111|110|34|34|
+|zero_extend|534|534|478|478|
+|ones|480|480|474|474|
+
+选择：**暂不实现B的整函数摘要**。30秒已足以看到当前瓶颈发生于首个昂贵调用尚未完成时；20次目标调用在同task内连同实参重复都没有，无法支持“同一指令多次目标调用只展开一次”的收益承诺，也不能用未完成读集生成摘要。这个结论限当前前缀，不能推出完整指令里永不重复。短纯子调用摘要存在候选机会，但尚未证明无写出/无内存效应/无约束副作用、全部出口完成以及跨事务符号所有权；不把观测重复直接当缓存命中或语义证明。若后续做B，应先对这些短调用构造自包含、可alpha重命名的返回关系与出口守卫，禁止缓存可能被回滚的裸符号；这是一项后续结构设计，不在本轮盲目实现。
+
+[调用普查汇总](raw/merge-iterate-20261116/merge-iter-20261116-census-store30-r2/call-census-summary.json)，[分析脚本](raw/merge-iterate-20261116/analyse-call-census.py)。这条诊断包含大量只读日志，不能拿其16终态、RSS1779MiB、根成功/终态5.063与无调用日志版本签性能非退化。诊断关闭时不格式化值/枚举AST/读取计时时钟；本轮没有额外跑关闭态性能对照，开销可忽略尚非实测结论。
+
+本轮所需曲线与B重复性数据已经取得，按用户“拿到曲线即停”不再提交、更不升级5/10分钟。scheduler确认新增任务全部结束，无本路遗留进程。**完整LOAD/STORE DAG、64轮完整收尾和≤2小时目标仍未达到**；已有通用结构增强保留，不能把本轮诊断/judge通过写成最终性能PASS。
+
+
+### 2026-11-17 求解器慢因离线对照（任务1，准备）
+
+新简报`brief-solver-and-pmp-judge.md`已读。按用户分工，本路只做任务1，任务2由另一会话负责，不访问其工作树。保留exec.rs残留expect，不改模型/配置/查询语义。先复用完整checkpoint dump（含已发布、缓冲Assert、活动臂及本次目标），按外部指定位置捕获同一调用第2/4/6/8轮；诊断默认关闭。先30秒STORE、T32、外限1分钟，缺第8轮才升1分钟，不因离线性能测量直接长跑。
+
+离线同版本Z3 5.4.0/d6c9b4fbb，分别记录parse+check总耗时和结果；程序/每条查询均有上限。改写仅在数据盘副本：区间证明确保不溢出后才收窄；尝试已有bv/bit-blast/solver2策略；按符号连通分量切片；给累积布尔前缀命名。切片仅作为可满足性对照，断开的分量仍需独立确认SAT，不能丢弃矛盾。只有语义证明与按轮耗时压平都有实证时才设计生产改动，否则保留诊断结论，不凭推测切后端。
+
+提交前 merge-iter-20261116-solver-dump-store30-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-dump-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-solver-offline-base-r1：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-offline-base-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-solver-offline-variants-r1：-T32，程序1m、scheduler外限90s，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-offline-variants-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+
+任务1进展：共享队列曾因外部cwd声明重载失败，本路未修改其他任务或daemon；队列恢复后30秒捕获任务结束，同一调用第2/4/6/8轮全部取得，不升级时长。第一轮离线base与variants均发现dump缺省名字冲突：枚举构造子`isla_s1`与普通BV符号`isla_s1`重名，CLI报ambiguous constant reference后仍输出sat。**本轮r1离线时间/答案全部无效，不作公式难度或加速依据**。已将普通符号/枚举类型/枚举成员隔离命名空间，补回放测试；离线脚本遇到非零退出或error输出一律判invalid。此修复只影响诊断文本命名，不改变原求解器表达式或策略。修复后重新捕获30秒再离线对照，不从错误输入推断性能。
+
+提交前 merge-iter-20261116-solver-dump-store30-r2：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-dump-store30-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-solver-offline-base-r2：-T32，程序30s、scheduler外限1m，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-offline-base-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-solver-offline-variants-r2：-T32，程序1m、scheduler外限90s，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-offline-variants-r2｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-solver-offline-shape-r1：-T32，程序1m、scheduler外限90s，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-offline-shape-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-solver-offline-history-r1：-T32，程序1m、scheduler外限90s，本机优先，本路合计≤2项；输入/链接/声明已验证。数据足够即停止。
+
+提交 merge-iter-20261116-solver-offline-history-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+
+#### 任务1最终结果：公式规模增加有代价，进程内形态明显放大；尚无满足“压平”条件的改写
+
+本路只做求解器定位。任务2已由独立会话负责，未访问或修改其工作树。`src/isarch/exec.rs`的expect保留，模型、基础配置、生产查询策略均未改。新增代码为独立分支`62de535c`：可关闭的有界查询导出及dump名字隔离修复；5项dump定向回归、cargo fmt --check、release通过。没有生产性能候选，因此没有启动候选长跑或重复六份judge；上一版六份judge也不充当本轮PMP开启验证。
+
+**运行边界**：两次捕获均STORE、`-T32`、程序30秒／外限1分钟，同一现基础配置；修复后r2同一调用的32份有效查询全部回收，覆盖第2/4/6/8轮、source50两条比较及两侧条件。未扩到1–2分钟以上的符号执行。离线base程序30秒／外限1分钟；变体、形态、历史各程序1分钟／外限90秒。每条CLI查询分别限3秒、1秒、3秒、1秒；离线最多两个子进程并发。离线不是isarch执行，不存在`-T`参数：队列按32核声明，实际每条Z3默认单线程；提交行的T32仅沿用调度预约记录，不把CLI称作32线程求解。数据都在数据盘相对目录`raw/solver-20261117/`。未做5分钟或更长实验。
+
+原始有效输入是[inputs-r2](raw/solver-20261117/inputs-r2/)，每轮固定取@4及@7的第一次真实查询；映射和进程内结果见[selection.json](raw/solver-20261117/inputs-r2/selection.json)。Z3均为5.4.0/d6c9b4fbb，显式动态loader链接同一官方库。进程内计时包check调用、排除翻译和dump生成，仍含调用包装开销；离线wall含进程启动和解析，另用-st分离实际check时间。只对相同逻辑公式作诊断比较，不作为端到端版本加速比。
+
+|轮号|@4进程内ms|@4离线原式ms|@7进程内ms|@7离线原式ms|答案|
+|---|---:|---:|---:|---:|---|
+|2|20.57|79.95|158.22|76.55|SAT/SAT|
+|4|92.75|113.22|131.66|140.45|SAT/SAT|
+|6|227.37|268.57|537.48|299.05|SAT/SAT|
+|8|749.44|370.64|2970.42|225.85|SAT/SAT|
+
+有效CLI全部零退出、无解析错误。第8轮@7离线实际check（形态实验的-st）约230ms，wall约265ms；进程内约2970ms。不能把秒级代价全归为“128位公式天然困难”。另一方面离线也从第2轮约80ms升到第8轮约200–370ms，所以“全是进程状态，与公式无关”也不成立。当前样本表明两个因素叠加：逐轮新增的可达前缀仍与目标共享地址/入口符号，公式本身增长；进程内求解状态/装配或搜索历史进一步放大。尚未定位到某一个Z3内部规则，不能把差距都归咎于单一push策略。
+
+离线变体如下（同批标准化base作控制，避免把重新打印let本身的影响当改写收益）。表取@7的wall毫秒，包含启动/解析，单次测量只用于取舍，不声称稳定加速比。
+
+|变体|第2轮ms|第4轮ms|第6轮ms|第8轮ms|结论|
+|---|---:|---:|---:|---:|---|
+|标准化base|106.94|186.92|203.36|367.40|仍增长|
+|安全收窄|159.48|182.69|269.04|244.31|未压平|
+|smt.bv.solver=2|94.01|167.23|290.04|351.21|未压平|
+|强制smt策略|181.65|253.86|331.04|674.37|较慢，未压平|
+|qfaufbv|84.02|61.04|345.50|363.19|未压平|
+|显式bit-blast/sat|296.84|160.65|692.93|843.37|全部UNKNOWN，不是有效加速|
+|连通分量切片|146.40|183.23|234.67|321.35|未压平|
+|显式Bool前缀命名|115.40|155.13|214.19|409.37|未压平|
+
+- **收窄**：对原始展开DAG作保守无符号区间分析，只改两个操作数都能证明非负且不溢出的128位有符号比较；64位值乘4最高需66位，端点加法可能需67位，不能直接砍成64位。把安全比较转换为相应低66/67位无符号比较，其他项原样保留。第8轮@7共29项安全改写（21项66位、8项67位）。8份独立“任一旧/新比较不等”miter在无原始约束的更强条件下均UNSAT，因此这组离线改写语义等价；但耗时未压平，按简报不移植到Isla。
+- **切片**：所有8份都只去掉13条固定无关断言；@7保留数13→21→29→37，增长部分仍与目标连通。被移走分量8/8独立SAT，避免误删矛盾；本轮具体公式保持可满足性，但没有解决随轮增长。
+- **命名**：42→64→86→108个and/or节点改成新鲜Bool符号并保留定义等式；原SMT已有局部let共享。未见把增长压平，不做生产命名改写。
+- **策略**：bv2、强制smt、qfaufbv均返回SAT；显式bit-blast管线8/8返回UNKNOWN，不能凭耗时短视为改善。未切换Isla后端。
+
+形态控制把同一@7公式分别以原式、拆平无push、拆平单push、逐断言push装入，全保留前提和目标。第2/4/6/8轮Z3实际check秒：
+
+|形态|2|4|6|8|
+|---|---:|---:|---:|---:|
+|original|0.06|0.15|0.27|0.23|
+|flat|0.05|0.13|0.23|0.32|
+|one-push|0.13|0.05|0.13|0.36|
+|per-assert-push|0.06|0.19|0.34|0.74|
+
+逐断言push在第8轮确较慢，但并非“层数越少始终越快”。为区分一次性装配和学习历史，又在同一进程顺序重放32条已捕获查询：保持共同前缀的prefix共约1.61秒，整批一层scope后回滚的batch共约6.24秒；全部32/32 SAT、无解析错误。该重放只含指定轮次/指定位置，缺中间其他400多次检查，且文本解析/AST分配次序不同，**不是完整的进程内历史复现**，不能据此推广一个batch策略。逐条stdout到达间隔可能受缓冲影响，单条精细计时不作证据，只采用总体wall和SAT计数。
+
+**决定**：没有哪项同时满足“语义保持且耗时随轮号压平”，不实施新的生产求解改写、不再提交更长探针。保留可复用的dump正确性修复和关闭态零格式化/无额外计时的导出入口。下一步若继续定位，应在同一Context、同一符号/种子与完整查询历史下对比Z3资源计数及断言装配，补齐当前冷启动CLI与在进程内之间未隔离的因素；不能把这次负结果改写成模型位宽或模型语义问题，更不能砍配置。
+
+证据：[base原式](raw/solver-20261117/merge-iter-20261116-solver-offline-base-r2/results.json)、[80项离线对照及证明](raw/solver-20261117/merge-iter-20261116-solver-offline-variants-r2/results.json)、[形态控制](raw/solver-20261117/merge-iter-20261116-solver-offline-shape-r1/results.json)、[历史重放](raw/solver-20261117/merge-iter-20261116-solver-offline-history-r1/results.json)。输入、改写副本、CLI命令及stdout/stderr均保留，可复跑；r1命名冲突的两批离线数据保留为无效证据，绝不计入加速结论。
+
+scheduler已确认本路新增8项全结束，无本路在途。未操作其他运行任务/daemon。完整64轮收尾、LOAD/STORE完整DAG和全域性能非退化仍未验证；本轮只完成任务1的短实验与有边界的诊断，未声称已穷尽Z3内部慢因或实现了性能解决方案。
+
+提交前 merge-iter-20261116-gap-t1-store30-r1：按brief-inproc-gap.md显式线程对照例外，-T 1，程序限时30s、外限1m，本路依次运行、输入相同、二进制62de535c冻结版。数据够即停。
+
+提交 merge-iter-20261116-gap-t1-store30-r1｜-T 1｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-gap-t32-store30-r1：按brief-inproc-gap.md显式线程对照例外，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制62de535c冻结版。数据够即停。
+
+提交 merge-iter-20261116-gap-t32-store30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-gap-t1-store2m-r1：按brief-inproc-gap.md显式线程对照例外，-T 1，程序限时2m、外限3m，本路依次运行、输入相同、二进制62de535c冻结版。数据够即停。
+
+提交 merge-iter-20261116-gap-t1-store2m-r1｜-T 1｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-gap-t4-store30-r1：按brief-inproc-gap.md显式线程对照例外，-T 4，程序限时30s、外限1m，本路依次运行、输入相同、二进制62de535c冻结版。数据够即停。
+
+提交 merge-iter-20261116-gap-t4-store30-r1｜-T 4｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-gap-t8-store30-r1：按brief-inproc-gap.md显式线程对照例外，-T 8，程序限时30s、外限1m，本路依次运行、输入相同、二进制62de535c冻结版。数据够即停。
+
+提交 merge-iter-20261116-gap-t8-store30-r1｜-T 8｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+### 2026-11-17 brief-inproc-gap：先排除并发争用（阶段1）
+
+按新简报显式允许T1/4/8/32的线程数对照，覆盖此前“探针一律T32”的一般规则。相同62de535c冻结二进制、同现基础配置/IR/STORE/default，依次运行，未让本路探针互相争用。T1/4/8/32先30秒、外限1分钟；只有T1的30秒没完成完整循环轮次，才补T1程序2分钟／外限3分钟，不做5分钟以上探针。全部五项已结束。回边差分只计真实Z3 check，除以本轮64条真实查询，不将多线程秒之和当单查询耗时。
+
+代表调用每轮单查询均值（毫秒）；第1条回边是半轮，排除：
+
+|轮号|T1（不同前态，仅参考）|T4|T8|T32|
+|---|---:|---:|---:|---:|
+|3|114.65|15.03|13.79|14.82|
+|5|143.88|30.73|32.64|33.45|
+|7|247.72|53.48|54.48|57.74|
+|8|337.09|94.41|102.42|135.54|
+
+路径可比性核对：直接展开SMT局部let并按类型作自由符号alpha重命名，不计算文件/二进制身份哈希；T4与T8所选第2/4/6/8轮、两个位置的完整公式均与T32匹配（各8/8）。T1则0/8匹配，首先进入的是符号宽度路径，T4/8/32为宽度1路径，不能用T1/T32数字作线程数纯加速比。T4/8/32相同逻辑公式下的差距远不足13倍；T1无其他本路并发时仍有第8轮@4约2236ms的单查询，因此不能把所有秒级慢因归于32个线程争用。
+
+机器和外部负载已保存到主检出绝对目录`/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/`的machine-before及各任务before/after JSON：同本机public-Super-Server，其他scheduler任务持续存在，节点统计的外部占用约46核，预约随任务有16/24等变化；这不是空闲机器实验。CPU拓扑、allowed affinity与loadavg原文均保存。对照虽按序进行，外部负载仍是限制，不能由单样本差异签端到端版本性能。
+
+阶段1结论：并发争用可能有小幅放大，但数据不支持它解释原13倍差距；T1不同路径仍出现秒级查询，进入阶段2。下一步只在诊断开关开启且选中同一条实际查询时，对原solver原样执行，随后在**同Context、同AST、同配置种子**的新solver复制全部真实断言及assumptions，不做SMT文本重解析；记录原solver查询前后和新solver的decisions/conflicts/propagations/memory、scope/断言条数及setup/check时间。原查询完整历史由真实执行保留。辅助检查单独原生timeout=1秒，不计入路径的查询/SMT统计，绝不采用辅助答案替代原答案。
+
+它区别于上轮“原生快照30秒开关对照”：上轮切换一类查询的执行形态，两个运行有不同探索前缀，只能看总进度；这次同一执行点配对，保留原行为，仅测同AST的反事实，不根据两个进程的不同前态推论。它也区别于冷启动CLI：不改Context、符号名字、AST分配背景与种子。
+
+提交前 merge-iter-20261116-gap-t1-pair30-r1：按brief-inproc-gap.md显式线程对照例外，-T 1，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-gap-pair。数据够即停。
+
+提交 merge-iter-20261116-gap-t1-pair30-r1｜-T 1｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-gap-t32-pair30-r1：按brief-inproc-gap.md显式线程对照例外，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-gap-pair。数据够即停。
+
+提交 merge-iter-20261116-gap-t32-pair30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+#### brief-inproc-gap 最终：原区域solver的增量/搜索状态是已隔离的主要放大器，不能一律换新solver
+
+执行版本：阶段1均62de535c同一冻结二进制；阶段2为69a12005，只增加默认关闭的只读配对诊断。新测试先因缺失诊断接口失败，再实现；最终6项定向回放/完整前提隔离回归、cargo fmt --check、release通过，工作树干净。受测源码差异及日志存于主检出绝对目录：
+`/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/`。
+
+**第一步的结论**：T4/8/32选中的8条完整逻辑式逐条alpha等价，单查询平均耗时在同回边只见约1–1.4倍量级差异（含搜索历史与外部负载变化，不能叫作纯争用倍率），没有13倍效应。T1公式0/8匹配，不能拿其均值直接横比；但它在没有本路T32并发时仍出现2236ms查询。因此“32线程争用独自解释13倍”的证据不成立，进入同Context实验是必要的。对照节点均public-Super-Server：AMD EPYC7543，2插槽×32物理核×2线程=128逻辑核；未钉物理核或NUMA。不同任务前CPU load约47–52，scheduler外部占用约44–47核，其他任务预约16/24等，均有before/after原始记录。不是独占/空载测量，且T4/T8期间本路编译也属于外部负载的一部分。
+
+**第二步的设置**：T1与T32各程序30秒／外限1分钟，依次运行；原query依原路径完成后，只在指定回边/位置配对一次。新solver复用**同一Context、同一批原始AST、同配置种子**，按原query的真实断言及实际assumptions完整复制；不重新解析dump、不改符号名字、不切片、不重翻译，原solver已经历此前全部真实查询。原查询统计在辅助查询前保存，计数取前后差；fresh统计也保存前后值。fresh只有诊断用原生timeout=1000ms，未改变原solver的时限；10项均在限内SAT，未以UNKNOWN/超时冒充性能收益。fresh的答案和模型不用于执行，原结果与原模型仍按旧路径使用；辅助检查不计入路径query/SMT统计。
+
+配对数据（毫秒；decisions/propagations/conflicts为该条检查的统计增量）：
+
+|T|轮号/位置|原ms|同Context新ms|原decisions→新|原conflicts→新|原scopes→新|
+|---:|---|---:|---:|---:|---:|---:|
+|1|2/@4|239.43|74.49|55055→7167|353→45|22→0|
+|1|2/@7|21.94|134.89|2783→45306|4→166|23→0|
+|32|2/@4|14.35|48.10|5086→2404|55→5|21→0|
+|32|2/@7|101.90|82.23|51670→16297|264→437|22→0|
+|32|4/@4|59.19|133.21|20526→11158|109→140|27→0|
+|32|4/@7|133.64|195.76|37917→20471|342→308|28→0|
+|32|6/@4|450.65|152.06|95475→14361|530→70|33→0|
+|32|6/@7|609.82|268.73|100813→29280|442→595|34→0|
+|32|8/@4|991.20|373.56|141051→31185|489→203|39→0|
+|32|8/@7|2722.05|654.00|179343→45644|800→320|40→0|
+
+所有10项新旧断言条数一致，答案均SAT；新solver实际scope=0，原solver的scope数等于已装入的断言数。`original_uses_main_solver=false`在10项都成立，指向`RegionQuery`辅助区域查询solver，而不是把所有问题混称为执行主solver。
+
+最有判别力的是T32第8轮@7：**2722ms→654ms，约4.16倍差距在同Context内仍存在**；原/新均40条断言、同一目标、同默认种子（seed=None），fresh装配仅约1.91ms。decisions 179343→45644（约3.93倍），propagations 2820452→786798（约3.58倍），conflicts 800→320。这是搜索工作量的变化，不只是同样工作因带宽/缓存争用而慢。原有多层增量作用域及旧搜索/学习状态改变了当前搜索成本，已被独立识别为主要放大器。仅凭此实验仍不能把“40层push”与“此前学习/随机搜索状态”各自贡献拆开；两者在本反事实中一起改变。
+
+memory也完整保存：该点原统计memory约1122MiB，新solver检查后约1172MiB。Z3 memory/num-allocs/rlimit统计可能包含共享Context/进程背景，不能当作单query独占RSS，也不能拿它证明fresh节省内存。原/新统计文本、CPU负载、断言条数、scopes及配置种子都在逐条JSON中。
+
+**为何上轮“每轮重新起solver”没有改善**：那是不同运行之间改变一类查询的整体策略，探索前缀/见证/模型缓存及装配成本都会变化；它未在同一条查询上隔离状态差别。这次恰好也看到反例：T1第2轮@7原22ms、新135ms，T32第4轮@4原59ms、新133ms。已有学习/模型状态有时非常有用，抹掉它并不总好；局部某条慢查询加速不能推为整条路径更快。配对本身也会增加CPU/Context活动并影响后续探索时序，所以不能把两个运行的终态数或总进度当候选性能对照。
+
+**13倍的解释边界**：本轮已排除“纯T32争用”解释，并把其中约4倍的代表性差距隔离到区域solver状态。旧离线约0.23秒与本轮同Context fresh约0.65秒之间还混有冷启动Context/AST编号与命名、断言颗粒（CLI大合取与API逐条装配）、搜索起点、线程/机器负载和样本单次波动；本轮没有把这些因素逐一完全分摊，不能把乘数凑成精确13倍，也不声称某条Z3内部规则已唯一归因。
+
+**决定与停止点**：数据已足够回答本简报的优先判断；不再延长，也不修改生产求解策略。后续若做通用增强，应保留能帮助查询的已有学习，仅在可证明等价的结构边界处理已积累的搜索负担，不能按模型位置或固定指令硬编码，更不能由这10项反例混合的数据直接切成“每次fresh”。本轮不实施新性能候选、不重复judge或开长跑。只保留诊断提交69a12005，无push、无生产树/gitlink/配置/模型/exec.rs expect改动。
+
+所有证据的主检出绝对入口：
+
+- [按轮及逐查询数据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/)；[完整公式可比性](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/formula-comparison.json)。
+- [配对统计汇总（含原始Z3文本）](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/paired-summary.json)。
+- [机器拓扑](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/machine-before.json)、每项before/after JSON及task声明都在同一目录。
+- [6项定向回归](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/gap-pair-tests.log)、[release构建](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/gap-pair-build.log)、[先行失败](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/inproc-gap-20261117/gap-pair-red.log)。
+
+本路新增7项全部退出确认（6项30秒、T1补测1项2分钟），没有本路在途。未取消/修改其他任务，未访问PMP judge工作树。完整64轮收尾、LOAD/STORE完整DAG和全域非退化依旧未验证；诊断通过不替代这些验收。
+
+提交前 merge-iter-20261116-freshab-store-native0-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-gap-pair。数据够即停。
+
+提交 merge-iter-20261116-freshab-store-native0-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-store-native1-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-gap-pair。数据够即停。
+
+提交 merge-iter-20261116-freshab-store-native1-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-load-native0-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-gap-pair。数据够即停。
+
+提交 merge-iter-20261116-freshab-load-native0-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-load-native1-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-gap-pair。数据够即停。
+
+提交 merge-iter-20261116-freshab-load-native1-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+### 2026-11-17 brief-fresh-ab：端到端native开关对照与结构边界前缀固化（进行中）
+
+开关A/B使用同一69a12005冻结二进制、T32、同IR/现基础配置，STORE/LOAD各native=0/1，程序30秒／外限1分钟，依次运行。配对诊断、SMT导出均关闭，只保留按轮进度；指标只取同回边累计真实Z3秒与最大轮号，不使用终态数/总进度。
+
+|clause/native|第3轮累计秒|第5轮累计秒|第7轮累计秒|第8轮累计秒|首个调用最大轮号|全部调用最大轮号|
+|---|---:|---:|---:|---:|---:|---:|
+|store/0|1.332|5.585|14.628|19.011|8|10|
+|store/1|3.647|10.219|22.320|未到|7|7|
+|load/0|2.508|8.312|14.002|21.939|8|9|
+|load/1|未到|未到|未到|未到|2|2|
+
+STORE第7轮native1/0=22.320/14.628≈1.53，未达到“降到一半以下”；最大轮号10→7。该点累计setup反而0.481→0.092秒，不能把变慢归于快照装配，主要增量在SMT检查本身，符合失去有用学习/改变搜索起点的解释。LOAD native1只到第2轮，不能填造第3/5/7数据；已到同第2轮为4.402/0.639秒，未见希望。本轮不为得到更多负面数据延长这四项，且不进入条件不成立的N阈值扫描。
+
+按简报第3条，候选设计：默认关闭ISLA_REGION_PREFIX_COMPACT=1，仅在已成功提交的滚动迭代合并边界，将当前已提交Assert合取为辅助solver基础层，轮内仍复用solver/学习。活动臂条件与本次目标永远放在可撤销后缀，不能固化；复制前提不删约束，根执行solver、trace、失败回退不改。对“逻辑前缀已固化但后续回滚/改绑改变其内容”必须完整丢弃旧辅助基础并重建，不能pop一部分合取断言。新旧完整前提仅重排合取次序，语义等价；该方案会在轮界失去旧学习，但轮内保留，区别于每次查询fresh。
+
+先补两项小回归：25条前提固化后的scope上界、完整模型/矛盾/内层回滚，以及guard两极性与符号改绑后旧基础失效。先行编译因缺少待实现方法失败，记录在本轮raw；实现及定向回归正在进行。之后同二进制开关0/1、STORE/LOAD各30秒，T32、外限1分钟；只按同轮累计秒与最大轮号取舍，任何保留源码还需既有回归、六份PMP OFF judge、fmt及独立分支提交。
+
+证据主检出绝对目录：`/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/`，含各task/before/after/逐调用曲线；此前单查询配对不当作此A/B整体收益。
+
+提交前 merge-iter-20261116-freshab-store-compact0-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-store-compact0-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-store-compact1-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-store-compact1-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-load-compact0-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-load-compact0-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-load-compact1-30s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-load-compact1-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-compact-judge-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-compact-judge-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+
+前缀固化初步结果：同轮STORE第6轮累计11.652→19.407秒，未改善，不延长。LOAD第6轮20.775→13.944秒，约降低33%，但30秒尚未得到第8/9轮共同数据；已完成10项定向、fmt/release和六份judge语义门，源码保留为a8051515（默认关闭）。为确认该局部希望是否延续，仅LOAD升到1分钟程序／90秒外限，各开关一份，仍同一冻结二进制、T32、依次运行，不开长跑。新声明在提交前验证，达到足够轮次即停止；不会把旧30秒和新1分钟的最大轮号当同窗口指标混比。
+
+提交前 merge-iter-20261116-freshab-load-compact0-60s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-load-compact0-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-freshab-load-compact1-60s-r1：按brief-fresh-ab.md同T32对照，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-prefix-compact。数据够即停。
+
+提交 merge-iter-20261116-freshab-load-compact1-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+
+#### brief-fresh-ab 最终：全量fresh未改善；前缀固化有LOAD局部收益，保持默认关闭
+
+新机制提交独立分支`a8051515`，只改通用辅助查询solver与成功迭代合并边界，默认关闭`ISLA_REGION_PREFIX_COMPACT`。无模型专名判断，无基本配置/模型/生产树/gitlink/exec.rs expect改动，未push。10项定向回归、cargo fmt --check、release与六份PMP OFF judge语义门通过。完整64轮、完整LOAD/STORE DAG、其他指令及全域非退化仍未验证；不是默认启用的性能结论。
+
+**全量fresh A/B**：同69a12005冻结二进制、T32、同IR/现基础配置，LOAD/STORE各native=0/1，均30秒程序／1分钟外限、依次运行、无配对/查询导出。只按同回边累计SMT秒和最大轮号比较；首个调用按最小诊断call_instance固定，不拼接不同调用凑曲线。当前四项初始width均1，逐轮步数/查询数一致。没有使用终态数或总进度指标。
+
+|案例|第3轮累计SMT秒|第5轮累计SMT秒|第7轮累计SMT秒|第9轮累计SMT秒|首个调用最大轮号|全部调用最大轮号|
+|---|---:|---:|---:|---:|---:|---:|
+|store/native0|1.332|5.585|14.628|未到|8|10|
+|store/native1|3.647|10.219|22.320|未到|7|7|
+|load/native0|2.508|8.312|14.002|未到|8|9|
+|load/native1|未到|未到|未到|未到|2|2|
+
+STORE第7轮14.628→22.320秒，fresh较慢约53%；对应setup 0.481→0.092秒，说明此次退化主要是SMT本身而非复制装配计时。LOAD fresh30秒仅取得第2轮：0.639→4.402秒，其余轮次如实留空，不从其他调用拼补。两项都没有支持“第8–10轮降低一半”，所以**不进入N=8/16阈值扫描**；按简报第3条换成结构边界固化，不为负面证据继续加时。
+
+**前缀固化实现**：仅在成功的滚动迭代合并提交后，取已发布前提及已提交到当前区域的缓冲Assert，合取为辅助solver一个基础断言；在本轮内仍保留增量求解和学习。活动guard和当前目标独立放在可撤销后缀，避免把临时条件固化为跨臂事实。逻辑前缀仍逐项持有AST以检测变化；回滚/符号改绑使共同前缀短于已固化基础时，完整重建辅助solver，绝不局部pop合取的一部分。执行主solver、trace、区域成功/失败策略不变，失败仍走普通路径。
+
+两项先行回归在缺少新接口时编译失败；实现后验证25条前提固化到基础层、完整SAT模型、矛盾查询、内层回滚、guard两极性及已有符号改绑后旧基础失效，既有有限64轮/嵌套前沿、见证失效与最外事务资源释放等定向回归合计10项通过。关闭开关不固化、不重排前提或额外求解；未单独跑关闭态微基准，不用源码检查替代全域性能证明。
+
+**候选30秒A/B**：两种开关使用同一a8051515功能代码冻结二进制，native始终0，T32，其余输入相同。每项程序30秒／外限1分钟，依次执行。
+
+|案例|第3轮累计SMT秒|第5轮累计SMT秒|第7轮累计SMT秒|第9轮累计SMT秒|首个调用最大轮号|全部调用最大轮号|
+|---|---:|---:|---:|---:|---:|---:|
+|store/compact0|2.383|7.276|19.517|未到|7|7|
+|store/compact1|3.619|7.924|未到|未到|6|7|
+|load/compact0|2.546|13.947|未到|未到|6|6|
+|load/compact1|2.995|8.647|未到|未到|6|7|
+
+STORE到共同第6轮为11.652→19.407秒，较慢约67%，不延长；LOAD到共同第6轮为20.775→13.944秒，约少33%，才补到1分钟观察高轮次。两边第6轮的LOAD步骤3329/查询330相同；STORE第6轮步骤3353/查询330也相同，因此未把不同完成工作量的总数当改善。开关对整个探索的见证/时序仍有影响，单样本不能签通用加速比。
+
+**仅LOAD补1分钟**：同一二进制、同T32，程序1分钟／外限90秒，native=0、compact=0/1；不与30秒的最大轮号跨窗口比较。候选取得目标第9轮数据后已请求取消并确认；scheduler执行段含收尾约55.62秒、143/已取消，基线约66.12秒、正常窗口结束。候选观察到的最大轮号是取消前下界，不当作相同墙钟窗口的纯速度比较。
+
+|案例|第3轮累计SMT秒|第5轮累计SMT秒|第7轮累计SMT秒|第8轮累计SMT秒|第9轮累计SMT秒|首个调用最大轮号|全部调用最大轮号|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|load/compact0（1分钟声明）|2.509|7.920|20.802|28.197|34.757|10|11|
+|load/compact1（1分钟声明）|1.609|5.790|10.960|13.978|19.539|11|11|
+
+第8轮28.197→13.978秒（约少50.4%），第9轮34.757→19.539秒（约少43.8%）；第9轮两边均5276步、522条真实查询，初始width均1。新候选保留了相同步骤/查询前缀的语义工作量，只降低该样本求解代价；没有将少算路径/少做查询充当收益。当前未用新一轮完整AST逐条alpha校验或多次重复隔离全部前态/搜索波动，所以这是有限LOAD热点证据，不能推为完整指令加速或全局非退化。
+
+固化确实发生：STORE30秒65次，LOAD30秒107次；LOAD补测239次，基础前提16–46条，每次固化后scope=0（一个基础合取断言），末尾若干轮固化前scope仅4–5。它区别于每条查询fresh：只在迭代结构边界重整，轮内共享学习。额外边界装配没有单独独立计时；表中是Z3累计秒，不是完整指令耗时，未因此承诺端到端吞吐收益。
+
+**语义门和保留决定**：新二进制、compact=1、native=0，既有六份PMP OFF/Machine样本全部completed/accepted/consistent，前后寄存器（含指令）、前后内存、result逐字段相同；只限这六份输入，不能当PMP开启/64轮完整覆盖。judge程序2分钟／外限3分钟，实际短时结束。保留通用、已通过有限语义门的结构机制供后续叠加；由于STORE退化、全域非退化未证，**默认仍不启用**，不合生产、不升更长预算。未实现未经数据支持的慢查询重试/阈值混合策略。
+
+当前最值得继续区分的是：同一迭代内有用的学习，与跨迭代已经累积的搜索负担；本轮确认了结构边界固化能压低scope，LOAD受益而STORE未获益，不能把“层数少”直接等同“所有查询更快”。下一轮应保持同回边/相同步数与查询前缀对照，再解释两类行为差异，不能按模型函数名硬编码，也不能牺牲语义或配置。
+
+主检出绝对证据：
+
+- [全部11项声明、before/after、逐调用曲线与日志](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/)；[汇总数据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/summary.json)。
+- [先行失败日志](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/fresh-compact-red.log)、[10项定向回归](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/fresh-compact-tests.log)、[release构建](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/fresh-compact-build.log)。
+- [六份judge逐字段核验](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/merge-iter-20261116-freshab-compact-judge-r1-summary.json)。
+- [取得第9轮后提前取消记录](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/fresh-ab-20261117/merge-iter-20261116-freshab-load-compact1-60s-r1-early-stop.json)。
+
+本路共11项全部结束：8项30秒探针、2项1分钟补测（候选数据够后取消）、1项六份judge，无本路遗留。未提交任何超过1分钟的性能探针，不使用终态数/总进度作本轮收益判据；未取消/改动别人任务或daemon。所有原始负结果保留，未把局部改善写成完整DAG PASS。
+
+
+### 2026-11-17 brief-witness-eval：保留模型副本的影子见证（准备）
+
+当前a8051515前缀固化能力保留默认关闭，不再深挖。源码已核实：check_sat_with_strategy在调用Z3之前已用cached_bool_value求值新条件，true直接SAT；check_sat也复用有效stashed_model。新增Assert/改绑/入臂会清空该缓存，guard_known_sat只认字面量。不能把“已有机制完全没先求值”写成事实。此前32/32与10/10只覆盖所选慢位置，不足以给出全体区域SAT时间占比，需要本轮逐次记录。
+
+本轮影子默认关闭，不改变实际答案/模型/分叉：保留最近4个原Z3 SAT模型，只读求值完整真实前提＋本次目标。缺符号仅在独立模型副本试completion默认零、Bool真/BV全1，不修改前态或真实模型；原模型已给出的赋值不乱改。全量前提验证为真才作SAT预测，false/未知仅表示此见证不能证明，不判UNSAT。含函数解释且无法安全复制时放弃扩展，仍照常原Z3。用Z3原生model_eval而非手写128位算术，避免signed/shift语义另起炉灶。该求值本身随当前公式DAG规模变化，不先承诺O(1)。
+
+两项先行回归中128位全1/逻辑右移案例先失败；实现发现模型解释必须先化简成具体值，已修补，原模型缺符号状态前后不变、无新增SMT搜索、矛盾前缀不误判SAT等6项定向及release通过。保留失败日志。实际每次仍走原Z3，比对后有一次shadow SAT/native UNSAT就打印并panic停止；查询前评估与原Z3秒数分开记。
+
+先STORE程序30秒、T32、外限1分钟；native/prefix_compact/配对/导出优化均关闭，原输入/基本配置/IR不动。按轮号和用途统计真正发出的Z3查询，已被现有见证或dedup省掉的检查不在分母。只有第6–9轮达到80%成本覆盖且零误SAT才进入默认关闭的实装；否则分析并按简报做elim-uncnstr/solve-eqs短离线备选，不把SAT样本多当作已能快速构造见证。
+
+提交前 merge-iter-20261116-witnessshadow-store-30s-r1：按brief-witness-eval.md影子实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-shadow。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+影子30秒初测：全区域8639项，SAT7707/UNSAT932，SAT耗时340.246/377.210线程秒；误SAT=0。pmpCheck@76为7225项，SAT6504/UNSAT721，SAT耗时321.111/337.038线程秒（约95.3%），影子覆盖263.499秒（78.18%），评估自身约3.154线程秒。按用途：分支可行性96.44%、布尔证明58.41%、臂收尾88.95%成本覆盖；不能把全部查询都说成SAT。缺口主要在布尔证明，旧模型的已给赋值常与当前完整条件不合，单纯给未解释变量补零/全1无法修复这类情况；函数解释不支持计数为0，不是本轮主因。
+
+第6/7/8/9轮覆盖80.03/79.71/82.11/71.68%，但第9轮没有任何完整回边，其218项是前缀样本，阶段构成偏布尔证明，不能与整轮比例直接混为门槛。为取得完整第9轮而非凑阈值，补一份同代码STORE影子1分钟／外限90秒，不改候选/取值/池大小，仍T32；完整6–9轮按轮和按用途透明列出，达不到80%则不进入实装。新增声明和输入已在提交前核对。
+
+提交前 merge-iter-20261116-witnessshadow-store-60s-r1：按brief-witness-eval.md影子实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-witness-shadow。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-store-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-preprocess30-r1：按brief-witness-eval.md影子实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名z3。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-preprocess30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+完整轮补测后：第6/7/8/9轮成本覆盖78.12/79.42/83.18/84.71%，窗口合计81.76%；按保守的逐轮80%要求尚不达标，不直接实装。进一步按未命中SAT成本定位，最大项是pmpReadAddrReg@39的位域等于内部值1（不是纯零或全1），完整6–9轮148项漏证、26.797线程秒；148项中所有4个已保留模型都把当前完整条件求成假。这表明“只补缺失变量”并不够，需试修补已有赋值，但必须重验整个前缀。
+
+按简报原有“让简单等式成立”方向，补一项通用候选构造：只识别BV变量/抽取位域与常量的简单等式/否定，在模型副本里保留其他位，仅把对应位域设成要求值，再用原生model_eval验证完整前提和目标。无模型位置判断，不向solver/前态增加绑定。先行红测已复现旧算法不能由0/全1得到内部值1；修补后7项定向及release通过，另验当旧前提要求值0时不能因修补位域而误报SAT、原模型仍为0。再做30秒影子，不改变原答案；任一误SAT依旧停止。
+
+备选离线预处理也已按30秒／外限1分钟完成：8份已有有效dump×base/elim-uncnstr/solve-eqs/组合共32项均SAT、零解析错误；elim部分有常数改善但未压平增长，solve-eqs及组合在后期有退化，不据此修改生产策略。输入来自旧dump副本，非进程内配对或完整指令收益，完整命令/stdout留存。
+
+提交前 merge-iter-20261116-witnessshadow-store-eq30-r1：按brief-witness-eval.md影子实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-eq-shadow。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-store-eq30-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-store-eq60-r1：按brief-witness-eval.md影子实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-witness-eq-shadow。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-store-eq60-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+
+### 2026-11-17 见证求值实装：影子准入与实现边界
+
+等式修补后的1分钟STORE影子实验（T32，程序1m，外限90s）完整第6／7／8／9轮覆盖原Z3成本82.159%／83.965%／86.756%／84.692%，对应21／19／18／15次完整轮样本；每轮均过80%门槛。15595次原生查询中13922 SAT、1673 UNSAT，影子SAT/native UNSAT为0。完整轮证据：[eq60-complete-late.json](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/eq60-complete-late.json)。原实现已有有效缓存模型求值；本次补充跨断言失效保存的最多4份模型及独立副本补值，不能描述为首次引入模型求值。
+
+两项实装回归先红后绿：位域内部值1的SAT不再搜索；反向分支仍SAT，添加冲突前提后原Z3返回UNSAT；已有符号改绑后重新核验前提。最终再以无诊断上下文测试快路，避免把优化绑定诊断开关。快路ISLA_REGION_WITNESS_EVAL=1默认关闭，仅在活动事务中使用；全部已发布断言＋缓冲断言＋当前目标合取为真才返回SAT并交付该模型。false／未解释均不判UNSAT，不固定执行符号，不修改模型或产品配置。源模型有函数解释时仅允许直接完整求值，不尝试不完整复制。影子与快路共享见证构造逻辑，引用计数明确转移。
+
+选择：30秒LOAD、STORE依次短测，程序30s、包装35s、scheduler外限1m、T32、本机；不足以观察64轮才升1m／90s、最多2m／3m。六份旧PMP OFF judge使用原缓存验证，仅能证明既有输入接纳与后态；PMP ON另用小配置resident judge核验5份输入，不据旧缓存声称覆盖新快路。
+
+提交前 merge-iter-20261116-witnessshadow-fast-store-30s-r1：按brief-witness-eval.md影子实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-fast-load-30s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-fast-store-60s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-store-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-fast-load-60s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-load-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-Super-Server
+
+
+首轮性能（现完整PMP64配置、T32、同机）：STORE30s见证直接SAT 9219次、见证求值累计3.715线程秒，最远第14轮；LOAD30s直接SAT 13945次，最远第12轮。STORE1m直接SAT 16802次，最远第19轮；各项首次完整64轮收尾均0，无panic。完整相邻回边的真实查询约17–18次／轮，步数约626（执行形状仍在），但后期每轮SMT仍数秒；不能把大量省查询直接称为达到2分钟门槛。第一档曲线见[initial-curves.json](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/initial-curves.json)。
+
+最终构建前的限定验证：见证相关11项、查询资源边界10项、开启快路的循环分段10项均通过，cargo fmt与release通过。原过滤器region_merge::tests命中0项，该日志保留但不计PASS；已改用真实loop_segment_tests路径运行10项。红测、绿色测试与构建日志均在本轮raw目录。
+
+选择说明：若1分钟仍无64轮，最后2分钟档在快路开启时同时记录剩余真实查询的影子对照（SHADOW=1），用于区分剩余SAT漏证与UNSAT搜索成本。快路保持相同逻辑；影子只覆盖仍交给Z3的查询，不把其覆盖率当作全部查询覆盖率。该诊断增加少量求值／日志开销；不据此给纯版本加速比。之后不延长性能探针。
+
+提交前 merge-iter-20261116-witnessshadow-fast-store-120s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-store-120s-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-fast-load-120s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-load-120s-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+
+2分钟STORE剩余查询分解：热点5666个SAT共2471.866线程秒、3281个UNSAT共346.149线程秒；SAT仍占剩余Z3时间87.72%，不是UNSAT占主导。最大漏证为布尔证明pmpRangeMatch@4（1285.955秒）、pmpReadAddrReg@39（772.716秒），其次pmpRangeMatch@7（155.272秒）。影子对这些快路未证明的原查询再次求值，sat_claim=0、false_sat=0。来源：[残余分解](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/merge-iter-20261116-witnessshadow-fast-store-120s-r1-residual.json)。本批单位是累计线程秒，不是墙钟秒。
+
+因此影子成本覆盖≥80%只是原执行序列上的准入，不保证实际绕过后仍覆盖相同比例：跳过原SAT搜索也减少了获得新完整模型的机会，保留模型／0／全1／简单位域等式试值仍不能满足这些复杂条件的完整前提。该机制解释属于待验证原因，已实测事实是剩余成本仍主要来自SAT且每轮仍变慢。不能声称见证求值已消除随轮号增长；完整表达式的求值本身也随断言体积增长，不应说严格与轮号无关。
+
+PMP ON语义输入核对：r3任务的inputs-v3文件仅含前态、没有期望后态，不能直接作本轮语义门。改用同目录b-lb-complete-input-samples.jsonl（4份）与b-sb-complete-input-samples.jsonl（1份），它们来自真实接纳结果，含147个期望后态寄存器及result，保留用于严格判定所需的完整162项前态。只读取原样证据，不修改另一路工作树或基础产品配置。程序30s、包装45s、外限1m、T32。
+
+提交前 merge-iter-20261116-witnessshadow-fast-judge6-r1：按brief-witness-eval.md见证实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-judge6-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-fast-pmp2-lb-30s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-pmp2-lb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261116-witnessshadow-fast-pmp2-sb-30s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-fast-pmp2-sb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+六份PMP OFF judge全部通过（6/6），原样比较pre_registers/post_registers/pre_memory/post_memory/result；只证明原缓存与既有输入复验，不拿它证明新区域快路覆盖。PMP ON resident报告的consistent_paths本来为0，本轮不能把该计数写成PASS；改为显式比较导出后态、内存、result、ret_val、terminal，并核对全部导出前态寄存器是原输入同值子集。LB四份实际输出后态147项全等，guard_unique/post_unique均true；162项完整输入中的14项未读取寄存器被正常省略，不据此判语义变化。待SB一份收尾统一判定五份有限输入门，不签完整探索／双向差分。
+
+提交前 merge-iter-20261116-witnessshadow-off-store-30s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-off-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+五份PMP ON小配置输入有限语义门通过：LB4份＋SB1份全部接纳，全部期望后态147个寄存器／内存／result／ret_val／terminal一致；导出前态148项均与原162项输入同值，14项未读取前态省略；guard_unique/post_unique均true。LB／SB过程中分别触发7211／7069次快路，覆盖真实新生成区域执行；resident报告不含completed且探索partial，不称完整差分或完整DAG通过。逐项证据[pmp-semantic-summary.json](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/pmp-semantic-summary.json)。
+
+提交前 merge-iter-20261116-witnessshadow-off-load-30s-r1：按brief-witness-eval.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261116-witnessshadow-off-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+### 2026-11-17 brief-witness-eval 最终结论（26f76c97）
+
+**有限语义检查通过；性能门槛未通过。** 影子第6–9轮原Z3成本覆盖82.16%／83.97%／86.76%／84.69%，准入后实现了默认关闭的通用SAT见证快路。完整PMP64基础配置不变，LOAD／STORE按30s→1m→2m阶梯均无第一次完整64轮收尾；2分钟最远分别19／20轮，不能验收为攻克超时或完整DAG提速。能力保留，默认不启用；独立分支提交26f76c97，未合主线、未push，a8051515前缀固化能力继续默认关闭。
+
+| 指令 | 快路 | 程序限时／外限 | 最远轮数 | 完整64轮成功收尾 | 直接见证SAT次数 | 根成功合并／终态 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| LOAD | 关 | 30s／1m | 8 | 0 | 0 | 134／24 = 5.5833 |
+| LOAD | 开 | 30s／1m | 12 | 0 | 13945 | 135／24 = 5.6250 |
+| LOAD | 开 | 1m／90s | 16 | 0 | 20015 | 224／44 = 5.0909 |
+| LOAD | 开 | 2m／3m | 19 | 0 | 29032 | 230／44 = 5.2273 |
+| STORE | 关 | 30s／1m | 8 | 0 | 0 | 87／16 = 5.4375 |
+| STORE | 开 | 30s／1m | 14 | 0 | 9219 | 98／16 = 6.1250 |
+| STORE | 开 | 1m／90s | 19 | 0 | 16802 | 148／20 = 7.4000 |
+| STORE | 开 | 2m／3m | 20 | 0 | 24150 | 148／20 = 7.4000 |
+
+所有探索探针T32，本路依次运行、每次有scheduler外限，均本机public-Super-Server；2分钟档另开残余查询影子对照。30秒同二进制开关对照中，LOAD根成功合并／终态5.5833→5.6250，STORE5.4375→6.1250，未下降；终态／分钟分别48→48、32→32，没有吞吐增长证据。两侧30秒已结束根的step_budget成本占比均为0，当前窗口主因是timeout，不能套用旧94.57%预算拒绝口径，也不能以此宣称全部在途区域已无预算失败。1／2分钟窗口不与30秒比例作直接非退化认证。本轮未独立采RSS曲线，容器容量估算不当RSS，不签内存非退化。原始机器统计与逐项指标见[final-performance.json](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/final-performance.json)。
+
+剩余真实Z3成本仍为SAT主导：STORE2471.866／2818.015线程秒（87.72%），LOAD2847.226／3271.228线程秒（87.04%）。最贵漏证集中于范围比较与位域值关联；两侧pmpRangeMatch@4＋pmpReadAddrReg@39约占剩余全部Z3时间73.05%／73.04%。这是实际绕过后新查询序列的结果，不能把原影子覆盖80%当成执行中持续省80%总成本。原IR核实前者为地址加宽度与边界的整数比较，后者为位提取的等式；本轮修补只能调整一个直接BV自由常量／extract位域，不能保证同时修复关联前提。没有增加函数／位置特例。后续最值得做的是先用30秒将这些漏证拆成“目标在见证下不成立”与“调整目标后破坏已有前提”，再设计同时保持关联约束的通用见证构造；不能仅扩大缓存或继续折腾fresh／前缀固化。该原因解释和下一方案仍是推断，没有当成本轮已验证优化。
+
+语义证据：见证11项、查询边界10项、快路开启循环分段10项限定测试通过（套件有重叠，不相加当唯一测试数）；fmt、release、diff检查通过。六份旧PMP OFF完整judge均接纳且前后字段一致。小配置PMP ON四份LOAD＋一份STORE在新执行中接纳、守卫与后态唯一，与既有真实期望后态逐字段一致；但两个scheduler任务因整体探索Timeout退出1，被标FAILED，resident报告没有completed、consistent_paths为0。此处只签五份已接纳输入的明确后态比较，不签完整探索、完整差分或两项任务执行成功；没有修改完成标记或掩盖失败。完整输入含162项前态，导出148项是同值子集，147项后态全等。详见[pmp-semantic-summary.json](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/pmp-semantic-summary.json)与[六份完整judge](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/merge-iter-20261116-witnessshadow-fast-judge6-r1-summary.json)。
+
+两阶段影子加残余对照共70828次真实查询，误报SAT/native UNSAT为0；这些数据包含初版、等式修补版和实装残余，不能全都说成最终快路的独立影子样本。离线8份dump×4种预处理32项均SAT、无解析错误；elim-uncnstr仅部分常数改善，solve-eqs与组合后期有退化，未改生产查询策略。该离线任务预约32核但每条CLI为默认单线程、最多2子进程，不伪称isarch -T32性能对照。
+
+本轮16项scheduler任务全部退出、execution_confirmed=true、无本路在途；14项SUCCEEDED，2项PMP ON为上述探索Timeout FAILED。scheduler仍显示的任务属于其他工作，不操作。[退出证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-eval-20261117/scheduler-final.json)。每次提交前预算和固定格式提交行均保存在本报告上文。只提交自己的四个Isla文件，源码冻结副本与差异在本轮raw；未动其他工作树、生产gitlink、模型／产品配置、daemon或exec.rs expect。性能最长程序2分钟，未启动更长测试。
+
+
+### 2026-11-17 brief-witness-local-complete：计划与代码核对
+
+基线26f76c97，唯一工作树不变。代码核对：三个原生查询入口都调用record_check_result；真实SAT取模型、替换stashed_model，并在见证开关启用时remember进池，故不存在“漏证回退后未刷新见证”的缺陷。新增回归专门验证快路漏证→原生SAT→清空当前缓存→见证池仍用新模型证明，不做重复修补。
+
+步骤2先做默认关闭的局部补全影子诊断：在独立solver装入完整真实前提与目标，固定最近当前见证全部已有常量解释；未解释的新变量仍自由，源模型含函数解释时不作不完整固定，归不支持。局部SAT且完整公式求值为真记A；局部UNSAT只说明固定旧赋值后冲突，记B，绝不返回执行侧UNSAT；10ms内未知、无模型／不支持分别单列，不强塞A／B。以剩余真实SAT查询的原Z3线程秒判断A是否大头，另外给出相对全部剩余真实查询成本的比例。“新”采用当前见证未解释的自由变量这一可验证口径，不把它冒称精确首次出现的IR轮号。诊断不替换原Z3答案，误报SAT/原生UNSAT须0。
+
+首个诊断STORE：T32、程序30s、包装35s、scheduler外限1m、本机。若A未占超过50%的两热点已分类剩余SAT成本，最保守选择是不启用局部补全执行快路；未知占比大则不能根据已分类子样本硬下结论。只有A占大头才做局部补全实装与30s→1m同二进制对照；1m最远轮数必须LOAD≥24、STORE≥29（相对16／19各≥1.5倍），否则停止该方向，不开2分钟以上探针。所有选择和未验证部分写入最终结论。
+
+提交前 merge-iter-20261117-witnesslocal-diagnostic-store-30s-r1：按brief-witness-local-complete.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-local-shadow。数据够即停。
+
+提交 merge-iter-20261117-witnesslocal-diagnostic-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-witnesslocal-fast-judge6-r1：按brief-witness-local-complete.md见证实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-local-shadow。数据够即停。
+
+提交 merge-iter-20261117-witnesslocal-fast-judge6-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+
+步骤2已拿到充分数据，停止执行快路候选：STORE30秒诊断中两个热点490个漏证查询全部真实SAT，A=0、B*=490、未知=0，对应原Z3成本176.206624线程秒，A成本占比0%。pmpRangeMatch@4为321项／109.187844秒；pmpReadAddrReg@39为169项／67.018780秒，分别100%为固定旧赋值冲突。两热点全部完整公式在给定见证下直接求值为false，故固定这些旧值时新变量无法救活，无需额外局部搜索。
+
+B*是严格可验证的操作性口径：固定当前旧赋值不可满足，不等于“任意改目标变量都会破坏已有前提”。其中196项前提为真而目标为假，294项前提已为假（其中163项目标已为真）。这说明一部分需要改变旧目标变量，一部分连旧前提赋值都需修复；不能把B*490项一概描述成已证明的结构性语义依赖。该限制不影响本候选的否决：只放开新变量的方案对这490项均不能成立。对已为假的完整公式无需再用SMT证明局部UNSAT，也绝不把它返回成完整UNSAT；原生查询全部为SAT就是反例。
+
+首次取数已足够判断，准备提前取消时任务已自然结束（执行35.753s，程序30s＋包装宽限），没有再提交延长档。因“A占大头”的必要条件未满足，不实现执行侧局部补全、不跑30秒→1分钟的候选A/B阶梯，不消费无候选的性能预算；不能声称测到了1.5倍性能门槛，也不作未经实测的收益估计。接着仅做要求的六份PMP OFF和五份PMP小配置有限输入语义复验，后者打开诊断以核验只读性质（T32、程序30s、包装45s、外限1m）。
+
+提交前 merge-iter-20261117-witnesslocal-fast-pmp2-lb-30s-r1：按brief-witness-local-complete.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-local-shadow。数据够即停。
+
+提交 merge-iter-20261117-witnesslocal-fast-pmp2-lb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-witnesslocal-fast-pmp2-sb-30s-r1：按brief-witness-local-complete.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-local-shadow。数据够即停。
+
+提交 merge-iter-20261117-witnesslocal-fast-pmp2-sb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+### 2026-11-17 brief-witness-local-complete 最终结论（c9aa36f6）
+
+**停止“固定旧赋值、只补新变量”方向；没有进入执行快路实装。** 第一步核对和回归证实，26f76c97在原生SAT回退后已刷新当前模型和见证池，没有漏写模型的缺陷。第二步STORE30秒诊断拿到3071次真实漏证查询；两个指定热点490次全部原生SAT，A（只补新变量即可成立）为0，固定旧赋值冲突B*为490，未知／不支持为0。局部可补全不是大头，条件步骤3不成立，故没有局部补全候选，也不运行无候选的30秒→1分钟性能A/B；1.5倍门槛未进行新候选实测，不能填作PASS。不做2分钟以上探针，后续不再沿固定旧值补新变量加码。原26f76c97见证快路及a8051515前缀固化均保留、默认关闭。
+
+| 漏证位置 | A | B*（原生SAT） | 未知 | 原Z3线程秒 | 占热点全部剩余Z3秒 | 占所有区域剩余Z3秒 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pmpRangeMatch@4 | 0 | 321 | 0 | 109.187844 | 41.44% | 35.03% |
+| pmpReadAddrReg@39 | 0 | 169 | 0 | 67.018780 | 25.44% | 21.50% |
+
+两热点合计176.206624线程秒，占热点全部剩余成本66.88%、所有区域剩余成本56.53%；A在两个分母下均为0%。热点其余查询也同样：1780个真实SAT全部为固定旧赋值冲突，耗229.299103秒；另1025个真实UNSAT共34.165057秒，均交原生Z3，不把它们混进“漏证SAT”类别。所有区域1923个SAT／1148个UNSAT共311.678411线程秒，未知0、诊断误报SAT0。线程秒是并行累计量，不是程序墙钟。细分[局部诊断](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-local-20261117/merge-iter-20261117-witnesslocal-diagnostic-store-30s-r1-local-summary.json)／[成本分母](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-local-20261117/cost-shares.json)。
+
+B*的限制必须保留：它只证明在当前旧赋值固定时完整公式为假，不证明所有改变目标变量的方案都会破坏前提。490项中196项前提真／目标假，294项前提已假（其中163项目标真）；pmpRangeMatch@4的321项目标均假，其中前提真190／假131；pmpReadAddrReg@39则163项目标真但前提假、6项前提真而目标假。只能说需要重选旧赋值或修复旧前提，不能把全部漏证归因于首次出现的新变量，或称语义上目标不可行。原生490项全部SAT正说明“局部冲突≠完整UNSAT”。
+
+实现仅加默认关闭的ISLA_REGION_WITNESS_LOCAL_SHADOW诊断：有有效当前模型时先用它，否则用最近保留模型；旧变量是已有解释的常量，新变量是该见证未解释的自由变量，未声称按实际IR轮号识别新变量。源模型有函数解释不作不完整复制；必要的独立局部求解上限10ms，SAT模型仍须验证完整公式，UNSAT／未知都不替代原执行查询。实际本批3071项完整公式已直接求为false，局部solver搜索0次；真正局部SAT补全分支只有小回归覆盖，没有冒称在实际热点验证过。所有原生答案、模型刷新和执行符号域不变，无函数／位置特判，未动模型或产品配置。
+
+验证结果：两项局部补全回归先失败后通过；模型刷新回归使用旧见证无法证明的非线性条件，确认完整SAT后缓存及见证池更新、再次查询无需搜索。见证14项、查询边界11项、快路开启循环分段10项、fmt／release／diff检查通过（套件有重叠，不相加为唯一数）。六份PMP OFF完整judge通过，前后寄存器／内存／result逐字段相同。局部诊断开启下，PMP=2测试域四份LOAD＋一份STORE均接纳、guard_unique/post_unique为true，全部147项期望后态寄存器、内存、result／ret_val／terminal相同，导出前态148项为162项输入的同值子集。
+
+PMP ON两个整体探索任务仍Timeout、退出1且scheduler为FAILED，resident不提供completed、consistent_paths为0；只认明确的五份已接纳输入后态对照，不签完整探索或双向差分。两项语义运行也未产生诊断误报SAT；局部UNSAT从未返回执行侧，不把局部冲突／原生SAT误当成“执行UNSAT误报”。证据[五份有限输入](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-local-20261117/pmp-semantic-summary.json)／[六份完整judge](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-local-20261117/merge-iter-20261117-witnesslocal-fast-judge6-r1-summary.json)。
+
+本轮4项全部退出、execution_confirmed=true：诊断与六份judge成功，两个PMP ON为上述探索Timeout失败；无本路在途。性能定位只有一次程序30s／外限1m；首次取到数据已足够，准备取消时该项已自然结束35.753s，未伪称提前取消。旧六份judge整批包装2m、外限3m，实际约十余秒；PMP ON程序30s、包装45s、外限1m。所有任务T32、本机public-Super-Server、依次运行，提交前预算与固定提交行在上文，[退出证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/witness-local-20261117/scheduler-final.json)。未改daemon／他人任务，未碰另一路工作树或生产gitlink，未push。源码独立提交c9aa36f6，仅含通用诊断与回归，未合主线。
+
+
+### 2026-11-17 brief-proof-rlimit：只读核对与实施计划
+
+旧proof工作树是候选C的完整UNSAT证明缓存（事务前提＋目标AST相同才复用），后续D按合取包含复用；当时约94%成本为8192步拒绝、命中低，未降低成功合并／终态的退化。旧defer是E：推迟区域符号Jump两侧可行性检查，遇原语等设可达性屏障，最终臂收尾仍要SAT。E并未延迟primitive的boolean_proof；原5m STORE根成功／终态下降且节点、时间窗有混杂。二者都不是跳过／推迟可选布尔常量证明，所以不把它们冒称同一候选来rebase，也不改这两份只读工作树。
+
+现primop::try_concretize_bool_exp：有效模型给出一侧见证后，只证明另一侧；反例UNSAT可折叠为相反布尔常量，SAT则保留精确符号定义并记录双可行，Unknown仍define_const保存原表达式，不记双可行，不返回未完成路径。无缓存时先查反命题，Unknown立即保持符号；第二侧Unknown同样保持符号。原生中断仍按原SMT错误处理，不把全局超时掩成可选预算耗尽。
+
+新独立默认关闭开关ISLA_REGION_BOOL_PROOF_RLIMIT（0关闭、正整数为Z3资源单位）仅用于活动事务内QueryPurpose::BooleanProof；终态check_sat/check_sat_deadline、General分支及RangeProof不加该上限。受限查询复用完整快照装配代码、以独立同Context／同配置／同种子solver承载参数，避免对共享solver改rlimit后恢复为0而覆盖用户原配置，或把上限泄漏下游。每次真实受限check均独立装入全部真实断言＋缓冲前提＋目标，不削弱公式；因此包含查询隔离的成本／搜索状态变化，不声称可把全部性能差异纯归资源上限。原查询与模型记录流程保持，Unknown照原路径保留符号。
+
+TDD先两项失败：rlimit=1让可选证明Unknown，但范围／分支／终态及事务外查询仍完整；原本可证明为真的primitive在限额后保持精确符号关系，普通查询仍证明其关系恒真。ISLA_REGION_BOOL_PROOF_PROFILE只记录真实查询的rlimit-count增量、结果与线程毫秒，不另发查询。先冻结同二进制，在T32／程序30s／外限1m下各跑LOAD／STORE上限关闭对照，借SAT／UNSAT资源分布选择正整数上限，再同样30s双候选。只有曲线变平、轮数提升且下游及合并比无明显抵消才补1分钟／外限90s。无函数／位置特判，不改模型、产品配置或旧generic增强。
+
+提交前 merge-iter-20261117-prooflimit-reference-store-30s-r1：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-reference-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-reference-load-30s-r1：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-reference-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+新TDD两项先失败后通过；查询13项、见证14项、循环分段10项及release已通过，源代码只增加预算和完整快照代码复用，不修改布尔Unknown处理。STORE30s／T32／外限1m标定完成，完整6–9轮432个UNSAT均值34.837ms，资源P90=600661／P95=750427；547个SAT均值130.098ms、资源P90=1492350／P95=1776678。不能套用2m晚轮的1.3–1.5s均值标本次额度；LOAD同窗口补测后统一决定上限。本轮资源单位为相同Context中真实check前后rlimit-count增量，非毫秒换算。
+
+额度选择：LOAD完整6–9轮696个UNSAT，均值45.721ms、资源P95=739652；874个SAT，均值205.335ms、P95=1802570。取两侧UNSAT P95较大值750427乘1.25后向上取2的幂，rlimit=1048576。该通用数值不绑定位置，保守留余量；这是原查询布局资源标定，受限独立查询实际保留多少UNSAT要看短测，不能先宣称95%保持。相同冻结二进制、T32、WITNESS_EVAL=1、原PMP64完整配置，cap0基线LOAD12／STORE14轮，符合旧参考。候选先各程序30s／外限1m，只有数据显示有效才1m／90s，不跑2分钟。
+
+提交前 merge-iter-20261117-prooflimit-cap1m-store-30s-r1：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-cap1m-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-cap1m-load-30s-r1：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-cap1m-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+首版候选作废说明：检查到smt/dedup.rs::check_sat_with_for_branch(speculative=true)借用check_sat_with_for_bool来选查询策略；仅按原QueryPurpose::BooleanProof筛选，误把区域分支也加了rlimit。STORE首版最多6轮、40个根solver_unknown（热点25项），其性能不能用于评估本题。LOAD首版同样原样保留。发现时两项已自然退出，未取消他人任务；不把错误范围导致的负面结果归因于模型或可选证明方向。
+
+修补先追加失败测试：在cap=1可选证明Unknown后，真正区域分支(speculative=true)仍须完成SAT。新增独立BranchFeasibility用途，沿用原BooleanProof的查询策略，但不加可选证明预算、不进入可选证明标定；仅primitive布尔化简保留BooleanProof类型。旧type也曾用于可行性只是策略复用，并不代表它的Unknown可以保留符号。修补后将同一新冻结二进制重新跑cap0对照与候选各LOAD／STORE30秒；首版数据排除，不静默覆盖。
+
+提交前 merge-iter-20261117-prooflimit-reference-store-30s-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-reference-store-30s-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-reference-load-30s-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-reference-load-30s-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-cap1m-store-30s-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-cap1m-store-30s-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-cap1m-load-30s-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-cap1m-load-30s-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-fast-judge6-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-fast-judge6-r2｜-T 32｜程序限时 2m｜外限 3m｜节点 public-Super-Server
+
+
+修补版同二进制30秒双侧停止：LOAD最远12→12轮，STORE15→12轮；根成功／终态LOAD135／24=5.625→170／29=5.862，STORE105／16=6.5625→130／20=6.5。不能因总终态增加就认作循环收敛改善。两侧根solver_unknown均0，说明首版误限区域分支已排除；预算Unknown仅作为证不出，不导致该类回退。
+
+完整第10轮：LOAD总SMT3.452→4.164线程秒／轮，分支查询2.423→8.519、分支SMT0.117→1.191；STORE总2.225→4.607、分支2.4→7.4、分支SMT0.0818→1.383。两侧臂收尾仍3次／轮，STORE收尾SMT0.151→0.236、LOAD0.395→0.222。步数在该共同轮分别都是约631／632，形状可比，查询增加而非砍语义。STORE完整轮2→6→10→12成本0.511→1.630→4.607→6.314秒，没有变平；不强行拟合“平方”指数，按下游抵消收益停止，不升1分钟，不扫更多rlimit。
+
+源码解释与证据边界：try_concretize_bool_exp只有两侧SAT才能note_bool_proof(both=true)，Unknown保留精确符号但不记双可行；下一次真实分支便不能复用双SAT事实，必须完整判断。数据证明分支真实查询和时间增加，与此机制一致。独立限额查询也失去原增量学习：6–9轮UNSAT均值LOAD50.16→136.12ms、STORE36.62→122.86ms；这部分仅为相关数据，不把所有慢幅纯归rlimit或单一缓存状态。真正可选证明预算会省掉一些搜索，但本候选整体无益。机制默认关闭保留，下一步仅语义复验。
+
+提交前 merge-iter-20261117-prooflimit-fast-pmp2-lb-30s-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-fast-pmp2-lb-30s-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-prooflimit-fast-pmp2-sb-30s-r2：按brief-proof-rlimit.md见证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-proof-rlimit-v2。数据够即停。
+
+提交 merge-iter-20261117-prooflimit-fast-pmp2-sb-30s-r2｜-T 32｜程序限时 30s｜外限 1m｜节点 public-Super-Server
+
+
+### 2026-11-17 brief-proof-rlimit 最终结论（1d0f0f62）
+
+**语义门在有限用例上通过；本额度与载体的短测没有性能收益，停止，不升1分钟。** 默认关闭的可选布尔证明预算已独立提交1d0f0f62；ISLA_REGION_BOOL_PROOF_RLIMIT=0关闭，正整数为确定性Z3资源额度，ISLA_REGION_BOOL_PROOF_PROFILE为独立诊断。额度1048576来自修补版同二进制30秒标定，LOAD／STORE完整6–9轮UNSAT资源P95=756016／781484，取最大值×1.25向上取2的幂。目标、所有已发布／缓冲／活动臂前提完整保留；只预算可选primitive布尔常量证明，资源耗尽得到Unknown后保存精确符号定义。分支可行性、RangeProof、臂收尾和终态查询不加新上限，失败区域仍按原机制回退普通路径；不改变配置、模型或前态域。
+
+| 指令 | 预算 | 最远轮数 | 根成功合并／终态 | 第10轮SMT秒 | 第10轮分支查询／轮 | 第10轮臂收尾查询／轮 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 0 | 12 | 135／24 = 5.6250 | 3.452 | 2.423 | 3.000 |
+| LOAD | 1048576 | 12 | 170／29 = 5.8621 | 4.164 | 8.519 | 3.000 |
+| STORE | 0 | 15 | 105／16 = 6.5625 | 2.225 | 2.400 | 3.000 |
+| STORE | 1048576 | 12 | 130／20 = 6.5000 | 4.607 | 7.400 | 3.000 |
+
+以上四项都使用修补版同一冻结二进制、现PMP64／32／10、非对齐及九段PMA全部保留的同一IR／配置，T32、程序30s、窗口包装35s、外限1m、同节点依次运行，见证快路两侧均开启，native／前缀固化／局部补全影子关闭。节点不是保证空载或固定NUMA，before快照保留。两侧第10轮步数分别相同约631／632，因此该共同执行形状的额外查询有可比性；窗口总体路径前缀仍不同，不以总合并数或终态增长推断完整域收益。STORE根成功／终态微降，不能签非退化。
+
+完整相邻回边曲线（SMT累计线程秒差分／轮，入口半轮排除）：
+
+| 轮号 | LOAD对照 | LOAD预算 | STORE对照 | STORE预算 |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 0.396 | 0.533 | 0.762 | 0.511 |
+| 6 | 1.401 | 1.792 | 0.838 | 1.630 |
+| 9 | 2.719 | 3.229 | 1.763 | 2.964 |
+| 10 | 3.452 | 4.164 | 2.225 | 4.607 |
+| 12 | 3.857 | 4.041 | 4.596 | 6.314 |
+
+曲线未变平；按“下游膨胀抵消收益”已经满足停止条件，不靠有限点拟合平方指数。LOAD第10轮分支时间0.117→1.191秒，STORE0.0818→1.383秒；臂收尾计数保持3次，但时间也有变化。固定额度只界定真实check的资源工作，不限制目标翻译／断言装配的全部墙钟成本，更不能保证每轮总成本为常量。[全曲线及逐轮样本数](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/proof-rlimit-20261117/comparison-v2.json)。
+
+机制与测量：6–9完整轮中LOAD251次、STORE118次可选证明Unknown，资源增量均恰为1048576。try_concretize_bool_exp只有证实两侧SAT才记录both=true；Unknown保留符号但不提供这份双SAT事实，因此下游分支需要再完整查询。实际每轮分支计数增加，与该逻辑一致。另有载体成本：独立同Context查询沿用配置／种子并复制全部前提，避免修改共享solver参数泄漏，但失去原增量学习；UNSAT均值LOAD50.16→136.12ms、STORE36.62→122.86ms。未拆分这两个因素的纯贡献，不把负结果泛化为所有资源预算策略必然无效，也不再加测／扫额度。额度规则与源数据：[quota-selection-v2.json](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/proof-rlimit-20261117/quota-selection-v2.json)。
+
+首版范围错误必须保留：旧dedup::check_sat_with_for_branch(speculative=true)调用for_bool以选择相同查询策略；首次实现按这个类型限制时误限了真正分支，产生solver_unknown。追加回归在cap=1时验证区域分支仍完整SAT，先失败再修；新增BranchFeasibility用途，与BooleanProof共享原查询策略，但不加可选预算、不纳入可选证明标定。最终修补版四项根solver_unknown均0，可选预算Unknown没有被记为该类区域未完成。r1四项数据完整保留，全部排除最终性能判断，不能拿首版最多6轮冒称有效负测。[初版与修补红测](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/proof-rlimit-20261117/proof-rlimit-scope-red.log)。
+
+验证：两项初始回归及区域分支范围回归均先红后绿。最终查询边界13项、见证14项、循环分段10项，选定额度下循环分段另10项，cap=1下去重8项、完整前缀及显式配置／种子各1项通过；套件有重叠，不相加作唯一测试数。fmt／release／diff检查通过。六份PMP OFF完整judge逐字段一致；五份PMP ON有限输入全部接纳、守卫及后态唯一、147项期望后态寄存器／内存／result／ret_val／terminal相同，导出前态148项为原162项输入同值子集。这批运行实际产生LOAD159＋STORE158次额度Unknown，仍完成五份有限输入判定；没有伪称每个已接纳路径都逐次回放过这些Unknown。有限用例未见SAT／UNSAT误判，真实答案仍由原Z3或已有验证见证提供。
+
+PMP ON两项整体探索依旧Timeout、退出1，scheduler FAILED，resident的consistent_paths为0且不提供completed；本轮显式比较真实期望后态，不能把该计数说成完整差分PASS。只签五份有限输入，完整DAG／完整64轮／全域非退化未验收，未测RSS斜率，不签内存收益。[六份完整judge](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/proof-rlimit-20261117/merge-iter-20261117-prooflimit-fast-judge6-r2-summary.json)／[五份有限输入](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/proof-rlimit-20261117/pmp-semantic-summary.json)。
+
+本轮11项scheduler任务全部退出、execution_confirmed=true，无本路在途：r1四项、r2性能四项及六份judge成功（短窗包装成功不代表完整探索），PMP ON两项探索Timeout失败。全部本机public-Super-Server；每次提交预算和固定格式提交行均在上文。性能探针最长程序30秒，没有发1分钟或更长请求；六份旧judge沿原整批包装2m／外限3m，实际19秒，PMP ON程序30s／包装45s／外限1m。没有为语义Timeout继续加码，没有改他人任务或daemon。[退出证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/proof-rlimit-20261117/scheduler-final.json)。工作树干净，独立提交1d0f0f62未push／未合主线，c9aa36f6／26f76c97／a8051515能力均保留；预算默认关闭，不能当作已接纳提速。
+
+
+### 2026-11-17 brief-ladder-and-count：准备与小项核对
+
+本轮只量真实每clause≤2h目标，不再把2分钟64轮代理门槛作为验收，也不再试局部补全或布尔限额变体。性能使用此前冻结的26f76c97二进制（witness-eval-20261117/inputs/isarch-witness-fast）；T32、见证快路1，前缀固化／native／局部补全影子／rlimit／布尔profiling全0，旧区域步数与配置不变。源码工作树当前1d0f0f62保持干净，不新编译，以同一冻结程序贯穿阶梯。
+
+臂模型继承只读核对：进入guard事务及with_transaction_condition都清空当前模型，回滚恢复调用者保存模型；可行性接口check_sat_with_for_branch只返回三值，并可能凭both缓存直接SAT而没有新模型，正负两次真实查询只更新全局最近模型及4份候选池。因而没有把另一臂模型误当有效当前模型继承；此前“目标真、前提假”是旧池模型试探失败，完整前提重验会阻止误用。精确传递各臂查询模型需跨可行性API、臂进入与循环挂起状态，不是几行严格补丁；按本轮不追方向的要求跳过。没有以“入口再扫池”替代此项而偷做新优化。
+
+提交前：STORE程序5m／测量包装305s／scheduler外限6m，T32，本机public-Super-Server。若30轮后的曲线／完整调用时间仍不足才开STORE10m／外限11m，之后LOAD10m／外限11m；数据够即提前取消。runner每秒只读isarch PID的VmRSS／VmHWM，逐行记录迭代事件接收墙钟时间，窗口结束TERM、5秒后KILL并等待回收；所有进程处于scheduler原进程组，不留脱离进程。只读任务B在等待期间分析IR与已有trace，不另跑isarch。
+
+提交前 merge-iter-20261117-ladder-store-5m-r1：按brief-ladder-and-count.md见证实验，-T 32，程序限时5m、外限6m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261117-ladder-store-5m-r1｜-T 32｜程序限时 5m｜外限 6m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-ladder-store-10m-r1：按brief-ladder-and-count.md见证实验，-T 32，程序限时10m、外限11m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261117-ladder-store-10m-r1｜-T 32｜程序限时 10m｜外限 11m｜节点 public-Super-Server
+
+提交前 merge-iter-20261117-ladder-load-10m-r1：按brief-ladder-and-count.md见证实验，-T 32，程序限时10m、外限11m，本路依次运行、输入相同、二进制冻结名isarch-witness-fast。数据够即停。
+
+提交 merge-iter-20261117-ladder-load-10m-r1｜-T 32｜程序限时 10m｜外限 11m｜节点 public-Super-Server
+
+
+### 2026-11-17 brief-ladder-and-count 最终结论：最佳现有组合仍未证明clause≤2小时
+
+**本轮完成三项阶梯测量和只读计数分析；没有新优化或源码改动。** 本次按真实每clause≤2h目标评估，放弃“2分钟完整64轮”代理门槛；使用同一冻结26f76c97程序，见证快路1，其余实验开关0，T32、完整基础配置／原IR不变。本轮没有实际2小时整clause完成数据，不能签LOAD／STORE达标。首批长调用的后段仍明显变慢；条件外推显示分页／拆分场景的风险很高，但不是已证明永远无法在2h内完成。
+
+| 探针 | 程序／外限 | scheduler实际秒 | 最远轮数 | 所观察根调用中完整64轮收尾 | 采样RSS峰值GiB | RSS斜率60–300s MiB/min | RSS斜率300–600s MiB/min |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| store-5m | 5m／6m | 306.97 | 26 | 0 | 4.106 | 318.5 | 不适用 |
+| store-10m | 10m／11m | 607.25 | 32 | 0 | 4.974 | 328.0 | 151.1 |
+| load-10m | 10m／11m | 606.48 | 33 | 0 | 5.431 | 279.0 | 138.3 |
+
+STORE5m没有30轮后数据，才开STORE10m；10m只到32，LOAD10m到33，末段样本仍少，不再升更长预算。三项均在305／605秒测量窗发TERM，原生退出-15，随后等待回收；scheduler退出0仅说明有界测量正常退出，不是完整clause PASS。本轮没有伪称提前取消；没有返回到后台留下进程。RSS来自isarch PID每秒VmRSS／VmHWM，排除进程退出后的0值，尾部斜率排除600秒后的清理窗口；不是Rust容量估算或累计峰值拟合。峰值是已采样值，不保证覆盖最后不足1秒的变化。
+
+每轮真实SMT线程秒（同call_instance、完整相邻回边差分；中位数／样本数）：
+
+| 轮号 | STORE10m | LOAD10m |
+| --- | ---: | ---: |
+| 10 | 3.01／32 | 4.02／32 |
+| 11 | 3.55／32 | 6.03／32 |
+| 12 | 5.74／32 | 5.97／32 |
+| 13 | 8.44／32 | 6.38／32 |
+| 20 | 26.48／32 | 22.26／29 |
+| 25 | 28.67／20 | 43.30／27 |
+| 30 | 41.22／7 | 40.94／11 |
+| 31 | 58.29／6 | 42.20／3 |
+| 32 | 60.74／4 | 64.11／2 |
+| 33 | 无完整轮 | 43.61／1 |
+
+STORE第12轮附近的增幅没有成为孤立尖峰：11→12→13轮约3.55→5.74→8.44秒，20轮26.48秒，30–32轮41–61秒。LOAD没有同样清晰的“恰在12轮跳升”，但20轮22.26秒、30–32轮约41–64秒，后段也未变平。尾部样本减少，LOAD33轮只剩1个已到达调用，不能把33轮43.61秒解释成总体回落；未完成的更慢查询被窗口右截断。没有跨5m／10m重启拼接同一次调用。全部迭代行数分别672／868／901，小于2048直播上限，配对边重复0；最终根诊断仍有未结束调用未输出终态，不能以已输出timeout的5／3项作全部尝试分母。已完成SLOW_SMT最大约STORE73.45／LOAD71.85秒，timed_out=true均0，未发现panic／REGION_SMT_REJECT字样；这不覆盖被测量窗直接打断的查询。[CSV全曲线](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/curves.csv)及三份summary.json保留均值、范围和每轮样本数。
+
+#### 64轮外推方法与范围（不是实测）
+
+每个调用单独取最后8个完整轮次；STORE10m使用到达26–32轮的20个调用，LOAD10m使用到达27–33轮的25个调用。用其累计SMT C(k)和每轮增量d(k)建立三种场景：①未来增量固定为最后一轮（乐观平台）；②d(i)=a+b*i最小二乘且b≥0，再累加到64；③log C(i)=a+p log i，得到C(64)。同一调用内部拟合后再汇总，未混用不同call的累计值。累计幂律拟合p中位数约STORE3.82／LOAD3.76，最后8点R²中位数约0.989；高R²不代表32外推64有同样可靠性。
+
+| 指令 | 乐观平台 C64中位数(min) | 线性轮成本 C64中位数(min) | 累计幂律 C64中位数(min) |
+| --- | ---: | ---: | ---: |
+| STORE | 45.3 | 107.0 | 169.4 |
+| LOAD | 36.8 | 90.2 | 172.2 |
+
+线性／幂律单调用预测的样本范围也很宽：STORE约39–204／39–792分钟，LOAD约51–187／43–565分钟；这些不是置信区间。乐观平台不是数学下界。只有首批长调用的SMT工作，未计函数入口部分、64轮之后的最终合并、其他区域、失败重算和普通执行成本；后续调用也可能因前提／共享／早退出而便宜或更贵。5m与10m的STORE线性中位数约67→107分钟、幂律122→169分钟，说明短段外推敏感，不选择最乐观结果来宣布达标。[逐调用拟合](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/merge-iter-20261117-ladder-store-10m-r1-summary.json)／[LOAD拟合](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/merge-iter-20261117-ladder-load-10m-r1-summary.json)。
+
+#### 任务B：调用数与clause估计
+
+单条成功架构路径不是“页表层数×拆分数”这么简单：每次数据子访问1个PMP；每个首次触达虚拟页最多L次PTE物理读，每读也1个PMP；当前dirty_update=false不另写PTE，translate miss成功填TLB，同页后续子访问可命中。普通LOAD／STORE宽度1／2／4／8，最多S=8段、最多两页，Sv39／48／57深度L=3／4／5。于是：
+
+`N_arch = S + Σ首次触达页 L_j ≤ S + min(S,2)*Lmax ≤18`。
+
+LOAD／STORE成功路径各1–18次，访问前异常可0次；对齐Sv39最深4次、Sv57最深6次，8段同页Sv57为13次、两页18次。不依赖TLB复用的松界48次保留为敏感性参考，不当精确次数。STORE的write_ea没有重复PMP，write_value才检查；read_pte直接物理读，不再次递归虚拟翻译。count64在pmpCheck中使用，usable32只影响CSR等入口，不代表内部只查32；旧census的64项cfg确为符号，且本轮已看到第33轮，没有假设32之后自动廉价。
+
+当前完整clause的实际未共享调用数没有闭合。每次10m已观测至少32个长根调用ID（STORE5m另一次33个，不能相加），还不含所有嵌套／快速返回。旧fef41037 census20次中12次是PTE读、8次是数据写，零观察到返回，只能核实来源。末次STORE运行时submitted57／completed26／queued0，LOAD62／24／queued6，终态20／22；这些是截断运行的任务／前沿，完成数含超时，终态含PMP前异常，不能当最终合并路径数，更不能拿T32当R=32。
+
+令R_arch是全部架构控制选择展开后的路径数（不是DAG终态数），共享后的调用不超过逐路径和18R_arch，再加重复推演D；当前R_arch、合并后工作因子R_eff与D均未闭合。模型有界有限，不是停机问题；只是本轮已有trace未完成，在“不为计数新增isarch”的范围下没有证据给有用的非条件总上界。已给每路径的数值界、当前工作下界和条件式，不补造clause精确总数。要闭合它需完整DAG／完整调用父子与路径记录，本轮不加跑。详细方法：[调用计数分析](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/call-count-analysis.md)／[界与假设](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/call-count-bounds.json)。
+
+结合A，令C为单次长调用SMT成本、N_eff为折算成该成本的实际未共享工作（含重算），理想总工作墙钟为N_eff*C/32；同一路径中串行h个调用的关键链仍需h*C，不能除32。按线性／幂律C中位数，LOAD的2h理想N_eff额度约43／22个，STORE约36／23个。若32个调用均保持首批长调用成本，线性模型仅首批已需约90／107分钟，幂律已约172／169分钟；后续PTE链／数据调用与其他工作尚未算。均匀成本场景下，对齐Sv39串行4次约LOAD6.0–11.5小时、STORE7.1–11.3小时；不是已实测串行成本，可能因后续调用变便宜、共享或早退出而降低。[全场景数值](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/clause-scenarios.json)。
+
+因此**当前最佳组合没有提供每clause≤2h的可信验收证据，按首批冷调用代价延续的分页／非对齐场景估计明显超时；但未测完整R和后续成本，不能把它写成严格不可能结论。** 本轮不改配置或模型，不给关特性／减条目的建议，也不把计数困难推给无界循环。只读小项的模型继承检查已按几行限制跳过，未偷加入口扫池优化；源码工作树仍1d0f0f62干净，无新提交，性能二进制明确为26f76c97。
+
+三项scheduler测量全部SUCCEEDED、execution_confirmed=true，原生均因测量窗TERM退出，无本路在途；scheduler其他任务不操作。三次提交前预算和固定提交行见上文；节点public-Super-Server。未push、未合主线、未动生产gitlink、基础配置／IR、daemon或其他工作树。[退出证据](/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/ladder-count-20261117/scheduler-final.json)。本轮没有新源码，不重复跑语义judge，也不以历史有限judge签本次完整64轮／完整DAG。
+
+
+## brief-defer-exit-check：出口统一验证（2026-11-17，实施中）
+
+独立工作树 `.worktree/isla-timeout-exit-check-20261117`，分支 `fix/fullsym-defer-exit-check-20261117`，基线26f76c97。旧E只读：原语前屏障、布尔/范围证明及每个臂收尾仍查询，并非整个区域只查一次。现循环也在每个挂起臂收尾检查。旧E在8192总步预算下的失败不能直接外推到现逐轮预算；但不剪枝会增加执行与合并成本，仍须短测验证。
+
+选择：默认关闭 `ISLA_REGION_DEFER_EXIT_CHECK=1`。内部保留全部候选分支和守卫，不记录双侧SAT证明；跳过臂收尾，最外层区域提交前检查一次。可选布尔证明返回Unknown而保留表达式。Pure并不保证在不可行臂上执行不会出错，范围证明/取模型等必需查询不能伪造SAT；遇此类查询返回Unknown，拒绝本次区域并回滚普通执行。未验证的Dead/断言失败也拒绝，不能直接提交死事务而裁掉可行错误路径。此保守范围可能限制真实热点收益，实测必须披露。作用域含嵌套、错误和panic恢复；不改模型、IR、基础配置或旧工作树。
+
+TDD：先新增查询不发布SAT、无SMT调用及作用域恢复测试，红测缺接口编译失败保存在 `/tmp/exit-check-red.log`；另加开关隔离子进程的输入/返回关系及矛盾臂差分。性能计划：同一冻结二进制、T32、LOAD/STORE各开关对照，程序30秒、包装35秒、外限1分钟，本路按序运行；数据够即止，未证收益不升级。
+
+提交前 merge-iter-20261117-exitcheck-off-store-30s-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-off-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-exitcheck-on-store-30s-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-on-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-exitcheck-off-load-30s-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-off-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-exitcheck-on-load-30s-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-on-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-exitcheck-on-judge6-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-on-judge6-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-4090server
+
+提交前 merge-iter-20261117-exitcheck-on-pmp2-lb-30s-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-on-pmp2-lb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-exitcheck-on-pmp2-sb-30s-r1：按brief-defer-exit-check.md出口验证实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-exitcheck。数据够即停。
+
+提交 merge-iter-20261117-exitcheck-on-pmp2-sb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+### 出口统一验证：本轮结论（停止于30秒，不默认启用）
+
+**保守实现没有改善真实热点，不能接纳。** 开关打开确实使区域内部已记录的SMT查询为0，但遇到不能安全跳过的断言/范围操作就回滚，成本转移到普通路径。LOAD/STORE终态吞吐分别下降66.7%/56.3%；没有取得任何完整64轮合并，也没有观测到候选的完整轮次事件。这里的“0轮/0热点SMT”是未覆盖目标循环，不能解释为循环免费完成。未升级1分钟或5分钟。
+
+性能同一冻结候选程序，T32、完整基础配置、无具体前态、同一4090节点依次执行；开关之外输入和环境相同。程序30秒，包装35秒，scheduler外限1分钟。线程秒可相加，不能当墙钟加速比。全部输入已检查；所有提交及预算见上方固定格式记录。受短窗、机器负载及探索前缀影响，不外推完整clause时间。
+
+| 指标 | LOAD关 | LOAD开 | STORE关 | STORE开 |
+| --- | ---: | ---: | ---: | ---: |
+| 已记录最大完整轮号 | 9 | 未观测 | 12 | 未观测 |
+| 完整64轮区域数 | 0 | 0 | 0 | 0 |
+| 根step_budget失败数/已结束根尝试 | 0/212 | 0/2957 | 0/159 | 0/2917 |
+| pmpCheck@76已结束根SMT线程秒 | 559.00 | 0（未覆盖） | 283.65 | 0（未覆盖） |
+| 全部SMT线程秒 | 700.19 | 743.15 | 368.11 | 736.70 |
+| 区域外SMT线程秒 | 45.73 | 743.15 | 41.16 | 736.70 |
+| 实际SMT查询数 | 5316 | 15759 | 3870 | 15507 |
+| 终态数/30秒 | 24 | 8 | 16 | 7 |
+| 按30秒归一化终态/分钟 | 48 | 16 | 32 | 14 |
+| 根成功合并数/终态数 | 133/24=5.54 | 1912/8=239.00 | 102/16=6.38 | 1892/7=270.29 |
+| RSS采样峰值GiB | 2.710 | 3.186 | 2.003 | 2.964 |
+| RSS早期斜率MiB/min | 2947 | 3518 | 3048 | 3056 |
+
+step_budget的已结束根成本占比也为0；这里并非旧E的预算失败重新主导。RSS斜率只取15/30秒定时两点，不用终止时附加采样冒充等间隔数据，也不当长期趋势。成功合并/终态虽然上涨，却是普通路径回退后反复合并更小区域，不能据此宣称性能非退化或热点完整覆盖；每分钟终态及内存均不支持默认启用。
+
+已核实失败位置：STORE根symbolic_assertion的932次均归属pmpMatchAddr@15，LOAD同类940次。只读IR含NA4分支下的显式断言（grain不满足则失败）；不做可行性剪枝会保留更多候选臂；无状态写出不等于可在所有输入/死臂上安全执行。本轮定位的是尝试起点，未额外采集逐次失败pc，不能据此断言全部拒绝均由该NA4断言触发。本实现拒绝此类臂，不能把错误静默裁成正常返回。STORE另有get_X@16、split_misaligned@11各12次solver_unknown回退；这是主动拒绝必需查询，不是Z3实测超时。整体查询约3–4倍增加，说明出口验证尚未成为可评估的主要瓶颈，先被语义安全边界挡住。
+
+**实现和验证分别记录：**
+
+- 工作树/分支仍以26f76c97为HEAD，仅本轮未提交补丁；默认关闭独立开关。分支/布尔/臂收尾延迟；守卫、定义及条件断言照常保留；未验证分支不写双SAT知识。必需查询返回Unknown并回滚，未验证Dead/断言失败拒绝合并。最外层出口检查，嵌套不查；出口UNSAT也保守回滚，避免漏掉分段继续前沿。没有更改exec.rs的expect、模型、IR或基础配置。
+- TDD红测为缺接口编译失败，随后两项新增回归通过；最终源码再次编译两项均通过，9项查询去重回归通过。输入/返回关系使用完整布尔输入域SMT比较，矛盾臂返回值不可观察；作用域含panic/错误恢复，未查询不记SAT。它们不覆盖全部真实模型错误臂。
+- 最终候选区域回归：103通过、3失败、5忽略；原始26f76c97独立只读基线工作树串行复跑为102通过、同3失败、5忽略。三项为nested_conditional_write_then_outer_read、base_slot_survives_even_when_statically_dead、crossing_loop_budget_rejection_preserves_complete_execution。最初并发多出诊断计数测试失败，隔离后通过。未新增失败，但不得称“既有回归全通过”。
+- cargo fmt --check、git diff --check及release isarch构建通过。源码patch、编译/红绿/候选与基线回归日志均保存于本轮raw；二进制在性能与judge间未变。
+- 六份PMP OFF旧缓存judge：6/6接纳、后态字段一致。只验证既定六份具体输入，不能替代新区域覆盖。
+- 五份PMP小配置有限样本：LOAD四份、STORE一份均已按候选开关运行，程序30秒、包装45秒、scheduler外限1分钟；两项都被45秒包装终止，返回124，无导出judged样本，也没有完成resident报告。语义比较脚本如实失败，**0/5完成验证，语义门未通过；不是发现了5份错误，也不能声称零误报已证明。** 因真实性能已明显不利，不为补签语义门延长本候选；未覆盖输入留作未验证。
+
+下一步若继续此结构方向，应先表示“有守卫的潜在错误/范围义务”：在不先排除错误域的完整入口约束下，统一证明这些错误守卫不可达，成功后再发布正常合并结果；若可达/未知则整个区域回退。单次最终SAT只能说明至少一个正常出口可行，不能证明被丢掉的错误臂不可行。没有这层义务表示之前，不安全地把所有查询回答SAT/所有错误当Dead都不可取。本轮不追加新候选或新长测，保留默认关闭实验补丁，不提交、不push、不合主线。
+
+调度收尾：4项性能、1项六份judge、2项PMP有限样本均已结束，本路无在途/排队。4090的通用任务声明输出未自动回到cwd（scheduler报告retrieval complete但artifacts为空），已按每项attempt路径只读取回本路raw.log、样本及缓存；未改scheduler。详细数据：[comparison.json](raw/defer-exit-check-20261117/comparison.json)、[PMP有限样本检查](raw/defer-exit-check-20261117/pmp-semantic-summary.json)、[候选补丁](raw/defer-exit-check-20261117/candidate.patch)。
+
+
+## brief-defer-assert-obligation（2026-11-17，实施）
+
+先核对96c41a82只读独立树：三项测试各实际运行1项，均通过；因此修订上轮“既有三失败”的表述：它们不是isarch主线既有失败。出口槽位丢失对应e37858ba（其同题前置6c22584f也保留历史）；裁剪不能删除可导出输入/可合并基态槽位，保留死机器整数裁剪以免恢复原性能问题。预算测试的累计失败预期在1ea3b6e1逐轮续配、4a9643b1真实回边续配后过时；更新为0预算拒绝、12步足够一轮则成功，并继续逐输入检查等价，不撤回逐轮预算能力。另核对原64轮死整数回归，首修暴露只一臂剩槽位的情形，继续修正，不把0项过滤当PASS。
+
+600/1300没有分段的现象已有独立PMP报告核实：1300可在真实回边每轮续配，不是两轮累计额度；600容不下一轮，可能在抵达可提交挂起点之前回滚；根循环还优先滚动收敛退出前沿。分段提交计数与滚动合并计数必须分别看，不能把循环滚动事件当分段。详见pmp-small-diff-result.md对应预算段；本轮不重跑该诊断。
+
+上轮defer已独立提交fc470df1（默认关闭），首轮槽位/测试修订a09fff93，未push、未合主线。继续设计：待检义务必须用入口约束证明，不得拿已假设成立的断言或后续正常退出域证明它自己。保守验证器重放入口检查点和区域新增SMT声明/定义，排除区域新增断言；因此查询域是实际域的超集，可能多拒绝，不能漏掉可行错误。未知/可失败仍回滚。诊断30秒起步，同二进制T32/4090，性能程序30秒、包装35秒、外限1分钟；未得到有效数据前不延长。
+
+提交前 merge-iter-20261117-assertobligation-off-store-30s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-off-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-store-30s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+实施更新：三项修复后实际通过，64轮死机器整数回归也通过（33b85a89处理一臂已删槽位）。区域套件107通过、0失败、5忽略，查询去重套件11通过，新增义务三项通过；红测为缺接口编译失败，另保留集成夹具复用函数缓存导致的首轮失败日志并已修正。义务集合随保存点回滚，默认关闭路径不分配快照；真可失败义务返回SAT则回退，死臂断言UNSAT则保留合并。出口有义务反例查询，原正常结果可满足性检查仍保留，不能把“义务UNSAT”冒充“正常出口SAT”。
+
+提交前 merge-iter-20261117-assertobligation-off-load-30s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-off-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-load-30s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-load-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-off-store-60s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-off-store-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-store-60s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-store-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-off-load-60s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-off-load-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-load-60s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时1m、外限90s，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-load-60s-r1｜-T 32｜程序限时 1m｜外限 90s｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-judge6-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时2m、外限3m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-judge6-r1｜-T 32｜程序限时 2m｜外限 3m｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-pmp2-lb-30s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-pmp2-lb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-assertobligation-on-pmp2-sb-30s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-pmp2-sb-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+升阶决定：30秒STORE/LOAD最远32/33轮，1分钟51/49轮，仍无完整64轮；有明确的展开进度，允许最后一次STORE2分钟（程序2m、包装125s、外限150s，T32/4090）。此项只回答是否走完整出口，性能比值仍用此前30/60秒同窗开关对照，不与不同窗口混算；达到2分钟仍未完整则停止，不做5分钟或新方向。
+
+提交前 merge-iter-20261117-assertobligation-on-store-120s-r1：按brief-defer-assert-obligation.md断言义务实验，-T 32，程序限时2m、外限150s，本路依次运行、输入相同、二进制冻结名isarch-assert-obligation。数据够即停。
+
+提交 merge-iter-20261117-assertobligation-on-store-120s-r1｜-T 32｜程序限时 2m｜外限 150s｜节点 public-4090server
+
+### 断言义务：最终结论（本轮停止，不开新方向）
+
+**区域内零查询已能把回边序列推到64，但没有一次目标区域完成出口验证并提交，当前候选不能接纳。** STORE2分钟观测到3个调用实例的计数达到64，其中call675有一条严格1–64的64条回边序列；另两实例有分叉/重复记录，不能算成3个完整合并区域。目标函数返回记录为0，pmpCheck@76根成功提交为0。窗口结束时仍有7个区域尝试在途，不能把“展开到64”写成“64轮合并成功”或完整clause完成。
+
+按简报停在2分钟档：30秒已有展开收益才升1分钟，STORE/LOAD最远51/49轮；最后只给STORE2分钟来确认完整出口能否收尾。没有跑5分钟，没有追加新优化，未进行10分钟或小时级测试。2分钟项不与1分钟基线混算加速比；性能对照仅用下方同二进制、同T32、同4090节点、同窗口开关对照。产品配置/IR/模型均不变，无具体化前态。
+
+| 窗口／指令 | 计数最远 关→开 | 终态/分钟 关→开 | 根成功合并/终态 关→开 | RSS峰值GiB 关→开 | 全部SMT线程秒 关→开 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 30秒／LOAD | 10→33 | 48→14 | 5.54→187.71 | 2.673→3.099 | 702.51→687.55 |
+| 30秒／STORE | 13→32 | 32→18 | 6.44→159.89 | 2.031→2.776 | 375.21→724.14 |
+| 60秒／LOAD | 13→49 | 44→10 | 4.95→193.50 | 3.396→4.293 | 1599.53→1515.44 |
+| 60秒／STORE | 15→51 | 20→8 | 7.25→255.50 | 2.797→4.041 | 1239.80→1497.69 |
+
+同窗根step_budget失败次数和已结束根成本占比均为0；候选观测到的pmpCheck@76回边累计查询数也为0。1分钟终态吞吐LOAD降77.3%、STORE降60%，RSS上升。成功合并/终态比值增加主要是更多小区域反复合并，不能据此签整体不退化。根目标区域最终提交数始终0，候选pmpCheck@76已结束SMT线程秒为0不代表出口免费：未返回的验证没有进入“已结束”计时。完整数字与查询次数见comparison.json。
+
+**出口验证与大小：**
+
+- STORE30秒完成704次较小义务检查，全部SAT；LOAD30秒开始642次、完成641次，已完成的也全部SAT。1分钟STORE/LOAD完成1011/953次，最大单次（包含重放＋查询）约2.92/3.07秒。SAT只表示保守验证域中的反例，按设计回滚，不代表已证明真实入口域必有错误；验证域排除了区域新增断言，可能包含额外输入。
+- STORE2分钟开始1177次、完成1170次，完成的均SAT，最大完成检查9.36秒。另7次只有开始事件，窗口结束前没有结束事件；其中较大项有61–63条义务、8553–9027条新增SMT声明/定义，表达式树节点总和约128854–137065。63条命名义务的析取本身仅127节点，主要体积在定义关系里。节点数是未去重表达式树统计，不等于Z3 DAG节点数或字节数，也不是完整路径缓存大小。
+- 大项在第6/7个15秒定时快照之后开始，即大约90–120秒之间才进入验证；截至125秒包装终止仍未返回。开始事件在重放之前，所以本轮**尚不能区分大项耗时在重放还是Z3 check，也没有证据说出口查询超过10分钟**。按2–5分钟无完整收尾的停止判据，停在2分钟，不为取得一个答案无上限等待。
+- STORE2分钟RSS采样峰值5.999GiB，无OOM；120秒附近VmRSS约5.924GiB，最后15秒约716MiB/min上升。30秒早期15/30秒斜率LOAD约2987→2770、STORE3172→2579MiB/min，1分钟约3369→2973、2910→3037MiB/min；短窗趋势不是稳定长期斜率。
+
+**两个必需查询的核实（本轮不继续改）：**
+
+1. get_X@16实际调用read_register_from_vector，冻结IR位置file35:283:9–32。当前寄存器向量开关为true；源码对完整原始索引检查in_bounds/out_of_bounds，再缩短索引位宽。记录到General阻塞STORE12、LOAD9次。它不是跳转口检查，也不是简单取一个寄存器号当答案，而是防止高位截断后错误访问的域检查，不能直接返回SAT或跳过。本轮保留回滚。
+2. split_misaligned@11实际在file75:87:31–63的整数窄化处触发RangeProof，记录STORE12、LOAD14次，来自count_trailing_zeros结果转换为机器整数。它检查转换是否溢出，不是跳转可行性查询；本轮保留回滚。上述为有界诊断记录的阻塞请求，不能冒充已执行SMT查询。它们也不必然需要取具体值，应与真正Model取值/唯一值查询区别；通用边界义务化属于剩余选项，本轮只读定位。
+
+**语义、测试和提交边界：**
+
+- 96c41a82只读参考树上三项各运行1项均通过，确认本分支问题；两项是e37858ba的过宽出口槽位删除，第三项是逐轮预算增强后遗留的旧累计失败预期（不是结果漏算）。6c22584f是另一条线的同题提交，不在26f祖先上，不能把它当本分支引入点。a09fff93/33b85a89恢复可导出输入和可合并基态槽位，仍删除死机器整数（包括只有一臂保留时），64轮原回归保持通过。预算测试继续检查完整输入/返回关系、事务和区域状态恢复；0预算拒绝，12步足够一轮则成功，不撤回逐轮续配。
+- 最终源码区域套件107通过、0失败、5忽略；查询去重套件11通过，包含两项义务验证回归；集成回归实际证明死臂断言不妨碍合并、可失败断言会回滚且不遗漏普通行为。红测、夹具修正、最终编译/测试日志保留，不把首轮缓存夹具错误算实现问题，也不把0项过滤算通过。cargo fmt --check、git diff HEAD --check、release isarch构建通过。新增源码没有模型专名或位置特判；未修改exec.rs的expect。
+- 六份PMP OFF旧缓存judge：6/6接纳、后态字段一致。五份PMP小配置有限输入仍未完成：LOAD四份、STORE一份，程序30秒、包装45秒、外限1分钟，均在包装终止前未导出judged样本。比较脚本如实失败，0/5完成验证。没有发现已导出样本的误报，但不能据空结果签“误报为0”；真实PMP语义门仍未通过，未默认启用。
+- 上轮defer按要求提交fc470df1；回归修补为a09fff93、33b85a89。新义务改动保留为本分支未提交实验（HEAD33b85a89），开关仍默认关闭，不push、不合主线。所有对照和judge使用同一个冻结本轮二进制，未更换中途输入。参考树和原segment-dedup树均未改源码。
+- 9项性能测量（4×30秒、4×1分钟、1×2分钟）、六份judge一项、PMP有限输入两项，共12项全部退出确认；两个PMP项为外包装124，其他测量正常结束仅表示窗口回收，不是完整探索PASS。无本路在途、无OOM，没有取消/重启daemon或改他人任务。
+
+**留下的选择和成本（只列方案，不实施）：**
+
+1. 收窄义务验证的过宽域：区分可信类型/输入域约束与“假设断言成立/正常退出域”，让验证器只排除后者。需要增加断言来源分类、回滚与“后续约束掩盖错误”的反例测试，再做30秒对照；改动面比缓存开关大，不能直接把全部断言重新塞回查询。
+2. 对索引/转换的边界检查建立独立安全义务，继续用完整符号索引；真正依赖具体长度/宿主值的操作仍回滚。需要越界、溢出、合法边界的TDD与有限样本judge，不能以返回SAT代替证明。它能减少已定位的24/23次回滚，但尚无数据证明能解决大出口验证。
+3. 如果断言在真实入口域中确实可能失败，强求“全部错误守卫UNSAT”就无法提交。可设计正常前沿继续合并、错误前沿保留为普通路径的机制；需要调度/访问足迹/错误行为的完整设计与回归，成本最高，不能作为本轮顺手修改。另一方面，若重点是出口重放还是check的成本，下一次可只加分段计时，用30秒捕获/有界回放验证，代价较小，但本轮数据尚未给出那一层结论。
+
+这些选项各自需要新的短测和语义门；本轮不代选、不再追加实验。现有可复用增强与诊断保留，真实64轮提交和clause≤2h目标仍未验收。证据：[同窗比较](raw/assert-obligation-20261117/comparison.json)、[义务/公式/返回统计](raw/assert-obligation-20261117/obligation-summary.json)、[源码补丁](raw/assert-obligation-20261117/candidate.patch)、[退出审计](raw/assert-obligation-20261117/exit-audit.json)。
+
+
+## brief-obligation-domain（2026-11-17，实施）
+
+离线输入核对：上轮未导出义务检查SMT，raw只有计数和日志；现有早期pmpRangeMatch dump不是上轮义务查询，不能冒充重放。遵守先不跑isarch，先做源码核对/TDD，再在本轮已要求的30秒探针补采4份真实小检查，随后立即离线逐条加回/unsat core。此顺序调整因缺原始输入，不把补采叫旧检查。
+
+选择：义务按执行顺序冻结前序断言，完整活动守卫链不丢失；新增类型域约束单独记录，随保存点回滚；正常退出约束用独立标记排除。每个义务都不能用自身或后续断言，整个析取仍保留最早可行错误。新增TDD覆盖前序能证明后续不可失败、最早错误仍SAT、后续false不能抹掉错误、初始类型域保留。
+
+计时核对：旧STORE10分钟raw中SLOW_SMT最大73.452105657秒，operation=CheckSatAssuming/timed_out=false。对应task JSON及probe-start真实argv没有--smt-timeout，launch.py也未补加；不是启用1m后失效。该计时包裹Z3 FFI调用（thread-interrupt构建还含watchdog配对），不含调用前translate_exp/transaction_assertions/query_solver；入口check_sat_with整段计时则包含这些工作。Cargo默认features=[]，默认构建未启用smt-thread-interrupt，本地wrapper不做soft interrupt；即使传入参数也须按feature边界解释，不能拿CLI文字当实际超时保证。本轮不改超时策略。
+
+本轮只提交STORE同二进制T32开关对照，程序30秒/包装35秒/scheduler外限1分钟/4090起步；候选打开少量dump并注明诊断开销。取到反例后若合法完整域仍SAT，按用户停止判据停止，不再自动升1–2分钟或开新方案。若不是实际可行反例才依据短测数据决定升阶。
+
+提交前 merge-iter-20261117-obligationdomain-off-store-30s-r1：按brief-obligation-domain.md验证域实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-obligation-domain。数据够即停。
+
+提交 merge-iter-20261117-obligationdomain-off-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+提交前 merge-iter-20261117-obligationdomain-on-store-30s-r1：按brief-obligation-domain.md验证域实验，-T 32，程序限时30s、外限1m，本路依次运行、输入相同、二进制冻结名isarch-obligation-domain。数据够即停。
+
+提交 merge-iter-20261117-obligationdomain-on-store-30s-r1｜-T 32｜程序限时 30s｜外限 1m｜节点 public-4090server
+
+### 验证域修订：最终结论（触发真实反例停止条件）
+
+**这四份反例不能用“补回漏掉的输入域”消除：当前模型入口及合法前序域允许cfg字节0x10、A=0b10（NA4）；grain=10时该臂断言确实可以失败。** 把该断言自己的“成立”条件加回才得到UNSAT，是循环证明，不是安全证明。按简报停止判据，本轮停在STORE30秒，不升1分钟/2分钟，不实施错误前沿方案，不改模型或配置。
+
+这里修订简报背景推断的适用范围：“普通执行剪掉失败臂”不等于“到断言之前就不可达”。普通执行可在断言失败后结束该路径；优化若要求所有错误守卫都不可达，必须先在断言前证明它，而不能假设它已经成立。本轮只实证四例，不把544个SAT都宣称成真实反例，也不宣称这些任意符号寄存器初值是硬件WARL流程可达状态；结论限当前IR/配置实际给出的符号入口域。
+
+#### 离线取证与unsat core
+
+原上轮义务dump不存在，因此无法按原顺序重放“约3秒”的旧检查。未拿别的pmpRangeMatch dump替代，也没有伪造旧日志。完成源码/TDD后，在本轮30秒探针补采4个小检查，随后离线核验；实际check API耗时约6.4–91.7ms，不能称作旧3秒查询。
+
+每份dump都包含入口约束、完整守卫、按顺序冻结的前序断言、已标记初始类型域和失败目标；被排除的区域新增断言先建自由布尔别名，不施加真假，再离线逐条命名加回。四份均仅有1条被排除断言，逐条/全部加回的core均为`(excluded_0)`。这条是当前失败臂的成功约束，不是缺失的取值域或外层守卫。
+
+| 补采dump | 当前cfg符号 | 原域与失败目标 | 模型cfg/A | 加回唯一断言 | 固定模型中的全部零元赋值后 |
+| --- | --- | --- | --- | --- | --- |
+| obligation-0 | isla_s596 | SAT | 0x10 / 10 | UNSAT，core=excluded_0 | 44项，SAT |
+| obligation-1 | isla_s333 | SAT | 0x10 / 10 | UNSAT，core=excluded_0 | 11项，SAT |
+| obligation-2 | isla_s597 | SAT | 0x10 / 10 | UNSAT，core=excluded_0 | 46项，SAT |
+| obligation-3 | isla_s268 | SAT | 0x10 / 10 | UNSAT，core=excluded_0 | 11项，SAT |
+
+A从导出公式的`extract 4 3`读取；IR encdec明确`0b10→NA4`，基础配置sys_pmp_grain=10，断言为grain<1。dump内本区域新增的BV2值列表为空，因为A在入口前已经计算；离线直接求完整公式中的该字段，没有补造字段值。固定的是Z3实际返回的全部零元常量（包括诊断别名），不是整条架构状态judge；新一次Z3调用复核入口/前序/类型域和失败目标均SAT。
+
+离线脚本第一版把dump里所有轮的cfg都钉NA4，使第2份与先前轮的约束冲突；已改为只固定当前义务的cfg，再做全部模型赋值固定复验。该分析输入错误不当成义务UNSAT。全部原始SMT、命名约束、core、模型及固定复核命令保留在offline目录。
+
+#### 验证域实现与回归
+
+- 每条义务在加入自己的成功假设前，冻结当时已执行的带守卫断言；因此可以使用前序断言，不能使用自身或后续断言。完整transaction_conditions链构成g，不只取最内层条件。
+- 初次符号化产生的union标签域及跨臂初值提升使用独立输入域接口；域事实随保存点回滚。正常循环出口域用独立标记，哪怕已经出现也不进入安全义务的前序前提。其它后续普通约束不会被整包加回。
+- 整个义务析取仍保留最早错误。测试单独验证第二条在前序断言下UNSAT，也验证把所有义务合起来仍SAT，避免以“后续不可达”漏掉首条可行错误。
+- 三项新域回归、原区域套件107项（5忽略）和查询去重/义务套件14项通过；测试dump可被独立官方Z3解析重放。fmt、diff检查、release构建通过。诊断关闭的独立测试首跑缺少夹具自身SMT初始化，已补初始化后单独复验，结果另记；不归为生产语义错误。本轮没有转署上轮六份/PMP样本judge结果，也没有在停止条件成立后为签PASS续跑isarch。
+
+#### 30秒同窗数据及分段计时
+
+同一个冻结二进制、T32、4090节点、完整基础配置，无具体化前态。程序30秒/包装35秒/外限1分钟；候选额外导出最多4个小检查，测量包含诊断开销，不当纯版本加速比。两个任务均正常回收，无OOM，无本路在途。未提交更长任务。
+
+| 指标 | 关 | 开 |
+| --- | ---: | ---: |
+| 观测最远轮号 | 13 | 30 |
+| pmpCheck@76完整提交/函数返回 | 0/0 | 0/0 |
+| 根step_budget次数及已结束根成本占比 | 0 | 0 |
+| 终态/30秒（归一化每分钟） | 16（32） | 7（14） |
+| 根成功合并/终态 | 101/16=6.31 | 1114/7=159.14 |
+| RSS采样峰值GiB | 1.984 | 2.935 |
+| 15–30秒RSS斜率MiB/min | 2682 | 2255 |
+| 全部SMT线程秒 | 358.04 | 668.92 |
+| 区域外SMT线程秒 | 36.29 | 438.14 |
+| 实际SMT查询数 | 3772 | 9836 |
+
+候选根回边累计查询仍为0。544次已完成义务检查均SAT；重放累计10.380线程秒，check_sat_with API累计232.315线程秒，最大单次分别47.0ms/1.799s。重放占这两段之和约4.28%，只适用于这些已完成小检查，不能推广到64轮大出口。API check时间包含目标翻译/查询装配/真实check；它与原SLOW_SMT的FFI wrapper计时口径不同，不能拿二者差值直接归为Z3内部耗时。总检查日志还含其它准备/诊断导出成本。
+
+每轮表达式节点数已直接写入回边事件，口径为新增定义的原始表达式树节点总和，断言树另列，不是共享Z3 DAG或字节。候选第1/8/16/24/30轮定义节点中位数约29/4960/14342/34216/46594，对应采样事件2/3/4/3/1，重复/分叉事件未冒充独立区域。完整逐轮CSV保留，不用尾部1个样本推总体曲线。候选终态吞吐降56.25%，更多小合并使成功/终态比值上涨，不能抵消完整目标提交仍为0。
+
+#### 73秒与1分钟上限的核对
+
+直接证据是旧ladder STORE10分钟task和probe-start argv都没有`--smt-timeout`；launch.py也没有补加。该条73.452105657秒的SLOW_SMT(operation=CheckSatAssuming，file46:50:11–32)由Z3 wrapper内部计时，**不含上层translate_exp、transaction_assertions或query_solver装配**。冻结程序记录为默认release构建，Cargo默认features=[]，未开smt-thread-interrupt时wrapper直接调用FFI，不启用软中断；单独传CLI参数也不能绕过这个feature边界。`timed_out`记录wrapper是否返回中断错误，并不等于所有Unknown、程序外限或Z3内部超时原因。因此本例不是“已经生效的1m被装配撑到73秒”，而是前提中的单次限时实际未启用。本轮只核对，不改变超时政策。
+
+#### 合并边界与剩余决定
+
+当前HEAD仍33b85a89，新域/诊断为未提交实验；默认关闭、不push、不合主线。合并segment-dedup时务必单独带上a09fff93和33b85a89，修复26f76c97中e37858ba造成的槽位问题；不要因此一起带入fc470df1或后续defer实验代码。
+
+下一项若继续，应由用户决定“正常前沿继续合并、可失败前沿保留为普通路径”的方案。它要显式保留错误行为并审计调度、事务和访问足迹，再做TDD/短测/语义judge；本轮未实现，未改变输入域来排除NA4，也未把自己的断言成功条件当成入口事实。此前clause≤2h及完整64轮提交目标仍未验收。
+
+证据：[四份离线core与模型](raw/obligation-domain-20261117/offline-summary.json)、[全部模型赋值固定复核](raw/obligation-domain-20261117/full-model-validation.json)、[同窗对照](raw/obligation-domain-20261117/comparison.json)、[分段计时](raw/obligation-domain-20261117/timing-summary.json)、[逐轮节点CSV](raw/obligation-domain-20261117/round-expression-nodes.csv)、[超时核对](raw/obligation-domain-20261117/timeout-audit.json)、[退出确认](raw/obligation-domain-20261117/exit-audit.json)。
+
+收尾补记：诊断关闭/查询分类两项回归最终独立复跑2/2通过（此前失败只是新增夹具漏SMT初始化，生产代码和冻结对照程序没有变化）。本轮未重新运行真实PMP样本judge，不签候选语义门；已触发真实反例停止判据，全部探针退出。
+
+
+## 常量假断言死臂
+
+### 步骤1：只读定位
+
+已定位为本改动可解决的问题，继续TDD。上轮exit-check树的primop.rs:299–307在defer中遇具体false立即返回AssertionFailure；region_merge.rs:827–833与1995–2001随后却调用defer_assertion(false)及commit_transaction，创建必可失败义务。符号条件在primop.rs:301–304直接登记义务后继续，属于不同路径。已有commit_dead_transaction（transaction.rs:361–379）撤销本臂并按保存点守卫写入否定约束；父层嵌套事务继续包装，不能换成无条件字段约束。
+
+旧记录共544条开始/544条完成，最终544/544拒绝均在pmpMatchAddr@15。按位置+条件分组：具体false=544（推断），符号=0（未记录到其它拒绝来源，非逐条运行时认证）；原始544条日志缺逐义务源位置与Val类别。4份真实dump直接支持NA4常量false臂；其余540条根据唯一站点、相同统计与控制流推断，不冒充逐条实证。[分组数据](raw/const-false-dead-arm-20261117/step1-grouping.json)。本步骤未运行cargo/isarch。
+
+工作树现状：指定segment-dedup树HEAD1d0f0f62且干净，无上轮defer；上轮候选在exit-check树33b85a89及未提交修改。选择只读提取必要前置差异到指定树，保留其新增见证/证明预算逻辑；来源树不改，前置差异与本次修补分别记录，不做Git写操作。
+
+### 步骤2–3：红测、最小修补与回归
+
+T1/T2在修补前失败：候选把常量失败记成义务并回退，在合成循环中留下Unit返回；普通枚举返回布尔。修补后T1等价与T2固定输入接纳均通过。T3复用原符号义务真实回退回归；T4检验符号断言后可执行内存写出仍被拒绝并完整撤销。常量false之后的写出不可执行，按普通模式死臂语义丢弃，不误称其为可执行写出；最初将它也要求拒绝的夹具已纠正。测试仍覆盖“断言后有写出”的可达情况。
+
+本次生产语义修补仅两处臂收尾改回commit_dead_transaction，原符号义务无修改。原语注释同步。使用原完整嵌套守卫，不引入模型名、位置或字段特判。T1验证全体输入的覆盖/返回关系等价，T2在两侧都固定[false,true,false,true,false,false]验证第0轮匹配、第1轮死臂仍SAT；合并路径为1且确有记录。
+
+首次debug区域套件缺RUST_MIN_STACK引发64轮栈溢出，补64MiB后并发执行又遇已有诊断用例全局统计冲突；按该套件既有方式串行重跑111通过、5忽略。查询去重/义务14通过。为满足后续下游分布要求，另加默认关闭ISLA_PROBE_QUERY_TIMINGS有界日志（最多100000事件），逐条标记真实check、根提交及任务恢复。按线程与任务恢复分界关联提交后的查询；只统计已返回查询，窗口内未返回的查询须另标未观测。最终含该诊断源码正在复验和构建，尚未转署上述PASS。
+
+最终含诊断源码：111区域通过（5项真实IR需外部输入，忽略），14去重/义务通过，fmt、diff检查与release构建通过。测试命令为RUST_MIN_STACK=67108864、官方Z3动态库、独立CARGO_TARGET_DIR，`cargo test -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1`及`cargo test -p isla-lib --lib smt::dedup -- --test-threads=1`。最终源码与前置差异分别见dead-arm-only.patch/prerequisite.patch，HEAD1d0f0f62+未提交。
+
+### 步骤4：pmp2两份输入
+
+测试配置直接复用pmp-small-diff-2的pmp2.toml及base-frozen.toml，PMP count=2，其余冻结。输入0在第0项NA4；输入1为第0项NAPOT匹配且第1项NA4。具体值只用于judge，性能探索仍全符号。candidate开关使用同一isarch-deadarm。
+
+提交前deadarm-20261117-judge-load-off-30s-r1：T32、程序30秒、包装45秒（TERM后最多5秒清理）、scheduler外限1分钟、nodes=[public-4090server]。
+
+首次judge关闭候选侧退出134：旧具体输入缺mtime，SampleChecker报告Type(缺少前态寄存器)，不是接纳/过滤结论。仅给两份具体judge前态补mtime=0后两侧从r2重跑，基础配置及性能输入不变。
+提交前deadarm-20261117-judge-load-off-30s-r2：T32、程序30秒、包装45秒、scheduler外限1分钟、4090。
+
+r2仍报告缺mtime；只读核对远端实际input.jsonl两条均没有mtime，而本机两条均有，确认传输复用了同路径旧输入。未改scheduler；将补齐输入冻结为新来源文件judge-input-mtime-r3.jsonl后重投r3，旧失败保留。
+提交前deadarm-20261117-judge-load-off-30s-r3：T32、程序30秒、包装45秒、scheduler外限1分钟、4090。
+
+r3已读到补齐mtime的新输入，随后发现继承输入mip的struct.bits直接是字符串，缺少位向量对象一层，触发“样本值必须为对象”。修正两份具体输入mip的编码并递归核对全部前态编码，冻结r4；不改生产源码。
+提交前deadarm-20261117-judge-load-off-30s-r4：T32、程序30秒、包装45秒、scheduler外限1分钟、4090。
+
+r4关闭候选侧正常完成resident判定：输入1接纳一次，输入0没有接纳；退出1来自30秒探索未完整结束，不能签完整探索。
+提交前deadarm-20261117-judge-load-on-30s-r4：与off同二进制/输入，T32、程序30秒、包装45秒、scheduler外限1分钟、4090。
+
+开启候选侧r4在包装45秒退出124，未进入resident判定，judged.jsonl为0行。step4仅关闭侧完成两输入判定，双方后态一致仍未验证。小配置candidate确有pmpCheck区域提交，常量假断言义务检查0，但不能拿它代替judge。
+
+### 步骤5：完整配置30秒对照
+
+STORE关闭侧deadarm-20261117-probe-store-off-30s-r1已提交：T32、程序30秒、包装35秒（TERM后最多5秒清理）、scheduler外限1分钟、4090。提交记录脚本前半读取不存在的summary键失败，shell随后执行了追加队列；本段如实为提交后补记。后续提交改用set -e，保证记录失败时不提交。
+
+四项只用于简报规定的短窗口诊断，step4语义门未过，不据性能数据接纳或延长。全符号基础配置/PMP条目保持，不用前态具体化。
+
+提交前deadarm-20261117-probe-store-on-30s-r1：同二进制，T32、程序30秒、包装35秒、scheduler外限1分钟、nodes=[public-4090server]。
+
+提交前deadarm-20261117-probe-load-off-30s-r1：同冻结二进制，T32、程序30秒、包装35秒、scheduler外限1分钟、nodes=[public-4090server]。仅补齐规定LOAD对照，不升级窗口。
+
+提交前deadarm-20261117-probe-load-on-30s-r1：同冻结二进制，T32、程序30秒、包装35秒、scheduler外限1分钟、nodes=[public-4090server]。本路最后一项短对照，不升级窗口。
+
+### 最终结论：修补通过限定回归，完整64轮提交仍为0，停止升级
+
+**常量false臂已复用普通模式的死臂提交；符号断言机制没有改。真实30秒STORE/LOAD的断言义务出口检查均0，但最远只到25/23轮，目标区域完整提交0，按步骤5/6停止，不升1–2分钟。pmp2开启侧judge未完成，不能签后态一致或全域语义门。**
+
+T1–T4最终通过：3轮全输入覆盖/返回关系等价；第0轮匹配、第1轮死臂的固定前态两侧仍SAT；符号断言保留原义务拒绝；可执行写出继续拒绝。常量false臂内不再建立自身义务，因此不会额外做该义务出口查询，两个收尾点没有引入查询。区域原有整体出口可行性查询仍保留，不能把“断言出口零查询”理解为跳过所有真实出口检查。
+
+最终适用版本为指定工作树`.worktree/isla-timeout-iter-segment-dedup`／fix/fullsym-segment-dedup-20261116，HEAD1d0f0f62加本轮未提交前置及修补；冻结程序inputs/isarch-deadarm，IR为exp/cache/inputs/rv64d.ir，完整配置为raw/merge-iterate-20261116/inputs/current.toml，Z3为官方d6c9b4fbb，Default后端，T32。模型、基础配置、默认开关均未改。未commit/merge/push，未移动gitlink。
+
+#### pmp2语义结果与限制
+
+最终r4输入仅额外补全mtime=0并修正mip对象编码，PMP count=2，其余仍复用冻结小配置。关闭侧接纳输入1一次，guard_unique/post_unique均true、147个后态寄存器、Retire_Success；第0项NA4输入0没有接纳。开启侧包装45秒退出124，未进入resident阶段，判定输出0行，因此双方成对字段比较数0，后态一致未验证。关闭侧也只是30秒部分探索，退出1，不能以其未接纳输入0宣称完成全域排除证明；常量失败语义另由代码与T1/T2证明支持。
+
+开启侧小配置记录46次pmpCheck@76区域提交，最远轮号2，没有义务查询；这只证明2条目下能提交，不等于64条目提交，也不能替代完整judge。r1/r2输入缺mtime、r3继承mip格式问题的失败全部保留；r2已核实远端仍拿到旧输入，r3后使用新冻结来源路径绕开缓存复用，没有修改scheduler。
+
+#### 四项完整配置短测
+
+同一冻结程序，按序T32/4090，程序30秒、包装35秒、scheduler1分钟。下表终态由窗口日志统计，按程序30秒预算归一化；包装实际约35.4–35.5秒，含收尾，不冒充精确时间戳截断或稳定长期吞吐。RSS来自进程VmHWM采样，不是内存上限。
+
+| clause / candidate | 终态（每分钟） | 最远轮号 | 完整64轮提交 | 义务出口查询 | 目标区域回退/结束 | RSS峰值GiB |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| STORE / off | 12（24） | 13 | 0 | 0 | {'timeout': 15} | 1.749 |
+| STORE / on | 24（48） | 25 | 0 | 0 | {'timeout': 32} | 3.196 |
+| LOAD / off | 24（48） | 8 | 0 | 0 | {'timeout': 25} | 2.555 |
+| LOAD / on | 36（72） | 23 | 0 | 0 | {'timeout': 31} | 3.269 |
+
+所有目标区域已结束记录均为整窗timeout，candidate目标区域查询累计为0；关闭侧STORE/LOAD为2607/3071次。说明修补没有让常量假断言再发义务查询，但短窗内尚未完成64轮及真实出口提交，不能外推最终出口成本。candidate仍有采样到的必需General/RangeProof请求被阻塞：STORE各12，LOAD见comparison.json；位置分别为get_X中的完整索引域检查file35:283和split_misaligned整数窄化file75:87。它们不是已执行的SMT，也没有被本修补跳过。未增加新机制来绕过这些检查。
+
+#### 提交后单次查询分布
+
+默认关闭的ISLA_PROBE_QUERY_TIMINGS只记录有界事件；以线程标识关联根提交后的真实Z3 check，并在下一次任务恢复时断开关联。仅统计已经返回的check，包含后续区域/后续执行工作的查询，不含表达式装配或模型取值；未返回查询受窗口截断，分布有右删失。四项日志最多约万级事件，均未触及100000事件上限。
+
+| clause / candidate | 已返回check数 | P50 ms | P90 ms | P99 ms | 最大 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| STORE / off | 176 | 8.70 | 53.94 | 6047.74 | 8597.56 |
+| STORE / on | 487 | 5.31 | 55.10 | 242.36 | 1098.15 |
+| LOAD / off | 315 | 19.40 | 75.15 | 357.38 | 19524.44 |
+| LOAD / on | 471 | 25.57 | 124.06 | 557.72 | 1046.51 |
+
+**上述为所有已提交普通区域后的分布；64轮目标区域提交后样本四侧均0，P50/P90/P99/MAX均NA。目标未提交，不能用这张表替代Fable要求的64轮下游成本。** 作为小配置有限参照，pmp2关闭/开启侧目标提交后的已返回查询22/46条，中位7.06/39.01ms、最大37.66/423.49ms；它只适用2条目与各自部分路径，同样不能外推64条目。
+
+#### 退出审计与交付
+
+本轮9项scheduler任务（5个judge尝试、4个性能对照）均结束，execution_confirmed=true，remaining_group_cleanup=false，OOM0；无本路排队或运行任务，未取消/重启daemon、未碰其他任务。性能任务外包装将窗口回收记为0退出，不是clause完整PASS。所有单步均未达到30分钟无进展阈值。
+
+本次只审查修补与诊断增量，最终fmt及diff检查、111区域（5忽略）/14查询去重义务、release构建通过；早期夹具、栈大小与并发统计失败未静默覆盖，最终日志另存。目标完整DAG、PMP后态成对一致、64轮出口与下游代价均保留未验证。后续选项为另行解决pmp2可结束验证或完整区域的必需查询/规模成本，本轮按停止条件不自动实施。
+
+证据：[544记录分组](raw/const-false-dead-arm-20261117/step1-grouping.json)、[版本与开关](raw/const-false-dead-arm-20261117/source.json)、[前置差异](raw/const-false-dead-arm-20261117/prerequisite.patch)、[本次修补](raw/const-false-dead-arm-20261117/dead-arm-only.patch)、[四项对照与分布](raw/const-false-dead-arm-20261117/comparison.json)、[退出审计](raw/const-false-dead-arm-20261117/exit-audit.json)。
+
+
+## 纯函数摘要原型
+
+2026-11-17 执行 `brief-pure-summary-proto.md`。**步骤 1–3 在限定范围内通过；步骤 4 仅提出真实 64 轮的下一步方案，没有实施。** 默认执行路径没有接入缓存；原型须显式调用 `Prototype::set_enabled(true)`。未验证真实函数的摘要构造、性能、完整 DAG 或 PMP 下游结果。
+
+### 实施与受测边界
+
+- 源码只写在 `.worktree/isla-summary-reuse-20261117`，分支 `exp/pure-summary-20261117`，基线 `516b4608eac2257f5ea1144c6cb322373c7ba3d9`，开始时干净，交付为未提交修改。保留父仓库及其他工作树既有内容；未 commit、merge、push。
+- 新增 `isla-lib/src/ir/pure.rs` 及其测试：复用 `RegionCfg`、`executor/region_summary.rs::direct_effect`、原语效应表，计算传递读寄存器／let、写集、断言类别、外部原语、拒绝原因与结构终止性。后两处既有源码仅扩大模块／函数的 crate 内可见性。
+- 新增 `isla-lib/src/executor/pure_summary.rs` 及其测试：单条目、显式启用的 API 原型。新鲜数值形参和寄存器入口值在全新 Context／Solver 中构造；接口不接收父 Solver 或第一次的实际数值。配置只取被借用的不可变、具体 let。输入域 A 仅为类型／形状事实，当前表示为 true，不附加调用点限制。
+- 模板保存正常／死臂路径和 SMT 定义；导入按定义顺序重新命名，保留定义属性、枚举、union 载荷及读取时的完整前缀守卫。每次调用返回 `input_domain`、`domain`、带守卫返回值、死臂和读取记录，**不会自行把 D 或死臂约束发布到父 Solver**；消费者必须在 `P ∧ θ(A) ∧ θ(D)` 下使用返回关系。
+- 参数、寄存器形状包含构造子、嵌套载荷与向量长度。调用间写集与读集相交即丢弃模板，包括写回原值；同时核对入口寄存器值。**写入通知当前由原型调用者提供，尚未接入正式执行帧，不能据此在生产中跳过函数调用。**
+- 原型拒绝内存、动态状态、relaxed 寄存器、引用、未知别名、不透明效应、递归、函数假设、符号／悲观断言及未支持终止。构造时只有已分类的具体 false 断言可登记死臂；类型错误、未知求解、超时和宿主 panic 不转成死臂。额外自由声明／DeclareFun 和未支持的值形状明确拒绝。构造有 30 秒与 4096 控制流步预算；本轮合成执行远低于预算。
+
+生产代码和新增测试均没有模型名、目标函数名或位置特判。全部源码路径与本机专属数据盘路径的边界分别遵守指定工作树与独立构建目录要求。
+
+### 真实 IR：读集一致，循环终止性仍未证明
+
+输入为父仓库 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir` 与 `iter/raw/merge-iterate-20261116/inputs/current.toml`，不修改两者。初始化后的读取配置确认为 `xlen=64、sys_pmp_count=64、sys_pmp_grain=10`。使用正常加载后的 IR 与 optimistic 断言形式分析。
+
+原始文本调用闭包 20 个函数；通用加载器把 `(operator >=_u)` 调用改写为原语后，实际函数闭包 19 个。故不是漏分析一个被调函数。逐函数结果和全部外部原语见 [analysis.json](raw/pure-summary-20261117/analysis.json)。
+
+| 函数组 | 数量 | 传递寄存器读 | 传递 let 读 | 断言／拒绝／终止性 |
+| --- | ---: | --- | --- | --- |
+| `pmpCheck` | 1 | `pmpcfg_n、pmpaddr_n` | `xlen、sys_pmp_count、sys_pmp_grain` | 传递具体 false 断言；无纯度拒绝；有回边，结构终止性未证明 |
+| `pmpReadAddrReg` | 1 | `pmpcfg_n、pmpaddr_n` | `xlen、sys_pmp_grain` | 无断言、无拒绝；有限终止 |
+| `pmpMatchAddr` | 1 | 无 | `sys_pmp_grain` | 加载后 pc=54，原 IR 行 29272／源码文件表 46 的第 77 行，具体 false；无拒绝；有限终止 |
+| 其他闭包函数 | 16 | 无 | 无 | 无断言、无拒绝；有限终止 |
+
+另外 16 个为 `sail_ones、not、zero_extend、zeros、ones、to_bits、accessFaultFromAccessType、pmpAddrMatchType_encdec_backwards、_get_Pmpcfg_ent_A/L/R/W/X、pmpLocked、pmpCheckRWX、pmpRangeMatch`。19 项写集与拒绝原因全部为空；未发现需放行的内存／动态读取或不透明原语。读集与人工核对的五项完全一致。准入只说明可尝试构造摘要，不等于已证明所有输入正常返回或完成 64 轮。
+
+首次两次全模型扫描开销偏大，均主动终止；随后通用地改为分析入口的完整传递闭包，最终定向分析 4.93 秒完成。`analyze` 仍可请求所有函数，但本轮没有验证全模型扫描的资源成本；不把闭包结果写成整个模型通过。
+
+### 合成 IR：完整返回关系、正常域与读取守卫等价
+
+测试函数执行 2／3／4 轮真实回边循环：读取前项与当前边界，检查区间，按条目顺序提前返回权限；非单调边界可产生重叠区间，因此必须保留首次匹配优先级。所有条目不匹配时返回 false，匹配非法条目时执行具体 false 断言。
+
+第一次实际地址为 0，但构造时地址和全部数值寄存器叶子均换成新鲜形参；第二次地址是任意 4 位符号值。与独立直接内联执行比较：
+
+```text
+R(x,s,r) = OR_path(guard_path(x,s) AND r = value_path(x,s))
+D(x,s)   = OR_normal_path(guard_path(x,s))
+```
+
+每个轮数都检查 `R_summary != R_inline` 与 `D_summary != D_inline`，差异均 UNSAT；三个寄存器的读取守卫差异也分别 UNSAT。另检查正常域与死臂互斥、两者穷尽输入，均 UNSAT。这共 21 项 Z3 检查，覆盖“前轮返回但后轮非法”、重叠匹配和默认返回，不只比较单个见证。直接内联对照单独展开辅助定义，没有调用摘要导入器作为参考。
+
+读取值逐项等于同一入口寄存器值；两次实例化的内部符号集合互不相交。每个轮数的首次／第二次计数为 `builds=1,hits=1`，通知读集写入后为 `builds=2,hits=1`，即使当前值相同也不会命中旧模板。独立身份函数还验证了枚举载荷逐项相等、同构造子同长度可复用、向量长度或构造子变化必须重建。
+
+### TDD、验证与未测范围
+
+先有红测：分析器 5 项全部失败；默认关闭骨架的复用测试失败；审查补出的同名 let 遮蔽和函数假设两项先失败后修复。当前来源及结果见 [verification.json](raw/pure-summary-20261117/verification.json)。修正测试夹具的编译错误不计作语义红测。
+
+| 验证 | 最终结果 |
+| --- | --- |
+| `cargo test -p isla-lib --lib pure -- --test-threads=1` | 24 通过、1 忽略；包含本轮 13 项新测试及 11 项既有匹配项，0.62 秒 |
+| 外部真实 IR 定向测试（显式 `--ignored`） | 1 通过；上述默认忽略项已单独执行 |
+| `executor::tests::region_merge_tests` 串行 | 111 通过、5 忽略，31.14 秒；5 项依赖额外真实输入，不转署 PASS |
+| `smt::dedup` 串行 | 14 通过，0.14 秒 |
+| `cargo fmt --all -- --check`、`git diff --check` | 通过 |
+
+测试统一 `RUST_MIN_STACK=67108864`、独立数据盘 `build/isla-summary-reuse-target`；官方 Z3 5.4.0，构建标识 `d6c9b4fbb31cb76e35cc325dd7e64b7c26c7d70f`。`ldd` 已确认测试二进制加载官方目录的 `libz3.so.5.4`，没有使用本地改造库。重复命令见 [验证命令](raw/pure-summary-20261117/verification.md)。未重新生成 IR，未改配置、Sail 或默认行为；未跑 release／真实 64 轮／isarch 性能或 judge，不宣称端到端收益。
+
+### 步骤 4：真实单函数 64 轮的下一步方案（仅方案）
+
+1. 保持现有 IR、count=64／grain=10 及参数构造子、寄存器向量形状。按本轮分析器选择可准入函数，接口使用通用函数 ID，不在核心中写函数名。先补正式帧的寄存器写入计数／通知，覆盖被调函数写入与写回原值；原型的显式写集接口不能直接冒充生产失效机制。
+2. 只做单函数、同一稳定入口状态、局部缓存。第一次在干净子 Solver 中构造完整 A／D／V／读取与终止信息；不可变配置保持具体，其余数值叶子新鲜化。不得携带首次完整调用点条件。遇到额外自由变量、动态构造子或其他当前未支持的值，先停止并说明，不能静默放行。
+3. 先证明实例化与真实直接执行的完整返回关系、正常域及读取守卫等价，枚举和嵌套 union 返回值按结构比较。补实际读集写入后的失效检查。A 若新增非类型／形状事实，必须单独证明 `P ⇒ θ(A)`；不能靠添加 A 缩小前态。
+4. 后续申请实验时优先 `nodes:["public-4090server"]`，isarch 探针和基线同为 `-T 32`。先程序 30 秒／外限 45 秒；有明确进展才升 1 分钟／75 秒、2 分钟／135 秒，不直接升长任务。先记录单次完整构造，再比较第二次与最多四次调用的构造／导入时间，以及至少一次真正依赖返回值、未延后的下游查询。默认关闭，不动基础配置。
+5. 任一返回差异 SAT、内部符号串用、写后旧命中、读取守卫／读集差异、未知求解、类型错误或宿主 panic，立即停止性能推进并保留反例。首次构造不能在已证明有进展的预算内收尾、必须借用第一次完整条件、或“实例化＋必要查询”不比重新执行更省，也不升级预算。每步 30 分钟无进展停止；不实施 F、额外缓存或模型 workaround。
+
+步骤 4 未提交任何任务。本轮测试与两次主动终止的全模型测试均已退出；无脱离进程或 scheduler 在途任务，未提交代码。
+
+
+## 2 分钟对照
+
+### 最终结论：2分钟仍截在展开，单轮成本随轮号增长，未到出口
+
+**STORE、LOAD候选均零查询展开到最远52轮，64轮区域提交0，目标出口check/commit开始事件也均0。已结束目标尝试都是timeout，其余仍在execute阶段被130秒包装截断；本轮没有证据把目标未提交归因于get_X或split_misaligned拒绝，更不能归因于尚未进入的出口查询。** 四项已完整回收，按简报停在2分钟，不自动升5/10分钟。
+
+上轮30秒最远25/23轮，只能表示窗口截断，不能据其给出循环仍被拒绝的结论。新一档证实候选单轮成本继续增长，不能简单按固定每轮耗时外推。两侧候选RSS峰值约8GiB，末段均约3.2GiB/min上涨；没有64轮提交和其下游样本，因此不满足“可申请5–10分钟”的条件。
+
+#### 实际版本、预算与四项结果
+
+指定segment-dedup工作树HEAD516b4608＋本轮6个诊断相关文件未提交修改，冻结inputs/isarch-deadarm2。与上轮程序差别仅默认关闭日志及只读计数；死臂、guard、查询策略、模型、IR、基础配置和默认行为均未改。候选开关仍ISLA_REGION_DEFER_EXIT_CHECK=1/0，两侧均ISLA_PROBE_QUERY_TIMINGS=1。
+
+模型为exp/cache/inputs/rv64d.ir，完整配置为raw/merge-iterate-20261116/inputs/current.toml；Default后端、官方Z3 d6c9b4fbb、T32、4090。四项各程序120秒、包装130秒（TERM后最多5秒清理）、scheduler外限180秒；逐项排队，未加--smt-timeout。scheduler实际执行约130.5–130.7秒；排队/传输不算求解时间。终态按程序120秒预算归一化，日志包含收尾，不能冒充精确120秒时间戳截断或长期稳定吞吐。
+
+| clause / 候选 | 终态（归一化每分钟） | 最远轮号 | 完整64轮提交 | 已返回最长check秒 | RSS峰值GiB | 末段RSS斜率MiB/min |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| STORE / off | 20（10.0） | 17 | 0 | 15.974 | 3.086 | 344.1 |
+| STORE / on | 29（14.5） | 52 | 0 | 27.834 | 8.018 | 3228.3 |
+| LOAD / off | 44（22.0） | 16 | 0 | 16.746 | 3.670 | 378.6 |
+| LOAD / on | 28（14.0） | 52 | 0 | 31.474 | 8.059 | 3268.0 |
+
+最大check是全任务中已返回的单次Z3 check墙钟时间，不是目标循环内查询；候选目标回边内查询总数0。未返回的长查询不能纳入返回时间分布，未设置SMT单次限时，也不将程序外限误当其返回时间上界。
+
+RSS斜率取约90–120秒最后三次周期样本，使用相邻probe时间戳近似采样时点，排除129秒收尾释放；原始全部样本仍保存。STORE候选90.827秒6.416GiB→120.908秒7.997GiB，若把129秒降至5.454GiB的清理样本混进去，会得到虚假的负斜率。本轮没有这样解释。
+
+#### 每轮耗时与分散度
+
+下表是完成单轮的墙钟中位和四分位数，不是累计时间或最远轮号。每项N为实际回边记录条数（根尝试×该层轮次）；同一调用可重试、同一尝试贡献多轮，不能当作独立实验重复数。每一具体轮号的P10/P25/P50/P75/P90、check数及粗计数在summary/CSV中保留。57–64轮没有观测，不能填0秒。
+
+| 轮号分层 | STORE候选：N／中位［P25,P75］秒 | LOAD候选：N／中位［P25,P75］秒 | STORE基线：N／中位秒 | LOAD基线：N／中位秒 |
+| --- | --- | --- | --- | --- |
+| 1–8 | 500／0.432［0.281,0.610］ | 500／0.425［0.266,0.594］ | 255／1.671 | 311／1.581 |
+| 9–16 | 311／1.035［0.886,1.209］ | 295／1.063［0.886,1.243］ | 151／10.109 | 181／11.442 |
+| 17–24 | 256／1.705［1.552,1.872］ | 256／1.717［1.538,1.939］ | 3／22.230 | 0／NA |
+| 25–32 | 252／2.413［2.175,2.679］ | 256／2.422［2.184,2.624］ | 0／NA | 0／NA |
+| 33–40 | 248／3.110［2.884,3.383］ | 248／3.123［2.844,3.321］ | 0／NA | 0／NA |
+| 41–48 | 248／3.868［3.583,4.192］ | 244／3.825［3.509,4.076］ | 0／NA | 0／NA |
+| 49–56 | 86／4.194［3.959,4.469］ | 83／4.264［4.009,4.588］ | 0／NA | 0／NA |
+| 57–64 | 0／NA | 0／NA | 0／NA | 0／NA |
+
+候选所有这些单轮check数和SMT秒均0。STORE前52个轮号的单轮中位拟合约`0.037 + 0.0847×轮号`秒，最近16轮约`0.399 + 0.0771×轮号`秒；LOAD分别约`0.031 + 0.0846×轮号`和`-0.224 + 0.0904×轮号`秒。逐轮拟合累加到64轮并将负预测截为0：STORE约179–186秒，LOAD约174–178秒，**只是当前节点/线程/测量负载下的粗外推，没有实测64轮，也不含出口、提交、下游代价**。高轮号存在选择与截断偏差，不能当作完工承诺或正式加速比。
+
+本轮新快照计数生成中位从早期约0.325ms升至49–52轮约4.0/4.2ms。单轮计时在进入新快照块前截止，块执行完才开始下一轮，剔除该块本线程的计数/日志开销；仍包含既有诊断、其它线程竞争和调度等待，绝非纯CPU采样。记录的snapshot_seconds不包含最后stderr输出等待，不能将它当作全部诊断成本。
+
+#### 拒绝、出口与提交阶段
+
+| clause / 候选 | timeout结束 | 窗口内没有结束事件 | 目标出口check开始/结束 | 目标commit开始/结束 | 目标语义拒绝 |
+| --- | ---: | ---: | --- | --- | ---: |
+| STORE / off | 32 | 3 | 0/0 | 0/0 | 0 |
+| STORE / on | 32 | 32 | 0/0 | 0/0 | 0 |
+| LOAD / off | 31 | 19 | 0/0 | 0/0 | 0 |
+| LOAD / on | 32 | 32 | 0/0 | 0/0 | 0 |
+
+目标始终是pmpCheck@76；这些结束记录没有solver_unknown/symbolic_assertion/state_effect等语义拒绝。候选整体日志仍有General/RangeProof被阻塞的诊断（STORE各12、LOAD各9/14，详见summary）：源位置file35:283为get_X完整索引域检查，file75:87为split_misaligned整数窄化。这些是真实必需请求的阻塞记录，非已执行SMT；不能把其全局采样数归给上表仍在展开的目标区域。模型源位置可复核旧轮说明，本轮未绕过它们。
+
+目标没有进入义务/出口check/commit阶段，故目标出口耗时、提交耗时均NA，出口查询导致回退数0；这不是证明出口免费。独立单调时间戳与begin/end已随新日志接好，普通小区域有正常配对，目标字段为空如实保留。
+
+#### 守卫及事务粗计数
+
+两候选最长尝试均记录到52轮，断言计数无遗漏（上限4096未触及）。同一事件索引/源位置的旧前缀断言原始表达式树在后续回边中保持不变；每轮新加入的断言节点呈严格线性`3×轮号+7`：第2轮13节点，第8轮31，第16轮55，第32轮103，第48轮151，第52轮163。对应缓冲断言数为轮号减1，最长尝试第2→52轮的原始断言节点总量13→4488，呈二次累积。逐条节点记录在assertion-nodes.csv，不能只以中位数替代每条数据。
+
+这与简报引用的旧离线“每轮+37”**不是已确认同口径的复现**：当前统计是提交前缓冲里的Rust Exp结构树，不展开DefineConst/Var，不代入尚待外层事务提交的守卫，也不是Z3共享AST节点数。已确认新增断言raw树线性增长；旧37的测点/展开口径尚未逐项对齐，不能据当前+3反证旧结果，也不能宣称已经复现+37。守卫表示没有改动。
+
+STORE候选第1/16/32/48/52轮保存点数均约2，保存点中的声明表项中位约1100/2942/5148/7356/7834，缓冲断言约0/15/31/47/51。LOAD同字段见CSV。这是保存表项、断言条数的粗计数，既非克隆字节数、Z3堆大小，也不等于RSS。展开成本、表项和表达式随轮号同时增长，只支持定位相关增长项，不能单凭相关性把全部CPU或RSS归给guard内联或保存点复制。
+
+#### 下游查询与同任务连续提交
+
+64轮目标提交四侧均0，故其后第一批查询P50/P90/P95/P99/最大均NA；同一路径已经提交1个目标区域与后续目标区域的变化也无样本。本任务的最大未知数仍未被消除，不用普通小区域替代。
+
+作为诊断接线的有限参照，已有普通区域的提交事件按线程、task和任务恢复分界关联；第一批定义为提交后至下一次提交或任务恢复之间的前32个已返回check。本轮每次都未超过32，因此第一批与该间隔全量相同：
+
+| clause / 候选 | 普通区域后check数 | P50/P90/P99/最大秒 | 同task首个区域后P50（N） | 同task后续区域后P50（N） |
+| --- | ---: | --- | --- | --- |
+| STORE / off | 382 | 0.024/0.086/2.869/14.222 | 0.001（16） | 0.026（366） |
+| STORE / on | 494 | 0.005/0.096/0.483/2.030 | 0.001（6） | 0.005（488） |
+| LOAD / off | 557 | 0.020/0.096/13.834/16.288 | 0.026（16） | 0.020（541） |
+| LOAD / on | 494 | 0.012/0.093/1.165/2.016 | 0.001（13） | 0.016（481） |
+
+同task首个区域样本很少、区域函数/输入不同，聚合差异不能当成相同路径持续退化的因果结论。3个task的代表序列（各最多前50次提交）和每次提交的分位数已保存于same_task_commit_examples，目标提交后的比较仍为空；没有跨fork把task身份合并成一条完整架构路径。
+
+#### 验证、停止与退出边界
+
+新增只读计数TDD红测后1项通过，区域111通过/5忽略，查询去重/义务14通过，fmt/diff和最终release构建通过；仅日志上限常量调整后重跑1项只读回归并构建冻结。局部审查限本轮6文件的诊断差异；无生产策略修改。
+
+4个scheduler项全结束，execution_confirmed=true、remaining_group_cleanup=false、OOM0；0退出仅表示130秒测量窗正常回收，不是完整clause PASS。无本路在途，未取消其他会话任务、未重启daemon，未commit/merge/push、未动gitlink。到2分钟数据已足够回答“展开还是出口”，按停止判据结束，不增加5/10分钟或新机制。所有单步均未到30分钟无进展阈值。
+
+本轮未重跑judge；上轮PMP候选judge未完成的限制保留。完整64轮提交、目标出口/下游成本、完整DAG与真实PMP语义门仍未验证。
+
+证据：[版本/限时](raw/deadarm-2min-20261117/source.json)、[仅诊断差异](raw/deadarm-2min-20261117/diagnostics-only.patch)、[四项全数据](raw/deadarm-2min-20261117/comparison.json)、[分析脚本](raw/deadarm-2min-20261117/analyse.py)、[退出确认](raw/deadarm-2min-20261117/exit-audit.json)。每项独立summary.json及rounds.csv/assertion-nodes.csv位于同目录；未生成更长实验。
+
+### 实施记录与提交前预算
+
+本轮基线为指定工作树的516b4608，工作树干净；该提交由前置会话完成，本轮不作Git写操作。只加默认关闭诊断，不更改死臂/守卫/默认执行语义。接受新brief对30秒门槛的修订：上轮timeout是窗口截断，不能据它证明64轮仍被语义拒绝。
+
+本轮四项各T32、程序2分钟、包装2分10秒、scheduler外限3分钟、4090；按序排队，不加--smt-timeout，不占满节点、不取消条目数诊断或C原型。执行与取证分开，四项收尾后不再升档。[计划](raw/deadarm-2min-20261117/plan.md)。
+
+### 实施与限定验证
+
+基于516b4608只新增诊断：每个根区域独立诊断编号，回边输出本轮墙钟（剔除本次快照/输出后再开始计下一轮）、该轮真实check次数/耗时、缓冲断言数、保存点数及保存表项粗计数。最多记录4096条前缀断言的表达式树节点数与事件索引/源位置，遗漏数量显式记录；不改guard表示。非defer基线也记同字段便于比较。
+
+新增出口execute/义务/可行性检查/commit起止，单调墙钟时间戳，根提交携带task与attempt身份；真实已返回check沿用Z3 wrapper计时。逐类有界上限：check 200000、回边8192、其它起止/任务事件250000，各自达到上限输出truncated；扩大旧通用100000上限仅为避免2分钟尾段提交证据被前段查询耗尽。诊断默认关闭。
+
+先写只读事务快照测试，红测因接口不存在失败；实现后1项通过，证明只计数、不新增查询或保存点。区域111通过/5忽略、去重义务14通过、fmt/diff及release通过；随后仅调整其它诊断事件记录上限，重新运行快照测试并构建最终冻结程序。与上轮isarch-deadarm差别只有日志及其只读计数，生产死臂、查询策略、守卫表示未改。
+
+提交前deadarm2-20261117-store-off-2m-r1：同最终冻结isarch-deadarm2，T32、程序限时2分钟、包装130秒（TERM后最多5秒清理）、scheduler外限3分钟，nodes=[public-4090server]，未加--smt-timeout；只追加本项，按序排队，不改他路。
+
+提交前deadarm2-20261117-store-on-2m-r1：同冻结isarch-deadarm2，T32、程序2分钟、包装130秒、scheduler外限3分钟，nodes=[public-4090server]，未加--smt-timeout；上一项已退出确认，仅追加本项。
+
+提交前deadarm2-20261117-load-off-2m-r1：同冻结isarch-deadarm2，T32、程序2分钟、包装130秒、scheduler外限3分钟，nodes=[public-4090server]，未加--smt-timeout；前两项已退出确认。
+
+
+提交前deadarm2-20261117-load-on-2m-r1：同冻结isarch-deadarm2，T32、程序2分钟、包装130秒、scheduler外限3分钟，nodes=[public-4090server]，未加--smt-timeout；前三项已退出确认。这是本轮最后一项，不升更长窗口。
+
+## PMP 条目数 0/2/4 诊断（2026-11-17）
+
+**结论：仅诊断，count=0/2/4；两套冻结组合的 LOAD、STORE 均未完整完成。PMP 之外仍有页表遍历预算失败、必需取值查询回退及模型异常，不能据此交付全符号64条目。** count=0 的120s基线中，LOAD／STORE在 `pt_walk@157` 分别有36／26次根预算失败；PMP循环已不参与，残余阻塞仍独立存在。
+
+完成24项探索（3个count × LOAD/STORE × 两侧 × 30s/120s）与5项辅助操作；全部29项退出已确认，scope OOM为0，没有本路在途或待确认清理。未改Isla源码、Sail模型或基础配置，未commit/merge/push，未取消或调整其他会话任务。
+
+### 实验边界与预算
+
+基线只读使用 [isarch-witness-fast](raw/witness-eval-20261117/inputs/isarch-witness-fast)，defer关、见证快路开；候选只读使用 [isarch-deadarm](raw/const-false-dead-arm-20261117/inputs/isarch-deadarm)，defer开，其他开关沿用上轮comparison对应task。候选来源为HEAD `1d0f0f62` 加前置/死臂未提交补丁，来源说明沿用 [source.json](raw/const-false-dead-arm-20261117/source.json)。两套组合不是同一二进制的单开关因果试验，差异不全归给defer。
+
+固定原冻结IR `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`（本轮部分manifest已有来源SHA256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`，未为有效性重算哈希）。配置includes逐字冻结基础副本，仅覆盖 `const_primops.sys_pmp_count`；usable_count=32、grain=10、64项数组、符号前态、非对齐、九段PMA、自由x1/x2均保留。[配置审计](raw/pmp-small-count-20261117/inputs/config-audit.json)、[12对参数核对](raw/pmp-small-count-20261117/pair-audit.json)。
+
+全部T32、`nodes:["public-4090server"]`、priority=0，复用共享scheduler。30s路径预算／35s包装／scheduler1m，再120s／125s／3m；包装TERM后5s强杀宽限，scheduler保留原生30s清理宽限。程序 `--timeout` 是路径预算，包装限制整项墙钟，耗时不冒充完成耗时。不加 `--smt-timeout`。每次提交前预算和选择已写 [plan.md](raw/pmp-small-count-20261117/plan.md)，实际argv/config/env保留在各task JSON。
+
+三个count均出现正常终态，按“是否存在正常到达路径”执行count=0零路径停止条件，未触发；没有judge结果时不把正常终态叫judge一致路径。2分钟档已足够确认重复页表失败、取值回退和模型异常，按“数据够判断就提前停”不升5/10分钟，也没有允许≥30分钟的完整成功候选。首次队列因命名被拒绝时实际启动0；修正clause后每个entry只运行一次。
+
+### 120秒档摘要
+
+均为仅诊断，count=N。正常终态为保留下来的模型正常返回，可包含架构异常；不是完整路径总量或judge一致数。
+
+| count | clause | 正常终态 基线/候选 | Sail异常终态 基线/候选 | RSS峰值GiB 基线/候选 | 最大已返回SMT秒 基线/候选 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | LOAD | 138/860 | 8/13 | 3.629/4.774 | 28.687/77.582 |
+| 0 | STORE | 165/559 | 5/16 | 4.576/4.813 | 26.808/54.348 |
+| 2 | LOAD | 69/586 | 11/15 | 3.780/4.309 | 35.678/36.697 |
+| 2 | STORE | 97/746 | 5/14 | 4.503/4.693 | 40.904/25.392 |
+| 4 | LOAD | 47/551 | 11/12 | 4.165/4.602 | 27.132/30.055 |
+| 4 | STORE | 52/379 | 5/12 | 4.255/5.536 | 37.788/34.179 |
+
+完整24项的payload退出状态、实际观察时间、error/panic日志计数、按函数@PC的预算失败/solver_unknown/timeout Top、区域成功层级、真实提交事件、最远PMP轮号及在途采样见 [逐项表格](raw/pmp-small-count-20261117/tables.md) 和 [结构化汇总](raw/pmp-small-count-20261117/summary.json)。包装在测量外限后可返回0，实际payload多为124；这不是探索成功。
+
+最大已返回单次SMT为 **77.582s**（count=0，LOAD，candidate，120s档）；已采样RSS峰值 **5.536GiB**，未触32GiB保护。未返回查询没有完成耗时，统计不能当单次耗时上界。
+
+补正口头进展中的“超时路径数”：原先按诊断行计数，同一诊断ID可能重复。count=2 STORE基线30s的61行超时仅对应41个诊断ID，manifest记录execution-timeouts=41、unfinished-paths=0、status=partial。后者不抹去前者。无manifest的截断项不能闭合未完成路径总数；表格分开保留日志行、在途区域与任务采样，不相加。
+
+### PMP之外的阻塞
+
+1. **页表长区域仍超预算。** count=0已经复现，count=2 LOAD的 `pt_walk@157/@210` 又分别预算失败21／18次；count=4 LOAD的 `pt_walk@157` 预算失败16次。均为已结束根尝试，不能当作不同架构路径。PMA匹配、CLINT读取及split_misaligned也出现超时位置，具体次数见逐项表格。
+2. **候选把必需取值查询回退到普通执行，未消除全局等待。** `get_X@16`、`pt_walk@210/@226`、PMA等仍有solver_unknown区域拒绝。defer会把被延迟的必需查询拒绝计入这个标签，因此不等于Z3真实返回Unknown；blocked query种类和首位置保留在summary。部分项没有超时诊断行只是包装先截断，不表示无未完成路径。
+3. **模型本身有独立异常终态。** count=2 STORE基线可读部分DAG中，4份样本均为 `Error_internal_error: sys/vmem.sail:214: invalid translation mode in satp`，SATP.MODE为1或2。这是冻结输入域/模型的实际证据，不转署所有其他异常终态，也没有通过钉MODE回避。[4份具体记录](raw/pmp-small-count-20261117/model-exceptions.json)。
+
+### DAG与简单judge核对
+
+完整DAG为0；可用bin文件和manifest齐全的部分缓存共1项，写出中断碎片共1项。第一份可读部分DAG为count=2 STORE基线30s（31正常+4模型异常），冻结基线读回8s退出0，导出35份样本；这是缓存读回成功，不是整clause成功。
+
+先取Normal样本0/1/2（成功、access fault、page fault），两侧30s路径预算/35s包装均124、judged输出0。再取同一SH x0,0(x8)的样本4/13/29，仅给judge指定 `--instruction-bits=0x00041023`；前后态字段原样、无prestate覆盖。基线在resident判定时因缺前态寄存器 `pmpaddr_n` panic134；候选124，仍无接纳输出。按简单核对边界停止，不补写字段、不修源码、不延长judge。探索探针未见panic；此1次panic来自辅助judge，未忽略。
+
+**成对后态比较0份，judge一致性未验证，不把空输出当一致，也不把未接纳当语义不一致。** [选择依据](raw/pmp-small-count-20261117/inputs/judge-selection.json)、[四项judge结果](raw/pmp-small-count-20261117/judge-summary.json)。
+
+### 尚不能回答与后续选项
+
+没有任何完整完成时间，因此不能判定0→2→4整clause耗时是线性还是超线性，也不能外推64条目或≤2h。PMP两轮/四轮局部成功、更多正常终态都不代替完整完成。
+
+每路径pmpCheck调用次数分布未取得：本轮日志只有区域尝试/提交，部分DAG的事件也没有函数调用/返回记录；不能把区域实例、回退重算、merge record或线程数当作每条路径调用数。未完成路径总数、全输入域一致性同样未闭合。后续可另行处理完整样本导出/resident judge输入要求、页表长区域与必需查询回退，并补调用关联诊断；本轮不实施这些选项。
+
+所有29项的执行确认、scope OOM和后代清理证据见 [退出审计](raw/pmp-small-count-20261117/exit-audit.json)。未运行cargo测试或新增源码测试；本轮验证限冻结程序的上述诊断、缓存读回及未完成的judge核对。
+
+
+
+
+
+## 每轮耗时归因
+
+### 最终结论：主要增长来自Z3 push触发的内部化，不是整表克隆
+
+**STORE的30秒短档已达到停止条件：每轮墙钟增长约65.3%落在Z3非check状态操作；只看第16–25轮仍约53.0%。CPU采样进一步定位到`Z3_solver_push → smt::context::push → internalize_assertions`，其中有布尔重写、位向量内部化与位爆破。零check不等于不做Z3工作。** 保存点整表克隆仅占约3.2%增长，直接guard构造约0.3%；不应先按这两条猜测实施优化。
+
+分项/墙钟比中位1.00000059，全部780条记录偏差小于0.01%；其中仍有10.95%的墙钟记在“其余解释器/unknown”，没有将这个残余伪装成已精确定位。源代码仅加默认关闭诊断，未修改guard、死臂、查询策略或模型。按“主导增长≥50%即停”，本轮不再运行LOAD或2分钟档，只写后续方案。结论限本次STORE，不能自动转署LOAD。
+
+#### 配置与短档对照
+
+受测为指定工作树`.worktree/isla-timeout-iter-segment-dedup`的f3cf4715加本轮未提交诊断，冻结`raw/per-round-cost-20261117/inputs/isarch-round-cost`。同一二进制、同T32、同4090、Default后端、官方Z3 d6c9b4fbb、同完整IR/基础配置、同defer+死臂候选、同CPU采样。唯一实验开关差异为ISLA_PROBE_ROUND_COST=0/1；两侧ISLA_PROBE_QUERY_TIMINGS=1、ISLA_REGION_DEFER_EXIT_CHECK=1均保持。本轮的“基线”是关闭新增成本探针的同一候选，不是关PMP或关闭defer。
+
+两项均程序30秒、包装35秒（TERM后最多5秒清理）、scheduler外限1分钟，nodes=[public-4090server]，没有--smt-timeout。实际scheduler约36.02/35.92秒，两项子包装35.49/35.48秒、受测程序均被GNU timeout以124收尾；scheduler的0只表示测量窗收尾，不是完整clause PASS。
+
+计时关/开各记录761/780条目标回边，均最远25轮、目标轮内check均0。按相同第2–25轮逐轮均值拟合，关闭新增计时墙钟约`0.15145 + 0.063779×轮号`秒，开启约`0.14323 + 0.064314×轮号`秒；斜率差约0.84%。这是一次有限开销对照，不是“诊断开销一定低于1%”的证明。两侧保留终态22/27、RSS采样峰3.462/3.472GiB，不据终态差宣称性能提升。程序日志含收尾，不作为严格30秒时间戳截断的吞吐排名。
+
+#### 各成分拟合与增长占比
+
+拟合以第2–25轮、每个轮号至少4条记录为范围，使用各轮均值，保证分项与总体斜率可相加；不是累计时间拟合。下表单位为毫秒，份额分母为总墙钟增长斜率64.314ms/轮。截距是该区间回归参数，负值不代表真实负耗时，不外推至0轮或64轮。
+
+| 成分 | 斜率 ms/轮 | 截距 ms | 占墙钟增长 |
+| --- | ---: | ---: | ---: |
+| a 守卫构造/包装 | 0.193 | 0.457 | 0.30% |
+| b 保存点整表克隆 | 2.050 | -2.172 | 3.19% |
+| c COW/Frame/读集合并/事件 | 15.097 | 62.099 | 23.47% |
+| d 定义/AST/Z3状态操作 | 44.186 | 4.043 | 68.70% |
+| e 变量/表达式遍历 | 0.000 | 0.002 | 0.00% |
+| f 可单列的回滚释放（部分） | -0.021 | 1.067 | -0.03% |
+| 既有及新增计数诊断 | 0.335 | 2.751 | 0.52% |
+| 未归因：其余解释器/unknown | 2.475 | 74.989 | 3.85% |
+
+其中d类的`native_scope`单项斜率41.978ms/轮、截距−6.813ms，增长份额65.27%；翻译0.16%、化简3.12%、定义登记0.01%、assert入口0.14%，具体拟合在summary中分开。c类中Frame克隆11.36%、状态/读集合并9.03%、COW 0.75%、事件缓冲2.33%。额外核对第16–25轮：总体74.349ms/轮，native39.427ms/轮，份额53.03%，仍达到停止门槛。只有单次短测，没有独立重复实验或统计置信区间。
+
+下表占比以各层所有记录的分项时间之和/墙钟之和计算；P25/P75与N用于展示分散度。一次根尝试可贡献多轮，N不是独立实验重复数。完整逐轮纳秒、calls/units/bytes和拟合数据均保留。
+
+| 轮号 | 回边条数 | 单轮墙钟P50［P25,P75］秒 | native占墙钟 | 保存点克隆占墙钟 | Guard占墙钟 | c类占墙钟 | 未归因占墙钟 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1–8 | 269 | 0.436［0.282,0.549］ | 41.43% | 1.90% | 0.27% | 29.77% | 20.77% |
+| 9–16 | 251 | 0.957［0.801,1.074］ | 55.66% | 2.39% | 0.33% | 26.15% | 10.70% |
+| 17–24 | 243 | 1.428［1.274,1.605］ | 58.87% | 2.67% | 0.30% | 25.50% | 8.07% |
+| 25–25 | 17 | 1.828［1.614,1.955］ | 55.80% | 3.19% | 0.26% | 25.03% | 11.33% |
+
+“互斥”表示子成分时间从父成分扣除：例如Z3翻译不会再计入整表克隆，闭包内部执行不计入guard，snapshot计数生成单列诊断。所有成分加上显式残余接近墙钟，不等于所有残余源码已经识别。未归因总份额10.95%，其增长份额约3.85%；第1–8轮残余较大，不能只报告尾部约8%。
+
+分配/释放是贯穿多个调用路径的下层机制，不能与整段克隆/AST计时重复相加。主表f仅隔离可直接计时的回滚释放，广义malloc/free并没有全量独立纳秒/字节分账；其部分成本已经属于b/c/d，其余可能在残余中。没有替换全局分配器，也没有因计时精度要求引入分配器行为变化。
+
+#### 计数能排除哪些猜测
+
+| 轮号 | 保存点克隆条目/浅字节估计 | Frame克隆所带merge record条目 | Guard克隆节点/浅字节估计 | translate访问节点 | 变量遍历节点 | 加入Z3的断言数 | native scope区间数 |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| 8 | 124353 / 2.97MiB | 13377 | 3966 / 154.9KiB | 911 | 3 | 48.38 | 96.75 |
+| 16 | 211335 / 5.86MiB | 27907 | 8130 / 317.6KiB | 1391 | 3 | 48.39 | 96.77 |
+| 24 | 298277 / 7.87MiB | 42445 | 12293 / 480.2KiB | 1871 | 3 | 48.40 | 96.80 |
+
+保存点条目为声明表/函数表/位向量集合克隆长度之和；bytes按容器容量乘Rust键值浅大小估计，不含Z3对象堆或分配器元数据。Frame单位是Clone时所带merge record条目数，不是独立内存分配数。Guard节点为实际包装所需克隆的原始Exp节点估计，额外计数遍历的时间计在diagnostics中。translate单位是访问Exp/AST构造入口节点，不是共享Z3 DAG的唯一节点数；变量遍历单位直接复用递归访问，不另外扫描整条前缀。
+
+每轮约96.8个native区间、约48.4个真实guard断言登记基本恒定，而native时间在第8/16/24轮约0.334/0.673/1.006秒，说明主要不是“调用次数线性增加”，而是这些调用的单次代价随前缀规模增加。表中的add数包含临时臂守卫：`start_transaction_with_guard`直接Z3_assert与`with_transaction_condition`的z3_assert。它不是“Isla前缀断言缓冲已在每轮重放48次”；区域内正常断言仍缓冲，不能混淆两个机制。
+
+#### 外部CPU采样佐证
+
+两个STORE项都先在scheduler作用域里测试perf。返回2的实际原因为节点缺kernel 6.1.189对应的perf工具包，并未进入perf_event权限判定；没有安装软件或调节权限。使用已安装的**libprofiler**后备，只预加载CPU profiler及其依赖，不使用tcmalloc。父包装持有并等待子进程，以SIGUSR2在约1.00秒开始、约32.00秒停止采样，共约31秒；程序仍按30/35/60秒预算执行，无脱离进程。
+
+原始`cpu.prof.0`完整保留。按scheduler的已冻结输入映射，派生`cpu-local.prof`只替换地址映射中的远端缓存文件路径，不改变样本PC或计数，不重新计算文件哈希、更不以身份当语义门。Go pprof对大调试信息解析较慢，自有离线解析被停止后，使用ELF函数符号解析：只按PF_X段重定位，检查符号尺寸，非叶返回地址减1；不恢复内联源码。样本按栈中是否出现execute_loop_region分“循环调用栈内/外”，不是精确到某条IR Goto，也不是每个轮号的独立CPU采样。内置计时才提供目标pmpCheck@76的逐轮数据。
+
+| 模式 | CPU样本总数 | 循环栈内/外 | 循环栈内Z3_solver_push累计 | pop累计 | assert累计 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 计时off | 27831 | 24636/3195 | 72.10% | 9.20% | 0.32% |
+| 计时on | 27865 | 24788/3077 | 73.20% | 9.17% | 0.33% |
+
+开启计时侧循环栈内24788个样本，累计CPU估计250.384秒（多线程CPU总量，非250秒墙钟）；其中18146个经过Z3_solver_push，18050个经过internalize_assertions，2273个经过Z3_solver_pop。Cpp调用链为：
+
+`Z3_solver_push → smt::context::push → internalize_assertions → internalize_assertion → theory_bv::internalize_atom → bit_blaster`。
+
+循环栈内flat热点包括bool_rewriter::mk_nflat_and_core约8.75%、ast_manager::register_node_core约8.62%、smt::context::mk_bool_var约5.50%、bit_blaster_cfg::mk_carry约4.29%、small_object_allocator::allocate约2.40%。这些支持“在push阶段内部化/位爆破”，不是SAT check调用次数。CPP push链上的累计比例与计时的墙钟增长比例分母不同，不能把73.2%直接替换65.3%。
+
+循环外3077个样本，Top也单独保存；包含初始化/模型工作和其它执行，不拿它代替回边内归因。循环内约8.51%的叶符号未解析，主要来自剥离符号的libc；没有硬套最近导出符号来虚构malloc/free函数。广义分配/释放只得到部分采样佐证，尚不能独立给出完整f份额或将全部RSS归于某个所有者。
+
+#### 热点位置与仅描述的改法
+
+本轮主热点对应指定工作树的`.worktree/isla-timeout-iter-segment-dedup/isla-lib/src/smt/transaction.rs`：
+
+- `start_transaction_with_guard`从154行进入，193行才是整表克隆；243行调用Z3_solver_push，249行登记guard。外部CPU的循环栈约74.8%经过该函数，主要下沉到push内部化。
+- `with_transaction_condition`在329行；349行push，380行pop；rollback的pop为283行，commit的pop为421行。计时将这些原生scope操作与Rust容器克隆分开。
+- 495行的guard_transaction_events仍按524行的`¬g∨c`包装断言并复制guard；它没有被修改，只增加计时/计数，当前直接构造增长约0.3%，不是首要项。
+
+**优先方案仅建议，不实施：在已禁止真实查询的defer推演内，考虑只维护Isla的保存点、transaction_conditions、完整到达守卫和缓冲事件，将临时Z3 push/assert/pop延迟到确有查询/最外层出口时统一建立。** 这样瞄准的是反复触发内部化的事务路径，既不减少PMP条目、不具体化输入，也不以guard字段特判过滤前态。
+
+未来设计至少须明确：保存点/with_transaction_condition各自是否真正建立过native scope（须记录在创建时，不能在关闭时只看当前defer flag）；rollback/commit配对、符号重定义和AST/模型引用寿命；dead transaction仍写完整到达守卫的否定；事件访问足迹和读取守卫完整保留；所有必须General/RangeProof/模型查询仍按原语义拒绝或走经验证的求解路径；普通非defer模式不变。出口前一次性内部化/真实查询可能变贵，须另做TDD、judge和短档确认，不能现在签收益。
+
+若能去掉这部分增长，当前观测的增量斜率理论上有约53–65%的下降空间；不是clause整体加速比，常数项、其它增长、出口和下游未知均还在。保存点可考虑增量undo/共享结构，但本次其增长仅3.2%，不建议先把它当主攻。guard命名不是本轮主项，因此未展开或实施其全链路读写改造；也未改其表示。
+
+#### 验证、停止与未验证
+
+嵌套排重/回边重置/默认关闭TDD红测后1项通过，计时结构定型后的区域111通过（5忽略）和查询去重/义务14通过；随后仅补实际guard断言units计数，重跑1项并构建最终release，fmt/diff通过。新源码只在指定工作树，未提交/合并/push、未移动gitlink，基础配置/模型未动。
+
+本轮2个STORE任务全退出确认、scope OOM0、无清理残留或本路在途；不取消其他会话，未重启daemon。首次绝对路径准入错误和更正见下方实施记录，未把排队当运行结果。数据达到增长≥50%停止点，不执行LOAD或2分钟第二档，不实施优化。未验证：LOAD是否同主因、64轮完整提交、出口与下游成本、真正延迟native scope后的语义/性能、广义f分账与RSS所有者。之前PMP语义门和完整DAG限制保留。
+
+证据：[同二进制/预算记录](raw/per-round-cost-20261117/source.json)、[诊断补丁](raw/per-round-cost-20261117/diagnostic.patch)、[成分与采样汇总](raw/per-round-cost-20261117/comparison.json)、[第16–25轮复核](raw/per-round-cost-20261117/late-growth-check.json)、[循环栈内Top](raw/per-round-cost-20261117/roundcost-20261117-store-on-30s-r1-loop-hotspots.txt)、[循环栈外Top](raw/per-round-cost-20261117/roundcost-20261117-store-on-30s-r1-outside-hotspots.txt)、[地址映射来源](raw/per-round-cost-20261117/symbol-map-rewrite.json)、[退出审计](raw/per-round-cost-20261117/exit-audit.json)。逐轮CSV、成本分析和CPU样本解析脚本均在同目录。
+
+### 实施过程与准入记录
+
+执行brief-per-round-cost，指定segment-dedup@f3cf4715干净基线，仅增加默认关闭计时/计数，guard/defer语义不改，Git写操作留给Claude。先STORE短档；同一冻结二进制T32，基线关闭新增成本探针、候选打开，二者均保持上轮defer+死臂候选开启；该选择用于看探针开销，不作新算法提速判断。达到增长来源>=50%即停，不为补表自动延长或实施优化。[计划](raw/per-round-cost-20261117/plan.md)。
+
+实施：新增互斥嵌套计时器TDD红测后转绿，最终1项分账/默认关闭回归、111区域（5忽略）/14去重义务、fmt及release通过。为了避免错归因，整表克隆只计保存点构造块；Z3 push/pop/assert单列native_scope，with_transaction_condition不把内部执行闭包包进guard计时。局部COW入口只代理原Arc::make_mut；默认关闭时不计时，未改共享策略。
+
+提交前roundcost-20261117-store-off-30s-r1：同冻结isarch-round-cost，T32、程序30秒、包装35秒（TERM后最多5秒清理）、scheduler外限1分钟，nodes=[public-4090server]，不加--smt-timeout。defer死臂保持开，本轮成本探针关；基线与候选均尝试perf，权限不允许则只预加载CPU profiler，30秒程序附约31秒受控采样。
+
+准入修正：首次任务用python3相对程序名，被driver按“通用命令使用绝对路径”拒绝，尚未创建任务/执行；并非资源不足。只将本轮两份任务入口改成/usr/bin/python3，按公开append_queue的同ID同内容重试触发重读，不改其他条目或daemon。本轮计算预算保持30s/35s/1m。
+
+任务文件就地更正后，队列内容相同的重试被热更新摘要去重，driver没有重读。使用仓库queue_lock/atomic_json仅将本路未执行条目的command_task换成新的绝对入口任务文件；其余条目原样保留。没有创建新调度器或重启daemon。预算仍程序30s/包装35s/外限1m。
+
+提交前roundcost-20261117-store-on-30s-r1：同冻结二进制/defer候选/T32/CPU采样，打开ISLA_PROBE_ROUND_COST；程序30秒、包装35秒、scheduler外限1分钟，nodes=[public-4090server]，不加--smt-timeout。基线已退出，只有本项待运行。
+
+
+## 延迟 Z3 作用域
+
+### 最终结论：已消除推演内 native scope，并首次在本轮窗口完成64轮提交；整条验证仍未完成
+
+**默认关闭候选实现及 T1–T5 通过。30秒同二进制对照，STORE/LOAD 的共同轮号墙钟斜率下降43.5%/42.0%，native_scope斜率均降到0；2分钟档候选分别完成30/29次完整64轮目标提交，关闭侧均0。** 出口检查/提交中位约24ms/148–151ms，短窗内未见出口阶段吞掉展开收益。但STORE目标提交后两条已返回查询为22.069/26.352秒，LOAD该关联口径没有已返回样本；RSS约10.4–10.5GiB，完整clause/DAG未完成，不能签整体非退化或≤2小时。
+
+**PMP=2的两份具体输入在开/关两侧都未进入resident judge，接纳/过滤与后态一致尚未验证。** 不把空输出算过滤成功；因此保留默认关闭，不提交/合并/push。本路10项任务均退出确认、无清理残留/OOM/在途；不再延长到5/10分钟，不增加机制。下方保留按顺序执行的定位、红测与准入记录。
+
+
+### 只读定位与设计（实施前）
+
+基线 a286b00c，指定独立树干净。下面行号均相对该树，未改默认行为。
+
+| 站点 | 当前行为与延迟边界 |
+| --- | --- |
+| `isla-lib/src/smt/transaction.rs:154`、243、249 | 创建保存点、push、断言臂 guard；defer 内可延迟 native 操作，仍保存完整 guard、符号表与模型引用。创建时翻译的 AST 必须持有，避免 Sym 改绑后改变 guard 含义。 |
+| `transaction.rs:283`、421 | rollback/commit 的 pop；只按本条件创建时记录配对，不能检查关闭时的 defer 开关。 |
+| `transaction.rs:329`、349、358、380 | 临时条件 push/z3_assert/pop，包含 panic/内层回滚清理；同样可延迟，但事件包装、完整条件栈、模型失效不变。 |
+| `transaction.rs:495`、524 | 事件 guard 与断言 g→c 包装；必须保留，不能省略。 |
+| `transaction.rs:467` | 死臂先回滚，再 assert 完整保存点 guard 的否定；保留原实现。 |
+| `isla-lib/src/smt.rs:2586`、2631 | z3_assert 与无保存点的普通断言；普通行为不变。活动事务断言原已缓冲，不能当作 native assert。 |
+| `transaction.rs:448`、461 | 最外层提交重放缓冲断言；保留，一次性发布，不重放内层 native scope。 |
+| `transaction.rs:535`；`smt.rs:3010`、3167、3297 | 现有查询在 defer 内返回 Unknown 并登记必需查询，继续沿用拒绝；defer 外查询将延迟 guard AST 与全部缓冲断言一并传既有 assumptions 接口，生命周期跨越 check。 |
+| `isla-lib/src/smt/query.rs:149`、157 | 真实查询的 RegionQuery scope/前缀复用依赖 Z3 状态；不延迟、不改变。 |
+| `isla-lib/src/smt/deferred_assertions.rs:169` | 独立义务 verifier 重放入口/定义/类型域；不能注入正常出口断言，以免循环证明；保持。 |
+| `isla-lib/src/executor/region_merge.rs:573`、589、610 | 义务检查、最外层出口查询与提交；保持顺序，出口经现有完整缓冲物化路径。 |
+
+选择：复用已有 `transaction_assertions`/assumptions 批量物化接口，而非新建另一套求解器或延迟定义。定义、事件读取足迹、完整守卫和保存点保留；只消除无查询推演中的临时 native scope。开关 `ISLA_REGION_LAZY_Z3_SCOPE=1` 默认关闭，且必须同时位于 defer 内才生效。
+
+### TDD 与实现进度
+
+红测先确认 T1/T2/T4 通过、T3/T5 在开关=1 时仍有1层 native scope（预期0）而失败；加入只读 Z3 scope 数诊断后再次确认，见 `raw/lazy-z3-scope-20261117/red-native.log`。未加诊断字段的首轮 Null 失败仅为测试准备记录，不当作语义红测。
+
+实现只改 `smt.rs` 的条件 scope 栈及 `smt/transaction.rs` 的创建/关闭/查询收集；`region_merge.rs` 与死臂提交没有修改。与条件栈对齐的 `Option<Ast>` 在创建时记录：None 表示已 push，Some 保有延迟 guard AST；结束据该记录配对。查询复用 `transaction_assertions` 返回有引用所有权的 AST，现有主 solver/独立查询/RegionQuery 均接收同一完整 assumptions。defer 内 General/RangeProof/模型查询仍拒绝为 Unknown，不新增绕过。
+
+T1–T5 三种模式（未设置/0/1）通过；区域116通过（5忽略），去重/义务14通过。额外事务32项中31通过、1项 `smt_savepoint_restores_model_and_check_state` 失败，正在原基线生产文件下单项复核；不把未复核的失败称为本次引入或已修复。
+
+额外失败已在 a286b00c 的两个原始生产文件下单项复现（新测试未执行），同为 `transaction_tests.rs:189` 的 `!solver.has_stashed_model()` 断言失败；测试要求与既有纯定义条件退出恢复调用者模型的行为矛盾。生产文件随后原样恢复到本轮候选。本轮不扩展修改旧测试或模型策略；区域/查询义务套件仍全过。日志：`baseline-transaction-failure.log`。
+
+提交前 `lazyscope-20261117-judge-load-off-30s-r1`：同二进制、新开关off，defer均开，PMP=2固定两输入；T32/4090，程序30s/包装45s/scheduler1m，无 smt-timeout。
+
+提交前 `lazyscope-20261117-judge-load-on-30s-r1`：同二进制、新开关on，defer均开，PMP=2固定两输入；T32/4090，程序30s/包装45s/scheduler1m，无 smt-timeout。
+
+### PMP=2 judge短档
+
+同一最终二进制、冻结两份具体输入和配置，新开关 off/on，defer均开，T32/4090，30s/45s/1m。两侧都在包装结束前未进入 resident judge，judged.jsonl 均0行，因此第0项NA4过滤、第0项匹配/第1项NA4接纳及后态一致均**未验证**；不能把空输出当成过滤成功。保留原输入/配置，不以具体化探索输入绕开。继续简报规定的30秒性能诊断，语义未签收，不默认启用。
+
+提交前 `lazyscope-20261117-probe-store-off-30s-r1`：同二进制、defer均开，仅lazy=off；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+提交前 `lazyscope-20261117-probe-store-on-30s-r1`：同二进制、defer均开，仅lazy=on；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+提交前 `lazyscope-20261117-probe-load-off-30s-r1`：同二进制、defer均开，仅lazy=off；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+提交前 `lazyscope-20261117-probe-load-on-30s-r1`：同二进制、defer均开，仅lazy=on；完整基础配置，T32/4090，程序30s/包装35s/scheduler1m，成本探针均开，不加 smt-timeout。
+
+### 30秒门槛与2分钟升档
+
+共同轮号区间：STORE第2–25轮、LOAD第2–26轮，每轮至少4条，以逐轮均值拟合；STORE墙钟斜率69.263→39.101ms/轮（下降43.55%），LOAD66.642→38.638ms/轮（下降42.02%）。native_scope斜率44.865/42.859→0ms/轮，候选轮内native操作及check均0。最远26→34/35轮，30秒完整64轮提交均0。达到简报“斜率明显下降且native份额大减”，仅升规定2分钟档；PMP judge仍未签收，升档仅定位出口和下游成本。见 `gate-30s.json`。
+
+提交前 `lazyscope-20261117-probe-store-off-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=off，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+提交前 `lazyscope-20261117-probe-store-on-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=on，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+提交前 `lazyscope-20261117-probe-load-off-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=off，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+提交前 `lazyscope-20261117-probe-load-on-2m-r1`：同一最终二进制、基础配置、defer均开，仅lazy=on，成本探针均开；T32，nodes=[public-4090server]，程序120s/包装130s/scheduler3m，无 smt-timeout。不自动升5/10分钟。
+
+### 最终数据与适用范围
+受测代码为指定独立树 `.worktree/isla-lazy-z3-scope-20261117` 的 a286b00c 加本轮三文件修改，冻结 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`；官方Z3 d6c9b4fbb（5.4.0），Default后端。性能实验沿用完整IR及 `raw/merge-iterate-20261116/inputs/current.toml`，PMP/非对齐/字段域不改；两侧defer、见证快路、查询与成本探针均开，唯一差异为新开关0/1。所有性能项T32，nodes=[public-4090server]，不加smt-timeout。
+30秒档为程序30s/包装35s/scheduler1m；2分钟档为程序120s/包装130s/scheduler3m。以下均为整个日志窗口、**包含收尾**，不是严格按程序deadline截断的吞吐或完整clause结果。STORE的30次64轮提交含1次探针时间戳121.19s，其余29次≤120s；LOAD29次均≤120s。探针时钟与程序超时起点未做绝对对齐。
+| clause | 档位 | lazy | 最远轮号 | 完整64轮提交 | 终态数 | RSS峰GiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| STORE | 30s | off | 26 | 0 | 16 | 3.639 |
+| STORE | 30s | on | 34 | 0 | 25 | 3.323 |
+| LOAD | 30s | off | 26 | 0 | 25 | 3.639 |
+| LOAD | 30s | on | 35 | 0 | 30 | 3.414 |
+| STORE | 2m | off | 56 | 0 | 17 | 8.891 |
+| STORE | 2m | on | 64 | 30 | 12 | 10.381 |
+| LOAD | 2m | off | 56 | 0 | 31 | 8.756 |
+| LOAD | 2m | on | 64 | 29 | 10 | 10.515 |
+
+2分钟候选的终态数反而减少（STORE17→12、LOAD31→10），RSS峰升高；它们推进了更深区域，并不证明整体吞吐或固定工作量内存改善。每臂仅一次实验，无独立重复或置信区间，不把局部斜率转成整clause加速比。
+
+| clause/档位 | 共同拟合轮号 | 墙钟斜率off→on（ms/轮） | native_scope斜率off→on（ms/轮） | 墙钟斜率下降 |
+| --- | --- | ---: | ---: | ---: |
+| store-30s | 2–25 | 69.263→39.101 | 44.865→0.000 | 43.55% |
+| load-30s | 2–26 | 66.642→38.638 | 42.859→0.000 | 42.02% |
+| store-2m | 2–55 | 76.493→43.746 | 48.813→0.000 | 42.81% |
+| load-2m | 2–55 | 76.253→44.103 | 48.701→0.000 | 42.16% |
+
+拟合采用每轮均值且各侧每轮至少4条，以共同区间比较。每轮NativeScope计时与原生scope计数确实为0，不只是零check；关闭侧回边仍有1层native条件。候选2分钟剩余增长约62%落在Frame克隆与state_merge，本轮只记录，不实现新优化。候选分账残余约13%，不声称全量归因。
+
+| 2分钟候选 | 首次64轮提交（探针秒） | 出口检查N／P50／MAX（ms） | 提交P50／MAX（ms） | 目标提交后已返回查询 |
+| --- | ---: | --- | --- | --- |
+| STORE | 96.665 | 30／23.779／54.579 | 147.918／215.514 | N=2，P50=24.211s，MAX=26.352s |
+| LOAD | 97.176 | 29／24.450／53.538 | 150.859／199.990 | N=0，耗时NA |
+
+出口相位包含缓冲断言翻译及既有见证/求解路径，不等于每次都发出原生Z3 check；提交相位包含原生assert登记，其内部化成本可能留到以后查询。**不能由出口24ms断言后续Z3成本已消失。** 上表下游沿用既有口径：同线程最近提交为目标区域，直到task_restore或下一次区域提交为止，仅计已返回真实check；LOAD没有这种关联样本，不等于后续没有查询。全部已返回check的最大值STORE44.417s、LOAD45.449s，未完成check受窗口删失；未测完整下游链路和最终clause耗时。
+
+### 验证与收尾
+T1/T2复用三轮合成IR，与逐路径枚举的输入域及返回关系比较；T2固定第0轮匹配/第1轮死臂前态保留。T3对活跃延迟guard和缓冲断言做UNSAT差异检查，defer内必需查询继续Unknown、离开defer后查询仍见到guard；臂提交后guard不泄漏。T4可执行写出继续拒绝，符号断言义务不变。T5覆盖创建/关闭时defer状态不同、Sym重新定义时guard绑定、嵌套回滚、异常清理。三种独立进程模式（未设置/0/1）全过。
+区域116通过、5忽略；查询去重/义务14通过；fmt/diff/release通过。额外事务套件31通过、1失败，已用a286b00c原始两份生产文件单项复现同一失败，随后恢复候选文件；不称事务全套PASS，也未改旧行为迎合该测试。验证命令及环境见 verification-commands.json；初次测试语法括号错误修正后才得到有效红测，没有删去测试语义。
+PMP小配置judge复用原pmp2.toml、base-frozen.toml及完整r4两份输入（mtime/mip编码保持），仅更换冻结程序及本轮开关；30s/45s/1m两侧judged.jsonl均0行、未见resident开始，无成对后态结果。此处确实未能完成所要求的语义judge；不扩大预算或改变输入域冒充完成，后续需优先单独补齐两输入认证。
+10项均由既有scheduler完成并确认退出，execution_confirmed=true、retrieval=complete、remaining_group_cleanup=false、scope OOM=0。scheduler返回0表示有界包装收尾，不是完整clause PASS。没有本路在途、排队项或待确认清理，未干预其他任务；未作Git提交/合并/push，未移动gitlink或改基础配置/模型。按简报止于2分钟档，未增加机制。仍开放：两输入PMP judge、完整DAG/全域语义、目标下游慢查询与固定工作量RSS、整clause≤2小时。
+
+证据：[计划](raw/lazy-z3-scope-20261117/plan.md)、[源码与配置边界](raw/lazy-z3-scope-20261117/source.json)、[候选补丁](raw/lazy-z3-scope-20261117/candidate.patch)、[红测](raw/lazy-z3-scope-20261117/red-native.log)、[绿测](raw/lazy-z3-scope-20261117/green.log)、[区域](raw/lazy-z3-scope-20261117/region.log)、[去重义务](raw/lazy-z3-scope-20261117/dedup.log)、[基线失败复核](raw/lazy-z3-scope-20261117/baseline-transaction-failure.log)、[审查](raw/lazy-z3-scope-20261117/review.md)、[完整数据](raw/lazy-z3-scope-20261117/comparison.json)、[scope计数](raw/lazy-z3-scope-20261117/scope-count-audit.json)、[退出审计](raw/lazy-z3-scope-20261117/exit-audit.json)。逐项raw.log、逐轮CSV、阶段明细、任务定义及scheduler结果均在同一raw目录。
+
+
+## 延迟 Z3 作用域 PMP=2 judge
+
+### 执行准备
+
+指定96549e16工作树无生产源码修改，沿用原冻结程序及两份完整r4输入。已核对两份mtime存在、mip为struct.bits.bits对象；本轮输入复制到独立来源路径避免旧缓存复用，语义不改。源码exec.rs在start_multi返回后才调用resident::run；executor.rs和path_timing.rs确认--timeout是逐路径累计预算，不是探索墙钟期限。上轮45秒仍有region/query事件、没有JUDGE_RESIDENT_SAVED，证明结束在探索阶段；不能仅从30秒参数推断已到judge。
+
+提交前lazypmp2-20261117-off/on-60s-r1：同冻结程序/IR/两输入、defer开，唯一差异lazy=0/1；T32、nodes=[public-4090server]，程序路径预算60秒、包装90秒（TERM后最多5秒）、scheduler外限2分钟，不加--smt-timeout。批次包装将程序1或124记录后返回0便于收尾，语义结论只看子返回、resident报告和实际输出。
+
+60秒路径预算两侧均运行至90秒包装结束，resident仅有INPUT读取标记，无SAVED/RESTORED/REPORT；输出0行。关闭侧末次已返回查询89.045秒、最近采样585条完成路径/114排队，开启侧89.014秒、555条完成路径/97排队；RSS峰约3.87/3.77GiB，无OOM。这是仍在探索而非输入读取失败。
+
+预算修正选择：单纯增大逐路径预算会同时扩大允许探索的工作量，不能隔离“原30秒探索能否收尾”。后续固定原--timeout=30s，仅增加整进程墙钟预算；不改变模型输入域、查询结果或路径语义。提交前lazypmp2-20261117-off/on-2m-r2：程序逐路径30秒（保留原参数）、整进程观察2分钟+10秒包装收尾（timeout130s）、scheduler外限3分钟，T32/4090，其余同上；无数据才继续5/10分钟。此处“2分钟档”指整进程墙钟，不把它误称逐路径限时。
+
+2分钟档两侧均未进入resident，仍仅INPUT标记、0行接纳，RSS峰3.903/3.991GiB、无OOM。已从关闭侧远端input.jsonl解引用取回并按JSON逐字段比较，和原冻结两输入相同；首次rsync保留远端符号链接导致本机读不到，只修正取证为rsync -L，不影响任务输入。
+
+提交前lazypmp2-20261117-off/on-5m-r3：保留原逐路径--timeout30s，程序观察墙钟5分钟、包装310秒（TERM后最多5秒）、scheduler外限6分钟；T32、固定4090，defer均开，lazy=0/1，同程序/IR/配置/输入，无smt-timeout。前档无判定数据才升本档。
+
+### 最终结论：短档未进 judge 的原因已查清；关闭侧完成，开启侧在 judge 阶段 OOM，按停止条件收尾
+
+**上轮没进 judge 是包装墙钟不足：`--timeout=30s` 限制单路径累计执行时间，resident 必须等整个探索队列清空才开始。本轮只放宽墙钟窗口后，两侧都进入了 resident。** 两份实际远端输入与冻结 r4 逐字段相同，mtime 存在、mip 编码正确，没有重现旧输入缓存问题。没有改输入值、前态符号域、PMP/非对齐配置、Isla 源码、模型或 scheduler。
+
+**关闭侧完成两输入判定：sample_id=0 未接纳；sample_id=1 接纳一次，guard_unique/post_unique 均 true，147 个后态寄存器、前后内存、返回结果与此前普通执行的模型结果逐字段一致。开启侧恢复完路径后触发 32GiB scope OOM，判定输出 0 行，双方一致性仍未验证。** 空输出不算开启侧过滤成功，也没有证据称双方结果不一致。命中简报“RSS 撑爆”停止判据，不升 10 分钟、不提高内存上限、不加 workaround。默认关闭候选没有通过本轮成对语义门。
+
+### 输入、版本和预算选择
+
+工作树 `.worktree/isla-lazy-z3-scope-20261117`，分支 `fix/fullsym-lazy-z3-scope-20261117`，HEAD `96549e16`；生产源码无本轮修改。程序仍是原 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`，IR 沿用 `exp/cache/inputs/rv64d.ir`，Z3 沿用该程序原冻结库，不重编译、不重算哈希。配置复用原 pmp2.toml/base-frozen.toml：原小配置 count=2、usable_count=32、grain=10，64 项数组及其它全部域保留，没有为本轮减条目。两侧 defer=1，唯一功能开关差异为 ISLA_REGION_LAZY_Z3_SCOPE=0/1；诊断与其它环境值一致。所有任务 T32、nodes=[public-4090server]，不加 --smt-timeout。
+
+sample_id=0（简报输入1）为 User、x1=0x80000040，第0项 cfg=0x10（A=NA4）；sample_id=1（简报输入2）第0项 cfg=0x1b（NAPOT、读写允许）、addr=0x200001ff，覆盖该地址，第1项 cfg=0x10。后者已在关闭侧接纳结果中保留这两项及完整64项数组，未无条件排除后续 NA4。冻结 IR 的 pmpMatchAddr 在 NA4 臂断言 grain<1；当前 grain=10，首项走该臂会失败，而首项已匹配返回的路径不应受第二项限制。该静态解释不替代尚未完成的开启侧 judge。
+
+第一档使用逐路径60秒/包装90秒/外限2分钟；发现逐路径预算增加同时扩大工作量后，回到原逐路径30秒，仅将进程观察窗口依次升为2分钟（包装130秒/外限3分钟）及5分钟（包装310秒/外限6分钟）。这是隔离原短档墙钟问题的保守选择；没有缩短原30秒路径预算或改变可接受前态域。每次提交前已在上方记录预算。
+
+| 任务后缀 | 逐路径预算 | 包装/外限 | 实际墙钟秒 | resident路径数 | 完成judge | 输出行 | 采样RSS峰GiB | scope OOM |
+| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
+| off-60s-r1 | 60s | 90s/2m | 90.620 | 未开始 | 否 | 0 | 3.867 | 0 |
+| on-60s-r1 | 60s | 90s/2m | 90.653 | 未开始 | 否 | 0 | 3.771 | 0 |
+| off-2m-r2 | 30s | 130s/3m | 130.646 | 未开始 | 否 | 0 | 3.903 | 0 |
+| on-2m-r2 | 30s | 130s/3m | 130.608 | 未开始 | 否 | 0 | 3.991 | 0 |
+| off-5m-r3 | 30s | 310s/6m | 228.796 | 1419 | 是 | 1 | 23.811 | 0 |
+| on-5m-r3 | 30s | 310s/6m | 301.548 | 1923 | 否 | 0 | 28.041 | 1 |
+
+实际墙钟包含包装/清理。RSS为程序日志采样所得 VmHWM；开启侧最后可读峰28.041GiB不是实际峰上界，scope在32GiB限制下记录max=506、oom=1、oom_kill=1，明确属于本任务OOM，不能归因于310秒包装期限。受测版本/配置/逐项命令详见本目录任务JSON与原 source.json；哈希仅沿用既有来源记录，不作有效性门槛。
+
+### 阶段与语义证据
+
+- 60秒和2分钟档均只有 JUDGE_RESIDENT_INPUT（加载输入）标记，没有 SAVED/RESTORED/REPORT；末尾仍有执行器 query/region 事件，队列非空。不是缺字段、输入无法读取或先在 judge 内卡住。
+- 关闭侧5分钟档：探索172.127秒，队列0；JUDGE_RESIDENT_SAVED paths=1419，恢复12.646秒，两输入批判定32.078秒，随后出现 REPORT。报告 sample0 accepted_paths=0、sample1=1，unaccepted_sample_ids=[0]，inconsistent=[]。judge_only 不读期望后态，故 consistent_paths=0 不能当成“已核对期望”；本轮另将它的输出与历史普通执行结果逐字段比对，全部相同，详见 off-vs-historical-model.json。
+- 历史对照是 `raw/const-false-dead-arm-20261117/deadarm-20261117-judge-load-off-30s-r4/judged.jsonl`。相同部分为148个导出前态寄存器、147个后态寄存器、前后内存、terminal=Normal、result=Retire_Success、ret_val；不比较路径身份/类编号来代替语义。
+- 开启侧5分钟档：探索231.677秒，1923条保留路径，恢复18.178秒，已有 SAVED 和 RESTORED；无 MEASUREMENTS/REPORT。约301.55秒由scope OOM结束，judged.jsonl为0行，双方后态比较数0。数据只支持“内存阻塞发生在 resident 判定阶段”；尚未逐对象归因Z3、路径保存和恢复solver的内存，不能说它们各占多少。
+- 关闭侧探索仍为 partial：261 execution-timeouts、3 model-exception-paths、0 smt-timeouts、0 unfinished-paths，子程序返回1。报告中的未接纳只针对已完成路径，不是全域不可达证明；开启侧完整探索摘要未写出。两侧保留路径数不同也不足以证明语义不一致。完整DAG、全域等价、开启侧输入1过滤/输入2接纳及双方后态一致均未验收。
+
+### 退出、范围和后续选项
+
+6项请求均已确认退出、retrieval=complete、remaining_group_cleanup=false；本路排队/运行项0。5项包装正常收尾，开启侧5分钟项 CANCELLED/143、scope OOM=1；队列显示finished仅表示终态，不算全部成功。没有干预其它会话或重启daemon。没有Git写操作、源码修改、额外构建或回归测试；本轮只修改实验输入来源副本、任务配置、取证分析和文档，故不重复上轮Cargo验证。
+
+已按停止条件结束，不能交付成对语义PASS。后续选项是独立任务降低resident内存：例如保持T32和完整输入/判定语义，分批恢复路径并在判完两输入后释放solver，仍累计全部接纳与重复接纳检查；也可另行评估专用资源预算。两者本轮都未实施、未绕过当前停止条件。上轮完整64轮下游查询、RSS和整clause目标仍开放。
+
+证据：[输入审计](raw/lazy-pmp2-judge-20261117/input-audit.json)、[远端实际输入核对](raw/lazy-pmp2-judge-20261117/remote-input-audit.json)、[阶段汇总](raw/lazy-pmp2-judge-20261117/summary.json)、[关闭侧与模型结果比较](raw/lazy-pmp2-judge-20261117/off-vs-historical-model.json)、[退出和OOM证据](raw/lazy-pmp2-judge-20261117/exit-audit.json)、[计划](raw/lazy-pmp2-judge-20261117/plan.md)。逐项完整raw.log、stdout.log（5分钟档）、judged.jsonl、任务JSON和scheduler结果保存在同一目录。
+
+
+## 整条 clause 运行
+
+**结论：PMP 通过后，本轮明确观测到的下一个慢点是 PMA 范围匹配的真实查询，首先卡在 `range_subset`（`sail-riscv/model/core/range_util.sail:22`），随后也有 `matching_pma_bits_range`（`sys/pma.sail:112`）的慢查询。STORE 约 226 秒触发 32 GiB scope OOM；LOAD 数据足够后提前取消。两者各完成 32 次 PMP 的完整 64 轮提交，但正常终态均为 0，没有完整 DAG，不能签收整 clause ≤2h。**
+
+### 输入、命令与停止选择
+
+沿用冻结程序 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`、完整 IR `../../cache/inputs/rv64d.ir`（以上路径以本报告位置为准，实际文件清单见 provenance）及 `raw/merge-iterate-20261116/inputs/current.toml`，不改 PMP、非对齐或字段域。历史 `source.json` 将该程序记为 `a286b00c` 加候选补丁；本轮只读确认候选工作树 HEAD 为 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f`。没有重新构建或把当前 HEAD 当作二进制一致性的独立证明。Z3 沿用冻结的官方 d6c9b4fbb/5.4.0 库。下文源码行号均来自受测 IR 的文件表和 SourceLoc，并用 IR 内函数归属核对；当前 Sail HEAD 为 bddb0d29，`vmem_utils.sail` 已有后续变动，不能把冻结 IR 的行号直接当作当前 checkout 的同一段文本。
+
+两条线都是 T32、`nodes:["public-4090server"]`、Default、defer/见证快路/lazy scope 开启，`ISLA_STATS`、`ISLA_PROFILE_SMT`、`ISLA_REGION_PROGRESS`、`ISLA_PROBE_ROUND_COST`、`ISLA_PROBE_QUERY_TIMINGS` 均为 1，启用 `--verbose -D s --merge-diagnostics summary --memory-stats`。请求 `--path-cache-write cache/{STORE,LOAD} --path-cache-format both --path-cache-only`，不加 `--smt-timeout`。共享 daemon 已有 `--continue-on-timeout --continue-on-error`；只通过既有 `append_queue.py` 追加两项，由 scheduler 串行调度到同一台 4090，未抢占或修改 PMP judge 的任务。
+
+| clause | 提交前程序预算／scheduler 外限 | 实际 scheduler 墙钟 | 结束原因 |
+| --- | --- | ---: | --- |
+| STORE | 7200s／7500s | 226.083s | 原 32 GiB scope 内存保护，`oom=1, oom_kill=1` |
+| LOAD | 首档 600s／900s | 195.651s | 178.090s 数据快照已能定位，定向取消，含调度及收尾 |
+
+`--timeout` 是逐路径预算，因此包装另用 `/usr/bin/timeout --signal=TERM --kill-after=5s {7200,600}s` 限制整个进程。两种限时都在提交前记入 [计划](raw/whole-clause-20261117/plan.md)及任务 JSON。STORE 保持原内存保护，OOM 后不抬上限、不重跑；LOAD 取消前已得到 32 次目标提交、27 次同位置下游查询，按“数据够就停”不升 30/60 分钟。两线均仅在该节点执行一次，没有修改生产源码、基础配置或模型，也未执行 Git 写操作。
+
+提交命令为 `python3 scheduler/scripts/append_queue.py --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/whole-clause-20261117/batch.json`。准确 argv、全部环境变量和库输入见 [STORE 任务](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-task.json)、[LOAD 任务](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-task.json)；[停止选择](raw/whole-clause-20261117/stop-decisions.json)保留取消命令与依据。
+
+### 推进与结束情况
+
+| clause | 最远轮号 | 完整 64 轮目标提交 | 首次／末次提交（探针秒） | 正常终态 | SailException 终态 | 完整 DAG |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| STORE | 64 | 32 | 81.811／122.180 | 0 | 9 | 无 |
+| LOAD | 64 | 32 | 79.793／116.488 | 0 | 7 | 无 |
+
+64 轮提交指 `pmpCheck@76` 的回边计数到 64 且随后出现 `region_commit`，不是只到第 64 轮。整条 clause 有模型异常终态，但没有正常完成的路径；异常构造子未逐条解析，不能拿这 9/7 个终态代表有效正常吞吐。最终观测的根区域结果为 STORE：success 183、solver_unknown 24、region_escaped 71、state_effect 8、未结束 4；LOAD：176、23、81、4、未结束 1。它们是**区域尝试**，不是 clause 的完整根路径。末尾未结束区域均为 `matching_pma_bits_range@22`。
+
+32 次目标提交的出口检查中位 STORE/LOAD 为 22.195/20.423ms，提交中位 120.854/123.813ms；全部目标出口检查共 0.769/0.727 线程秒、提交共 3.899/3.942 线程秒。PMP 推演自身仍需时间，但出口检查和提交不是本轮下游等待的主要部分。
+
+### 耗时分账
+
+下表以逐线程事件区间重建，同一线程的重叠区间只计一次；分母为 `T32 × 实际 scheduler 墙钟`，再除 32 得到等效墙钟秒。**这表示 32 个 worker 的时间容量分配，不是串行阶段相加的实际经过时间。** 已返回查询按其开始/结束时间归属；退出、收尾、未返回调用、未观测的 solver 操作等留在“其余／未观测”，不能把它们全部称作 Z3 check。入口准备成本按首轮/尾段计时补入，属于近似时间重建，细小差异不解释为性能差异。
+
+| 归属 | STORE 等效秒／占比 | LOAD 等效秒／占比 |
+| --- | ---: | ---: |
+| 区域内展开及入口准备 | 83.157／36.78% | 75.429／38.55% |
+| 出口义务、检查与提交 | 0.166／0.07% | 0.163／0.08% |
+| PMP 提交后、同执行上下文已返回的真实查询 | 63.948／28.29% | 43.634／22.30% |
+| 其它已返回真实查询 | 24.571／10.87% | 8.308／4.25% |
+| step_budget 失败 | 0／0%（本窗口未观测到） | 0／0%（本窗口未观测到） |
+| 必需查询被拒的区域尝试 | 0.550／0.24% | 1.235／0.63% |
+| 其余／未观测／未返回 | 53.691／23.75% | 66.882／34.18% |
+
+PMP 后同上下文的查询位置全部是 `range_subset`。仅这些**已返回**查询的实际墙钟区间并集，STORE 为 123.663 秒，占整次 226.083 秒的 **54.70%**；LOAD 为 96.209 秒，占 195.651 秒的 **49.17%**。区间并集表示“至少一个 worker 在查询”的实际经过时间，与上表的容量占比口径不同。
+
+| 查询位置（Sail 函数／源码） | STORE 次数／累计线程秒／最大秒 | LOAD 次数／累计线程秒／最大秒 |
+| --- | ---: | ---: |
+| `range_subset`，`sail-riscv/model/core/range_util.sail:22:2` | 31／2046.337／117.110 | 27／1396.298／92.774 |
+| `matching_pma_bits_range`，`sail-riscv/model/sys/pma.sail:112:6` | 9／659.097／97.068 | 1／72.118／72.118 |
+| `vmem_write_addr`，`sail-riscv/model/sys/vmem_utils.sail:191:28` | 3／49.636／29.371 | 0 |
+| `vmem_write_addr`，`sail-riscv/model/sys/vmem_utils.sail:189:21` | 6／30.538／21.173 | 0 |
+| `vmem_read_addr`，`sail-riscv/model/sys/vmem_utils.sail:141:28` | 0 | 5／95.019／32.980 |
+| `vmem_read_addr`，`sail-riscv/model/sys/vmem_utils.sail:138:21` | 0 | 10／47.408／20.897 |
+
+表内后五行取全日志已返回查询，不冒称它们都有跨 fork 的 PMP 提交身份关联；同上下文标记在 `task_restore` 时清空。两处 PMA 查询合计 STORE/LOAD 2705.434/1468.416 线程秒，占各自 T32 时间容量 37.40%/23.45%，包含于前一张表，不重复相加。`range_subset` 的返回样本中位为 **65.634/47.492 秒**，且均没有 SMT timeout；全量逐次位置、起止时间、耗时和关联标记在 [STORE checks.csv](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-checks.csv)、[LOAD checks.csv](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-checks.csv)。
+
+冻结 IR 中 `matching_pma_bits_range` 在 `sys/pma.sail:112` 调用 `range_subset`；后者在 `core/range_util.sail:22` 比较访问范围与 PMA 范围。这解释了位置所属的操作；本轮没有证明慢查询内部究竟多少时间花在位爆破、搜索或其它 Z3 工作上。
+
+### 预算失败与必需查询拒绝的位置
+
+本窗口两线均未记录到已结束的 `step_budget` 根区域，`pt_walk@157/@210/@226` 的预算失败计数均为 0；冻结 IR 将这三个起点分别映射到 `sail-riscv/model/sys/vmem.sail:104:4`、`:116:6`、`:124:8`。不能把它解释为页表阻塞被修复：本轮在 PMA 链路已受内存/观察窗口限制，没有完整跑到所有后续工作。
+
+| 必需查询拒绝位置 | STORE 次数／本类占比／根线程秒 | LOAD 次数／本类占比／根线程秒 |
+| --- | ---: | ---: |
+| `get_X`：实际阻塞 `sail-riscv/model/core/regs.sail:283:9`（区域起点 @16，281 行） | 12／50.00%／17.411 | 9／39.13%／39.267 |
+| `split_misaligned`：实际阻塞 `sail-riscv/model/sys/vmem_utils.sail:87:31`（区域起点 @11，84 行） | 12／50.00%／0.188 | 14／60.87%／0.238 |
+
+分别记录 General 请求 12/9 次、RangeProof 请求 12/14 次。`solver_unknown` 在这里是 defer 主动拒绝必需查询，不能记成 Z3 超时。计数分母为各自 24/23 次必需查询拒绝；根线程秒来自最后完整 timing snapshot，与逐事件重建有亚毫秒级差异。[失败位置明细](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-failures.csv)及 LOAD 同名文件包含 IR 指令和源码位置。
+
+### RSS 与保护
+
+| clause | RSS 采样趋势（近似探针秒 → GiB） | 已采样 HWM | 保护结果 |
+| --- | --- | ---: | --- |
+| STORE | 15.8→2.114，76.0→7.511，131.5→13.796，181.1→20.543，211.3→29.908 | 29.908 GiB | 226.083s，32 GiB scope OOM，oom_kill=1 |
+| LOAD | 15.8→2.459，76.0→7.695，120.4→11.994，151.1→18.855，178.1→21.213 | 21.213 GiB | 主动取消，scope OOM=0 |
+
+STORE 后段 RSS 增长加快。采样峰低于保护上限是因为两次采样之间触发 OOM，不能据此否定保护证据；scope 也不等同于单进程 VmRSS。内存记录没有独立时钟，表中时间关联到最近探针事件，故仅为近似；没有用它精确拟合增长斜率。全部 `--memory-stats` 分账保留在原始日志；这些逻辑容量估计排除了 Z3 opaque storage 等项目，不能加总成 RSS，也不能据此断言增长全部属于 Z3。
+
+### 判断、未验证项与收尾
+
+此前“PMP 提交后有 22–26 秒查询”的方向得到确认，并在本轮扩大为几十至上百秒；位置现在明确到 PMA 范围匹配。`get_X`/`split_misaligned` 的必需查询拒绝也仍存在。此前 `pt_walk` 预算失败没有在本轮窗口重现，仍是未解决且本轮不足以重新评定的后续问题。
+
+LOAD 的目标推演和已返回下游查询样本比 STORE 短，STORE 先触发内存保护，与“暂把 STORE 当复杂线”的粗判相容；但正常终态都为 0，截止时间不同、查询有删失，也没有重复试验，**不能据此确认整 clause 的复杂度排序或加速比**。没有更换两条线的预算。
+
+两项退出码均为 143，分别来自 scope OOM 与定向取消。未观测到 panic、执行错误行或路径超时行，不等于无未完成路径：强制结束已明确留下未完成工作。请求了双格式路径缓存，但结束后没有缓存文件或 manifest，因此无 DAG 可用于完整性检查；没有执行 judge，也不替并行语义任务签收。probe 三类上限均未触发 truncation；最后 timing snapshot 早于最终退出，未返回查询仍存在，分账保留 23.75%/34.18% 的未知项。
+
+本轮只新增报告、任务与分析/采集文件，不提交、不合并、不 push、不移动 gitlink。scheduler 已逐项确认 `execution_confirmed=true`、`retrieval=complete`、`remaining_group_cleanup=false`，本轮两项无在途或排队。未删除远端目录，未干预其他任务。[退出审计](raw/whole-clause-20261117/exit-audit.json)、[STORE scheduler 结果](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-scheduler.json)、[LOAD scheduler 结果](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-scheduler.json)保存 OOM/取消证据。
+
+完整数据见 [汇总表](raw/whole-clause-20261117/tables.json)、[STORE 汇总](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-summary.json)、[LOAD 汇总](raw/whole-clause-20261117/wholeclause-20261117-load-600s-r1-summary.json)；原始日志、RSS CSV、任务定义和取回/分析脚本均在 `raw/whole-clause-20261117/`。后续聚焦对象是带完整 PMP 前提的 PMA 真实查询及其内存增长；本轮不实施新机制。
+
+
+## STORE 64GiB 整条运行
+
+**结论：按简报的物理内存停止条件，本轮停在提交前，未执行 STORE。4090 的操作系统可见物理内存只有 62.460 GiB，小于单任务 64 GiB 上限；预检时可用内存为 47.439 GiB。没有新的 RSS／PMA 查询数据，也不能判断 64 GiB 下是否收敛或能否在 2 小时内得到完整 DAG。**
+
+### 准入证据与执行选择
+
+2026-11-17 23:05:29（北京时间）只读核对 `public-4090server`。节点可达，`free -b` 与 `/proc/meminfo` 给出的物理内存一致：
+
+| 指标 | 字节 | GiB |
+| --- | ---: | ---: |
+| 本轮要求的单任务上限 | 68,719,476,736 | 64.000 |
+| 节点物理内存 | 67,066,011,648 | 62.460 |
+| 节点可用内存（瞬时值） | 50,937,155,584 | 47.439 |
+| 物理总量距单任务上限的缺口 | 1,653,465,088 | 1.540 |
+
+即使忽略系统与共享任务占用，节点物理总量也小于目标上限。scope 的上限不是内存预留；不能靠把上限设到节点总量以上来满足“先确认物理内存足够”的要求。节点交换空间不计作物理内存。可用内存随共享负载变化，停止依据是物理总量不足，无需等待其他任务退出。
+
+[brief](brief-store-64g.md) 明确要求“先确认 4090 节点物理内存足够再提交，不够就停下报告”，并将物理内存不足列为停止判据，因此选择保留实验定义并停止。没有降低到 48／60 GiB、改派本机或 preston，也没有重跑原 32 GiB 实验。共享 daemon 的 `--continue-on-timeout --continue-on-error` 已确认；未抢占、取消或修改同时进行的 PMA 查询任务。
+
+预定实验仍是沿用上一轮 [STORE 任务](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-task.json)：冻结 `isarch-lazy-scope`、完整 IR、`current.toml`、T32／4090、defer／见证快路／lazy scope、全部原诊断及 `--memory-stats`／双格式路径缓存，不加 `--smt-timeout`。唯一计划变更是本任务内存上限 64 GiB。程序限时 7200 秒，包装 `timeout --signal=TERM --kill-after=5s 7200s`，scheduler 外限 7500 秒；**这些都是未提交的计划值，没有实际执行耗时。**
+
+### 要求的四项观测：本轮均未验证
+
+| 观测 | 本轮结论 |
+| --- | --- |
+| RSS 是否收敛、增长斜率、64 GiB 保护与逻辑分账增长类别 | 未运行，无新曲线或 `--memory-stats`，不能推断 |
+| PMP 64 轮提交、PMA `range_subset` 后查询分布、完整根尝试与正常／SailException 终态、完整 DAG | 未运行，计数未采集；不能把未采集写成运行结果为 0 |
+| 耗时分账、预算失败与必需查询拒绝位置及占比 | 未运行，无新位置或占比，不能和上一轮作性能对照 |
+| STORE 能否在 2 小时内产出完整 DAG；不能时的卡点及占比 | 尚未验证；本轮阻塞是节点物理内存准入，不是程序超时或 64 GiB OOM |
+
+上一轮“整条 clause 运行”的 226.083 秒／32 GiB scope OOM、32 次完整 PMP 提交、正常终态 0、`range_subset` 中位 65.634 秒与 PMA 热点，只保留为原版本、原资源条件下的历史证据，未改署为 64 GiB 结果。上一轮采样 RSS 后段增长也不能证明本轮在 64 GiB 下必然 OOM。当前没有新证据决定内存是否会收敛。
+
+### 收尾与后续选项
+
+本轮提交任务 0、实际执行 0，无本轮排队、在途实验或远端子进程需要取消。没有修改源码、模型、配置或 scheduler 通用默认，没有 Git 提交、合并、push 或 gitlink 变更；仅新增原始预检记录与追加本轮报告／状态摘要。保留其他会话全部已有改动。
+
+后续可选：准备物理内存显著大于 64 GiB、且扣除系统及共享负载后仍有充足余量的 4090 节点，再按原定义只执行一次；或先修订简报，明确允许更小内存上限或其他节点。本轮不自动采用这些变更。
+
+原始数据与决定见 [预检输出](raw/store-64g-20261117/node-preflight.txt)、[共享 scheduler 状态](raw/store-64g-20261117/scheduler-preflight.txt)、[结构化准入决定](raw/store-64g-20261117/preflight-decision.json)和[计划与停止记录](raw/store-64g-20261117/plan.md)。本章节写前重新读取了最新 `result.md`，以追加方式写入，既有章节逐字保留。
+
+
+## STORE 64GiB 整条运行（本机）
+
+**结论：本机实际执行一次 STORE，仍未收敛；scope 约 125 秒触到 64 GiB，约 182 秒发生 OOM，scheduler 在 188.841 秒完成收尾，退出码 137。PMP 完整 64 轮提交 32 次，之后推进到 PMA／物理访问检查，但正常终态 0、SailException 终态 9，无完整 DAG。本次 64 GiB 条件下未达成整条 STORE ≤2h 的目标；延长到原外限不能挽回已经发生的内存失败。**
+
+上一节“STORE 64GiB 整条运行”保留为原 4090 预检记录。本节依据最新 [brief 的节点变更](brief-store-64g.md)，只在本机运行，不更改其历史结论。
+
+### 准入、冻结输入与实际启动
+
+2026-11-17 23:08:18（北京时间）预检本机，scheduler 实际节点名为 `public-Super-Server`，来自 `scheduler/nodes.conf` 的 `local=true` 条目；简报提到的 `scheduler/config/` 下没有节点条目，因此采用实际生效配置，不改配置文件。物理内存 **247.444 GiB**，可用 **201.378 GiB**，128 核；两秒差分采样空闲约 **122.85 核**，扣除 scheduler 静态预留、已有 8 核预约及外部负载后准入余量约 **113.84 核**，满足 T32。见 [本机预检](raw/store-64g-20261117/local-preflight.json)。
+
+沿用原 [STORE 任务](raw/whole-clause-20261117/wholeclause-20261117-store-7200s-r1-task.json) 的冻结 `isarch-lazy-scope`、完整 `rv64d.ir`、`current.toml`、T32、defer／见证快路／lazy scope、全部原诊断、`--memory-stats` 和双格式 `--path-cache-write`，不加 `--smt-timeout`。程序来源仍是原冻结候选；没有重新构建或把当前源码 HEAD 当成本次二进制版本。实际 [任务定义](raw/store-64g-20261117/store64g-local-20261117-7200s-r3-task.json) 与 [来源说明](raw/store-64g-20261117/provenance.json) 保留完整参数。
+
+提交前已明确程序限时 **7200 秒**，包装 `timeout --signal=TERM --kill-after=5s 7200s`，scheduler 外限 **7500 秒**；通过共享 daemon 提交，固定 `nodes:["public-Super-Server"]`，daemon 的 `--continue-on-timeout --continue-on-error` 均已确认。没有提交到 4090／preston，也没有修改或取消 PMA 查询重放任务。
+
+本机节点的 scheduler `memory_guard` 为 `none`。沿用此前 `mem-run` 的显式 scope 做法，在本任务包装中设置 `MemoryMax=68719476736`、`MemorySwapMax=0`；另用本任务 `jobs` 覆盖将 RSS 轮询上限设为同一 64 GiB，避免默认 32 GiB 提前结束。实际 scope 属性已核实，[包装脚本](raw/store-64g-20261117/local-launch-7200-64g-v2.sh) 和 [单任务资源记录](raw/store-64g-20261117/local-resource-policy.json) 可复核；没有修改 scheduler 通用默认。
+
+启动前有两项失败，均未进入 STORE：r1 的本机目录未铺设输入链接，0.285 秒以 127 退出；补齐链接后，r2 的旧包装属性 `MemoryOOMGroup=yes` 被本机 `systemd-run` 拒绝，0.284 秒以 1 退出。r3 使用 scheduler 原生 scope 同样支持的 `MemoryMax`／`MemorySwapMax`，完成本轮唯一一次实际 STORE 执行。两项启动失败原样保留，未冒充探针数据。scope 名称沿用 `isla-store64g-local-20261117-r1.scope`，实际执行队列 ID 为 `store64g-local-20261117-7200s-r3`；不是三次 STORE 重跑。见 [本机计划与启动记录](raw/store-64g-20261117/local-plan.md)。
+
+### 内存曲线、观察窗口与增长类别
+
+`--memory-stats` 的进程 RSS 如下；时间关联到紧邻的 probe 事件，为近似探针秒，不是独立内存时钟：
+
+| 近似秒 | 15.18 | 30.21 | 44.98 | 60.40 | 75.41 | 90.45 | 105.50 | 120.49 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 进程 RSS（GiB） | 4.441 | 7.735 | 13.584 | 17.950 | 26.371 | 44.888 | 54.886 | 62.021 |
+
+有独立采样时刻的 scope 曲线为：8.60s／2.816 GiB，38.67s／10.324 GiB，64.21s／18.536 GiB，79.24s／28.045 GiB，94.27s／47.041 GiB，124.34s／63.748 GiB，125.36s／64.000 GiB。8.60–38.67s、49.18–79.24s、79.24–94.27s 的区间增长约 **14.98、27.24、75.85 GiB/min**；这是各窗口端点斜率，不是全程线性拟合。RSS 的 75.41–90.45s 近似增长也约 74 GiB/min。详见 [scope 曲线 CSV](raw/store-64g-20261117/local-scope-memory.csv) 与 [逻辑分账 CSV](raw/store-64g-20261117/local-logical-memory.csv)。
+
+| 观察窗口 | 推进与内存判断 |
+| --- | --- |
+| 0–45 秒 | 29.676–41.545 秒完成全部 32 次 PMP 64 轮提交；开始返回 PMA `range_subset` 查询，RSS 已约 13.6 GiB，无正常终态／DAG |
+| 45–90 秒 | 更多 PMA 查询返回并进入后续检查；RSS 从约 13.6 增至约 44.9 GiB，增长加快，仍无正常终态／DAG |
+| 90–125 秒 | 可观测到 `pmaCheck`／`phys_access_check` 的查询或必需查询拒绝；RSS 继续增至约 62 GiB，scope 达 64 GiB |
+| 125–182 秒及收尾 | scope 被上限压住，出现大量 `memory.events:max` 和回收扫描；最后 probe 在 133.243 秒，之后没有新的正常终态或完整根路径证据。约 182 秒 scope OOM，188.841 秒 scheduler 收尾 |
+
+触线后的平台不能解释为自然收敛：170.43 秒样本中 `memory.events:max=656924`，`pgscan_direct=78162548`，匿名内存约 63.87 GiB；当时 `oom_kill=0`，随后 systemd 明确记录本 scope `Result=oom-kill`，峰值 **68,719,476,736 字节**。最后一次外部进程 RSS 约 **63.892 GiB**；日志采样 HWM 62.021 GiB 低于峰值是采样停止较早，二者不矛盾。见 [逐次原始观测](raw/store-64g-20261117/local-observations.jsonl)、[scope 最终属性](raw/store-64g-20261117/local-scope-final.txt) 与 [scope 日志](raw/store-64g-20261117/local-scope-journal.txt)。
+
+| `--memory-stats` 逻辑类别 | 首次 → 最后（GiB） | 净增长（GiB） | 窗口内峰值（GiB） |
+| --- | ---: | ---: | ---: |
+| 活动执行帧 | 0.0057 → 2.1790 | **2.1733** | 2.1790 |
+| 活动 checkpoint | 0.0046 → 0.4195 | 0.4148 | 0.4195 |
+| 活动 solver 容器 | 0.0003 → 0.6412 | 0.6410 | 1.5691 |
+| 排队帧／checkpoint | 0 → 0.0787／0.0158 | 0.0787／0.0158 | 同末值 |
+| resident 路径 | 0.0015 → 0.0015 | 0 | 0.0015 |
+
+可观测逻辑类别中，活动执行帧净增长最大；resident 始终 9 条，没有新增正常终态带来的 resident 增长。逻辑 census 的活动样本可能陈旧，最大年龄约 75.2 秒，各类别可能重叠，并明确排除 Z3 opaque storage、分配器及 region work-stack 等。因此不能将这些列相加拟合 RSS，也不能把差额全部归给 Z3；本轮没有逐对象确认 64 GiB 的所有者。
+
+### 最远推进与 PMA 后续查询
+
+最远轮号 64，完整目标提交 **32 次**；目标出口检查中位 **8.433ms**、累计 0.256 线程秒，提交中位 **52.403ms**、累计 1.810 线程秒。出口检查／提交不是本窗口主要耗时。
+
+最外层**区域尝试**的已结束结果为 success 199、solver_unknown 35、region_escaped 81、state_effect 4，另有 4 项未结束。这说明存在完整结束的区域尝试，不能把它们解释成整条 STORE 根路径完成。正常终态 **0**，SailException 终态 **9**，异常构造子未逐条分类；没有整条正常根路径完成证据。结束时没有缓存文件或 manifest，故无完整 DAG，也没有可用于完整性／judge 验收的新缓存。
+
+下表按冻结 IR 的 Sail 源码位置统计**全日志已返回**的查询；单位为秒，P90/P95 使用线性插值。`range_subset` 的 32 条有同执行上下文的 PMP 提交关联，`task_restore` 后关联清空；其余行不强行绑定到某次 PMP 提交，也不代表所有路径必经的串行步骤。
+
+| 查询位置（`sail-riscv/model/` 下） | 次数 | 中位／P90／P95／最大秒 | 累计线程秒 |
+| --- | ---: | --- | ---: |
+| `range_subset`，`core/range_util.sail:22:2` | 32 | 23.188／37.462／47.267／82.534 | 807.948 |
+| `matching_pma_bits_range`，`sys/pma.sail:112:6` | 33 | 36.189／57.207／64.539／71.115 | 1207.406 |
+| `pmaCheck`，`sys/mem.sail:83:4` | 30 | 12.801／20.697／29.373／33.363 | 378.408 |
+| `pmaCheck`，`sys/mem.sail:86:18` | 19 | 1.570／10.986／12.830／18.091 | 79.526 |
+| `pmaCheck`，`sys/mem.sail:91:8` | 4 | 0.104／9.573／11.599／13.626 | 13.921 |
+| `phys_access_check`，`sys/mem.sail:181:5` | 6 | 1.579／2.996／3.062／3.128 | 9.556 |
+| `phys_access_check`，`sys/mem.sail:182:5` | 2 | 6.732／12.008／12.668／13.327 | 13.465 |
+| `vmem_write_addr`，`sys/vmem_utils.sail:191:28` | 5 | 1.896／7.246／8.339／9.433 | 18.545 |
+| `vmem_write_addr`，`sys/vmem_utils.sail:189:21` | 10 | 0.449／1.399／2.977／4.556 | 8.473 |
+
+最后 4 个未结束区域为 `matching_pma_bits_range@22` 三个、`phys_access_check@5` 一个；最后事件显示仍在 execute 阶段。未返回查询及 OOM 前的回收停滞没有完整耗时样本，不能据表中返回分布判断它们已解决。完整分布及逐次事件见 [查询 CSV](raw/store-64g-20261117/store64g-local-20261117-7200s-r3-checks.csv)、[汇总](raw/store-64g-20261117/store64g-local-20261117-7200s-r3-summary.json) 与 [补充分账表](raw/store-64g-20261117/local-tables.json)。
+
+### 耗时分账与必需查询拒绝
+
+沿用上一轮分析口径：逐线程区间去重，以 **32 × 188.841 秒**为分母，再除 32 得到等效秒；不是把并发阶段当作串行实际经过时间。仅已返回查询有完整区间，未返回查询、收尾与未观测操作留在未知项。
+
+| 归属 | 等效秒 | T32 时间容量占比 |
+| --- | ---: | ---: |
+| 区域内展开与入口准备 | 47.148 | 24.97% |
+| 出口义务、检查与提交 | 0.082 | 0.04% |
+| PMP 后同上下文已返回查询 | 25.248 | 13.37% |
+| 其他已返回真实查询 | 54.563 | 28.89% |
+| 必需查询拒绝的区域尝试 | 0.366 | 0.19% |
+| step_budget 失败 | 0（本窗口未观测） | 0% |
+| 其余／未观测／未返回 | 61.432 | **32.53%** |
+
+两处 PMA 范围位置合计 **2015.354 线程秒，占 33.35%**，已包含在表中，不重复相加。仅 `range_subset` 已返回查询的实际墙钟区间并集为 **85.713 秒／45.39%**；这表示至少一个 worker 正在该查询的经过时间，与容量占比口径不同。不能把未知的 32.53% 全记成 Z3 check 或 PMA 耗时。
+
+| 必需查询实际拒绝位置 | 次数／本类占比 | 所属根区域／最后 snapshot 根线程秒 |
+| --- | ---: | --- |
+| `core/regs.sail:283:9` | 12／34.29% | `get_X@16`／8.957 |
+| `sys/vmem_utils.sail:87:31` | 12／34.29% | `split_misaligned@11`／0.137 |
+| `sys/mem.sail:86:18` | 10／28.57% | `pmaCheck@3`／2.171 |
+| `sys/mem.sail:184:10` | 1／2.86% | `phys_access_check@5`／0.453 |
+
+共 **35 次**拒绝，其中 General 23、RangeProof 12；这是 defer 拒绝必需查询，不是 SMT timeout。根区域的起点位置与实际拒绝位置分开记录，详见 [失败位置 CSV](raw/store-64g-20261117/store64g-local-20261117-7200s-r3-failures.csv)。`pt_walk@157/@210/@226` 的 step_budget 在本窗口均未重现，不能据此宣布页表预算问题已解决。源码行号均按受测冻结 IR，不改署当前 Sail checkout。
+
+### 与上一轮比较、限制与退出确认
+
+原 4090／32 GiB STORE 是 226.083 秒 scope OOM，本机／64 GiB 是 scope 181.767 秒 OOM、scheduler 188.841 秒退出；两轮各 32 次 PMP64 提交、正常终态 0、无 DAG。`range_subset` 返回样本由 31 条／中位 65.634 秒变成 32 条／23.188 秒，`matching_pma_bits_range` 由 9 条返回增至 33 条，本机新增观测到 `pmaCheck`／`phys_access_check` 的必需查询拒绝。这说明本次确实看到了更多下游工作，仍被内存和 PMA／物理检查阻塞。
+
+节点、CPU、内存上限与实际执行轨迹同时不同，不能计算单独提高内存的加速比，不能用较早 OOM 断言 64 GiB 反而更差，也不能预测更大内存下必然失败。本次已经证明的是：**冻结程序在本机 T32／64 GiB 下未自然收敛且未完成**。完整 clause 的实际完成时间、全部路径覆盖、未完成路径总数、全部内存所有者及 PMP 开启侧 judge 语义仍未验证。日志未发现 panic、执行错误行或路径超时行，probe 未触发 truncation；强制 OOM 留下未完成工作，不能签“无未完成路径”或完整性 PASS。
+
+scope 在北京时间 **23:10:52–23:13:54** 运行，systemd 明确记录 OOM；包装于 **23:14:01** 返回 137。因为本机采用任务内部 scope，scheduler 将任务记录为 `FAILED/task_error`，没有自动分类成原生 `rss_resource_terminated`；OOM 原因由 scope 独立证据确认，不是单凭 137 猜测。没有为收集更多数据再次运行或增加资源。
+
+三项 scheduler 请求均已确认 `execution_confirmed=true`、`retrieval=in_place`、`remaining_group_cleanup=false`；实际 isarch PID 已消失，scope ControlGroup 为空，本路无排队或在途工作。本轮临时 `jobs` 资源覆盖已移除，未改源码、模型、基础配置、scheduler 通用默认或 gitlink，无 Git 提交／合并／push，未干预其他会话。见 [退出审计](raw/store-64g-20261117/local-exit-audit.json)、[scheduler 实际结果](raw/store-64g-20261117/store64g-local-20261117-7200s-r3-scheduler.json)、[资源覆盖清理](raw/store-64g-20261117/local-resource-cleanup.json)。
+
+本章节写入前重读最新 `result.md`，只追加本章节，保留上一次预检章节和全部既有正文。后续可在现有并行 PMA 查询调查中处理范围／物理访问查询与内存增长；本任务不实施新机制或擅自扩大到更高内存。
+
+
+---
+
+# 模型异常终态过滤
+
+**结论（2026-11-17）**：已在指定独立工作树实现默认关闭的 TOML／CLI 开关。开启后，在见证求解和终态保存前，按配置中的 Sail 异常构造子精确过滤；被排除的终态不进入 DAG、样本或 judge。summary 与 stderr 按“构造子＋完整消息”累计次数，保留消息中的源码位置。定向回归通过；未提交、合并或 push。真实 PMP=2 缓存读回也确认四份异常被过滤，`sys/vmem.sail:214` 计数为 4；原有 41 条执行超时及 partial 状态保留。
+
+## 交付与使用
+
+- 工作树：`.worktree/isla-model-exc-filter-20261117`，分支 `fix/model-exception-filter-20261117`，基线 `96c41a826c02937cd11973d734af0fcba053b86b` 加本轮未提交增量。debug CLI 为该工作树的 `target/debug/isarch`，不是 release 构建。
+- TOML 可放基础配置或 `--execution-limits-config` 读取的既有 `[execution_limits]` 表；未修改任何基础配置。CLI 出现时整体覆盖 TOML 集合。选择显式构造子集合，是为了保持 Isla 与具体模型无关，并允许明确排除其它异常。
+
+```toml
+[execution_limits]
+filter_model_exceptions = ["Error_internal_error", "Error_reserved_behavior"]
+```
+
+对应 CLI：
+
+```sh
+--filter-model-exception Error_internal_error \
+--filter-model-exception Error_reserved_behavior
+```
+
+默认集合为空；`Error_not_implemented` 只在显式列入时过滤。没有新增环境变量。用法与边界见 [CLI 说明](../../../../../.worktree/isla-model-exc-filter-20261117/specs/isarch-cli.md)。
+
+## 实现与计数口径
+
+1. 仅检查 `Ok(Run::Finished)` 的 `frame.get_exception()`，匹配解码后的完整构造子名；不检查模型名、函数名、源码位置或消息关键词。Sail 模型、isla-lib 区域合并与求解逻辑均未修改。
+2. 现场路径在求见证、枚举、保存 `ResidentPath`、样本检查及正常终态记账之前排除。`ExecError::*`、超时、未知 Poison、panic 保持原有失败处理；`AssertionFailure` 继续单独计数。
+3. 缓存先完成原有 DTO 验证与双编码交叉核对，再按 `Terminal::SailException` 和异常值应用同一匹配函数。保留路径、facts 和当前签名同步筛选；原始 manifest 保留来源记录。旧 schema=3 不带新字段时仍可读取；没有增加哈希有效性门槛。
+4. `filtered-model-exception-paths` 是过滤总数；`filtered-model-exception-sites` 是“构造子＋完整载荷消息”到次数的映射。`[MODEL_EXCEPTION_FILTER]` 输出同一统计；批次合并与缓存保存／重载保留计数。计数表示到达收集器的终态次数，过滤之前不额外证明 SAT，也不展开合并守卫类。因此 `finished` 只针对过滤后的终态域。
+
+## 验证证据
+
+先补最小 IR／配置失败测试，再实现过滤。最小 IR 同时含正常、internal、reserved、not-implemented 与 AssertionFailure 路径。
+
+| 场景 | 结果 |
+| --- | --- |
+| 默认空集合 | 正常 1、异常 3、断言过滤 1、模型异常过滤 0 |
+| 集合为 internal＋reserved | 正常 1、异常 1、断言过滤 1、模型异常过滤 2；`fixture.sail:42`／`:57` 各计 1 |
+| 仅显式过滤 not-implemented | 模型异常过滤 1，其它两类异常保留 |
+| 旧 schema=3 双编码缓存 | 两个同站点 internal 异常聚合为 2；正常终态即使返回值构造子同名仍保留；路径签名／facts 保持对应 |
+| 已过滤缓存再次保存／读取 | 保留计数，不重复累加已经剪掉的路径 |
+
+本工作树内执行的关键命令（测试使用 `output/model-exception-filter/z3-runner.sh`，通过系统 loader 加载仓库既有 official Z3 d6c9b4fbb／5.4）：
+
+```sh
+CARGO_TARGET_DIR=target cargo test -p isla-lib --lib model_exception_filter_config
+CARGO_TARGET_DIR=target cargo test -p isla --lib isarch::exec::tests
+CARGO_TARGET_DIR=target cargo test -p isla --lib isarch::path_cache::tests
+CARGO_TARGET_DIR=target cargo test -p isla --bin isarch --no-run
+CARGO_TARGET_DIR=target cargo build -p isla --bin isarch
+cargo fmt
+cargo fmt --check
+git diff --check
+```
+
+测试运行时设置 `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=output/model-exception-filter/z3-runner.sh`；直接执行测试二进制也使用该 runner。相关日志都在该工作树 `output/model-exception-filter/`：
+
+- 配置 1 项；exec 首轮 76 项通过、7 项因缺 IR 失败，链接已有 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir` 后仅补跑这 7 项，全部通过。未修改 IR／模型／配置。对应 `regression-exec.log`、`regression-real-ir.log`。
+- samples 8 项＋缓存导出／检查 1 项，path_cache 7 项，通用匹配 1 项，summary 2 项，CLI 27 项通过。对应 `regression-samples.log`、`regression-cache-export-check.log`、`regression-path_cache-fixed.log`、`regression-model_exception.log`、`regression-solve_summary.log`、`regression-cli.log`。
+- debug CLI 构建、重复两次 CLI 参数的 `--help` 解析、fmt 和 diff 检查通过。[机器汇总](../../../../../.worktree/isla-model-exc-filter-20261117/output/model-exception-filter/final-check.json)；[本轮增量审查](../../../../../.worktree/isla-model-exc-filter-20261117/agents/model_exception_filter_20261117/review.md)。
+- 初次运行误用系统 Z3 4.13.3，切换既有 Z3 后取得真正失败测试证据；新缓存测试缺 SMT 初始化也已修复并补跑。原失败日志保留，未把环境错误或历史失败改写为 PASS。
+
+## 真实 PMP=2 缓存读回
+
+使用指定 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/pmp-small-count-20261117/pmpcount-20261117-n2-store-baseline-30s-r1/cache/STORE/`，原有正常 31／SailException 4／41 条执行超时。
+
+新 debug CLI 冻结到本工作树输出目录，经共享 daemon 的 `append_queue` 提交到 `nodes:["public-4090server"]`，T32，程序 `--timeout 30s`／包装墙钟上限 35s（TERM 后 5s 强制收尾）／scheduler 外限 1m。只读回缓存并双编码交叉核对，未重新探索或枚举样本。
+
+实际 14.6835s，退出 0；summary 的 `model-exception-paths=0`、`filtered-model-exception-paths=4`，唯一分项 `Error_internal_error: "sys/vmem.sail:214: invalid translation mode in satp"` 计 4。`errors=execution-timeouts=41` 和 `status=partial` 保留，未被开关隐藏。见 [真实缓存审计](../../../../../.worktree/isla-model-exc-filter-20261117/output/model-exception-filter/probe-audit.json)、[scheduler 结果](../../../../../.worktree/isla-model-exc-filter-20261117/output/model-exception-filter/probe-scheduler-result.json)、[实际 summary](../../../../../.worktree/isla-model-exc-filter-20261117/output/model-exception-filter/pmp2-cli-on-30s-r1/output/rv64_zSTORE.json)。初次检索曾误判缓存缺失，直接读取 `manifest.json` 后已纠正，未据此跳过补验。
+
+## 未验证项与操作边界
+
+- 未运行完整 clause、`make solve`／MRET smoke、性能对照、release 构建或真实 DUT；真实缓存读回未验证其余 31 个正常终态的样本 judge／完整 DAG 导出，定向测试不代表这些项目通过。
+- fuzz 仍要求至少一个保留终态，外部 corpus 仍须完整认证。若过滤后无路径，或旧 corpus entry 被排除，原有显式拒绝／认证失败保留；本轮没有自动迁移外部 corpus，也没有回退到被过滤的终态。读缓存自动生成的初始 corpus 只取保留路径。
+- scheduler 提交 1 项，`execution_confirmed=true`、`retrieval=complete`、`remaining_group_cleanup=false`，scope OOM=false；已显式取回现有 attempt 的输出。构建、测试与该任务均已结束，无遗留计算任务。只修改指定工作树，并向本共享报告追加本章节；没有修改其他工作树、基础配置、Sail 或执行 Git 写操作。
+
+# 区域预算可配置（-1 关闭）
+
+**配置与实现已完成，默认仍为8192，`-1` 同时关闭普通区域共享预算和循环独立/逐轮预算。合成IR验证了长区域在默认预算下拒绝、关闭后合并且返回关系/输入覆盖与逐路径枚举等价。真实LOAD短档没有重现预算耗尽，不能据本轮终态数差异宣称性能收益。**
+
+2026-11-17，执行 [简报](brief-no-budget.md)。指定 `.worktree/isla-no-budget-20261117`，分支 `fix/fullsym-no-budget-20261117`，基线 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f` 加本轮未提交差异。未修改模型、IR、基础配置、其它工作树，未commit/merge/push。[计划及选择理由](raw/no-budget-20261117/plan.md)、[代码差异](raw/no-budget-20261117/source.patch)、[本次审查](raw/no-budget-20261117/review.md)。
+
+## 配置入口与预算站点
+
+```toml
+[execution_limits]
+path_merging = true
+region_step_budget = -1
+```
+
+对应 `--region-step-budget=-1`，CLI覆盖TOML。缺省8192；正整数为有限预算；0、其他负数、非整数及超出类型范围的输入明确报错。没有预算环境变量。内部测试用的 `TaskState::with_region_step_budget(0)` 保留原拒绝行为，不作为用户配置入口。
+
+下表源码路径均相对指定Isla工作树；完整工作树路径见上文。
+
+| 站点 | 本轮处理 |
+| --- | --- |
+| `isla-lib/src/config.rs:1570`、`:1849`、`:2181` | DTO字段、共用校验与TOML读取；无效值不回退。 |
+| `src/isarch_main.rs:432`、`:593`、`:636` | CLI声明、读取校验、最后覆盖TOML；`enabled=false` 与CLI预算冲突时报错。 |
+| `isla-lib/src/executor/execution_limits.rs:122`、`:149`、`:273`；`executor/task.rs:112` | 运行时默认Some(8192)，-1转为None；TaskState读取策略，保留原内部显式有限预算接口与调用顺序。 |
+| `isla-lib/src/executor/region_merge.rs:761`、`:765`、`:766` | 根区域/可按轮折叠区域创建独立计数器，普通嵌套区域继承同一Arc；无限时均为None，不用最大整数冒充无限。 |
+| 同文件`:237` | 只有Some计数器才扣步或返回StepBudget；None直接继续正常推演。 |
+| 同文件`:250`、`:255`、`:770` | 逐轮预算仅有限时登记、在实际回边续配；无限时不扣步也不续配。 |
+| 同文件`:1833`、`:1914`、`:1945` | 有限时仍按剩余预算记录步数并判断近耗尽切段；无限时不触发预算切段，`steps_since_budget_renewal=null`、`step_budget_unlimited=true`，不伪报0步或耗尽。 |
+| `isla-lib/src/executor.rs:2003`；`executor/stats/region_progress.rs:252`、`:285` | 实际步数继续由原独立计数器统计；仅真实StepBudget拒绝写入exhausted，无限时保持null。注释改为“步数含嵌套区域”。 |
+
+不改变其它合并拒绝、证明义务、最大合并深度或路径限时。关闭步数预算不保证区域终止；实验仍由原限时收尾，没有新增workaround。用法同步到指定工作树README与[CLI说明](../../../../../.worktree/isla-no-budget-20261117/specs/isarch-cli.md)。
+
+## TDD、验证与构建
+
+先运行配置失败测试，原实现对8192配置返回错误；接入配置结构后，长区域测试仍因运行时未采用32768而失败，均保留原日志。再接入全部预算站点，获得最终绿测。
+
+- 长区域每臂10000条赋值，总推演超过8192：缺省与显式8192均为一次StepBudget拒绝/两条普通路径；32768及-1均成功合成一条带合并记录的路径。Z3分别验证返回关系与全输入覆盖等价。
+- 独立循环每轮追加10000条赋值：默认触发StepBudget；-1无预算拒绝并成功合并，结果/覆盖与普通枚举等价。
+- 最终区域套件 **118通过、0失败、5忽略**（既有116 + 新增2）；查询去重/义务 **14通过**；配置 **1通过**；CLI非法输入 **6项均退出1**；fmt、diff检查和release构建通过。没有为本轮新增测试禁用项。
+- 初轮默认线程栈运行溢出；使用项目既有 `RUST_MIN_STACK=67108864` 后重跑。并行运行时既有诊断测试的started/finished断言受其它测试影响，最终用 `--test-threads=1` 全套通过，未修改该测试。首版新增循环夹具没有触发目标预算，已改用既有可按轮折叠夹具再拉长单轮。原失败保留，不改署PASS。
+
+在指定工作树执行：
+
+```sh
+export RUST_MIN_STACK=67108864
+
+# LIBRARY_PATH设置为既有official Z3库目录，实际值见provenance.json
+export LD_LIBRARY_PATH="$LIBRARY_PATH"
+export CARGO_TARGET_DIR=target-no-budget
+cargo test -p isla-lib execution_limits_region_step_budget_values
+cargo test -p isla-lib region_merge_tests -- --test-threads=1
+target-no-budget/debug/deps/isla_lib-36d87c5a4a773f4c smt::dedup::tests --test-threads=1
+cargo fmt
+cargo fmt --check
+git diff --check
+cargo build --release --bin isarch
+```
+
+可迁移使用方式以CLI说明为准。受测Z3为既有official d6c9b4fbb/5.4，构建环境与Rust/Cargo版本见 [provenance](raw/no-budget-20261117/provenance.json)。冻结本工作树新release程序到本轮inputs，两侧任务引用同一个冻结程序；没有重新生成IR，也不以哈希作为语义有效门槛。
+
+日志：[配置红测](raw/no-budget-20261117/tdd-config-red.log)、[区域红测](raw/no-budget-20261117/tdd-region-red.log)、[最终区域套件](raw/no-budget-20261117/region-tests-serial.log)、[14项去重/义务](raw/no-budget-20261117/dedup-obligations-final.log)、[配置绿测](raw/no-budget-20261117/config-green.log)、[CLI拒绝](raw/no-budget-20261117/cli-invalid.json)、[最终release构建](raw/no-budget-20261117/build-release-final.log)。
+
+## LOAD、PMP=0 的scheduler对照
+
+复用整条clause任务模板的全部开关与T32，配置取PMP条目数0的冻结n0副本：defer、见证快路、lazy scope及诊断全开。仅改程序/外部限时、预算参数和本轮资产路径；逐项断言其余argv及environment相同，见 [任务审计](raw/no-budget-20261117/task-audit.json)。配置副本只覆盖sys_pmp_count=0，未具体化其它前态。
+
+程序逐路径预算与整进程墙钟均先30秒，TERM后最多5秒，scheduler外限45秒；双方没有预算耗尽，按简报再跑120秒，TERM后最多5秒，scheduler外限135秒。所有正式比较均为同一4090、同一冻结二进制和T32，沿用32GiB默认scope限制。
+
+| 程序时限 / 预算 | StepBudget（全部/根） | pt_walk根成功 / 作废 | 全部已结束根成功 | 采样RSS峰 GiB | 终态：正常 + 模型异常 |
+| --- | --- | --- | --- | --- | --- |
+| 30s / 默认8192 | 0 / 0 | 79 / 134 | 889 | 2.241 | 397 + 13 |
+| 30s / -1 | 0 / 0 | 111 / 168 | 1077 | 2.261 | 487 + 10 |
+| 120s / 默认8192 | 0 / 0 | 246 / 367 | 2477 | 5.342 | 919 + 13 |
+| 120s / -1 | 0 / 0 | 193 / 261 | 1971 | 5.170 | 709 + 13 |
+
+指标取最后完整的merge_timing快照：StepBudget同时核对inclusive及root，表中作废为所有非success的已结束根尝试。`pt_walk` 包含该函数不同pc起点的根区域，**不表示整次页表遍历成功返回**；逐站点及所有拒绝标签见 [机器汇总](raw/no-budget-20261117/comparison.json)。终态分正常与模型异常，异常未过滤，也没有在本轮judge认证。RSS是程序周期采样峰值，不能当作连续监控精确峰值。
+
+两分钟默认侧的pt_walk作废为solver_unknown=299、region_escaped=68；-1侧为202、59。各侧最后完整快照中StepBudget均为0，真实预算热点未重现。已输出的region_progress步数最大均为898、exhausted非null均为0；该日志只输出满足步数/回边条件的根尝试，不用它代替完整计时计数。pt_walk@157的已结束根记录未在本轮快照中出现，不能把其它pc成功当成该热点已完成。
+
+30秒正常终态397→487，两分钟919→709，变化方向不同；共享负载和并行探索顺序没有冻结，且默认侧未发生预算耗尽，不能归因为预算开关的收益或退化。本机额外30秒默认档为根成功1480、pt_walk成功167/作废217、RSS3.853GiB、正常613+异常13，仅作调度恢复后的独立观察。所有有效短档都是包装墙钟124结束（包装按模板映射scheduler退出0），不是clause完整完成；尚在途的根尝试/慢查询没有完整返回耗时，不把其缺席当作已成功或已作废。
+
+## 调度异常、退出与未验证项
+
+- 共享daemon初次-1派到本机时缺少本轮启动脚本，退出127，isarch未启动；补齐显式输入链接后重跑。随后共享daemon因另一队列项的任务JSON路径不存在而退出125，本轮r2随失联取消；local-result确认已取消、execution_confirmed=true，本轮旧队列项已单独标记cancel以免重启重放，未改他人队列项。
+- 后续仍用既有scheduler的独立前台批次。30秒另多跑一次本机默认档，结果单列，不作跨节点性能比较。第一次120秒等待节点owner锁时请求取消，恰逢准入而实跑7.89秒后取消，排除正式比较。最终120秒按根规则允许的队列nodes形式固定4090串行，原因和全部任务ID见计划；不解除锁、不重启共享daemon、不改基础配置。
+- 全部8个请求的执行退出均已确认：5个有效短档、1个未启动程序的127、1个7.89秒取消、1个daemon失联取消。所有带监督器证据的请求remaining_group_cleanup=false，scope OOM=0；失联r2的主控快照仍为COLLECTING，但local-result确认取消且proxy已不存在。没有把该旧快照写成SUCCEEDED，无本轮在途。见 [退出审计](raw/no-budget-20261117/exit-audit.json)。
+- 未验证完整LOAD/STORE DAG、真实StepBudget热点消除、全域性能/非退化、真实样本judge、DUT差分、`make solve`/MRET及其它预算值在真实模型上的长期行为。两分钟内已结束尝试未触及目标预算瓶颈，按小实验范围到此停，不再升5/10分钟，不外推更长窗口。合成IR的正确性证据与真实模型性能结论分开；没有签整体PASS。
+
+
+## PMA 范围查询重放
+
+**结论：PMP=0 时同一位置仍然是一个带页表、内存和 PMA 前缀的真实查询，不能把它理解成“没有 PMP，就只比较两个地址”。本轮 n0 两份目标没有记录到 PMP 来源定义或 PMP 寄存器读取，但仍有 56–59 条前缀断言。PMP 开启的代表公式，完整离线 check 的 CPU 样本主要落在搜索／传播／理论检查，约 84–86%；内部化／位爆破约 10–12%。删掉全部 65 条 PMP 来源断言后，两份公式都降到约 0.013 秒，说明 PMP 整体前缀会显著增加这两份公式的搜索负担。**
+
+PMP=0 两份目标在原进程耗时 34.054／10.838 秒，导出的完整公式在干净进程中只需约 0.48／0.27 秒。**这说明几十秒不是这份公式在干净进程中的必需成本；原进程与离线进程的差额尚未精确分摊。不能把这几十秒全部记成内部化、搜索或 PMP 成本。** 下面的百分比属于完整离线 check 的 CPU 采样，不能直接乘回原进程的 20–34 秒。历史“PMP=0、同位置 20 多秒”没有留下公式，本轮不声称恢复了历史那一条逐字相同的查询。
+
+### 实施与受测边界
+
+源码只改指定 `.worktree/isla-pma-query-20261117`，分支 `fix/fullsym-pma-query-20261117`，基线／最终 HEAD 均为 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f`，三个文件未提交：`isla-lib/src/smt.rs`、`isla-lib/src/smt/dump.rs`、`src/isarch_main.rs`。没有 Git 写操作、合并／push、模型／基础配置修改或在线策略优化。
+
+只读结论：原 `SmtDumpRequest`／`timeout_dump_from_checkpoint`（基线 `smt/dump.rs:265`）能完整重放已发布及缓冲断言、活动守卫、临时条件，并解决枚举命名冲突；原调用点只覆盖 timeout 或预选位置，不能直接按实际返回耗时导出。最小扩展复用该完整 checkpoint 和已有统计读取，在真实 `check_sat_with_strategy`／`check_sat` 前后取统计，返回后过阈值才占用原子名额并导出。默认关闭，不改变查询返回。没有模型／函数／源码位置特判，没有新环境变量或 fallback。
+
+新 CLI：`--slow-query-dump-dir queries --slow-query-threshold 20s --slow-query-dump-limit 5`。每份 SMT 保存逐条完整前缀及临时目标，JSON 记录结果、源位置、主／独立 solver、solver／Context 地址与线程、检查前后 Z3 statistics、断言数、展开定义后的共享 DAG／展开树大小及导出耗时。n0 程序另补声明／定义依赖及寄存器／内存读事件。展开树计数不是实际分配节点数；饱和有单独标记。
+
+完整配置、IR、原有环境与 `raw/whole-clause-20261117/*-task.json` 保持一致：T32、4090、Default、defer 与 lazy scope 开启，不加 `--smt-timeout`。n0 沿用 `raw/pmp-small-count-20261117/inputs/pmp0.toml`，其 `base-frozen.toml` 与完整配置逐项相同，唯一输入域差异为 `sys_pmp_count=0`；64 项数组与其它域保留。它只用于本次诊断，没有作为 workaround 改入基础配置。[配置核对](raw/pma-query-20261117/config-audit.json)。
+
+| 取样项 | 提交前逐路径／包装／scheduler 预算 | 通用导出阈值／上限 | 实际结束 | 导出／其中目标 |
+| --- | --- | --- | --- | --- |
+| PMP 开 LOAD | 180／190／240 秒 | 20 秒／5 | 174.303 秒，够样取消 | 5／4 |
+| PMP 开 STORE | 同上 | 20 秒／5 | 166.283 秒，够样取消 | 5／3 |
+| PMP=0 LOAD | 同上 | 20 秒／5 | 177.124 秒，名额用完取消 | 5／0 |
+| PMP=0 STORE | 同上 | 10 秒／32 | 190.664 秒，包装收尾 | 32／2 |
+
+`--timeout` 是逐路径预算，190 秒才是整进程包装限时。n0 LOAD 的同位置已返回查询最大约 19.67 秒，未达到最初 20 秒门槛；前五份被页表／内存检查占满。因此 n0 STORE 使用更低通用阈值与更多名额，事后筛目标，没有源码位置筛选。四项都只跑一次；共 47 份导出、9 份 `core/range_util.sail:22`，原生结果共 33 SAT／14 UNSAT。取样没有完成整条 clause，不以包装返回 0 签 DAG PASS。
+
+PMP 开使用冻结 `inputs/isarch-pma-query`，n0 使用仅补来源字段的 `inputs/isarch-pma-query-v2`。取样后又修正了四份**非目标**无条件 check 的虚拟 `true` 元数据索引，最终程序只做有限回归与 release 构建，没有重跑探索；旧 SMT 与原元数据均保留，不把旧运行改署最终字节版本。[源码边界](raw/pma-query-20261117/source.json)、[最终补丁](raw/pma-query-20261117/candidate.patch)、[47 份清单](raw/pma-query-20261117/samples.csv)。
+
+### PMP=0 的前缀究竟包含什么
+
+以下是 n0 STORE 的 `query-010`／`query-019`，不是两份任意 n0 页面查询：两者都在冻结 IR 的 `range_subset:22` 返回 SAT，使用**独立 solver**。冻结 IR 中该位置是访问范围相对 PMA 范围的 unsigned 比较；地址已经携带前面的转换与内存读关系。
+
+| 内容 | query-010 | query-019 |
+| --- | ---: | ---: |
+| 原进程 check | 34.054 秒 | 10.838 秒 |
+| 前缀断言＋本次条件 | 59＋1 | 56＋1 |
+| SMT 实际自由声明 | 57 | 59 |
+| 记录的表达式定义／仍被整次查询引用 | 1745／990 | 1650／968 |
+| 共享 DAG 节点／展开树节点 | 1553／1,083,777 | 1463／200,453 |
+| 已记录的内存读 | 1 次 × 8 字节 | 3 次 × 8 字节 |
+| 公式中 `select` 出现次数 | 8 | 24 |
+| PMP 来源定义／PMP 寄存器读 | 0／0 | 0／0 |
+
+定义是纯表达式绑定，**不是额外 1745 条断言**。215／217 个前态声明记录也没有全部进入公式，实际 SMT 只保留上表 57／59 个自由声明。对全部断言与当前目标递归展开原始符号依赖后，仍活跃的定义来源如下：
+
+| 定义来源 | query-010 | query-019 |
+| --- | ---: | ---: |
+| `sys/vmem_pte.sail`：PTE 处理 | 192 | 197 |
+| `sys/vmem.sail`：地址转换 | 32 | 32 |
+| `sys/pma.sail` | 96 | 96 |
+| `core/range_util.sail` | 289 | 289 |
+| `sys/mem.sail`／`sys/platform.sail` | 42／60 | 48／36 |
+| 未携带源码位置的定义 | 133 | 131 |
+| 其它具名来源 | 146 | 139 |
+
+此前页表转换的 8 字节读、PTE 字段与权限约束、PMA／范围判断以及 `satp`、`mstatus` 等寄存器的符号值仍在。按**每条断言的传递依赖**统计，010 的 59 条前缀中，23 条依赖 PTE 定义、33 条依赖 `sys/vmem.sail` 定义、10 条依赖 PMA／范围工具定义；019 对应为 22／32／8 条。分类可重叠，不把它们相加当作独立条数。PMP 依赖均为 0。
+
+必须保留来源限制：这些前缀断言的直接 `SourceLoc` 全是 unknown，不能把“之前最近一个有位置的事件”冒充断言生成行。上表定义来源与依赖是直接记录的事实；断言 JSON 同时保留原 unknown、最近事件位置和完整依赖计数。[010 逐断言与依赖](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-010/assertions.json)、[010 全部定义](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-010/definitions.json)、[010 读事件](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-010/reads.json)、[019 对应记录](raw/pma-query-20261117/inventory/pmaquery-20261117-n0-store-3m-r1-query-019/assertions.json)、[完整原公式及原生统计](raw/pma-query-20261117/pmaquery-20261117-n0-store-3m-r1/queries/)。
+
+### 离线重放与 CPU 分账
+
+所有求解均走 scheduler、同一台 4090，只读导出 SMT，不重启 isarch。通过 Python 标准库 ctypes 调用相同官方 Z3 `d6c9b4fbb`／5.4.0，不更换库。全部 47 份完成原公式、变量连通分量、其余分量、同 solver 再次 check，以及仅两个参数候选 `smt.bv.solver=2`／`smt.phase_selection=0`；7 份含循环 PMP 前缀的公式另做删循环断言。共 242 组、484 次 check，每次先限 2 秒；原样 94 次中 52 SAT、7 UNSAT、35 超时 Unknown，**59 次明确结果与原生结果无冲突，不把 35 次 Unknown 算通过**。移出分量 94／94 次 SAT，支持本组分量切片的可满足性等价；没有直接丢弃未验证分量。[汇总](raw/pma-query-20261117/offline-summary.json)、[全部前后 statistics 与时间](raw/pma-query-20261117/offline-effective-results.json)、[分量／删除断言清单](raw/pma-query-20261117/offline-manifest.json)。
+
+2 秒不够的代表依次放宽到 10／30 秒，没有长时间扫参数。以下原公式时间来自与生产相同 `mk_context_rc` 的完整 CPU 采样核对；切片和删除组来自各自完整对照。单元格为同 solver 第一次／第二次 check，单位秒：
+
+| 查询 | 全部断言 | 仅变量分量 | 删除循环 64 条、保留最终 PMP 条件 |
+| --- | --- | --- | --- |
+| PMP 开 LOAD-001 | 9.958／10.879 | 5.243／5.556（83→66 条） | 14.220／10.889（83→19 条） |
+| PMP 开 STORE-002 | 13.337／10.015 | 10.152／11.964（86→67 条） | 9.735／12.873（86→22 条） |
+| PMP=0 STORE-010 | 0.479／0.506 | 0.198／0.176（60→45 条） | 不适用 |
+| PMP=0 STORE-019 | 0.272／0.190 | 0.104／0.133（57→43 条） | 不适用 |
+
+PMP 组按相邻事件位置及公式结构定位，原断言的直接 SourceLoc 仍为 unknown。本批实测是 **64 条循环断言＋1 条最终匹配条件**；不把旧记录中的 63 条硬套本批。删除 64 条只量这组断言的贡献，留下的最终条件仍含完整 PMP 匹配表达式，所以“断言少了 64 条仍慢”不能推出“PMP 总贡献很小”。这些删除组只作诊断，会弱化公式，不能用于在线求解。
+
+补全 PMP 来源后，删全部 **65 条**的短重放，LOAD 为 **0.0127／0.0134 秒**，STORE 为 **0.0137／0.0117 秒**；仅删最终 **1 条**、留下 64 条循环前提，两者仍在 2 秒内 Unknown。因而这两份 PMP 开启公式的整体 PMP 前缀确实带来很大的搜索负担，循环前提与最终匹配条件都不能忽略；其作用不是按断言条数线性相加，不能据弱化公式的时间差写成精确 CPU 百分比。[全部／最终 PMP 条件删除对照](raw/pma-query-20261117/pmaquery-20261117-offline-pmp-total-2s-r1/results.json)。
+
+Z3 统计直接记录布尔变量、子句、冲突、传播和决策等计数，没有独立的“内部化秒数”。因此使用已有 gperftools，通过 `ProfilerStart/Stop` API **只在 check 期间**采 CPU 栈，没有用环境变量控制新诊断。分类互斥，优先内部化／位爆破，再搜索／传播／理论检查，再预处理／化简，余项另列；完整符号映射和未解析比例保留。与生产相同 RC Context 的完整 check 如下，四舍五入到整数：
+
+| 查询 | 样本数 | 内部化／位爆破 | 搜索／传播／理论检查 | 预处理／化简 | 其它 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PMP 开 LOAD-001 | 2082 | 12% | 84% | 2% | 2% |
+| PMP 开 STORE-002 | 2334 | 10% | 86% | 2% | 2% |
+| PMP=0 STORE-010 | 97 | 10% | 23% | 65% | 2% |
+| PMP=0 STORE-019 | 45 | 18% | 49% | 27% | 7% |
+
+n0 的 RC 单次采样数少，只作粗比例；五个独立普通 Context 进程合计 529／241 样本，010 为内部化 7.6%／搜索 25.1%／预处理 62.8%，019 为 17.4%／46.9%／27.8%，方向一致。RC 完整采样未解析叶约 0–3.1%；普通 Context 核对也复现 n0 亚秒完成。**PMP 开只采前 2 秒时会看到内部化约 64–66%，但完整 check 中搜索才占 84–86%；前期占比不能替代全程占比。** [RC 完整分账](raw/pma-query-20261117/cpu-rc-summary.json)、[五次短采样](raw/pma-query-20261117/cpu-summary.json)、[普通 Context 完整核对](raw/pma-query-20261117/cpu-long-summary.json)。
+
+原生统计也证实两类成本都发生：LOAD-001 本次新增约 45.8 万布尔变量、67.2 万普通子句与 30.5 万二元子句、1230 次冲突；n0-010 新增 24,747 个布尔变量、31,273 普通／29,119 二元子句、76 次冲突与 20,994 次决策。这些计数不是时间比例；`mk-clause` 也不能直接叫“纯位爆破子句数”。内存／分配计数含进程全局影响，没有拿来分摊单 solver RSS。
+
+两个参数没有提供通用收益：7 份 PMP 开目标在 2 秒内均未因参数而完成，两个代表的首次 check 到 10 秒仍未返回；n0 原公式本可亚秒完成，`bv.solver=2` 却到 10 秒仍 Unknown，`phase_selection=0` 也没有稳定改善。第二次 check 不保证更快；10 秒首查超时后有一次二查受益，但完整首次返回的 RC 对照仍约 10–13 秒，不能声称内部化只需支付一次。
+
+### 验证、收尾与尚未验证项
+
+TDD 先复现缺少阈值导出，再补实现；真实数据发现无条件 check 的索引问题后又先红测复现（实际 1 条、元数据 2 条），修复后最终 **7 项转储测试、116 项区域回归（另 5 忽略）、14 项查询去重／义务、release、fmt／diff 检查通过**。最终只改诊断默认关闭的路径。四份旧无条件导出保留原样，离线明确补一个逻辑恒真的虚拟目标，并对无条件 check 保留全部前缀，不作静默删断言。[初始红测](raw/pma-query-20261117/red.log)、[索引红测](raw/pma-query-20261117/red-unconditional.log)、[最终转储](raw/pma-query-20261117/fixed-dump-tests.log)、[区域](raw/pma-query-20261117/fixed-region.log)、[去重义务](raw/pma-query-20261117/fixed-dedup.log)、[release](raw/pma-query-20261117/fixed-build.log)、[审查](raw/pma-query-20261117/review.md)。
+
+运行中遇到的准备失败没有记成求解性能：前两批子 Python 加载 Z3 失败，第二批还因 scheduler 输入快照复用拿到旧脚本；核对实际内容后改用独立冻结输入路径。全量重放先因索引问题停止、再因**其它任务缺失输入使共享 daemon 退出 125**而被取消，已完成部分保留；用现有 `run_remote.py` 的独立 run 补齐本路缺口，没有修改或重启共享 scheduler，没有干预其它计算。所有预算、精确 argv、库输入、部分失败与修复过程见[计划](raw/pma-query-20261117/plan.md)及各 `*-task.json`／`*-scheduler.json`。
+
+17 项逻辑请求已全部收尾：15 项由 scheduler 确认退出、retrieval complete、无清理残留；共享 daemon 中断的 all-r2 另以远端 result、worker／supervisor PID 已消失及手工取回确认退出（143，非 OOM）；旧前缀项未启动，其队列项已取消。共 16 项实际运行、1 项未启动，OOM 0，无本路在途或排队。最后两轮独立 scheduler 均正常退出、unresolved attempts 为空，不触及其它 controller。[逐项退出审计](raw/pma-query-20261117/exit-audit.json)、[中断项进程审计](raw/pma-query-20261117/orphan-process-audit.json)。
+
+下一步只建议通用方向，**本轮不实施在线优化**：
+
+1. 按变量依赖分量求解，并保留其它分量的 SAT 证明或独立判定；断言变化必须使对应证明失效。当前样本支持 n0 0.1–0.2 秒、LOAD 约 5 秒，但 STORE 仍约 10–12 秒，不签全域收益。
+2. 围绕完整公式的搜索与约束组织做下一轮实验；PMP 循环断言数、共享 DAG 大小、最后匹配条件必须分开。删除 PMP 条件只诊断，不能作为修复，也不能按模型名／位置挑策略。
+3. 原进程与干净进程之间的 n0 差额，需额外记录原线程 CPU／等待或做同 Context、同 AST、同调用形态的配对，才可区分共享资源竞争、AST 管理器状态、增量历史、断言装配及序列化命名／AST 建立顺序的影响。独立 solver 地址本身不代表独立 Context／进程。本轮没有量清这部分，**旧 20 多秒与本次 34 秒的逐项墙钟分账仍未验证**。
+
+完整 LOAD／STORE DAG、前态全符号各 ≤2 小时、RSS 增长所有者和全域在线收益仍未验证；没有用短回放或有限回归代替这些验收。按简报边界只更新本章节与本路 raw，不改其它共享状态文档。
+
+
+## 分段去重线环境变量改配置
+
+2026-11-17开始、11-18收尾。**16项功能／诊断环境变量已经迁移为TOML＋CLI，默认行为对照和限定回归完成；PMP=2本机语义复验在310秒墙钟结束时仍在探索，未进入resident，不能签整体合入PASS。** 未提交、未Git merge、未push，无本路在途。
+
+### 版本、选择与交付边界
+
+指定工作树 `.worktree/isla-segdedup-flags-20261117`，分支 `merge/segdedup-flags-20261117`，HEAD保持 `a286b00ca077f6edaadb9152b600d03eefe216b5`；目标isarch保持 `dbfc6e70d2233ceb4057268a3ab41b17010eac3c`。两者共同基线为96c41a82，isarch只有一项新增模型异常过滤提交。简报步骤要求merge，规则又明确“git写操作（commit/merge/push）由Claude做”；无人值守下选择**仅在指定工作目录应用该提交的源码差异，保留Git引用和索引不动**。干运行及工作目录整合无冲突。正式Git merge仍需Claude完成，不能称已经合入isarch。
+
+代码在 `isla-lib/src/config/region_options.rs` 定义进程内冻结配置，由现有 `initialize_architecture` 在创建架构共享状态之前安装；`src/isarch/region_options.rs` 注册CLI并逐字段覆盖配置。只替换读取来源，不改变分段、去重、事务、见证或死臂算法。没有旧环境变量兼容路径，没有模型／函数／位置特判。未改基础配置、Sail、其他工作树、lazy Z3 scope分支或历史task JSON。
+
+### 环境变量→flag／TOML清点
+
+原位置以a286b00c为准。下表字段统一位于 `[execution_limits.region_options]`；布尔CLI显式传 `true/false`，未指定时保留TOML。数值0可清除资源上限，位置参数空串可清空数组；非法类型／数值、未知字段、空目录、超过两个配对位置及选中导出点但缺目录均报错。
+
+| 原环境变量 | 原读取位置 | 用途 | 默认值 | 类别 | TOML 字段 | CLI |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ISLA_REGION_DEFER_EXIT_CHECK` | isla-lib/src/executor/region_merge.rs:549 | 延迟区域出口检查 | false | 功能开关 | `defer_exit_check` | `--region-defer-exit-check=true/false` |
+| `ISLA_REGION_WITNESS_EVAL` | isla-lib/src/smt/witness_shadow.rs:387 | 完整前提见证求值 | false | 功能开关 | `witness_eval` | `--region-witness-eval=true/false` |
+| `ISLA_REGION_WITNESS_SHADOW` | isla-lib/src/smt/witness_shadow.rs:391 | 见证影子诊断 | false | 诊断 | `witness_shadow` | `--region-witness-shadow=true/false` |
+| `ISLA_REGION_WITNESS_LOCAL_SHADOW` | isla-lib/src/smt/witness_shadow.rs:395 | 局部见证补全影子诊断 | false | 诊断 | `witness_local_shadow` | `--region-witness-local-shadow=true/false` |
+| `ISLA_REGION_PREFIX_COMPACT` | isla-lib/src/smt/query.rs:706 | 迭代边界前缀固化 | false | 功能开关 | `prefix_compact` | `--region-prefix-compact=true/false` |
+| `ISLA_REGION_BOOL_PROOF_PROFILE` | isla-lib/src/smt/proof_budget.rs:16 | 可选布尔证明资源统计 | false | 诊断 | `bool_proof_profile` | `--region-bool-proof-profile=true/false` |
+| `ISLA_REGION_PROGRESS` | isla-lib/src/executor/stats/region_progress.rs:21<br>isla-lib/src/executor/stats/region_progress.rs:94 | 区域步数和查询进度诊断 | false | 诊断 | `progress` | `--region-progress=true/false` |
+| `ISLA_REGION_NATIVE_SNAPSHOT` | isla-lib/src/smt/query.rs:109 | 原生查询快照 | false | 功能开关 | `native_snapshot` | `--region-native-snapshot=true/false` |
+| `ISLA_CALL_CENSUS` | isla-lib/src/executor/stats/call_census.rs:10 | 有界函数调用统计 | false | 诊断 | `call_census` | `--call-census=true/false` |
+| `ISLA_PROBE_ROUND_COST` | isla-lib/src/executor/stats/region_cost.rs:74 | 逐轮成本分账 | false | 诊断 | `probe_round_cost` | `--probe-round-cost=true/false` |
+| `ISLA_PROBE_QUERY_TIMINGS` | isla-lib/src/smt/z3_timeout.rs:85 | 有界逐查询计时 | false | 诊断 | `probe_query_timings` | `--probe-query-timings=true/false` |
+| `ISLA_REGION_BOOL_PROOF_RLIMIT` | isla-lib/src/smt/proof_budget.rs:7 | 可选布尔证明资源上限 | 0（不限） | 功能开关 | `bool_proof_rlimit` | `--region-bool-proof-rlimit=<value>` |
+| `ISLA_QUERY_DUMP_SITES` | isla-lib/src/executor/stats/region_progress.rs:413 | 有界查询导出位置 | [] | 诊断 | `query_dump_sites` | `--query-dump-sites=<value>` |
+| `ISLA_SAME_CONTEXT_SITES` | isla-lib/src/smt/dump.rs:365 | 同 Context 配对位置 | [] | 诊断 | `same_context_sites` | `--same-context-sites=<value>` |
+| `ISLA_QUERY_DUMP_DIR` | isla-lib/src/smt/dump.rs:340 | 查询 SMT2 导出目录 | 未配置 | 诊断 | `query_dump_dir` | `--query-dump-dir=<value>` |
+| `ISLA_OBLIGATION_DUMP_DIR` | isla-lib/src/smt/deferred_assertions.rs:198 | 断言义务诊断目录 | 未配置 | 诊断 | `obligation_dump_dir` | `--obligation-dump-dir=<value>` |
+
+保留的4项**测试内部通信**：`ISLA_EXIT_CHECK_TEST_CHILD`（缺省父进程，子进程0／1选择测试模式）、`ISLA_ASSERT_OBLIGATION_CHILD`（义务子进程标识及被复用测试体）、`ISLA_DEAD_ARM_TEST_CHILD`（死臂子进程标识）均在 `isla-lib/src/executor/tests/region_merge_tests.rs`；`ISLA_REGION_QUERY_LIFETIME_TEST` 在 `isla-lib/src/smt/query.rs`，按测试名标识隔离子进程。功能参数改由子进程调用正式RegionOptions接口，不再设置原功能环境变量。
+
+生产默认：所有11项布尔false，rlimit为0（不限），两个位置数组为空，两个目录未配置。`progress`在cfg(test)下原有自动采集不变。原已存在的 `ISLA_STATS`、`ISLA_REGIONS_IR`、`ISLA_VERSION`、`ISLA_EXPORT_SAMPLES` 等不在迁移范围。现行Makefile、scripts、tools、README和CLI文档中未发现需要替换的旧变量调用；新增用法已补入工作树 `README.md` 和 `specs/isarch-cli.md`。
+
+### TDD与限定回归
+
+配置红测实际为1通过／1失败（未知region_options表）；CLI红测为尚未实现RegionOptions／CLI接口的编译失败。实现后测试覆盖缺省、TOML开启、全部11项布尔CLI分别开启／覆盖TOML关闭、标量／数组／目录覆盖以及非法值。没有重复大规模测试。
+
+| 套件 | 改前a286b00c | 整合dbfc6e70＋迁移后 | 说明 |
+| --- | --- | --- | --- |
+| 区域 | 111通过、5忽略 | 111通过、5忽略 | 数目及忽略项不变 |
+| 查询去重／义务 | 14通过 | 14通过 | 数目不变 |
+| 查询生命周期／候选 | 未额外运行 | 32通过 | 验证改用显式配置的已有隔离测试 |
+| 配置读取 | 红测1通过／1失败 | 3通过 | 包括默认、合法／非法TOML |
+| CLI覆盖 | 迁移接口未实现，编译失败 | 2通过 | 两项测试内部逐一覆盖全部开关 |
+| isarch exec | 75通过、7失败 | 76通过、7失败 | 新增1项通过来自dbfc6e70；相同7项因缺rv64d.ir失败 |
+| isarch samples | 8通过 | 8通过 | 数目不变 |
+| isarch path_cache | 6通过 | 7通过 | 新增1项通过来自dbfc6e70 |
+| release／cargo fmt／diff检查 | release通过 | 全通过 | 不以旧PASS替代新构建 |
+
+exec的7项缺IR失败均为 `encdec_guard_f5_继承策略与固定前置权限`、`encdec_guard_压缩编码回环与构造子校验`、`encdec_guard_向量段store编码回环`、`encdec_guard_回环拒绝amoswapq非法编码`、`encdec_guard_回环拒绝ldu非法编码`、`encdec_guard_回环放行合法load编码`、`encdec_guard_非位向量编码报错`。两侧均报“读rv64d.ir: No such file or directory”；本轮没有补改测试前提或把失败改为忽略。历史额外事务 `smt_savepoint_restores_model_and_check_state` 已有基线失败记录，本轮不扩大跑该套件，不宣称事务全套通过。
+
+受测工具链rustc1.93.1、默认features为空、官方Z3 d6c9b4fbb动态库。执行环境为 `RUST_MIN_STACK=67108864`、独立 `CARGO_TARGET_DIR=target-segdedup-flags`，链接／运行路径指向上述Z3库。实际构建与测试入口：
+
+```bash
+cargo test -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1
+cargo test -p isla-lib --lib region_options -- --test-threads=1
+cargo test -p isla --lib region_options_cli -- --test-threads=1
+cargo test -p isla --lib isarch:: -- --list
+cargo build --release --bin isarch
+cargo fmt --check
+git diff --check
+```
+
+基线／改后其余分组直接调用对应已编译harness，filter为 `smt::dedup`、`smt::query` 或 `isarch::{exec,samples,path_cache}::tests`，统一 `--test-threads=1`。逐项日志在工作树 `output/segdedup-flags/`，完整计数与耗时见下方验证数据。
+
+### 默认输出与PMP=2单次本机验证
+
+**提交前已声明预算**：本机 `nodes:["public-Super-Server"]`、T32、逐路径30秒；默认对照各墙钟20秒，PMP=2 judge墙钟310秒；合并为一次scheduler任务，包装365秒、scheduler外限7分钟。包装同时容纳两次小对照与judge，所以外限比单独judge的6分钟多一分钟。专用scope `MemoryMax=68719476736`、`MemorySwapMax=0`，本任务独立scheduler配置副本也指定64GiB，未更改生产nodes.conf。共享daemon已退出125，本轮用既有run_remote独立run，不重启它或干预其他计算。一台机器只投一次，没有重试或升档。
+
+冻结程序在修改前／最终release构建后分别保存。相同冻结IR、基础配置、`ITYPE`、编码0x00000013、T32、default tactic、path-merging，默认region_options：各1.729／2.029秒退出0；**1行样本48948字节逐字节相同，gen／diagnostics／state-domain相同**。完整主JSON有已解释的差异：整合dbfc6e70新增 `filtered-model-exception-paths=0`、`filtered-model-exception-sites={}`，provenance.command记录before／after程序名称；没有将它们说成整个JSON逐字节相同。本对照只覆盖该小配置和编码，不证明所有指令全域等价。
+
+PMP=2输入使用既有 `judge-input-complete-r4.jsonl` 两份完整输入和原冻结基础配置，只在任务副本添加 `[execution_limits.region_options] defer_exit_check=true`，CLI开启witness_eval、progress、probe_query_timings及probe_round_cost，对应历史关闭lazy侧原来开启的功能／诊断。没有加入lazy Z3 scope。
+
+**实际judge310.884秒、子程序124**，只有JUDGE_RESIDENT_INPUT，无SAVED／RESTORED／REPORT，judged.jsonl为0行。末次快照保留4027条路径，队列普查仍有57项（年龄8.47秒）、活动任务52；采样VmHWM峰值7.360GiB，没有观察到OOM。这是仍在探索的墙钟失败，空输出不能解释为sample0已被拒绝，不能比较sample1或147个后态寄存器。故 `off-vs-historical-model.json` 对应的本轮逐字段复验**未完成**，历史PASS仍只适用于原版本，不转署本轮。
+
+scheduler job `76983d39dbf74d35bbc7b43b7fed9272`、attempt `91f88e3e46394ec2b3e59d37986afb68`，314.945秒收尾，execution_confirmed=true、retrieval=in_place、remaining_group_cleanup=false。包装返回0、scheduler标success表示实验流程收尾；driver已单独记录judge124，不能当语义PASS。核对本任务程序命令行无残留进程，排队／运行项0。
+
+### 审阅、未验证项与下一步
+
+本轮限定审阅未发现配置迁移范围内致命问题；没有扩审历史约20个提交。剩余阻塞是**PMP=2新版本语义复验没有结果，以及正式Git整合尚未由Claude执行**。完整DAG、全域性能／覆盖非退化、两输入接纳与后态一致、额外事务全套及缺IR的7项测试均未签PASS。
+
+已准备独立迁移补丁，以“a286b00c正式merge dbfc6e70后的源码”作为应用基线，dry-run通过；它不携带继承的模型异常过滤提交。Claude可在干净整合工作树完成Git merge后应用该补丁，避免把工作目录整合误当Git历史合并；不要将 `target-segdedup-flags/` 或 `output/` 构建产物加入提交。后续可独立安排更充足墙钟的同输入认证，或由Claude判断已有历史证据是否足以允许合入；本轮遵守一次本机运行的停止点，没有自行重跑或扩大预算。
+
+[状态](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/status.md) · [计划](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/plan.md) · [原变量清点](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/inventory.md) · [验证数据](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/verification.json) · [审阅](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/review.md) · [Git整合后可用迁移补丁](../../../../../.worktree/isla-segdedup-flags-20261117/agents/segdedup_flags_20261117/migration.patch)。
+
+
+## 汇合点立即合并
+
+**2026-11-18：完成只读设计，按步骤 1“要改事务语义”停止；未实施、未运行实验。** 内层已合并不等于可独立提交：仍有祖先兄弟臂未执行，断言义务和内存读尚未验证。把父回滚点直接移到内层 join 会改变现有完整回滚契约；本轮不越过该边界。未写实现，不声称已证实改动超过约 800 行。指定树 `fix/fullsym-eager-join-20261118@8c2aef57` 保持干净，无 Git 写操作。
+
+### 只读设计（一步骤内的一页摘要）
+
+1. **为何内层成果撤销。** `executor/region_merge.rs:543` 建区域事务，`:810` 建当前臂事务；内层 `:608` 提交只归入父缓冲。后段拒绝先在 `:867` 回滚当前臂，`:651` 再回滚区域；`:710` 将嵌套错误继续上抛，根才恢复普通分叉。`smt/transaction.rs:300` 恢复符号表、义务及事件，`:477` 明定子提交仍可被父回滚。已有区域回归 `region_merge_tests.rs:870` 明确要求记录和事件全部撤销；本轮仅读、未重跑。
+2. **最小正确方向及停止理由。** 需要保存“已验证内层继续帧＋所有祖先待执行／已挂起臂”，而非单个新回滚偏移。例如 `if a { 内层 if b 汇合为 x; 必需查询(x)被拒 } else { 返回7 }`：只保留内层 join 会漏掉 `!a`；从根重跑又会重算内层。推荐独立的已验证片段与前沿集合：先验证完整前缀义务和各前沿到达域，再原子建立可恢复片段，失败只撤销其后工作。它新增“哪些工作可脱离父回滚”的提交／恢复契约，即使保留原 LIFO API 不变，也不是现有子提交的调用调整，触发简报停止条件。`smt.rs:3404` 禁止活动事务建普通检查点；诊断 `smt/dump.rs:81` 虽能复制缓冲和臂条件，却不携带待验证义务及其他臂，不能直接充作安全续跑接口。
+3. **递归与跨帧。** 复用完整 `LocalFrame` 的 `stack_vars`、`stack_call`、backtrace 和内存状态；调用者局部值由 `frame.rs:670` 压栈，返回闭包在 `executor.rs:2848` 恢复并赋返回值。仍在调用中的前沿保留该层所有活跃值；到 callee End 可按同一完整调用语境合并返回，再分别恢复 caller。不同递归层即使同函数同 PC，也不得互合；现有 `region_merge.rs:217` 同时检查调用深度。按层保留不等于递归摘要，也不保证层间求解成本下降。
+4. **已有机制复用及缺口。** `ir/regions.rs:683` 已选最近后支配 join，支持非 End；`:717` 已算出口活跃值。`arms`、`LoopWork` 和 `exit_prefix` 暂存于本次事务内，不是跨拒绝存活的通用 stash。`RegionOutput.continuation` 只承载一个循环继续前沿；分段限根级且限 End／函数出口（`:340`、`:1658`），触发还依赖有限剩余预算（`:1943`），本任务预算 -1 不会触发这一切段条件。按轮折叠仍受外层事务覆盖。segment-dedup 的死亡 I64 出口修补已在当前基线 `:1147`；复用它，但不能将非 End 活跃槽或 caller 的保存值一并删除。
+5. **正确性风险。** 片段必须携带完整守卫、共享初值身份、SMT 定义依赖、寄存器／内存读取足迹、事件顺序及合并记录；已有父臂义务也要先验证。defer 下嵌套 Merged 不运行根级义务／出口检查（`:569`、`:584`），不能据此提前发布内存读。符号断言须按原顺序先证明后假设，不能用自身或后续正常域作证明；必需查询 Unknown 仍是拒绝。只有验证过的片段才能发布，未执行兄弟臂必须保留，禁止放宽现有检查点断言规避这些条件。
+
+### 交付与未验证项
+
+依据是指定基线的源码核对，不是动态反例或性能结果；上例是控制流说明。[29 处带行号源码证据](raw/eager-join-20261118/source-audit.json)；[执行记录、后续选项与待执行预算](raw/eager-join-20261118/plan.md)。推荐另立授权提交／恢复契约的实现简报，再做 TDD；仅优化现有根级分段可保持旧契约，但不足以签收本任务目标。
+
+步骤 2–4 全部未执行：无新 flag／TOML、无候选构建、无 fmt／118 区域／14 去重义务复验；无 LOAD／STORE 开关对照，无根拒绝分布、作废线程秒、PMP64 提交、终态速率、查询时间或 RSS 数据；PMP=2 两份输入的关开 judge 未验证，不作签收。没有 scheduler 请求、排队或在途进程；仅追加本章节及本路 raw，未动基础配置、模型、其他工作树或共享状态页。
+
+
+## 延迟作用域语义签收
+
+**2026-11-18：本机 96GiB 开启侧仅执行一次，311.451秒因310秒包装墙钟到期退出124；仍在探索，没有进入路径恢复或 judge，因此两输入语义签收未完成。scope峰5.340GiB、采样RSS峰5.307GiB、OOM为0，不能把本轮失败记成96GiB仍OOM，也不能证明提高内存已经解决历史judge OOM。** 已按简报“判不出”分支完成只读内存分析和最小通用方案描述；没有实施源码改动或新增重跑。
+
+### 版本、输入、限时与执行选择
+
+原冻结程序 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`、完整IR、原 `pmp2.toml` / `base-frozen.toml`、两份实际r4输入及功能环境全部沿用历史开启侧任务；程序argv逐项相同，defer=1、lazy=1、T32、Default、LOAD编码0x00008103，不加`--smt-timeout`，没有具体化探索前态、关闭PMP或减少数组条目。两份实际输入按JSON逐字段与原副本相同。只读源码工作树HEAD仍`96549e16`；冻结程序来源沿用原记录，不重新构建或重算哈希。[输入/程序/环境来源核对](raw/lazy-judge-signoff-20261118/provenance.json)记录了本轮边界。
+
+提交前已在 [计划](raw/lazy-judge-signoff-20261118/plan.md) 写明：**逐路径30秒、包装310秒（TERM后5秒）、scheduler外限360秒**；固定`nodes:["public-Super-Server"]`，内存`MemoryMax=103079215104`、`MemorySwapMax=0`，不设`MemoryOOMGroup`。scope与worker RSS轮询上限均已核实96GiB，覆盖只针对本任务，不改scheduler默认或基础模型配置。本机预检物理247.444GiB、可用约198.900GiB。
+
+共享daemon已有退出125的记录，故使用现有 `scheduler/scripts/run_remote.py` 前台有限批次，不重启daemon、不自行排队。启动前本机owner/worker预检短暂报告资源暂不可用，scheduler自动恢复后仅启动一次isarch；预检不算额外探索。本机scope北京时间00:07:12至00:12:23运行。关闭侧没有重跑；其它会话任务未修改或取消。
+
+简报允许按需放宽到10分钟，同时限定只重跑开启侧一次。本轮选择先用明确要求的310秒硬包装；到期退出后，延长需要第二次探索，因此保守地保留本次失败证据，不再运行。没有改动监督器以延长已启动任务，也没有把这项选择描述为触发96GiB OOM停止判据。后续更长窗口须另立单次任务；本轮结束在“判不出则只读分析”的分支。
+
+### 观测结果与未签收项
+
+日志只有`JUDGE_RESIDENT_INPUT`，没有`SAVED`、`RESTORED`、`MEASUREMENTS`、`REPORT`；`judged.jsonl`为0行，也没有完整探索summary。末次`--memory-stats`记录保留2853条路径、活动任务42、队列7项（队列普查年龄7.835秒）；这些是退出前采样，并非最终完整路径集合。保留路径比历史开启侧1923条多，不说明输入域已改或语义不一致；逐路径预算下运行次序和限时会影响完成集合，本轮未进一步归因。
+
+| 签收项 | 本轮结论 |
+| --- | --- |
+| sample0 未接纳 | 未判定；0行输出不能作为拒绝证明 |
+| sample1 接纳一次，guard_unique/post_unique为真 | 未判定 |
+| 147个后态寄存器、前后内存、返回结果与关闭侧/历史模型一致 | 实际比较0份，未验证 |
+| 开启/关闭成对语义 | 未签收；历史关闭侧结论仍只按原版本/已完成路径成立 |
+| 96GiB是否足以完成resident judge | 未验证；本轮没有进入该阶段 |
+| 完整DAG、全域语义/性能与覆盖 | 未验证；不得转署此前有限测试或性能结果 |
+
+### 内存曲线与逻辑分账
+
+scope每秒采样，保存302条观察，其中292条有可读scope内存；中间更换采样段有约14秒空档，曲线不作连续无缺口声明。scope的`memory.peak`覆盖本次scope生命期，最终可读峰5.340GiB；进程VmRSS采样峰5.307GiB，`oom`/`oom_kill`始终0。scope退出后inactive、ControlGroup为空，systemd记录正常撤销而非OOM。
+
+| 实际经过秒 | scope GiB | 采样RSS GiB |
+| ---: | ---: | ---: |
+| 14.592 | 2.867 | 2.842 |
+| 59.646 | 3.971 | 3.972 |
+| 119.953 | 4.259 | 4.254 |
+| 180.317 | 4.632 | 4.629 |
+| 240.474 | 4.929 | 4.921 |
+| 299.722 | 5.125 | 5.086 |
+| 309.986 | 5.243 | 5.236 |
+
+末次逻辑分账：resident保留1823.970MiB，活动帧19.307MiB、活动checkpoint54.115MiB、活动solver容器2.264MiB，队列帧3.047MiB、队列checkpoint6.404MiB。类别可能重叠，且排除Z3不透明solver/AST/model、分配器、IR等，不能相加当RSS，也不能把差额直接称作Z3占用。所有21份快照与原始排除项保留在 [memory-stats.json](raw/lazy-judge-signoff-20261118/memory-stats.json)。
+
+### resident内存分析与最小后续方案（未实施）
+
+受测源码`exec.rs`保存`ResidentPath`时只有checkpoint/样本路径/区域记录；checkpoint由共享Arc执行记录构成，不携带活动solver、延迟guard AST栈或未提交事务。`checkpoint()`要求事务深度0。`resident.rs`进入后，每worker建一个Context，再为分配到的每条路径恢复一个独立native solver，并把全部solver保留到两份输入判完。因此历史1923条路径会同时持有1923个恢复solver，T32只限制Context/worker数。恢复的新solver事务栈为空、deferred关闭，普通judge也不启用lazy条件作用域；不能说OOM已证明是复制了尚未提交的lazy guard栈。详细源码位置和边界见 [只读分析](raw/lazy-judge-signoff-20261118/memory-analysis.md)。
+
+历史全进程已采峰均摊为关闭侧23.810760GiB/1419=**17.183MiB/路径**，开启侧28.041336GiB/1923=**14.932MiB/路径**；开启侧约少2.251MiB/路径，而非多占。此均摊包含共享存储，开启侧OOM前采样被截断、两侧阶段进度不同，不能视作单路径真实大小或内存效率收益。resident逻辑量均摊分别539.713/587.164KiB，只能说明所计Rust载荷不同，不能解释native内存全部归属。[历史计算](raw/lazy-judge-signoff-20261118/historical-memory-comparison.json)保存未舍入数据。
+
+推荐最小通用方向是**每个worker每次恢复一条或有界小批路径，判完两份输入即释放solver**，继续遍历全部路径，保留共享SampleChecker的全局接纳计数、重复接纳拒绝与原guard/post唯一性检查；必要时批末连Context一起释放。这样恢复solver同时存活量可从全部N条降至约T32条；必须相应调整原逐输入屏障及计时汇总，不能削减判定或靠近似特征跳过路径。该方案只描述、不实施；实际内存收益、吞吐影响及批次释放后的RSS行为均未测。
+
+### 退出与证据
+
+scheduler本项`execution_confirmed=true`、`retrieval=in_place`、`remaining_group_cleanup=false`，返回124、`outcome=timeout`；driver退出0只表示调度收尾，不能作语义PASS。采样器及scheduler均已结束，原isarch PID和进程组无残留，scope为空、未确认attempt为空，本路排队/在途0。只新增原始数据、分析与追加报告/状态；源码、模型、基础配置及gitlink未改，无Git提交/合并/push，也不重复Cargo测试。
+
+证据：[任务](raw/lazy-judge-signoff-20261118/task.json)、[批次](raw/lazy-judge-signoff-20261118/batch.json)、[scope包装](raw/lazy-judge-signoff-20261118/launch.sh)、[scope曲线](raw/lazy-judge-signoff-20261118/scope-memory.csv)、[逻辑曲线](raw/lazy-judge-signoff-20261118/logical-memory.csv)、[汇总](raw/lazy-judge-signoff-20261118/summary.json)、[逐字段比较记录（0份）](raw/lazy-judge-signoff-20261118/field-comparison.json)、[scheduler结果](raw/lazy-judge-signoff-20261118/scheduler-result.json)、[scope日志](raw/lazy-judge-signoff-20261118/scope-journal.txt)、[退出审计](raw/lazy-judge-signoff-20261118/exit-audit.json)。完整raw.log、空judge输出及scheduler运行记录均保留在本轮raw目录。
+
+
+## 预算与慢查询导出移植到 isarch
+
+**结论（2026-11-18）：两个特性已在指定 `isarch@4ad4cc2f` 基线上完成移植，本次限定审阅未发现致命问题，可交给 Claude 分两次提交。** 区域 **113 通过／5 忽略**、去重／义务 **14 通过**、转储 **7 通过**，配置、CLI、fmt、release 通过；同冻结输入的默认 **1 行、48948 字节样本逐字节一致**，导出关闭时没有新增慢查询消息。未带入延迟 Z3 作用域，未合入 PMP 验证分支；不将本次结果转署整条 clause、完整 DAG、PMP judge 或全域性能。
+
+### 范围、选择与交付
+
+仅修改 `.worktree/isla-budget-slowdump-20261118`（分支 `merge/budget-slowdump-20261118`，HEAD 始终 `4ad4cc2f`）和本报告。本轮按简报更具体的“Git 写操作由 Claude 做”执行，**未提交、merge、push 或修改索引／分支引用**，也没有动基础配置、Sail 或其它工作树。先预算、后导出的两份补丁已经准备；在本工作树的临时基线文件副本顺序应用后，12 个文件与最终源码逐字节一致。两份分别是预算 10 文件、182 行新增／24 行删除，及慢查询 5 文件、324 行新增（其中 310 行为源特性、14 行为用法文档）。构建缓存和原始日志不应加入提交。
+
+- [预算补丁](../../../../../.worktree/isla-budget-slowdump-20261118/output/budget-slowdump/01-budget.patch)
+- [相对预算的慢查询补丁](../../../../../.worktree/isla-budget-slowdump-20261118/output/budget-slowdump/02-slowdump.patch)
+- [计划与当前状态](../../../../../.worktree/isla-budget-slowdump-20261118/agents/budget_slowdump_port_20261118/status.md)、[验证数据](../../../../../.worktree/isla-budget-slowdump-20261118/agents/budget_slowdump_port_20261118/verification.json)、[本次增量审阅](../../../../../.worktree/isla-budget-slowdump-20261118/agents/budget_slowdump_port_20261118/review.md)
+
+预算字段放在 `[execution_limits] region_step_budget`，与现有 `region_options`、异常过滤集合并存；对外只有这一个预算配置项。沿用 `--region-step-budget=-1` 覆盖 TOML，缺省 8192、正整数有限、-1 关闭、0／其它负数和非整数报错，`enabled=false` 与 CLI 预算冲突明确报错。内部 `TaskState::with_region_step_budget(0)` 仍只用于立即拒绝推演的测试。
+
+慢查询沿用 `--slow-query-dump-dir`／`--slow-query-threshold`／`--slow-query-dump-limit`，默认关闭；开启后的阈值／上限缺省 20s／5。这是区域内外都适用的 solver 诊断，故保留独立 CLI，不放进区域候选专用的 `region_options`；没有增加环境变量。复用既有完整 checkpoint、命名及 statistics，记录身份、断言来源／依赖和 DAG／树大小。只导出已返回的真实检查；缓存命中不导出，中断错误仍走原 timeout SMT 输出。不同进程使用独立目录；份数上限按进程计算。README／CLI 规范已同步。
+
+### 预算站点与延迟作用域边界
+
+以下路径相对指定 Isla 工作树，行号为最终源码。基线相对预算源提交的父版本，`region_merge.rs` 只有现有 defer 开关从环境变量改读 `RegionOptions` 的差异；预算站点本身没有迁移，移植保留这项最新配置接线。
+
+| 站点 | 处理与核对 |
+| --- | --- |
+| `isla-lib/src/config.rs:1575`、`:1856`、`:2216` | 有符号 DTO、TOML／CLI 共用校验、读取；保留最新配置与过滤字段。 |
+| `src/isarch_main.rs:433`、`:603`、`:680` | CLI 声明／校验，最后覆盖 TOML；明确拒绝 disabled 冲突。 |
+| `isla-lib/src/executor/execution_limits.rs:122`、`:149`、`:274`；`executor/task.rs:112` | 运行时 Some(8192) 为默认，None 为无限；内部显式有限预算优先。 |
+| `isla-lib/src/executor/region_merge.rs:759`、`:763`、`:768` | 根区域与可折叠循环各自创建计数器，普通嵌套继承父计数器；无限时都不创建。 |
+| 同文件 `:237`、`:255` | 仅有限时扣步／续配；无限时不会返回 StepBudget。 |
+| 同文件 `:1831`、`:1912`、`:1943` | 无限时不进行预算近耗尽切段，逐轮预算步数为 null，明确 unlimited；实际步数仍由原 region_progress 统计。 |
+| `isla-lib/src/smt.rs:3098`、`:3121`、`:3189`、`:3214`；`smt/dump.rs:529` 起 | 只增加慢查询诊断接点与导出器；`smt/transaction.rs` 零改动，无 lazy scope 入口或其条件 AST 改动。 |
+
+### 与 ae69da1c 的差异（只读对齐，未合入）
+
+| 内容 | PMP 验证线 ae69da1c | 本轮统一行为 |
+| --- | --- | --- |
+| 对外类型和值域 | DTO `Option<usize>`；0 合法、-1 非法 | DTO `Option<i64>`；正整数或 -1，0／其它负数报错 |
+| 运行时 None | 未指定，沿用 TaskState 原预算 | 关闭共享与逐轮预算；缺省显式 Some(8192) |
+| 安装时机／内部覆盖 | `with_execution_limits` 将值复制到 TaskState，与显式测试预算的调用顺序有关 | TaskState 按需读 limits；显式内部预算稳定优先，保留源特性行为 |
+| CLI 与循环无限语义 | 无预算 CLI；无关闭预算及相应计数器／诊断改造 | CLI 覆盖 TOML；关闭扣步、续配及预算切段 |
+| 分段测试 | `segment_paths` 改为配置入口，包括 0 | 本轮保留最新内部测试接口；以后迁入该测试变更时，0 必须继续走内部接口 |
+
+两者本来就使用同一个字段名，不新增别名。其正整数用法可沿用；依赖用户配置 0 的测试／脚本须改用内部测试接口或按实际目的修订，不能直接合并其类型和零值规则。
+
+### 验证与证据
+
+本轮自己先跑基线区域 111／5 忽略和去重／义务 14，再冻结本轮构建的基线 release 程序；没有把旧程序称为本轮基线。TDD 先加源预算配置测试，旧版拒绝 8192 而失败；再移植预算，新增的长区域／长单轮语义测试和区域 113／5 忽略通过。导出先加源测试，因新导出 API 尚未实现而编译失败；移植后 7 项通过。红测日志保留。
+
+| 最终分组 | 结果 |
+| --- | --- |
+| 区域（111 原有＋2 新增） | 113 通过、0 失败、5 忽略；没有新增忽略项 |
+| 去重／义务 | 14 通过 |
+| 查询 | 32 通过 |
+| 配置读取 `config::` | 58 通过，含新增预算测试及原 region_options／异常过滤测试 |
+| 转储 `smt::dump`（5 原有＋2 新增） | 7 通过，包含完整公式重放、活动守卫、缓冲断言、临时条件、阈值与上限 |
+| region_options CLI／isarch bin 单测 | 2／27 通过 |
+| 新 CLI 进程检查 | 20 项符合预期：非法预算、非法阈值／上限、依赖目录、合法值、TOML 共存／覆盖入口、disabled 冲突、导出默认值 |
+| 指定的 exec 缺 IR 回归 | 0 通过、7 失败，全部仍为读取工作树根 `rv64d.ir` 时 NotFound；未补文件、未改忽略，未重跑其余 exec 全套 |
+| `cargo fmt`、`cargo fmt --check`、`git diff --check`、release | 全部完成／通过；原有编译告警保留 |
+
+长区域每臂一万步：默认／8192 拒绝合并但保留普通执行；32768／-1 成功合并；长单轮默认失败而 -1 成功。两项都用已有 Z3 等价检查验证返回关系与输入域，不只数路径。
+
+统一环境是 rustc 1.93.1、Cargo 1.93.1、默认 features、`RUST_MIN_STACK=67108864`、独立 `CARGO_TARGET_DIR=target-budget-slowdump`、官方 Z3 d6c9b4fbb／5.4 动态库；`LIBRARY_PATH`／`LD_LIBRARY_PATH` 指向既有官方前缀的 lib，ldd 已核对。核心命令在指定树运行：
+
+```sh
+cargo test -j 8 -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dedup -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::query -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib config:: -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dump -- --test-threads=1
+cargo test -j 8 -p isla --lib region_options_cli -- --test-threads=1
+cargo test -j 8 -p isla --lib encdec_guard_ -- --test-threads=1
+cargo test -j 8 -p isla --bin isarch -- --test-threads=1
+cargo build -j 8 --release --bin isarch
+cargo fmt --check
+git diff --check
+```
+
+完整实际命令、状态和日志在指定树 `output/budget-slowdump/` 的 `baseline.py`／`baseline-checks.json`、`verify.py`／`final-checks.json`、`cli-check.py`／`cli-checks.json`。`encdec_guard_` 非零状态单独保留，没有包装成整体测试全绿。
+
+### 默认输出对照、未验证项与停止点
+
+复用上一轮冻结 IR／基础配置，`ITYPE`、编码 `0x00000013`、T32、default tactic、path-merging，两个新特性保持默认。**程序逐路径限时 30s；每侧外限 20s＋最多 5s 收尾**，实际 2.692／1.985 秒退出 0。输出各 1 行、48948 字节且逐字节相同，gen／diagnostics／state-domain 相同，慢查询导出消息均 0；完整主 JSON 仍有程序路径／耗时等运行记录差异，不声称整个主 JSON 逐字节相同，也不由两次耗时推断加速比。
+
+冻结输入路径沿用 `.worktree/isla-segdedup-flags-20261117/output/segdedup-flags/experiment/before/` 的 `rv64d.ir` 与 `base-frozen.toml`。来源标识直接取本轮程序已有 provenance，未为核对额外重算：IR `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`；配置 `1a877e0ad1c86f0fc31888d0d8a6bec12ab9bce2f40619e2a03ffb9c930b08a8`。它们只记来源，不作为已有 corpus entry 语义有效性的门槛。对照命令与结果见 `output/budget-slowdump/default-compare.py`、`default-comparison.json` 和 `default-before/`／`default-after/`。
+
+未运行长实验或 scheduler，没有本路遗留任务；未重新生成 IR、未跑完整 make solve、全 exec／事务套件、真实慢查询采集／性能实验或 PMP judge。默认关闭输出等价只适用于这份小编码输入。到此停止，不扩大预算、不替延迟作用域补签语义；正式两次提交与合入由 Claude 按上述补丁处理。
+
+
+## 延迟作用域语义签收（第二次，15 分钟窗口）
+
+**结论：本轮两份输入的成对语义签收 PASS，范围限于本次完成探索的 2810 条路径。开启侧 sample0 未接纳，sample1 接纳一次，guard_unique/post_unique 均为 true；148 个前态寄存器、147 个后态寄存器、前后内存、终态与返回结果，均与历史关闭侧及普通模型逐字段一致。** 本机 96 GiB scope 足以完成这一次 judge，scope 峰值 68.816 GiB、采样 RSS 峰值 68.586 GiB，OOM 为 0。首次 310 秒窗口的报告和数据完整保留。
+
+**探索仍为 partial：394 条逐路径超时、3 条模型异常，子程序退出 1。** 因此 sample0 未接纳仅针对已完成路径，全域排除、全域等价、完整 DAG 和整条 clause 性能仍未验证；不能把本轮有限签收改写成整体通过。此次没有迁移 lazy 开关、改源码或合并分支。
+
+### 冻结输入、资源与执行选择
+
+复用原冻结 `raw/lazy-z3-scope-20261117/inputs/isarch-lazy-scope`（来源记录对应独立候选 96549e16）、完整 `exp/cache/inputs/rv64d.ir`、原 `pmp2.toml` / `base-frozen.toml` 和完整 r4 两份实际输入。沿用原 Z3 库和全部功能环境，defer=1、lazy=1、T32、Default、LOAD 编码 0x00008103，不加 `--smt-timeout`。本轮 argv、环境和模型输入来源与第一次相同；实际输入按 JSON 逐字段相等，两个 PMP 数组仍各 64 项。sample0 首项 cfg=0x10；sample1 首项 cfg=0x1b、第二项 cfg=0x10，未改前态域、减少条目或关闭 PMP。[来源核对](raw/lazy-judge-signoff-20261118/attempt2-15m/provenance.json)及[输入与签收检查](raw/lazy-judge-signoff-20261118/attempt2-15m/semantic-signoff.json)。
+
+提交前在[计划](raw/lazy-judge-signoff-20261118/attempt2-15m/plan.md)固定 **逐路径 30 秒、包装 `timeout --signal=TERM --kill-after=5s 900s`、scheduler 外限 1000 秒**；只执行开启侧一次，关闭侧不重跑。节点白名单仅 `public-Super-Server`；`MemoryMax=103079215104`、RSS 轮询上限同为 96 GiB，`MemorySwapMax=0`，不设 `MemoryOOMGroup`。scope 采样和 worker control-policy 均核实资源限制已生效。
+
+CPU 预检为 128 个逻辑核，2 秒差分约忙 50.13 核、空闲 77.87 核，可用内存约 198 GiB，满足 T32 启动条件；仍交由 scheduler 管理准入，未降线程数。共享 daemon 已退出 125，因此沿用已有 `run_remote.py` 的前台有限批次，未重启 daemon 或编写排队脚本。最初一次入口因独立 cwd 尚未建立而在准备检查退出 125，未创建运行目录、未进入模型；补建目录与输入链接后，实际模型仅执行一次。其它会话后来向同一 scheduler 追加独立探针，它们不计入本次签收，不干预其队列；本轮耗时不作为独占节点性能对照。
+
+执行命令（仓库根目录）：
+
+```bash
+python3 scheduler/scripts/run_remote.py \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/lazy-judge-signoff-20261118/attempt2-15m/batch.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/lazy-judge-signoff-20261118/attempt2-15m/scheduler-run \
+  --node public-Super-Server --continue-on-error --continue-on-timeout
+```
+
+### 阶段结果与逐字段比较
+
+| 项目 | 本次实测 |
+| --- | --- |
+| scheduler 本任务墙钟 | 403.234 秒，未到 900 秒包装期限 |
+| 探索 | 332.617 秒，保存 2810 条路径 |
+| 恢复 | 17.845 秒，2810 条全部恢复 |
+| 两输入 judge | 25.547 秒；每份输入都遍历 2810 条路径 |
+| 完整阶段标记 | INPUT、SAVED、RESTORED、MEASUREMENTS、REPORT 全部存在 |
+| sample0 | accepted_paths=0，unaccepted_sample_ids=[0] |
+| sample1 | accepted_paths=1，输出恰好 1 行，guard_unique/post_unique=true |
+| 语义字段比较 | 与关闭侧、历史模型各比较 1 份，所有字段相等，无差异键 |
+| 探索摘要 | partial；execution-timeouts=394、errors=394、model-exception-paths=3；smt-timeouts/unfinished-paths/pending-batches 均 0 |
+
+关闭侧参照为 `raw/lazy-pmp2-judge-20261117/lazypmp2-20261117-off-5m-r3/judged.jsonl`；普通模型参照为 `raw/const-false-dead-arm-20261117/deadarm-20261117-judge-load-off-30s-r4/judged.jsonl`，即既有 `off-vs-historical-model.json` 使用的结果。三者输出 sample_id 集合均为 [1]，终态 Normal、结果 Retire_Success。实际比较包括 terminal、pre_registers、post_registers、pre_memory、post_memory、result、ret_val；不以路径签名或类编号代替语义。
+
+REPORT 的 inconsistent=[]，但 judge_only 不读期望后态，consistent_paths=0 本身不能证明与历史结果一致；本轮签收依据是另行完成的逐字段比较。[完整汇总](raw/lazy-judge-signoff-20261118/attempt2-15m/summary.json)与[字段比较](raw/lazy-judge-signoff-20261118/attempt2-15m/field-comparison.json)保存细节。关闭侧历史 1419 条路径、本轮 2810 条路径的差别不用于推断全域等价或不等价。
+
+### 内存曲线及验证边界
+
+scope 每秒采样，有 393 份可读内存记录；记录开始时有尚未发布 scheduler started 的采样，因此部分 elapsed 为空，有时间的连续采样最大间隔约 1.085 秒。`memory.peak` 可读峰 68.816 GiB、进程采样 RSS 峰 68.586 GiB；`memory.events` 的 max、oom、oom_kill 全程为 0。下表时间以 scheduler 本任务 started 为起点，阶段用上述程序标记判定，不将两种时钟强行对齐。
+
+| 实际经过秒 | scope GiB | 采样 RSS GiB |
+| ---: | ---: | ---: |
+| 29.812 | 3.466 | 3.476 |
+| 119.873 | 4.194 | 4.204 |
+| 240.414 | 4.693 | 4.704 |
+| 332.876 | 5.178 | 5.191 |
+| 360.327 | 18.913 | 18.919 |
+| 379.804 | 67.221 | 67.097 |
+| 400.207 | 13.034 | 12.996 |
+
+探索末保留路径的 Rust 逻辑载荷为 1766.491 MiB，活动/队列已清空；两输入判完后 resident_paths/resident_bytes 均降为 0。28 份 `--memory-stats` 快照全部保留；逻辑载荷不含 Z3 不透明对象等，不能用其与 RSS 的差额直接归因。本次判定完成且未触发 OOM，无需重复第一次的逐对象调查；[第一次内存分析与分批恢复方案](raw/lazy-judge-signoff-20261118/memory-analysis.md)仍保留，未实施。96 GiB 足够仅适用于这次完整两输入与已完成路径集合，不代表任意规模的内存保证。
+
+### 退出与交付
+
+本项 scheduler 状态 FAILED、子返回 1，与探索 partial/394 条逐路径超时一并记录；driver 返回 0 仅表示调度收尾。监督器确认 `execution_confirmed=true`、`remaining_group_cleanup=false`、无终止信号或 SIGKILL；原进程组为空，scope inactive/ControlGroup 为空，本签收任务在途与预约已释放。采样器及本次 scheduler 均已退出，未扩大预算或重新执行。
+
+本轮只新增原始数据、分析与报告/状态，保留已有未提交内容；未修改源码、基础配置、模型或 gitlink，无 Git 提交、合并或 push。有限两输入签收已完成；开关迁移、合并以及完整探索属于后续任务。
+
+证据：[任务](raw/lazy-judge-signoff-20261118/attempt2-15m/task.json)、[包装](raw/lazy-judge-signoff-20261118/attempt2-15m/launch.sh)、[资源覆盖](raw/lazy-judge-signoff-20261118/attempt2-15m/resource-policy.json)、[scope 曲线](raw/lazy-judge-signoff-20261118/attempt2-15m/scope-memory.csv)、[关键点](raw/lazy-judge-signoff-20261118/attempt2-15m/curve-points.json)、[逻辑快照](raw/lazy-judge-signoff-20261118/attempt2-15m/memory-stats.json)、[scheduler 结果](raw/lazy-judge-signoff-20261118/attempt2-15m/scheduler-result.json)、[退出审计](raw/lazy-judge-signoff-20261118/attempt2-15m/exit-audit.json)、[scope 日志](raw/lazy-judge-signoff-20261118/attempt2-15m/scope-journal.txt)。完整 raw.log、judged.jsonl、探索摘要及 scheduler 原始记录均在本次子目录。
+
+## 无 SMT 生成 DAG
+
+**结论：全关模式实际做到了零 check，并生成正常候选；但修订版 LOAD 在 115.489 秒触发 64 GiB scope OOM，仍无完整 DAG。第三种“只保留恒值证明”也已实现并完成 LOAD／STORE 各一次 30 秒对照，其证明查询耗时明显增加，尚未推进到目标 PMA 查询。本轮按内存停止条件收尾，不升 5／10 分钟或 30–60 分钟；完整 DAG、全域语义与不可行比例均未验收。**
+
+执行日期：2026-11-17 至 18。对应 [brief](brief-no-smt.md) 及用户追加的第三种；依据 [solver-free 评估](angr-solverfree-eval.md)、[三项阻塞](three-blockers.md) 和已有整条运行／64GiB报告。原结论与其它任务记录保留。
+
+### 实现、选择与有限验证
+
+源码仅在 `.worktree/isla-no-smt-20261117`，分支 `fix/fullsym-no-smt-20261117`，基线 `96549e1687435cb2c6ca8a6f6780cc01c8348b7f`。未合并兄弟 no-budget 分支，未改预算、IR、Sail 或基础配置；未提交／合并／push。最终源码及新模块均包含于 [final.patch](raw/no-smt-20261117/final.patch)。
+
+| CLI（默认关闭） | 行为 |
+| --- | --- |
+| `--skip-branch-checks`（a） | 两臂均为候选，保留守卫；底层未检查返回 Unknown，不登记为已证 SAT。其它检查保留。 |
+| `--skip-bool-proofs`（b） | 只屏蔽可选 BooleanProof；保留表达式，General／RangeProof 与 defer 拒绝契约不变。 |
+| `--no-smt` | 停止全部 check、臂／出口／断言义务／终态验证。必需安全检查先做常量、已知位和有界无回绕范围推理，仍未证明则加入显式安全前提并计数；宿主形状／具体值无法取得则终止该路径。 |
+| `--no-smt --no-smt-keep-bool-proofs`（第三种） | 只恢复现有 BooleanProof 入口，包括 defer 内的该类证明；不按 `range_subset` 等函数名选查询，不恢复 General／RangeProof 或普通可行性／出口查询。 |
+
+选择 CLI 是为了独立控制单变量且不引入环境变量。第三种按用户字面解释为恢复 BooleanProof，包含其内部为恒值判定所需的正反侧查询；当前基线 defer 本来会延迟这些证明，所以第三种在区域内也可能比基线多做查询。全关仍使用 Z3 AST 构造／化简／原生作用域，不等于完全去掉 Z3 后端。
+
+符号断言保留失败义务而不验证，常量假断言仍走死臂／AssertionFailure。正常候选和异常候选日志都带 `uncertified`；摘要带该标记并为 partial，manifest 另标 `certification=uncertified`，普通缓存读回入口拒绝它。现有 complete 公式未放宽。全局模式限定 `solve-state --path-cache-only --path-cache-write`，不生成可信具体样例。
+
+TDD 红测先于相应实现；真实运行首次暴露的构造子标签遗漏另由红测复现后修补，并同步补齐写寄存器向量检查，均为通用原语处理。最终：8 项定向、区域 **118 通过／5 忽略**、去重／义务 **18 通过**、双格式未认证缓存 **1 通过**、摘要 **2 通过**，fmt／diff 检查与 release 构建通过。忽略项仍是原有真实IR／压力测试条件，未扩大 PASS。详见 [验证命令](raw/no-smt-20261117/final-check-commands.sh)、各 `final-*.log` 和 [增量自审](raw/no-smt-20261117/review.md)。未运行最终功能验收 `make solve`，不宣称全模型功能 PASS。
+
+### 冻结条件与统计口径
+
+全部实际执行在 `public-Super-Server`，T32、64GiB scope、禁止 swap；沿用整条 clause 的 `rv64d.ir`、`raw/merge-iterate-20261116/inputs/current.toml`、defer／见证快路／lazy scope及原诊断、`--memory-stats`，不加 SMT timeout。IR 来源记录 SHA256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91` 只作来源，不作有效性门槛。
+
+每个条件每个冻结版本执行一次；阶段一、初版全局、修订版分别冻结新构建二进制，组内均用同一二进制。构建为 `cargo build --release --bin isarch -j 8`，独立 `target-no-smt`，官方 Z3 5.4.0／d6c9b4fbb，测试栈64MiB；见 [来源](raw/no-smt-20261117/provenance.json) 和任务 JSON。30秒档为逐路径30s／包装35s／scheduler45s；2分钟档为120s／125s／135s。包装124、scheduler0表示观察窗结束，不是clause成功。
+
+共享 daemon 因别的任务 JSON 缺失退出125后，保留前三项证据，其余用既有 scheduler 入口接续；修订版前三项复用仍活动的本机队列，后续回到本任务原生 watch-queue＋`max_jobs=1`。只为本任务添加资源覆盖并已清除，不重启或取消其它任务。见 [调度变更](raw/no-smt-20261117/scheduler-change.md)、[共享队列接续](raw/no-smt-20261117/shared-final-scheduler.md)。存在同机外部负载且工作窃取／路径次序不同，不跨版本算加速比，不以一次样本签稳定性能。
+
+表中终态/分钟以 scheduler 执行墙钟作分母，含包装收尾、排除排队；查询秒为已返回查询的线程秒，不是串行墙钟。未返回查询不计；RSS时间关联最近探针事件，为近似。全关／第三种的正常、异常终态均未认证，不能直接当作覆盖或可用 corpus entry。
+
+### 阶段一：独立 a／b 的 30 秒数据
+
+| clause／模式 | 正常／异常终态 | 终态/分钟 | 最远轮／64轮提交 | RSS峰 GiB | 已返回check数／线程秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／基线 | 0／15 | 24.7 | 64／23 | 9.515 | 1355／9.219 |
+| LOAD／仅 a | 0／15 | 22.7 | 64／24 | 9.539 | 706／14.830 |
+| LOAD／仅 b | 0／14 | 22.5 | 64／21 | 9.525 | 1124／80.475 |
+| LOAD／a+b | 0／5 | 9.7 | 64／3 | 4.051 | 14880／5.034 |
+| STORE／基线 | 0／16 | 26.0 | 64／22 | 9.491 | 1376／38.856 |
+| STORE／仅 a | 0／17 | 28.0 | 64／22 | 9.531 | 729／6.849 |
+| STORE／仅 b | 5／21 | 43.0 | 64／11 | 8.727 | 1303／55.440 |
+| STORE／a+b | 1／3 | 7.9 | 64／3 | 4.088 | 15345／2.595 |
+
+a 降低了查询次数，但未见正常终态改善；b 的 STORE 有5个经既有终态检查的正常返回，但仍未完成clause。a+b 两线均缺少 SMT 符号声明而 panic134，不是有效提速；本轮未修该缺声明不变量问题的因果链，组合开关仍是已知失败的实验条件。8项全部退出后才进入全局模式，未对本阶段升档。
+
+### 修订版全关与第三种：30 秒对照
+
+| clause／模式 | 正常／异常终态 | 终态/分钟 | 最远轮／64轮提交 | RSS峰 GiB | 已返回check数／线程秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／基线 | 0／7 | 11.7 | 35／0 | 3.242 | 993／14.007 |
+| LOAD／全关 | 6／79 | 142.0 | 33／0 | 3.010 | 0／0.000 |
+| LOAD／第三种 | 12／5 | 28.2 | 15／0 | 4.131 | 3028／449.505 |
+| STORE／基线 | 12／29 | 68.2 | 59／0 | 6.350 | 1873／46.499 |
+| STORE／全关 | 54／62 | 193.9 | 56／0 | 5.690 | 0／0.000 |
+| STORE／第三种 | 16／4 | 33.1 | 16／0 | 2.601 | 2035／284.891 |
+
+### 第三种：只保留恒值证明
+
+第三种 LOAD／STORE 只有15／16轮，基线35／59轮，全关33／56轮；它的真实查询累计449.505／284.891线程秒，基线14.007／46.499秒，全关均0。终态所属情况和认证状态不同，不能从总数推出速度或语义覆盖排名。此档目标64轮提交全部0，`range_subset` 已返回查询全部0，故其耗时是**尚无到达样本**，不是整条clause的耗时为零。
+
+### LOAD 2 分钟：查询消失，内存先失败
+
+| clause／模式 | 正常／异常终态 | 终态/分钟 | 最远轮／64轮提交 | RSS峰 GiB | 已返回check数／线程秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／基线 | 0／10 | 4.7 | 64／32 | 30.165 | 1129／1591.270 |
+| LOAD／全关 | 4／78 | 42.6 | 64／32 | 63.081 | 0／0.000 |
+
+基线实际128.917s（包含收尾），正常0／异常10；全关在115.489s失败，正常候选4／异常候选78。两侧各32次完整PMP64提交。基线已返回1129次真实查询、1591.270线程秒；其中 `core/range_util.sail:22:2` 为32次／1137.658线程秒／中位33.887s／最大72.209s，`sys/pma.sail:112:6` 为12次／407.084线程秒。全关真实check总数0，臂／出口／义务验证事件0，但最终仍无完整DAG。
+
+基线RSS峰30.165GiB，近似OLS斜率15.360GiB/min；全关采样峰63.081GiB、斜率42.071GiB/min，scope峰精确64GiB、`Result=oom-kill`、swap上限0。进程返回143不能单独解释成OOM，本结论另有 [scope属性](raw/no-smt-20261117/oom-scope-final.txt) 和 [journal](raw/no-smt-20261117/oom-scope-journal.txt) 支持。不同截止时间、在途查询删失及外部负载限制比较，不能把这两个斜率称作已确定的整体加速／减速比，也未证明RSS全部属于Z3。
+
+已触发简报“RSS撑爆”停止条件；随后第三种LOAD及STORE三项120s任务均取消且未启动。未做5／10分钟、30–60分钟或2小时，不扩大内存、不更改完整性标准。不能给第三种长档／完整PMA成本或STORE长档补造结果。
+
+### 假定安全、无法继续、规模与离线认证
+
+最终全关 LOAD30s／STORE30s／LOAD120s 的假定安全已记录下界分别119／138／116；第三种LOAD／STORE30s为30／34。对应结构证明下界为141／249／138和64／75；本窗口未记录符号断言义务，不能据此说模型不存在此类断言。按源码及类别的完整计数、已结束根区域的success／solver_unknown／region_escaped等分布和RSS曲线见 [tables.md](raw/no-smt-20261117/tables.md)、[comparison.json](raw/no-smt-20261117/comparison.json)、逐项 `*-extra.json`／CSV；[最终RSS图](raw/no-smt-20261117/final-rss.png) 同时标出观察预算。
+
+最终STORE30s的全关／第三种分别有24／6条“无法继续”收尾事件，均为 `subrange_internal`，Sail位置 `sys/vmem_utils.sail:224:30`，需要具体切片形状。它们以NoSmt错误退出，不伪造值；LOAD30s及120s本窗口该计数为0。初版全局曾把 `sys/vmem.sail:212:11` 的构造子标签检查误归为必需查询阻塞，已用通用显式安全前提修补；修补前六项数据和二进制仍保留，不能改署最终结果，见 [初版数据](raw/no-smt-20261117/stage2-initial-data.json)。
+
+最终各条件 path cache 字节均0、无manifest，因此无法给完整DAG节点数。最大已观察局部64轮片段：基线／全关分别12,165／12,228个缓冲事件，9,778／10,451个保存声明项，原始断言表达式树均6,678节点；声明包含保存点重复，表达式树未展开定义，均不是唯一Z3 DAG节点或完整候选图大小。初版第三种STORE曾留下4,909,280字节的3份JSON／bin碎片（JSON可读，4条异常路径、30个分段），缺manifest，不作为已发布缓存。
+
+不可行比例的粗估办法：在独立离线工具中，使用现有 `TraceReader::new(...).restore(...)` 从已发布缓存恢复checkpoint，固定随机选取N条终态（例如N=64），以普通求解配置逐条查询guard，分别报SAT／UNSAT／Unknown及时间；只在已判定项中估UNSAT比例，并给抽样误差。不能去掉未认证标记让普通fuzz入口直接接纳。成功域SAT比例不验证“假定安全”前的原始输入域或失败义务，后两者需独立核对；本轮最终无可读完整缓存，**未实现／执行该抽查，不可行比例未知**。
+
+### 收尾与剩余阻塞
+
+26项请求中22项实际执行、4项启动前取消，全部有最终状态；OOM1，a+b panic2，所有本任务进程组／scope已无在途进程，资源覆盖已移除、队列已关闭。见 [退出审计](raw/no-smt-20261117/exit-audit.json)。完整原始记录在 [raw/no-smt-20261117](raw/no-smt-20261117/)。
+
+保留默认关闭候选供review；已完成本轮实施与内存停止条件内的实验。剩余工作是减少未剪枝关系／保存状态的内存、表示动态切片形状、调查a+b缺声明不变量，再决定是否允许新的长档；本轮不自行扩大后端范围或资源。LOAD／STORE各≤2h完整DAG的目标仍开放。
+
+
+## 延迟作用域移植到 isarch
+
+**结论（2026-11-18）：已在指定 `isarch@e2a2fe08` 工作树完成移植，限定审阅未发现致命问题，可交 Claude 按单个特性提交。** 开关已改为 TOML／CLI，默认关闭，源码不再读取 `ISLA_REGION_LAZY_Z3_SCOPE`。区域 **118 通过／5 忽略**、去重／义务 **14**、转储 **7** 通过；默认小编码样本 **1 条、48948 字节逐字节一致**。单次 PMP=2／本机／T32 探针的目标 274 条轮次记录中，native scope 层数、调用数和耗时全为 0；35 秒包装退出 124，**不是完整探索或新版本 judge 通过**。
+
+### 实施范围、配置与选择
+
+只在 `.worktree/isla-lazy-scope-port-20261118`、分支 `merge/lazy-scope-20261118` 修改8个跟踪文件，HEAD保持 `e2a2fe08235b2dc24f1a2ff59241d7069d601acd`。仅手工应用 `96549e16` 的延迟作用域增量；`smt/transaction.rs` 相对原候选的差异仅是开关读取。现有预算、慢查询导出、异常过滤和分段去重配置保留，不带入其他分支。
+
+```toml
+[execution_limits.region_options]
+defer_exit_check = true
+lazy_z3_scope = true
+```
+
+对应 CLI 为 `--region-lazy-z3-scope=true/false`，沿用现有逐字段覆盖：未传 CLI 保留 TOML，传 false 可关闭 TOML 已开启值，非法布尔报错。`RegionOptions::configure/current` 及架构初始化前的进程内冻结接口直接复用。核对旧版后保留原语义：**未开启 defer 时，单独开启 lazy 静默无效**；仅 `deferred_region_queries=true` 时延迟临时条件作用域，不新增报错或 fallback。
+
+延迟条件保存创建时绑定的 AST；关闭按创建记录决定是否 pop，不能按关闭时是否位于 defer 来猜。真实查询收集完整活动 guard 和缓冲断言；提交、回滚、模型失效、死臂和异常清理沿用原实现。通用代码没有模型／函数／位置特判。README 和 `specs/isarch-cli.md` 已补默认值、依赖及内存代价：历史 STORE 两分钟峰约10.4GiB对关闭侧8.9GiB，有限 PMP=2 judge 峰约68.8GiB；62GiB上限不足，这些测量不代表任意规模的上界。
+
+按 brief 不提交、不 merge、不 push，不改主工作区源码、基础配置、Sail、其他工作树或 gitlink；根仓仅追加本节，不修改其他任务的共享状态页。[执行计划](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/plan.md)、[限定审阅](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/review.md)、[与原候选的生产代码差异](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/production-vs-96549e16.diff)。
+
+### TDD、测试数目与构建
+
+先移植 T1–T5／配置测试，旧版因缺 `lazy_z3_scope` 字段而编译失败；接入字段及只读 native scope 诊断后，T1/T2/T4及配置测试通过，**T3/T5在开启侧实际1层、预期0层而失败**；随后移植生产实现，T1–T5三种配置全部通过。子进程环境变量只作测试通信，功能值通过 RegionOptions 安装；复用死臂测试的两处配置保留当前 lazy 值，避免重新设默认掩盖开启侧。
+
+| 分组 | 本轮结果与范围 |
+| --- | --- |
+| 区域 | 118通过、0失败、5忽略；相对brief基线113通过／5忽略，新增T1–T5共5项，未新增忽略 |
+| T1／T2 | 三轮匹配、提前返回完整守卫的返回关系及输入域等价，并要求实际合并 |
+| T3 | defer内必需查询仍拒绝；离开defer查询保留活动guard与缓冲断言；提交后不遗留无条件guard |
+| T4／T5 | 写出／义务边界不变；native创建关闭跨defer配对、创建时符号绑定、回滚及嵌套panic清理；额外明确defer外仍建native scope |
+| 去重／义务 `smt::dedup` | 14通过，与brief基线一致 |
+| 转储 `smt::dump` | 7通过，与brief基线一致，含完整公式／活动guard／缓冲断言 |
+| 配置 `config::` | 59通过；新增TOML默认false、开启／显式关闭、未开defer合法、错误类型拒绝 |
+| CLI `region_options_cli` | 3通过；新增TOML保留／CLI覆盖及字段保留、合法true/false、非法值拒绝；原逐字段遍历也覆盖新开关 |
+| isarch bin | 27通过 |
+| 指定 exec 缺IR回归 | 0通过、7失败，均仍为工作树根 `rv64d.ir` NotFound；未补文件、未改忽略 |
+| fmt／diff检查／release | 通过；既有编译告警保留 |
+
+T1–T5每项均在独立子进程比较默认、显式false、true，避免进程冻结配置互相污染。已知 `smt_savepoint_restores_model_and_check_state` 基线失败不在本轮修复范围，**没有运行事务全套，也不宣称事务全套通过**。
+
+工具链 rustc／Cargo 1.93.1，默认features，`RUST_MIN_STACK=67108864`，独立 `CARGO_TARGET_DIR=target-lazy-scope-port`，官方Z3 d6c9b4fbb／5.4；链接和运行使用同一官方库，ldd已确认。先用未修改源码构建并冻结基线程序，再构建移植版。核心命令在指定树执行：
+
+```sh
+cargo test -j 8 -p isla-lib --lib executor::tests::region_merge_tests -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dedup -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib smt::dump -- --test-threads=1
+cargo test -j 8 -p isla-lib --lib config:: -- --test-threads=1
+cargo test -j 8 -p isla --lib region_options_cli -- --test-threads=1
+cargo test -j 8 -p isla --bin isarch -- --test-threads=1
+cargo test -j 8 -p isla --lib encdec_guard_ -- --test-threads=1
+cargo fmt --check
+git diff --check
+cargo build -j 8 --release --bin isarch
+```
+
+证据：[缺字段红测](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/red-config.log)、[native scope红测](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/red-native.log)、[区域回归](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/region.log)、[其余实际命令与状态](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/checks.json)、[执行脚本](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/verify.py)。
+
+### 默认样本对照
+
+同一冻结 `exp/cache/inputs/rv64d.ir` 和原 `lazy-pmp2-judge` 输入目录的 `base-frozen.toml`，`ITYPE`／编码 `0x00000013`／T32／default tactic／path-merging；两个新功能默认关闭，功能环境变量清空。两侧均逐路径30秒，**外限20秒、TERM后最多5秒收尾**，实际1.634／1.515秒退出0。各导出1条48948字节样本，直接按字节比较完全相等，没有重算输入哈希或用二进制身份作有效性门槛。完整主JSON含路径／耗时等运行记录，不宣称主JSON逐字节一致；该结果不推广为全输入域证明。[默认对照命令](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/default-compare.py)、[字节比较结果](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/default-comparison.json)。
+
+### scheduler单次短探针与停止点
+
+**提交前已声明：本机 `nodes:["public-Super-Server"]`，T32，逐路径30秒，包装35秒（TERM后5秒），scheduler外限60秒。** 使用新release、原PMP=2 LOAD配置和冻结完整IR／基础配置，固定编码 `0x00008103`；只在任务配置副本添加lazy/defer及原开启侧诊断，不改产品配置、不减少数组条目、不加SMT限时、不重复judge。新功能全部走TOML，无旧功能环境变量。独立scope和worker RSS上限均96GiB，swap上限0；运行中确认实际 `MemoryMax=103079215104`、`MemorySwapMax=0`。经既有 `run_remote.py` 有限批次运行，未启动后台进程或自写队列，未重启共享daemon；一台机器仅一次实际模型执行。
+
+| 观测 | 结果 |
+| --- | --- |
+| scheduler job／attempt | `a164a43d76804dec8b3163d3abceab22`／`ab123b74ddb64705be3f4d751d960a89` |
+| 目标 | `pmpCheck@76`，274条回边记录，全部在defer内，目标轮内真实查询0 |
+| 实际轮次 | 仅1／2轮，各137条记录；PMP=2没有长轮次窗口 |
+| native scope | 274条记录的层数、调用数、ns全为0；早期轮次拟合斜率0 |
+| 单轮均值 | 第1轮23.645ms，第2轮141.102ms |
+| 共同早期轮号1–2的墙钟拟合 | 本轮117.457ms/轮，旧冻结开启侧173.731ms/轮，同量级；只用两个点，不作加速比或长轮次趋势 |
+| 内存 | GNU time记录子树最大RSS约3.257GiB；运行中scope峰已采到约3.161GiB，二者口径／采样时点不同，不作完整内存曲线 |
+| 退出 | 35.942秒收尾、子返回124／outcome=timeout，探索未完整；scheduler driver返回0仅表示收尾 |
+
+历史冻结30秒开启侧是PMP=64、4090、未固定LOAD编码，其第2–26轮墙钟斜率38.638ms/轮；本轮PMP=2／本机／固定编码只核对机制与早期成本量级，**不足以复验原长轮次斜率或签性能非退化**。没有因窗口短而增加第二次任务、升档或重新做judge。
+
+scheduler确认 `execution_confirmed=true`、`retrieval=in_place`、`remaining_group_cleanup=false`，未发送SIGKILL；目标进程组为空，scope inactive且ControlGroup为空，所有节点本批预约0、未确认attempt为空，driver已退出。`progress.json`停在完成前最后一次active=1，按终态results／status及进程审计判定已收尾，未把旧快照当在途。无本任务遗留进程；solver_errors和resource_problems均0。
+
+证据：[任务](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/task.json)、[批次](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/batch.json)、[scope包装](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/launch.sh)、[运行中资源限制](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/scope-during.txt)、[轮次分析](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/analysis.json)、[scheduler终态](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/scheduler-result.json)、[退出审计](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/probe/exit-audit.json)。完整raw.log及GNU time记录保留在本轮probe/run目录。
+
+### 单提交补丁与未验证项
+
+[0001：延迟Z3作用域配置单特性补丁](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/0001-lazy-z3-scope.patch)包括8个跟踪文件，构建目录和运行产物不在补丁中；建议提交说明“为defer推演接入默认关闭的延迟Z3作用域配置”。[交付说明](../../../../../.worktree/isla-lazy-scope-port-20261118/output/lazy-scope-port/delivery.md)列明边界。没有创建提交、暂存补丁、合并或push，正式Git操作留给Claude。
+
+本轮未验证：移植版真实PMP两输入judge、全域语义／sample0全域排除、完整DAG／整条clause性能、长轮次斜率、任意规模内存上界。原96549e16的有限语义签收仍按第二次15分钟窗口及2810条已完成路径理解，不改署为移植版完整探索PASS；本次依据机械移植、T1–T5、配置测试、默认字节对照和单次短探针交付，到此停止。
+
+
+## 无 SMT 内存归因
+
+**结论：本次观测的主体是 Rust 区域合并历史的深复制。** 同一冻结 `--no-smt` LOAD 在约 91.63 秒的快照中，RSS **32.959 GiB**，估算 Rust 存活分配 **31.002 GiB**、Z3 **0.579 GiB**；其中 **24.569 GiB** 的分配栈经过 `RegionMergeRecord::clone`，其子集 **24.370 GiB** 还经过 `GuardedRegisterRead::clone`。活动任务、队列、已保留终态数量不变时，循环结束后下游区域继续复制已膨胀的历史，内存仍快速上涨。优先方向是共享不可变合并历史及其读取载荷；本轮只描述，不实施修正。
+
+这是对历史 64 GiB OOM 的机制归因，**没有在 64 GiB 时刻取得堆快照，不能把下面比例直接乘以 64**。本轮数据足以确定已观测阶段的主因，不追加至 OOM。未生成完整 DAG、未做 judge，不签 LOAD/STORE ≤2h。
+
+### 受测条件与预算
+
+工作树 `.worktree/isla-no-smt-20261117`，分支 `fix/fullsym-no-smt-20261117`，HEAD `bf1ef7a2`；使用上轮修订版冻结程序 `raw/no-smt-20261117/inputs/isarch-final`，不是重新构建的主线程序。沿用原 `rv64d.ir`、`raw/merge-iterate-20261116/inputs/current.toml` 和 defer／见证快路／lazy 旧分支配置，T32、本机 `public-Super-Server`，独立 64 GiB scope、swap=0。旧分支所需环境开关保持原值，没有新增 Isla 环境变量／flag，也没有改配置或模型。Z3 官方 d6c9b4fbb／5.4.0，gperftools 2.18.1。
+
+| 探针 | 程序墙钟／逐路径预算 | 包装 | scheduler 外限 | 结果 |
+| --- | --- | --- | --- | --- |
+| 精确堆剖析 | 60s／60s | 70s | 120s | 约 60.7s 收尾；约 0.5 GiB 存活堆，尚未到热点，观测开销过大 |
+| 存活分配采样 | 100s／100s | 110s | 130s | 约 105.8s 确认退出；10 份快照，最后完整堆快照 91.63s，进程末次 RSS 45.990 GiB |
+
+首档提交前已记录预算；精确 profiler 数据不足后才按简报升到 100s，并改用 tcmalloc 内建 `TCMALLOC_SAMPLE_PARAMETER=524288` 的存活对象采样。每约 10s 由外部共享库调用 `GetHeapSample`，同时读分配器属性、`/proc/self/status`、`smaps_rollup`。这避免精确 profiler 对每次分配记录全局栈的高开销，无需触发简报第 3 步的 Isla 源码补充诊断。没有开展生产修改，未重跑区域／去重测试，也不继承其历史 PASS 为本轮新增结果。
+
+另有两次启动问题：第一次缺本机输入链接，返回 127、没有执行程序；第二次外部 observer 请求此版本不支持的 `tcmalloc.metadata_bytes` 属性，启动即 abort／134。已去掉该属性，明确改从 `GetStats` 读取 metadata；没有静默回退。以上失败均保留，不计作模型失败或性能样本。两个有效探针各一次，只在本机执行。
+
+复现入口是原生 scheduler，任务和冻结参数完整保留在 [task-100s.json](raw/nosmt-memory-20261118/task-100s.json)、[batch-100s.json](raw/nosmt-memory-20261118/batch-100s.json)、[launch-100s.sh](raw/nosmt-memory-20261118/launch-100s.sh)。在准备与任务映射相同的本机链接后，用 `scheduler/scripts/run_remote.py --config <本任务scheduler-local.conf> --batch <batch-100s.json> --run-dir <新目录> --queue-depth 1 --continue-on-error --continue-on-timeout` 提交。分配器环境只用于外部诊断；没有修改共享 scheduler 配置或资源覆盖。
+
+### RSS 与堆对账
+
+以下为 **91.63s 同批快照**，百分比分母为 RSS 32.959 GiB。采样数据按 gperftools `heap_v2/524288` 的概率 `1-exp(-对象大小/采样间隔)` 校正；只计存活分配，累计分配不用来对账。互斥分类按分配栈确定；“合并记录／读取足迹向量”保留其范围，未冒充逐对象类型认证。
+
+| 类别 | GiB | 占 RSS |
+| --- | ---: | ---: |
+| 合并记录载荷深复制 | 24.569 | 74.54% |
+| 合并记录／读取足迹向量 | 1.954 | 5.93% |
+| 其它表达式复制 | 0.347 | 1.05% |
+| 其它事件复制 | 0.004 | 0.01% |
+| 其余 Rust 分配 | 4.128 | 12.52% |
+| Z3 堆 | 0.578 | 1.76% |
+| RSS 减采样存活堆的净差 | 1.379 | 4.18% |
+
+Rust 合计 31.002 GiB，占采样存活堆 98.17%、RSS 94.06%；Z3 占采样存活堆 1.83%。上表的 `GuardedRegisterRead::clone` **包含在**合并记录载荷中，不能再加一次。它携带 `value`、字段访问路径和守卫，深复制不限于守卫表达式。其余 Rust 包含状态 HashMap／值、IR 和栈深上限下未归入明确子类的分配，不能全部判为无用数据。事件缓冲／保存点在其它表达式、事件、容器类别中有贡献，但不是本窗口已识别的主体。
+
+分配器全量计数同时提供另一本账：
+
+- `current_allocated_bytes` **31.930 GiB**，采样总量 **31.581 GiB**，相差 **-1.096%**；10–92s 非空快照的误差在约 -2.49% 至 +2.75%，分配并发使各观测也不是原子快照。
+- 空闲 page／central／thread／transfer cache 合计 **1.937 GiB**，其中 central cache 约 1.833 GiB、pageheap 0.078 GiB；metadata **0.204 GiB**。这些是分配器持有的映射容量，**不能全记为已驻留碎片**。
+- 分配器未释放映射加 metadata 为 **34.071 GiB**；进程 RSS 为 **32.959 GiB**，净差 **-1.111 GiB**。这是未驻留映射页扣除栈、文件等其它驻留页后的净值；`smaps_rollup` 的文件页约 0.021 GiB、swap=0。没有完整逐映射驻留扫描，不能再把净差唯一拆成某个 arena 或 profiler 开销。
+- 可核对的等式：**31.581 采样存活堆 + 0.350 采样／分配尺寸差 + 1.937 分配器空闲容量 + 0.204 metadata − 1.111 映射与 RSS 的净差 ≈ 32.959 GiB**。约 0.001 GiB 的余差来自读取期间并发变化／取整。RSS 减采样堆的 1.379 GiB 已在上表单列，没有全部强行分配给碎片或 Z3。
+
+因此，本窗口不是几十 GiB 的 Z3 AST／Context 持续增长，也不是分配器保留占主导。Z3 初始化的 Context 固定开销占其大部，71–92s 内 Z3 仅约 0.570→0.579 GiB，而 Rust 从 5.813→31.002 GiB。
+
+### 随时间和工作量的增长
+
+| 进程时间 s | RSS GiB | Rust 存活堆 GiB | Z3 GiB | 记录载荷复制 GiB |
+| --- | ---: | ---: | ---: | ---: |
+| 10.00 | 1.302 | 0.667 | 0.557 | 0.173 |
+| 20.10 | 2.388 | 1.673 | 0.562 | 0.669 |
+| 30.17 | 3.393 | 2.566 | 0.565 | 1.147 |
+| 40.32 | 4.461 | 3.696 | 0.567 | 1.721 |
+| 50.46 | 5.311 | 4.465 | 0.567 | 2.099 |
+| 60.65 | 6.018 | 5.232 | 0.568 | 2.530 |
+| 70.88 | 6.685 | 5.813 | 0.570 | 2.825 |
+| 81.12 | 16.725 | 15.129 | 0.577 | 11.378 |
+| 91.63 | 32.959 | 31.002 | 0.578 | 24.569 |
+
+![内存归因及返回前沿记录增长](raw/nosmt-memory-20261118/memory-attribution.png)
+
+**任务数与保留终态不是本窗口的增长自变量。** 历史零 check／64 GiB OOM 运行的 15–106s 快照中：活动任务始终 32，resident 始终 82 条／约 0.017 GiB；30s 后队列 census 始终 239 项／约 0.051 GiB，RSS 从 5.855 增至 63.081 GiB。历史末次活动帧／checkpoint／solver 容器分别约 2.206／0.422／0.318 GiB。队列 census 与活动样本最大约 15s 旧，且逻辑分账会重叠，不能将这些数相加当作精确 RSS。
+
+本轮采样运行相同：30s 后活动 32、队列 census 245、resident 81 条／0.0165 GiB，后续仍固定；末次 RSS 45.990 GiB，但活动帧逻辑估算仅约 2.177 GiB。源码 `executor/stats/memory_stats.rs` 的 `records_bytes` 确实递归计记录载荷，不能说“完全没统计合并记录”；缺口在于它只取抽样帧，明确排除 **region work-stack frames**、调用闭包等对象，且有采样时效。堆栈中大量尚存活的中间帧／历史复制不在那一份活动帧 census 内。
+
+32 个循环调用都完成 64 轮提交，提交探针时间为 71.509–81.013s。每个调用有 63 次前沿折叠，对相同折叠序号取 32 调用中位数，`r=1..63`：
+
+- 返回前沿记录数 **`10r² − 6r + 21`**，二次拟合 R²=1，线性仅 0.9383；首项 25、末项 39333。这是**记录条目重复累积的二次增长**，不是独立 DAG 节点数。
+- 继续前沿记录数 **`20r + 22`**，线性 R²=1，42→1282。
+- 保存声明项与缓冲事件计数近似线性，R² 约 0.99945／0.99998；断言表达式展开树节点近二次，R² 约 0.99999994。声明项／事件个数不能代表其递归载荷字节。
+- 64 轮结束后仍快速增大：81.12→91.63s，Rust 15.130→31.002 GiB，记录载荷复制 11.378→24.569 GiB；两者增量中约 **83.1%** 直接归到记录复制。此时轮号已不能解释继续增长，下游区域持有／克隆相同历史是对应的分配栈证据。
+
+RSS 对活动数／resident 数的线性系数在本窗口不可识别，因为它们基本是常量；没有杜撰拟合。Rust 对时间的线性 R² 仅 0.648，二次 0.882，是明显分阶段加速曲线，不能据此宣称渐近指数增长或外推完整运行内存上界。轮次曲线、队列数和堆快照有各自时钟，未把非同时的 census 强配为逐字节对象寿命。
+
+### 源码机制与最小通用修正方向（未实施）
+
+本次源码事实限定在 bf1ef7a2 冻结线：
+
+1. `isla-lib/src/executor/frame.rs` 的 `LocalFrame::clone`、`freeze_frame` 等直接深复制 `region_merge_records: Vec<RegionMergeRecord<B>>`；共享 `local_state: Arc` 不会共享这份 Vec。
+2. `merge_record.rs` 的记录与 `GuardedRegisterRead` 派生 Clone，内部包含 `Vec`、`HashSet`、`Val` 和 `Exp`，都会随记录复制继续分配。
+3. `region_merge.rs::merge_states` 把左右臂相对 base 的记录后缀逐项 `cloned()` 后追加。`fold_loop_exit` 合并 previous 和 next；代码明确允许两前沿带着先前轮次的共同记录，重复后缀只改新 ID，并没有共享载荷。上述二次条目数正是当前真实窗口的实测结果。
+4. 后续 `try_region`／`execute_region` 的帧与区域中间状态继续继承这段历史。关闭记录输出不等于没有这些记录；resident／path-cache 和合并枚举也会消费记录，所以不能直接删掉它们或删守卫来省内存。
+
+**最小方向：把已经完成的合并历史前缀变为不可变共享段，帧与循环前沿只持有前缀引用及本臂新增后缀；读取值／访问路径／守卫载荷也共享。** 需要改父记录／臂／ID 时，只复制小的出现位置元数据或新增映射，保留各臂的条件和记录出现次数。仅将整个 Vec 包一层 `Arc` 后继续 `make_mut`，仍可能每次修改都深复制完整历史，不能算已解决。必须保持事务回滚、作用域、父子关系、读取顺序及缓存／枚举语义；通用实现不按模型、函数名或源码位置特判。次要方向是对重复守卫表达式共享不可变节点，但证据不支持先花精力换 allocator 或回收 Z3 Context。
+
+修复后的最小验证应按固定轮号／固定历史条数比较 live heap 与记录副本数，再补有限 rollback／guard／path-cache／judge 检查。这里只列方向，未实施、未声称收益或正确性 PASS。
+
+### 验证、退出与剩余范围
+
+完成的验证是堆数据格式／分配栈映射／互斥分类求和、概率校正与分配器计数对账、轮次和记录曲线、逐请求退出核对。地址映射使用 ELF 的统一加载基址；Rust 的可执行段比文件 offset 多一页，已按整个镜像基址解析，避免把栈错归到邻近函数。未提交大型中间 JSON，只保留汇总、栈代表和原堆快照在本任务 raw 目录；原始输入／二进制仍引用上轮，不另行复制或重算哈希当门槛。
+
+4 个 scheduler 请求全部 `execution_confirmed=true`，进程组为空、scope inactive／ControlGroup 为空，未触发 scope OOM、无本路在途。100s 探针返回 137 是既定墙钟 TERM 后 kill-after 的收尾；GNU time 记录约 105.4s、RSS 峰 45.947 GiB，末次程序 MEMORY_STATS 45.990 GiB（读取边界不同）；scope journal 仅正常消费结束、Result=success，不能把 137 写成 OOM。包装层／scheduler 保留真实非零结果，未伪装为完整 DAG 成功。
+
+未验证：历史 64 GiB 时刻的精确对象分账、STORE 内存构成、默认 allocator 与 tcmalloc 的性能差、逐对象引用寿命／映射驻留明细、共享历史修正的正确性和实际收益、完整 DAG／judge／两小时目标。采样器仍有观测开销，不能拿本轮墙钟与历史直接算加速比。
+
+证据：[对账与拟合](raw/nosmt-memory-20261118/summary.json)、[对账 CSV](raw/nosmt-memory-20261118/accounting.csv)、[历史 census](raw/nosmt-memory-20261118/historical-memory.csv)、[本轮 census](raw/nosmt-memory-20261118/current-memory.csv)、[轮次增长](raw/nosmt-memory-20261118/round-growth.csv)、[代表分配栈](raw/nosmt-memory-20261118/load-100s-sampled-heap.json)、[工具与受测版本](raw/nosmt-memory-20261118/provenance.json)、[退出审计](raw/nosmt-memory-20261118/exit-audit.json)、[scope 日志](raw/nosmt-memory-20261118/scope-journal.txt)。分析脚本 `analyze-heap.py`、`summarize.py` 与外部 observer 源码均在同一 raw 目录。没有修改 Isla 源码、基础配置、Sail 模型或其它工作树，没有 Git 暂存／提交／合并／push。
+
+
+## 合并历史共享
+
+**结论：通用共享表示与LOAD内存对照已完成，但关键PMP=2两输入judge触及96GiB scope OOM；按brief停止，语义门未过，候选尚不具备合入验收条件。** 最终100秒LOAD的末次快照RSS从11.08降至7.85GiB，记录载荷深复制栈由2.319GiB／22.03%降至采样未观察到。正常终态仍为0，没有完整DAG，不宣称LOAD／STORE两小时目标已达。
+
+### 设计与源码范围
+
+仅修改指定 `.worktree/isla-shared-merge-history-20261118`、`perf/shared-merge-history-20261118`，基线 `caa1b084`，共11文件／661行增删（含新增测试），不改事务语义，不新增开关。按brief不提交、合并、push或移动gitlink，模型、基础配置和其它工作树保持原状。[实施前一页设计](raw/shared-merge-history-20261118/plan.md)、[本轮补丁](raw/shared-merge-history-20261118/shared-merge-history.patch)、[限定自审](raw/shared-merge-history-20261118/review.md)。
+
+- `MergeHistory` 是由 `Arc` 持有的不可变叶段、连接与区间。在帧／freeze／unfreeze／循环前沿的克隆中，合并历史只复制根引用；两臂合并直接连接各自相对base的后缀。修改编号、父记录或臂时，仅重建变化后缀，未变前缀继续共享。
+- `value_symbols`、`input_symbols`、整段 `single_arm_reads` 和 `memory_reads` 分别共享。读取值、访问路径和守卫保留原字段及顺序；重命名记录不会深复制读取载荷。需要写根符号集合时只复制该集合。
+- 连续切片只在原枚举／resident／path-cache消费边界建立并缓存，执行和统计走分段迭代。缓存镜像字段及顺序未变；ExecuteAs携带新的历史根。事务保存与回滚仍使用原帧快照，不改Solver／作用域／条件逻辑。
+- 逻辑出现次数继续增长，不能去重或丢弃。本轮证明历史根克隆O(1)、唯一读取载荷线性及稀疏位置修改的容量线性；重命名所需的位置元数据仍可以随逻辑出现次数增长，未宣称所有物理内存线性或完整DAG已经收敛。
+
+完整文件:行号清单见[基线](raw/shared-merge-history-20261118/record-sites-before-complete.txt)与[最终](raw/shared-merge-history-20261118/record-sites-final-complete.txt)。主要入口是 `executor/frame.rs` 的两个帧、clone／freeze／unfreeze／new_call／历史恢复；`region_merge.rs` 的提交发布、finish_region、merge_states、fold_loop_exit；`merge_record.rs` 的依赖发布与JSON输出；`merge_enumeration.rs`／`merge_components.rs`／`merge_glue.rs`／`sample_fast.rs`／`sample_dag.rs`／`sample_mutation.rs`／`samples.rs` 的枚举与judge；`path_cache/path.rs`／`validate.rs` 的镜像与校验；`stats/memory_stats.rs` 的逻辑分账；`src/isarch/{exec,resident,samples}.rs` 的终态保留、恢复和读取。清单同时覆盖现有回归测试。
+
+### TDD与限定验证
+
+[克隆红测](raw/shared-merge-history-20261118/red.log)先在原Vec表示下失败；共享后通过。首版探针又发现 `into_iter().skip().collect()` 会原位复用整段临时Vec容量，导致一个变化记录仍保留大缓冲区；新增[容量红测](raw/shared-merge-history-20261118/red-capacity.log)在64次更新保留2798槽时失败，改为drain并显式shrink_to_fit后通过≤256槽检查。首版60／100秒数据保留为修订证据，不转署最终实现。
+
+| 检查 | caa1b084基线 | 最终版 |
+| --- | --- | --- |
+| 原区域回归 | 118通过／5忽略 | 118通过／5忽略 |
+| 去重／义务 | 14通过 | 14通过 |
+| 转储 | 7通过 | 7通过 |
+| 配置 | 59通过 | 59通过 |
+| CLI | 3通过 | 3通过 |
+| 执行入口 | 76通过／7缺IR失败 | 76通过／同7项缺IR失败 |
+| 新共享测试 | 原克隆红测失败 | 4通过 |
+| root path-cache定向 | 未额外运行 | 7通过 |
+
+四项新测试覆盖帧克隆修改隔离与冻结恢复、32轮模拟后缀折叠对旧Vec参考逐字段／逐顺序一致（528逻辑出现、32份唯一读取载荷）、8字节历史根及2048前缀的共享、稀疏修改容量。实际64轮前沿的关系、ID唯一性及父记录存在，以及内层提交／外层回滚和拒绝恢复，由原118项回归覆盖。未用新增忽略绕过失败。
+
+`cargo fmt --check`、`git diff --check`、最终release构建通过；限定自审发现的大容量保留问题在同轮修复。工具链Rust／Cargo 1.93.1、64MiB测试栈、官方Z3 d6c9b4fbb／5.4.0、独立target。实际命令及版本见 [verify-final.py](raw/shared-merge-history-20261118/verify-final.py)、[最终检查](raw/shared-merge-history-20261118/final-checks.json)、[前后计数与失败名核对](raw/shared-merge-history-20261118/regression-comparison.json)、[来源记录](raw/shared-merge-history-20261118/provenance.json)。7项失败均为工作树缺 `rv64d.ir` 的既有失败，未把整组记为全通过。
+
+### 同配置内存对照
+
+两侧为本轮重新构建的干净caa1b084 release及最终共享release；同完整IR、`raw/merge-iterate-20261116/inputs/current.toml`、LOAD、T32、本机 `public-Super-Server`、单项顺序执行、64GiB scope／swap=0。defer／lazy／witness和进度诊断全部改用当前CLI传入，没有Isla环境功能开关。tcmalloc为外部512KiB存活采样；judge另沿用默认allocator。
+
+先60秒程序／70秒包装／120秒scheduler外限，两侧均实际运行。基线只到第57轮，故追加100秒程序／110秒包装；基线外限160秒、最终外限130秒，实际程序都在约101秒被既定墙钟终止，未触外部外限。基线160秒是任务生成初版多留的收尾，后续已收紧，不重跑程序。首次60秒有一项CLI诊断参数拼写错误、启动即退出；有效基线为 `before-60s-r1`，未把错误启动计为模型运行。没有升115秒或两小时。
+
+| 指标 | 基线100秒 | 最终100秒 |
+| --- | --- | --- |
+| 最后堆/RSS采样时刻 | 91.644秒 | 92.608秒 |
+| RSS | 11.082GiB | 7.852GiB（约少29.1%） |
+| 采样存活堆 | 10.525GiB | 6.533GiB |
+| 其中记录载荷clone栈 | 2.319GiB／22.03% | 未观察到／0采样占比 |
+| 其中Z3 | 4.906GiB | 4.678GiB |
+| 末约30秒RSS斜率 | 11.224GiB/min | 0.044GiB/min |
+| 完整64轮提交 | 32 | 32 |
+| 这些提交的时间范围 | 73.329–89.912秒 | 35.589–52.044秒 |
+| 已保留终态 | 18个SailException／正常0 | 3个SailException／正常0 |
+| 已结束根range_subset成功 | 2 | 24 |
+| 完整DAG | 无 | 无 |
+
+60秒档完整64轮提交为基线0、最终32；最终更早进入下游求解，因此60秒RSS较高不能单看墙钟断言退化。100秒档两侧均完成这32次提交，仍不能视为其它全部工作量相同，异步调度和求解阶段不同。斜率只是本窗口，不能推出长期内存收敛或整条clause加速倍数。终态均为模型异常，样本较少不等于正常覆盖改善。
+
+![RSS与存活堆分账](raw/shared-merge-history-20261118/memory-comparison.png)
+
+[全部曲线、根区域分布和逻辑分账](raw/shared-merge-history-20261118/comparison.json)及 [基线详单](raw/shared-merge-history-20261118/before-100s-analysis.json)／[最终详单](raw/shared-merge-history-20261118/final-100s-analysis.json)保留完整数据。`--memory-stats`仍按逻辑出现重复计共享载荷，排除区域工作栈等对象，绝不能与Z3相加当RSS；例如最终活动帧逻辑1.481GiB、检查点0.317GiB、solver容器1.584GiB，活动32、队列82、终态3。它们不是唯一物理对象分摊。采样堆和RSS另有allocator空闲、metadata及映射差，未强行归零。
+
+### PMP=2语义门
+
+最终源码只运行了一项开启侧judge：本机T32／96GiB、逐路径30秒、包装900秒／scheduler外限1000秒，默认allocator；两输入、PMP=2配置及defer／lazy／witness与指定历史签收一致，功能改用CLI。
+
+407.608秒保存3683条路径，31.332秒完成全部求解器恢复，随后在判定阶段迅速增长并触及**96GiB scope上限**。systemd记录约484.822秒墙钟及 `Result=oom-kill`；scheduler任务485.837秒确认退出143，controller约500秒收尾。这不是900秒墙钟到期。恢复后的常驻求解器和后续判定仍存在大内存压力，本轮没有堆采样，不能把96GiB全部归给Z3或某个Rust字段，也不能仅由3683比历史2810更多路径解释全部增量。
+
+`judged.jsonl` **0行**，没有 `JUDGE_RESIDENT_REPORT`。因此不能说sample0已确认未接纳，也不能说sample1已唯一接纳或后态一致；没有得到可比较的后态或语义反例。比较状态明确为“未完成／scope OOM”，不把缺行当成语义不一致反例，也不签PASS。探索保留路径不等于完整DAG，OOM没有生成最终探索summary。
+
+证据：[本轮任务](raw/shared-merge-history-20261118/final-judge-15m-task.json)、[有限语义门状态](raw/shared-merge-history-20261118/semantic-comparison.json)、[scope journal](raw/shared-merge-history-20261118/judge-scope-journal.txt)、[scope逐点数据](raw/shared-merge-history-20261118/final-judge-15m-scope.jsonl)。本轮在原简报规定的96GiB条件下实际尝试了必需语义门；因明确OOM停止条件，不再加内存、延时或追加judge。
+
+后续推荐单独处理resident按路径或有界批次恢复、判完释放，只常驻并行度内的solver，同时保留全路径扫描、接纳计数及唯一性判定；再按原两输入复验。也可先保留候选不合入，待该资源问题解决。本轮不实施这项调度改变。
+
+### 交付与剩余范围
+
+本轮8项scheduler请求均已有终态，进程组为空、scope inactive／ControlGroup为空，无本路在途或待确认清理；7项非judge请求无OOM，judge有1次scope OOM。首个错误启动只作为准备失败，其余6项LOAD窗口均实际运行；所有窗口均按预算结束，不把124或143写成完整DAG成功。详见[退出审计](raw/shared-merge-history-20261118/exit-audit.json)。
+
+最终源码、补丁及小结保留交Claude处理Git；未提交、合并或push。补丁反向 `git apply --check`通过；当前因语义门资源失败，不建议直接合入。完整DAG／STORE／无SMT长档／两小时收敛、全输入域等价以及默认allocator下的长跑收益均未验证；本轮只运行brief要求的LOAD内存窗口和两输入语义门。PMA／必需查询拒绝仍存在，不删守卫或路径来降低资源。
+
+
+## PMA 查询原进程与离线差距
+
+**结论：已定位到足以造成这类几十倍差距的进程级 Z3 内存统计锁争用。32 个独立 Context 仍争同一把锁；拆成独立进程后，两份 n0 公式只慢约 1.8–2.1 倍，单进程 32 线程却慢几十倍。复用已有的统计计数原子读取候选后，两份原公式恢复到 0.803／0.535 秒，五轮各 160 次均 SAT。** 这不是必须依赖旧 RegionQuery lemma 才能出现的问题。
+
+原 34.054／10.838 秒没有线程 CPU 记录，**不能追补“旧时间中锁占多少秒”的精确百分比**。本轮原进程补采的 59 份独立慢 PMA 查询，累计线程 CPU 的 **83.2% 在内核态**；同步重放 010 的短采样为 **93.9% 内核 CPU、86.3% 采样栈经过 `memory::get_allocation_size`**。这些比例属于不同实测范围，不能相加，也不能直接乘回旧 34 秒。PMP 开启的复杂查询另有真实计算成本，不能承诺同比消除。[详细报告](raw/pma-inprocess-gap-20261117/report.md)、[逐组表格](raw/pma-inprocess-gap-20261117/offline-summary.csv)。
+
+### 原查询是否带着旧 solver 状态
+
+原 n0 STORE 的两份记录如下；两者 `uses_main_solver=false`，检查前均为 0 个 scope：
+
+| 查询 | solver | API Context | 执行线程 |
+| --- | --- | --- | --- |
+| 010 | `0x7b29d955b260` | `0x7b29da581190` | `ThreadId(372)` |
+| 019 | `0x7b296049c780` | `0x7b29620e0430` | `ThreadId(469)` |
+
+核对 `smt/query.rs`：这类事务外查询调用 `independent_query`，在**执行 solver 的同一个 API Context** 中新建 `Z3_solver`，复制全部前提及目标后调用普通 `Z3_solver_check`；没有复制主 solver 的搜索状态。事务内的 RegionQuery 才会复用旧 solver，不能仅看到“独立”两个字就混为一类。原日志没有主 solver 地址及区域类型，本轮补记 `main_solver`／`uses_region_solver`；新原进程 60 份慢目标中 59 份为 fresh、1 份为主 solver，区域 solver 为 0。
+
+还核对了同版 Z3 的对象所有权：API `Z3_context` 主要持有 AST 管理器；每个 solver 持有自己的内部求解器及 `smt::kernel`。**共享 API Context 不代表继承另一 solver 的内部化布尔变量或 lemma**。AST／枚举等对象管理状态确实复用，但原缓存命中与历史检查序列没有导出，不能伪造其逐项占比；也不能把 Context 的累计 `rlimit-count` 读成该 solver 的历史检查次数。[源码核查与地址](raw/pma-inprocess-gap-20261117/source-audit.json)。
+
+原统计也不支持“搜索工作增加 70 倍”：010 本次 `rlimit` 增量原生／离线为 **5592950／5650505**，decisions 为 **20994／20513**；019 对应工作计数约差 1.5 倍，仍远小于约 40 倍时间差。计数不是时间百分比。[原始工作量对照](raw/pma-inprocess-gap-20261117/original-vs-offline-work.json)。
+
+### 原公式并发对照
+
+全部计算通过 scheduler，只在 **4090** 执行；使用同一官方 `d6c9b4fbb`／5.4.0 库。atomic 行是明确另列的既有候选库，不替换系统安装。数字为已返回检查的墙钟中位数，单位秒：
+
+| 调用形态 | n0 STORE-010 | n0 STORE-019 |
+| --- | ---: | ---: |
+| 单进程单线程 | 0.484 | 0.264 |
+| 8 个独立进程 | 0.553 | 0.309 |
+| 16 个独立进程 | 0.604 | 0.364 |
+| 32 个独立进程 | 0.886 | 0.545 |
+| 单进程 32 线程，各自 Context | 96／96 次到 30s 仍 Unknown | 6.721，160／160 SAT |
+| 同上，仅换 atomic getter 候选库 | 0.803，160／160 SAT | 0.535，160／160 SAT |
+| 同上，只准一个 check 同时执行 | 8.701，160／160 SAT | 4.580，160／160 SAT |
+| 32 线程共享 Context，整个 API 区间加锁串行 | 0.519，160／160 SAT | 0.301，160／160 SAT |
+
+限流行的墙钟**包括排队**，实际线程 CPU 中位数仅 0.527／0.277 秒；共享 Context 行的 check 计时不含取得外层 Context 锁的等待，不能把它当成并行吞吐。官方不支持同一 Context 同时执行多个 check，本轮没有作无锁并行实验。PMP 代表共享 Context 串行五轮需远超本组预算，未运行。
+
+这里也修订简报中墙钟／CPU 的判据：**CPU≈墙钟仍可能主要是内核锁自旋，或 CPU 等待内存数据；不能直接判为 solver 状态改变。** 010 的 10 秒采样有 13599 个 CPU 样本，86.3% 栈经过统计 getter。原进程补采也看到 fresh 查询约 **16.97s 墙钟／1.82s 用户 CPU／14.18s 内核 CPU**；同位置另一次主 solver 查询约 **16.23s／16.02s／0.17s**，说明同一位置确实混着锁争用与真实计算两类成本。[采样](raw/pma-inprocess-gap-20261117/pmagap-thread32-cpu-profile-v4-profile-summary.json)、[原生逐查询资源](raw/pma-inprocess-gap-20261117/native-summary.json)。
+
+其它对照的结论：
+
+- **分配器不能通用消除此放大。** 010 的 arena=1／jemalloc／tcmalloc 均为 96／96 Unknown；019 的默认／arena=1／jemalloc／tcmalloc 中位数为 6.721／8.653／7.316／6.791s。PMP 代表的 jemalloc 有有限正向线索：30s 内 SAT 为 77／96，默认为 27／96，但都只完成三轮，不签稳定加速或整条 clause 收益。
+- **外部内存压力不是产生 n0 放大的必要条件。** 另进程实际触碰保有 32GiB，RSS 记录约 32.013GiB，持续另分配触碰 64MiB；scope 为 56GiB，未触线上限／OOM。019 中位 6.687s，与无压力的 6.721s 接近；010 仍有大量超时。PMP 压力组 0／64 SAT，有退化迹象，不能排除带宽／内存影响。节点只有 62GiB 物理内存，保守选择 32GiB；本组**没有复现原 50–64GiB 触线回收环境**，不据此排除极端回收贡献。
+- **逐条 push 本身没有复现 n0 的几十倍差距。** 按导出顺序对全部断言（含目标）逐条 push/assert，010 检查中位约 0.110s；PMP 代表约 12.700s，装配另约 1.201s，批量新 solver 检查为 10.243s。它没有恢复未导出的历史 check／lemma；PMP 原主 solver 的 assumptions 形态也不能据此称为原样重演。
+- **PMP 开启代表仍有真实成本。** 单进程／8／16 进程为 10.243／13.110／17.810s；32 进程组有 37 SAT／60 Unknown，32 线程默认有 27 SAT／69 Unknown，atomic 有 7 SAT／89 Unknown，未见稳定同比改善。单线程并非亚秒，进程隔离也不能压平全部成本。
+
+离线程序先 30s，不足者升 120s；scheduler 外限分别 50／140s，每 check 配置 30s，实际超时返回可因锁／不可立即中断阶段超过 30s，保留实测值。目标每组五轮，**仅 25 组完成五轮；其余明确按预算删失，没有补成 PASS**。41 个离线请求中，一个 30s 试探无返回；40 组共记录 3604 次检查，2686 SAT、918 Unknown、未见与原代表冲突的明确结果。[全部统计](raw/pma-inprocess-gap-20261117/offline-summary.json)、[结果一致性核对](raw/pma-inprocess-gap-20261117/result-consistency.json)。
+
+### 一个最小通用候选：整条 LOAD 开／关
+
+在指定工作树加入默认不限的 **`--smt-check-concurrency N`**，本轮用 1；只限制封装的三类 check 入口，同时保留完整约束、assumptions 和模型处理，push/assert／模型求值仍不受该许可限制。等待计入路径 SMT 墙钟，operation watchdog 拿到许可后才启动。它不含模型名、函数名或位置特判，没有新环境开关或 fallback。
+
+同最终 `isarch-gap-v2`、同官方库／完整配置／环境、T32／4090；逐路径预算 180s，包装墙钟 190s，scheduler 240s。唯一参数差异为限流开关：[配置对拍](raw/pma-inprocess-gap-20261117/online-config-audit.json)。
+
+| 190s 窗口 | 关闭 | 开启 N=1 |
+| --- | ---: | ---: |
+| PMP 64 轮提交 | 32 | 32 |
+| 已返回 `range_subset:22` 检查 | 26 | 3 |
+| 上述已返回检查墙钟中位 | 69.964s | 49.276s |
+| 完整落盘的目标资源样本 | 26 | 2 |
+| RSS 观测峰 | 20.215GiB | 9.351GiB |
+| normal／SailException 终态日志 | 1／10 | 0／5 |
+| 整条 clause 完成 | 否 | 否 |
+
+**N=1 没有过整条 clause 的收益门槛，保留默认关闭。** 目标位置的已返回样本更少、前提／路径不同，不能用中位数 70→49 秒签纯加速比；较低 RSS 同样伴随更少下游推进。关闭侧 26 份目标资源样本的内核 CPU 仅占累计线程 CPU 约 0.26%，证明完整 PMP 配置的这些查询主要仍在做用户态计算。末次返回事件与诊断落盘数可能因收尾中断不同，不把未落盘或未返回的 CPU 填零。
+
+n0 补采仅诊断：600 次目标检查已返回，60 份目标资源样本、其中 59 份 fresh 的累计内核 CPU 占比 83.2%；总导出达到通用上限 512 后停止取资源样本，没有按源位置筛选执行，也不把这 60 份当作全部 600 份的无偏抽样。
+
+### 验证、收尾及未验证项
+
+指定分支 `fix/fullsym-pma-query-20261117@ef1fc4e1`，五文件未提交：[源码边界](raw/pma-inprocess-gap-20261117/source.json)、[完整补丁](raw/pma-inprocess-gap-20261117/candidate.patch)、[局部自审](raw/pma-inprocess-gap-20261117/review.md)。慢查询资源仍由默认关闭的既有 CLI 启用，复用 `CLOCK_THREAD_CPUTIME_ID`，增加用户／内核 CPU、RUSAGE_THREAD 上下文切换与大小缺页、check 前后全进程 RSS；RSS 不分摊给某个 solver。
+
+TDD 先红后绿，最终 **8 项 dump、2 项许可、116 区域（另 5 忽略）、14 去重／义务、fmt、release 通过**。最后诊断字段变化后又补了同源 116／14；没有扩大测试。初始区域测试因漏设既有 64MiB 线程栈溢出，原失败保留；正确栈设置后通过。[命令与受测环境](raw/pma-inprocess-gap-20261117/verification.json)、[最终区域](raw/pma-inprocess-gap-20261117/closure-region.log)、[最终去重义务](raw/pma-inprocess-gap-20261117/closure-dedup.log)。
+
+准备失败如实保留：一次任务 JSON 写读竞争使未启动的矩阵退出 125；n0 首次漏登记 `base-frozen.toml` 相对 include，在读配置时退出，补输入后才有一次真实 STORE 运行。没有重跑两项 LOAD，没有干预他路 owner／队列或重启共享 daemon。**45 个实际请求全部退出确认、retrieval complete、OOM 0、无清理残留或 unresolved；未派发的旧条目已标取消，无本路在途。** [退出审计](raw/pma-inprocess-gap-20261117/exit-audit.json)、[未启动条目](raw/pma-inprocess-gap-20261117/unstarted-cancelled.json)、[实施计划](raw/pma-inprocess-gap-20261117/plan.md)。
+
+通用方向是保留 T32 并减少 Z3 统计读取锁，而不是靠不断重建 Context；既有 atomic getter 库只作本轮离线原因验证，未部署。jemalloc 的 PMP 有限线索需要独立复验。若要精确恢复旧增量历史，需另加有界的每次 check／目标及 push/pop 序列记录，现有最终 SMT 无法补回。**旧 70 倍的逐秒分摊、真实高压回收贡献、PMP 开启的整条加速／语义、LOAD／STORE 完整 DAG 各 ≤2h 均未验收。** 本轮不提交、不合并、不 push，不改基础配置、Sail 模型、其它工作树或共享 Z3 安装。
+
+
+## atomic Z3 整条 clause 对照
+
+2026-11-18。**本轮短窗没有证明 atomic 能明显改善整条 clause，不据此将它设为标准库。** LOAD 的 `range_subset:22` 已返回查询中位为官方 37.65s／atomic 37.56s，STORE 为 27.42s／28.40s；四项都完成 32 次 PMP 的 64 轮提交，全部到包装墙钟退出，均无完整 DAG。atomic 的正常终态由 0 增为 LOAD 5／STORE 2，但内存峰值也更高，属于有限推进线索，不是稳定加速或语义签收。
+
+按简报“atomic 明显更好且数据不足才升档”的条件，**不升 5 分钟**：主要范围查询耗时没有下降、64 轮提交数相同、内存没有改善。既有 n0 查询的统计锁争用结论保留其原适用范围；不能把该离线收益直接外推到完整 PMP 配置。
+
+### 受测版本、库与执行边界
+
+- 主线干净 detached 工作树 `.worktree/isla-isarch-bench-20261118@caa1b0843063cecae4f1bd1c3159eea524b0e58a`，独立 target 新构建 release，耗时 2m02s，构建退出 0。`RUST_MIN_STACK=67108864`，头／链接和构建运行库均指官方安装；没有源码修改、格式化或额外回归。[来源与实际构建命令](raw/atomic-z3-whole-clause-20261118/source.json)、[构建日志](raw/atomic-z3-whole-clause-20261118/build.log)。
+- 官方库为 `~/.local/opt/z3-official-d6c9b4fbb/lib/libz3.so.5.4.0.0`；atomic 为 `.worktree/z3-lock-20261111/runtime/libz3.so.5.4.0.0`。既有来源记录指向同一 `d6c9b4fbb31cb76e35cc325dd7e64b7c26c7d70f`，补丁仅将 `g_memory_alloc_size` 改为原子类型、getter 免锁读取，更新锁与限制检查保留。只读复核来源、补丁和现存源码，没有重编 Z3 或改共享安装。[来源副本](raw/atomic-z3-whole-clause-20261118/atomic-source.json)、[补丁副本](raw/atomic-z3-whole-clause-20261118/atomic-z3-atomic-memory.patch)。
+- 两库均返回版本 5.4.0.0，819 个导出 `Z3_*` C API 相同，SONAME 为 `libz3.so.5.4`；两库均通过新程序 `--help` 启动。四份实际 maps 均匹配 scheduler 清单指定的库对象；缓存标识只作加载来源记录，没有重新计算哈希作有效性门槛。[ABI 核对](raw/atomic-z3-whole-clause-20261118/abi.json)、[配置对拍](raw/atomic-z3-whole-clause-20261118/config-audit.json)、[加载与退出审计](raw/atomic-z3-whole-clause-20261118/exit-audit.json)。
+- 完整 IR 为 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`，基础配置为 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/merge-iterate-20261116/inputs/current.toml`。原文件未改；三项功能通过现行 CLI 开启：`--region-defer-exit-check=true --region-lazy-z3-scope=true --region-witness-eval=true`。双方同二进制、同配置／IR、T32、default、path-merging，开启 memory-stats、merge-diagnostics summary、逐查询／逐轮／区域进度，慢查询阈值 20s、上限 5。仅 Z3 输入不同。[四份完整任务清单](raw/atomic-z3-whole-clause-20261118/batch.json)。
+- 每项提交前明确：`--timeout 120s`、包装墙钟 130s、scheduler 外限 240s。主线的 `--timeout` 实际是逐路径预算；整体进程由包装墙钟终止，另留至多 3s 回收，实测包装 131.35–132.59s。四项依次在 4090 各执行一次，未同节点并发本批两项。
+- 原共享 daemon 已退出；接收本批的常规 scheduler 带 `--continue-on-timeout --continue-on-error`。第一次追加恰逢旧批次结束，四项均未被旧 controller 接收或执行；已将旧队列的本批条目标取消，再追加到 `agents/fuzz_strategy_20261112/exp/ablation/raw/mut-weights/scheduler-main1200-r2/queue.json`。保留他路条目、owner 与运行，不重启／取消他路任务，不自行排队。只有四次实际运行。[迁移记录](raw/atomic-z3-whole-clause-20261118/queue-migration.json)。
+- 无人值守下保守沿用共享节点现有 **32GiB scope**，包装另有 RSS≥50GiB 取消线；未修改 scheduler 或基础配置。最高仅 14.891GiB，两个限制均未触发，scope memory.events 的 max／oom／oom_kill 均 0，因此这项更低保护未截断本轮数据。
+
+### 提交、查询与终态
+
+PMP 时间取诊断时钟上的首次／最后一次成功提交；查询计数只含已返回检查，不含见证求值，未返回者不填零。IR 核对目标为来源位置 `(file=25,line=22)` 与 `(file=67,line=112)`。
+
+| 条件 | PMP 64轮提交／首次–末次(s) | range_subset:22 次数／中位／最大(s) | normal／SailException终态 | 全部终态/分钟 | 正常终态/分钟 |
+| --- | --- | --- | --- | ---: | ---: |
+| LOAD 官方 | 32／81.229–94.462 | 12／37.648／44.054 | 0／13 | 5.883 | 0.000 |
+| LOAD atomic | 32／81.183–105.122 | 12／37.564／45.779 | 5／11 | 7.309 | 2.284 |
+| STORE 官方 | 32／77.538–92.765 | 8／27.423／35.200 | 0／9 | 4.077 | 0.000 |
+| STORE atomic | 32／78.243–109.378 | 10／28.404／36.780 | 2／13 | 6.800 | 0.907 |
+
+**`matching_pma_bits_range:112` 四项均无已返回查询**，没有可计算的中位／最大耗时，不能解释为耗时 0 或已解决。所有终态都只是窗口内观察，clause 均未完整结束；归一化按各自实际包装时长，不能据单次样本算稳定加速比。逐查询返回时刻、耗时、线程和超时标记在各条件的 `*-queries.csv`。
+
+**目标查询的线程内核态 CPU 占比：未验证。** 指定主线的计时事件和慢查询 JSON 没有用户／内核 CPU 字段；该字段只存在上轮独立诊断分支。本轮遵守只读、不改源码，用 1s `/proc` 采样保存全进程 CPU，不将它冒充某次查询的归因。
+
+| 条件 | 进程用户CPU(s) | 进程内核CPU(s) | 内核/累计CPU | RSS峰值(GiB) | 最后30s RSS斜率(GiB/min) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD 官方 | 3637.52 | 57.66 | 1.560% | 12.175 | -1.204 |
+| LOAD atomic | 3649.55 | 58.79 | 1.585% | 13.093 | +5.599 |
+| STORE 官方 | 3632.20 | 58.77 | 1.592% | 13.436 | -0.409 |
+| STORE atomic | 3654.71 | 63.71 | 1.713% | 14.891 | +3.083 |
+
+全进程内核 CPU 仅约 1.6%，与既有 n0 诊断的 83.2% **不是同一配置、同一统计对象**。本轮没有出现类似的进程级内核时间占比，也未观察到 getter 替换带来范围查询明显下降；仍不能据此排除更长运行、其他查询或高压回收阶段的锁成本。CPU 数值截至末个存活采样点；没有把退出后未采集部分补零。
+
+![四项RSS曲线](raw/atomic-z3-whole-clause-20261118/rss.png)
+
+斜率对末 30s 的 1s RSS 点做线性拟合；官方侧末段有下降，atomic 侧仍增长。它受各自探索前沿和释放时机影响，不是固定工作量对照，也不外推至两小时。逐秒点在各条件 `resources.jsonl` 与 `*-rss.csv`。
+
+### 已结束根尝试分布
+
+| 条件 | success | region_escaped | solver_unknown | timeout | exit | state_effect |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD 官方 | 185 | 92 | 23 | 2 | 4 | 5 |
+| LOAD atomic | 175 | 82 | 23 | 2 | 6 | 12 |
+| STORE 官方 | 161 | 72 | 24 | 1 | 0 | 7 |
+| STORE atomic | 174 | 77 | 24 | 4 | 2 | 9 |
+
+**观察到完整结束的根尝试**：四项 `pmpCheck` success 均为 32；`range_subset` success 依次为 LOAD 官方3／atomic4、STORE官方6／atomic6。这里的根是区域尝试，不是整条 clause；未返回的根不列入结束分布。逐函数／结果完整计数见各条件 `*-root-attempts.csv` 和[汇总](raw/atomic-z3-whole-clause-20261118/summary.json)。
+
+### 其它负载、收尾与未验证项
+
+本机准备期同时有 Java、Rust 构建、emu 和其它 isarch，1分钟 load 约64.92；本批求解全部在4090。4090原有 mut-weights 的20分钟硬件作业结束后才运行本批，排队约20分钟，不计入受测时间。四项启动时间为北京时间02:01:37／02:04:06／02:06:36／02:09:10，节点1分钟load分别21.46／35.27／32.77／31.36；有长期Python进程（PID6045）、另一个Python进程与Kubernetes等服务。`ps %CPU`为进程历史比例，不能当瞬时外部核数。其它负载并不相同，未做稳定加速比推断。各条件 `host-before.txt`、本机[负载快照](raw/atomic-z3-whole-clause-20261118/local-load-before.txt)及[队列观察](raw/atomic-z3-whole-clause-20261118/queue-watch.jsonl)保留证据。
+
+**4次实际执行均 execution_confirmed=true、返回124／outcome=timeout，完整日志已取回，OOM=0，无本路在途或未确认请求。** 四个受测PID均已不存在；队列的finished只表示调度结束，不是clause PASS。没有后台遗留求解，不提交、merge或push，不改源码、IR、基础配置、共享Z3安装；只新建证据／报告与追加本批scheduler条目。[逐项退出与加载审计](raw/atomic-z3-whole-clause-20261118/exit-audit.json)。
+
+未验证：第二处PMA热点的返回耗时、逐查询线程内核CPU占比、长时内存斜率／高压回收、跨库完整DAG与样本语义一致性、LOAD／STORE各≤2h目标。下一步应围绕完整PMP条件下仍存在的用户态范围求解成本和前沿内存继续定位；atomic保留为已有候选，本轮不作标准库接纳。
+
+
+## 共享合并历史语义签收
+
+**2026-11-18：两输入的有限语义签收 PASS。** 使用共享合并历史最终冻结 `isarch-final`，本机190GiB上限下完成一次PMP=2 judge：sample0未接纳，sample1恰好接纳一次，`guard_unique=true`、`post_unique=true`；148个前态寄存器、147个后态寄存器、前后内存、终态、`result`和`ret_val`，与关闭侧、历史普通执行模型及此前lazy签收逐字段完全相同。scope峰值111.471GiB，OOM=0。本结论补齐前轮因96GiB OOM未完成的这两输入签收，保留此前失败原文；不签全域等价或完整DAG。
+
+### 受测版本、输入与调度
+
+- 程序直接使用 `raw/shared-merge-history-20261118/isarch-final`，未重编译或替换。来源分支 `perf/shared-merge-history-20261118`，收尾只读核对HEAD为 `bd10b9de0565a9f48e5e8d17bea2a08c9119e3c7`、工作树干净；冻结程序的构建来源仍以原轮记录为准。未用哈希作语义有效性门槛。
+- 以原 `final-judge-15m-task.json` 为模板，功能argv、环境、IR、PMP=2 scenario、base配置、官方Z3 5.4.0及两份实际r4输入逐项沿用；功能开关defer/lazy/witness仍全部由CLI指定，没有功能环境变量。实际读取两输入与r4源文件解析后完全相同。见[来源核对](raw/shared-history-judge-20261118/provenance.json)、[任务](raw/shared-history-judge-20261118/task.json)。
+- 节点 `public-Super-Server`，物理247.443GiB；提交前可用194.868GiB，满足190GiB，所以采用brief首选，不降为170GiB。保留[预检](raw/shared-history-judge-20261118/preflight.json)和他人进程快照。
+- **提交前预算：T32、逐路径30秒、包装900秒、scheduler外限1000秒。** `MemoryMax=204010946560`、RSS轮询上限同为190GiB、`MemorySwapMax=0`，不传`MemoryOOMGroup`。scheduler的`worker_applied`事件及scope实读均确认资源值。只新建本目录资源配置副本，基础配置不变。
+- 共享daemon已退出，依brief使用scheduler前台批次，不重启daemon；带 `--continue-on-timeout --continue-on-error`，只选本机，不干预其它owner、队列或任务。
+
+复现本次提交方式（本轮已经结束，不应为签收重复运行）：
+
+```sh
+python3 scheduler/scripts/run_remote.py \
+  --config agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/shared-history-judge-20261118/scheduler.conf \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/shared-history-judge-20261118/batch.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/shared-history-judge-20261118/scheduler-run \
+  --continue-on-timeout --continue-on-error
+```
+
+### 阶段、资源与逐字段证据
+
+| 观测 | 本次结果 |
+| --- | --- |
+| 探索 | 386.879秒，保存3935条路径 |
+| 全部求解器恢复 | 37.827秒 |
+| 两输入judge | 59.763秒；sample0为32.865秒，sample1为26.898秒 |
+| scheduler确认任务耗时 | 518.199秒；未触900秒包装或1000秒外限 |
+| scope峰值／采样RSS峰值 | 111.471／111.076GiB |
+| GNU time的进程RSS峰值 | 111.163GiB；swap为0 |
+| scope memory.events | oom=0、oom_kill=0、oom_group_kill=0 |
+| judge输出 | 1行，仅sample1，前后状态唯一 |
+| 探索状态／进程返回 | partial／1；222条execution-timeout、3条模型异常 |
+
+进程返回1、scheduler记录`outcome=error`，均如实保留；探索并非完整PASS。两输入判定报告已经完整写出，不因scheduler批次返回0把整条LOAD改记为通过。3935条保存路径全部恢复，并各自对两输入完成判定；没有新增workaround或模型异常过滤。
+
+逐字段比较沿用前次`field-comparison.json`做法，三个参照均无差异：
+
+| 字段 | 数量 | 关闭侧／历史模型／前次lazy签收 |
+| --- | --- | --- |
+| pre_registers | 148 | 全部相等 |
+| post_registers | 147 | 全部相等 |
+| pre_memory／post_memory | 各1 | 全部相等 |
+| terminal／result／ret_val | 全部字段 | 全部相等 |
+
+[逐字段对照](raw/shared-history-judge-20261118/field-comparison.json)、[阶段与判定汇总](raw/shared-history-judge-20261118/summary.json)、[内存曲线数据](raw/shared-history-judge-20261118/scope-memory.csv)、[scope日志](raw/shared-history-judge-20261118/scope-journal.txt)和完整原始输出保存在 `raw/shared-history-judge-20261118/`。
+
+### 准备失败、退出与验收范围
+
+首次调度因我漏建本地command_task声明的输入链接，0.369秒返回127，未启动isarch、scope或judge；完整证据保留在 `startup-failure/`。按既有准备方式补齐只读链接后重新提交启动请求，实际judge仅运行一次，没有重放已运行的实验。
+
+两份scheduler请求均`execution_confirmed=true`、输出in_place、进程组无成员且无待清理标记；本次scope inactive、ControlGroup为空，scheduler无unresolved attempt，前台controller与观察进程都已退出。[退出审计](raw/shared-history-judge-20261118/exit-audit.json)。未改源码、模型、IR、基础配置，未做Git提交、合并或push；文档只追加本轮报告与状态摘要。
+
+**范围仅限本窗口完成探索的路径和这两份输入。** sample0零接纳不证明它在全输入域不可达；222条超时路径、3条模型异常、完整PMP=64场景、其它输入及完整DAG、全域语义等价均未签收。本轮未实施resident内存优化，111GiB峰值也不证明较小内存窗口可完成；不由不同保存路径数推导内存缩放规律或性能加速比。
+
+
+## 无 SMT 开关移植到 isarch
+
+**结论：已在指定 isarch@caa1b084 工作树完成移植，限定审阅未发现阻止交付的新增问题，可交 Claude 提交。** 默认输出与有限测试通过；单次本机 T32／64GiB 的 TOML 全关 LOAD 记录100个未认证候选、零真实check，约163个终态/分钟，与旧约142同量级。未生成完整DAG，未做2小时长测或语义认证；a+b旧panic仅报告，未修复。
+
+执行日期：2026-11-18。依据 [brief](brief-port-no-smt.md)。
+
+### 实施与边界
+
+仅在 `.worktree/isla-no-smt-port-20261118`（分支 `merge/no-smt-20261118`，基线 `caa1b084`）移植 `bf1ef7a2` 的无 SMT 增量，另按 brief 追加本报告。未改基础配置、Sail、其它工作树或共享历史实现，未提交、合并、push 或修改 Git 索引／分支引用。
+
+四字段进入 `[execution_limits.region_options]`：`skip_branch_checks`、`skip_bool_proofs`、`no_smt`、`no_smt_keep_bool_proofs`，默认 false。旧 CLI 名保留裸 flag，并支持 `=true/false`，指定 CLI 覆盖 TOML；不引入环境变量。TOML/CLI 合并后统一校验和冻结，`no_smt_keep_bool_proofs` 必须与 no_smt 配合且不与 skip_bool_proofs 同开。
+
+全关仍只支持 `solve-state --path-cache-only --path-cache-write`，拒绝样本认证、普通缓存读回和其它子命令；保留结构推理、显式安全前提及计数、无法取得执行具体值时的路径终止。全关和保留布尔证明模式的候选带 uncertified、摘要 partial、manifest.certification=uncertified，普通 load 同时检查 manifest 标记和摘要，旧缓存缺少新字段默认 false；未放宽 complete 判据。现有延迟作用域、预算、慢查询导出、分段/去重/死臂和异常过滤仍走原入口，没有迁入旧重复实现。
+
+### 有限验证
+
+构建与测试使用独立 `target-port-no-smt`，`RUST_MIN_STACK=67108864`、官方 Z3 d6c9b4fbb／5.4.0，构建命令 `cargo build --release --bin isarch -j 8`。先移植定向测试确认红测，再移植实现；最终：
+
+| 范围 | 最终结果 |
+| --- | --- |
+| no_smt 定向 | 10 通过＝旧8＋TOML默认/开关与依赖2 |
+| 区域套件 | 120通过／5忽略＝基线118＋候选合并/完整分支守卫2 |
+| 去重/断言义务 | 18通过＝原14＋无SMT4 |
+| CLI覆盖与全局模式边界 | 5通过，其中新增2 |
+| path_cache | 7通过，其中包含双格式未认证缓存写出/普通读回拒绝1 |
+| solve_summary | 3通过＝旧摘要2＋未认证摘要1 |
+| 既有真实IR检查 | 7失败，均因根目录缺少rv64d.ir；不算PASS |
+| cargo fmt、diff检查、release | 通过 |
+
+同冻结 IR `exp/cache/inputs/rv64d.ir`、基础配置副本、小编码 `ITYPE/0x00000013`、T32、default tactic、path-merging；新开关默认关闭。两侧逐路径30s、外限20s并最多5s收尾，退出均0，导出各1条 **48945字节样本逐字节一致**；gen/diagnostics/state-domain一致。主JSON含二进制路径、耗时和新增uncertified=false，不宣称整个主JSON逐字节一致，不以这两次耗时推加速比。最终对照使用各自新输出目录。
+
+### 单次 scheduler 小验证及退出
+
+新二进制 `port-no-smt-evidence/isarch-after`，官方未补丁Z3；沿用冻结全符号LOAD输入，在任务副本 `[execution_limits.region_options]` 启用 `no_smt=true`、defer/lazy scope/witness_eval 和原有进度/分账诊断，argv没有 `--no-smt`，确认本次走TOML。未改基础配置。按brief钉本机 public-Super-Server、T32、单任务64GiB scope、MemorySwapMax=0；**提交前声明逐路径程序30s、包装35s、scheduler外限60s**。
+
+节点先被其它任务独占，原生scheduler在owner恢复后派发，没有绕开锁或干扰其它任务。首次包装因本机不自动布置inputs而找不到launch.sh，127，isarch未启动；保留失败证据后，在本任务新目录补齐输入链接，再派发唯一一次实际isarch探针。两项请求均已最终退出，不将首次启动失败算作运行样本。
+
+实际探针监督器36.899秒，包装child_return=124，scheduler确认finished/return_code=0；这表示观测窗结束，不是clause完成或语义PASS。结果：
+
+| 指标 | 本次观测 |
+| --- | --- |
+| 未认证终态 | 100：normal16、sail_exception84；全部明确certification=uncertified |
+| 终态/分钟 | 162.6，分母为监督器36.899秒；与旧142同量级，不计算跨版本加速比 |
+| 真实check事件 | 0；进度诊断实际开启，记录105728次task_restore、666次execute_start等，不是诊断未打开 |
+| 内存 | 采样VmHWM最大6546704KiB（约6.24GiB）；scope journal报告约6.3GiB峰值；活动scope确认MemoryMax=68719476736、MemorySwapMax=0 |
+| 错误/截断 | panic0；原始日志有64条逐路径Timeout，包装限时截断末尾1条JSON，不冒充完整探索 |
+| 退出 | 两项监督器/timeout进程均不存在，remaining_group_cleanup=false；两个controller退出，scope inactive且ControlGroup空；没有OOM日志或本任务遗留 |
+
+当前窗口只验证全关TOML接线、零check和吞吐量级；未保存完整clause/DAG，不能依据候选终态数宣称模型可达覆盖或缓存可直接judge。
+
+### a+b、未验证项与交付
+
+旧134日志栈是 `translate_exp → start_transaction_with_guard → execute_region`。当前代码表明：`finish_region` 在根出口/义务验证前更新调用者帧；验证拒绝时只回滚solver，恢复旧声明表，却没有恢复同一执行帧。于是帧可能保留推演中新符号，下一次开启guard时查不到声明。最小方向是验证通过后才发布帧，或拒绝时同步恢复原帧。后者虽表面几行，但当前帧深复制历史，额外clone会影响正在解决的内存成本；前者涉及普通区域及循环返回/继续两个前沿。本次按brief保留问题、报告最小方向，不大改事务，也不声称a+b在新版本已经动态修复或复现。
+
+本次只交付无SMT增量；没有合入共享历史，没有跑STORE、第三种真实输入、PMP judge、完整make solve、完整DAG或2小时长测，也不替其它候选签语义门。后续由Claude把本增量与共享历史候选在各自验收后合并，再按主计划长测。按brief更具体的写入边界，仅修改指定工作树并追加本报告；可复用发现及摘要先留本树证据，供主Agent同步全仓看板。
+
+证据均在指定工作树的 `port-no-smt-evidence/`：
+
+- [最终完整补丁](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/final.patch)（含新增no_smt.rs，反向应用检查通过）、[本次审阅与a+b代码链](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/review.md)。
+- [测试汇总](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/checks.json)、[测试命令](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/check.sh)、[构建与来源](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/provenance.json)、[默认逐字节比较](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/default-comparison.json)。
+- [任务](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/task-r2.json)、[逐项结果](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/scheduler-r2/results.jsonl)、[探针汇总](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/probe-summary.json)、[原始日志](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/probe-r2/raw.log)、[scope journal](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/scope-journal-r2.txt)、[活动scope读数](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/scope-observed-active.txt)、[退出核对](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/exit-audit.json)。
+- [过程中的失败与纠正](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/workflow-notes.md)保留零测试误筛选、脚本尾部解析失败、样本追加目录及127启动失败的边界；均未计入最终PASS。[可复用发现](../../../../../.worktree/isla-no-smt-port-20261118/port-no-smt-evidence/findings.md)。
+
+
+## resident judge 分批恢复
+
+**实现和限定回归完成，内存观测明显下降；接纳及全部前后态字段与历史一致，但历史整行字节检查未通过，按最保守停止口径收尾，未签整体严格验收。** 本机一次 T32／PMP=2 两输入 judge 扫描 4260 条路径，分 134 批，峰值在驻 solver 为 32；scope 采样峰 **7.355 GiB**，历史参照为 68.816 GiB。sample0 未接纳，sample1 唯一接纳且 guard_unique／post_unique 为真。唯一字面差异是两次探索的守卫记录编号；未更改输出编号来追平历史，未投 4090、不提交／合并／push。
+
+### 设计与实现
+
+指定工作树 `.worktree/isla-resident-batch-20261118`，分支 `perf/resident-batch-restore-20261118`，起点 `caa1b0843063cecae4f1bd1c3159eea524b0e58a`，开始时干净；未触碰共享合并历史工作树。实施前先核对 ResidentPath 保存点、SamplePath／SampleChecker 与合并枚举调用链，写出[一页设计](raw/resident-batch-20261118/plan.md)。
+
+每条路径保存 checkpoint、路径前后态／内存事件、合并记录、签名和纯定义；native Context／Solver 可以按需恢复。guard_unique／post_unique 的反例查询只依赖当前路径及输入；跨路径唯一性由同一个 SampleChecker 的全局计数维护，第二条路径接纳同一输入仍报错。因此无须保存跨路径后态或另建指纹协议。
+
+普通 resident 按签名排序后分批，默认批大小等于 `-T`；`--judge-resident-batch-size N` 覆盖 `[execution_limits].judge_resident_batch_size=N`，只接受正整数，不读取环境变量。每批沿用原来的并行恢复、逐输入 barrier 和 judge_only，完成全部输入后释放 solver、join 线程并销毁 Context，再处理下一批。所有路径均参与扫描，不在首次接纳后跳过后续路径。显式批大小不能与 fast／fuzz 混用；旧 fast 未实施本优化。
+
+源码改动集中在 resident、样本参数传递、CLI／配置和 fuzz 选项互斥；独立测试文件保存夹具。总增删约 402 行（含测试和 CLI 文档），低于约 800 行停止阈值。批间计数断言为零，日志保留逐批恢复／判定明细与最终累计墙钟、solver 峰值。[补丁](raw/resident-batch-20261118/implementation.patch)、[新增测试源码](raw/resident-batch-20261118/resident_tests.rs)、[有限自审](raw/resident-batch-20261118/review.md)。保存路径及其事件记录仍占内存；本改动只限制恢复出的 solver 数，不能宣称进程内存与路径数无关。
+
+### TDD 与限定验证
+
+先写调用新批参数的失败测试，缺少参数接口时编译失败；实现后通过，再补实际守卫、寄存器／内存／返回及参数传递验证。固定同一批 checkpoint，默认／1／2／全量输出行逐字节相等，报告相等；单接纳、零接纳和最后一条路径跨批重复接纳都已覆盖，实际 solver 计数峰值不超过批大小。
+
+| 检查 | 结果 |
+| --- | --- |
+| 新 resident 夹具 | 3 PASS，收尾单独复验仍 3 PASS |
+| 区域 | 118 PASS、5 既有忽略 |
+| 去重／义务 | 14 PASS |
+| 转储 | 7 PASS |
+| 配置 | 原有 59＋新增 1，共 60 PASS |
+| 原有 CLI | 3 PASS |
+| isarch exec | 76 PASS＋原有 7 项缺 rv64d.ir 失败，失败名单一致 |
+| release、cargo fmt --check、git diff --check | PASS |
+
+没有把 exec 整组记为通过，也未补放 IR 改写既有失败。独立 `CARGO_TARGET_DIR`，64 MiB Rust 栈，Rust／Cargo 1.93.1、官方 Z3 d6c9b4fbb／5.4.0。实际命令见 [验证入口](raw/resident-batch-20261118/verify-final.py)、[结果](raw/resident-batch-20261118/final-checks.json)、[前后计数与失败名](raw/resident-batch-20261118/regression-comparison.json)、[最终 3 项测试](raw/resident-batch-20261118/resident-final-test.log)、[来源](raw/resident-batch-20261118/provenance.json)。
+
+### 本机真实对照
+
+提交前固定：节点 `public-Super-Server`、T32、逐路径 30 秒、包装 900 秒／TERM 后 5 秒、scheduler 外限 1000 秒，scope／RSS 96 GiB、swap 0。沿用历史签收的完整 IR、PMP=2 配置与两份完整 r4 输入；用 CLI 开启 lazy scope＋defer＋witness 及相同诊断，默认批大小无显式覆盖。不改基础配置、Sail 或 IR。历史 68.816 GiB 按 brief 作参照，不重跑关闭侧；功能配置对应，源码版本及实际探索路径数分别记录，不把历史结果改署新版本。
+
+仅提交一次实际模型执行；scheduler 先等待原节点 owner 释放后启动，未绕过预约。程序 511.35 秒，scheduler 511.815 秒确认退出 1；scope 正常退出且 OOM／oom_kill 为 0。返回 1 来自探索 partial／213 条逐路径超时，不是包装到期或 judge 判定错误；另保留 3 条模型异常。
+
+| 项目 | 历史延迟作用域签收 | 本次分批恢复 |
+| --- | --- | --- |
+| 保留并完整扫描的路径 | 2810 | 4260 |
+| 探索墙钟 | 332.617 s | 407.967 s |
+| 恢复墙钟 | 17.845 s | 各批累计 43.966 s |
+| 两输入判定墙钟 | 25.547 s | 各批累计 30.259 s |
+| resident 总墙钟 | 历史未单列 | 84.179 s |
+| 峰值在驻 solver | 全部路径同时保留 | 32，134 批 |
+| scope 采样峰 | 68.816 GiB | 7.355 GiB |
+
+8520 次 bind 恰为 4260×2，134 批均恢复并判完，没有跳过零接纳输入或已接纳后的路径。恢复累计时间包括线程／Context 创建；resident 总时间另外覆盖批后 Context 销毁和日志等开销。探索路径数及运行条件不同，不推性能加速比或每路径内存模型。实测表明该窗口内更多路径仍可在低峰值内存下完成判定，不证明任意输入／规模都低于 62 GiB。
+
+[阶段与计数](raw/resident-batch-20261118/local-summary.json)、[scope 内存曲线](raw/resident-batch-20261118/local-memory.csv)、[scope 观察](raw/resident-batch-20261118/local-scope-observations.jsonl)、[scope 日志](raw/resident-batch-20261118/scope-journal.txt)、[完整任务与预算](raw/resident-batch-20261118/local-task.json)。
+
+### 一致性检查、停止原因与未验证项
+
+接纳报告与历史完全一致；sample1 的路径签名、99 位守卫取值向量、guard_unique／post_unique、148 个前态寄存器、147 个后态寄存器、前后内存各 1 项，以及 terminal／result／ret_val／isa_state 等全部 Sample 字段相同。守卫赋值按各自行内 guard_order 对齐后也完全相同。没有发现接纳或后态的语义反例。[逐字段证据](raw/resident-batch-20261118/semantic-comparison.json)。
+
+但真实历史行 **65906 字节，本次 65888 字节**，`guard_order` 和 `guard_assignment` 的记录编号不相等，例如首编号历史 45、本次 48。因此历史整行字节／全部字面字段门为 FAIL；不能因后态一致就把这个要求标成 PASS。[完整编号反例](raw/resident-batch-20261118/historical-byte-difference.json)。
+
+源码核对：`region_merge.rs` 原有 `NEXT_RECORD` 是全进程 AtomicUsize，在探索及循环折叠时分配编号；resident 在整个探索结束后运行，本轮未改编号分配代码。这解释了跨次探索编号不稳定的来源，但本轮没有同一批真实 ResidentPath 的原全量／分批双运行，不能用解释替代该项实测。相同 checkpoint 的合成夹具逐字节一致仅签该夹具。
+
+按最保守停止口径，保留原始编号与未提交候选，不为追平历史改输出语义，不再提交实验。4090 当时也被其它会话的运行／排队任务占用；本轮未投 4090，因此没有真实 62 GiB 节点完成结论。下一步可固定同一批真实 ResidentPath 做全量／分批精确对照，或另行确定跨探索记录编号的比较口径；这些未在本轮实施。
+
+所有本任务请求、scheduler、观察器均已退出，scope inactive／ControlGroup 为空，观察到的本任务进程无残留，预约／在途均 0。[退出审计](raw/resident-batch-20261118/exit-audit.json)。完整 DAG、所有超时路径、全输入域等价、共享合并历史候选与本优化叠加、fast 模式及 4090／62 GiB 实测均未验证。不提交、合并或 push，Git 操作留 Claude。
+
+
+## 无 SMT 两小时长测
+
+**结论：本轮未得到完整 DAG。LOAD、STORE 各实际运行一次，分别约 50.0、28.2 分钟达到 RSS 70 GiB 停止线，按简报提前取消；队列均未清空，也未发布路径缓存。** 两路真实 SMT check 均为 0，所有已保留终态均明确标为 `uncertified`。共享合并历史后的程序越过了历史 115 秒 OOM 点，但本轮整体内存仍持续增长，尚未达成完整 clause 目标。
+
+这不是两小时墙钟耗尽，也不能据此断言放开内存后一定超过两小时；本轮验证的是指定 80 GiB scope／70 GiB 主动停止条件下的行为。没有绕过停止条件继续跑到 OOM，也没有重跑任一路。
+
+### 受测版本、构建与限定回归
+
+2026-11-18 执行 [brief](brief-nosmt-2h.md)。受测树 `.worktree/isla-no-smt-port-20261118`，分支 `merge/no-smt-20261118`，HEAD `36c5ae6a2c35c65ef28a9d06ddc99d78ea1618b5`：含无 SMT `ae0b582d` 和共享历史 `bd10b9de`。受测跟踪文件开始／结束均干净；原有 untracked 证据和构建目录保留。
+
+先在该树新执行 `cargo build --release --bin isarch -j 8`，用独立 `target-port-no-smt`、`RUST_MIN_STACK=67108864`、官方 Z3 `d6c9b4fbb / 5.4.0` 的链接与运行库路径；构建 78.383 秒成功。Rust／Cargo 1.93.1。未替换系统 Z3，未改变项目依赖。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 区域 | 120 PASS，5 既有忽略 |
+| 共享历史 | 4 PASS |
+| 去重／断言义务 | 18 PASS |
+| isla-lib 的 no_smt 定向 | 10 PASS |
+| CLI／TOML region_options | 5 PASS；另有 isla no_smt 过滤的 3 项通过，不计入上述 10 项 |
+| path_cache／solve_summary | 7／3 PASS |
+| isarch exec | 76 PASS，7 既有缺 `rv64d.ir` 失败；失败名单与原证据完全一致，整组不标 PASS |
+| 默认小编码样本 | 两侧退出 0，各 1 条、48,945 字节，逐字节相同 |
+
+默认对照为 `ITYPE / 0x00000013`、同冻结 IR／配置、T32、default tactic、path-merging；对侧使用已签收且来源为 `isarch@bd10b9de` 的 `raw/shared-merge-history-20261118/isarch-final`，本侧使用本轮新构建。只签这份小样本，不将其当作全输入域等价。
+
+[实际构建及回归命令](raw/nosmt-2h-20261118/verify.py)、[逐项结果／7 项失败名单](raw/nosmt-2h-20261118/regression-summary.json)、[默认对照](raw/nosmt-2h-20261118/default-comparison.json)、[来源与预算](raw/nosmt-2h-20261118/provenance.json)。准备过程的文件名修正、误选包／误拼 target 后纠正等均留在 [准备记录](raw/nosmt-2h-20261118/preparation-notes.md)，未计为正式实验。
+
+### 实际运行与结果
+
+完整 IR 为 `exp/cache/inputs/rv64d.ir`；基础配置为 `raw/merge-iterate-20261116/inputs/current.toml`。只新建实验配置副本，追加 `[execution_limits.region_options]` 的 `no_smt`、`defer_exit_check`、`lazy_z3_scope`、`witness_eval`、`progress`、`probe_round_cost`、`probe_query_timings` 七项 true，不改基础文件或模型。
+
+提交前已声明：两路本机 `public-Super-Server`、各 T32；逐路径 `--timeout 7200s`、包装 `timeout --signal=TERM --kill-after=5s 7260s`、scheduler 外限 7500 秒；不加 `--smt-timeout`。两路同时进入同一前台 scheduler 批次，带 `--continue-on-timeout --continue-on-error`。每路 scope 的 `memory.max=85899345920`、`memory.swap.max=0`、`memory.oom.group=0`，scheduler 实际 RSS 轮询上限也是 80 GiB。均有活动时读回证据。
+
+原 argv 的主要部分如下，STORE 只相应替换 clause／缓存目录：
+
+```text
+isarch -A rv64d.ir -C scenario.toml -T 32 --verbose -D s
+  --path-merging --tastic default --path-cache-write cache/LOAD
+  --path-cache-format both --path-cache-only solve-state --clause=LOAD
+  --timeout 7200s --merge-diagnostics summary --memory-stats
+```
+
+| 指标 | LOAD | STORE |
+| --- | ---: | ---: |
+| 监督器实测墙钟 | 3000.207 s | 1692.566 s |
+| 最终已保留候选终态 | 5491 | 6850 |
+| normal／sail_exception | 2646／2845 | 4493／2357 |
+| `certification=uncertified` 终态行 | 5491 | 6850 |
+| 已采样 RSS 峰值 | 70.464 GiB | 70.159 GiB |
+| scope 已见峰值 | 70.614 GiB | 70.633 GiB |
+| 最后队列快照／快照年龄 | 2999／11.7 s | 1307／18.1 s |
+| 最后 active_tasks | 32 | 25 |
+| 真实 check | 0 | 0 |
+| panic／scope OOM | 0／0 | 0／0 |
+| 退出 | 主动取消，143，确认退出 | 主动取消，143，确认退出 |
+| 最终缓存／manifest／最终 summary | 未发布／未生成／未收尾 | 未发布／未生成／未收尾 |
+
+停止请求在 RSS 70.464／70.159 GiB 时发出。采样每 5 秒，取消与清理也需时间，所以峰值略超过 70 GiB；均远低于 80 GiB，未发生 OOM。scope journal 约 70.6 GiB 的峰值与采样一致。队列／active 是已有协作采样，可能较旧，不能把瞬时 active=0 或采样释放当成探索结束。
+
+没有已发布 DAG，缓存字节数／DAG 节点规模为 **NA**，不能写成“空 DAG”或把候选终态数当作已认证可达路径数。实际命令与资源见 [LOAD task](raw/nosmt-2h-20261118/load-task.json)、[STORE task](raw/nosmt-2h-20261118/store-task.json)、[活动资源核对](raw/nosmt-2h-20261118/active-resource-audit.json)。
+
+### 推进曲线、卡点与粗外推
+
+![无 SMT 两路推进、RSS、队列和终态吞吐](raw/nosmt-2h-20261118/progress.png)
+
+[每分钟处理表](raw/nosmt-2h-20261118/curve.csv)、[5 秒原始观察](raw/nosmt-2h-20261118/observations.jsonl)、[可缩放图](raw/nosmt-2h-20261118/progress.svg)。图只保留实际进程存活段，未将退出后的 RSS=0 当作内存收敛；时间起点接近程序启动，精确退出耗时取上表监督器数据。
+
+前段可以较快产生候选，但之后反复出现长批次停顿和新任务补充。LOAD 约 25–30 分钟总终态几乎不增，随后继续产出；最终队列仍约 3,000。STORE 的队列曾下降，又回升，停止时仍约 1,300。
+
+末 5 分钟对队列快照做线性拟合：LOAD **+27.0 项/分钟**、STORE **+60.8 项/分钟**；RSS 同窗口约 **+1.34／+2.62 GiB/分钟**。据这个粗模型，队列没有可用的有限清空时间，无法可靠外推完成时刻；这不证明永不终止，也不是“两小时必然不够”的证明。后续分支补充和快照延迟会改变斜率。[外推参数](raw/nosmt-2h-20261118/extrapolation.json)。
+
+最后一个完整累计快照的已结束根区域结果如下；这是区域尝试结果，`nesting_limit`、`incompatible_state` 等通常回退普通执行，不等于对应架构输入被丢弃，也不等于整条 clause 已结束：
+
+| 区域结果 | LOAD | STORE |
+| --- | ---: | ---: |
+| `exit` | 44 | 128 |
+| `incompatible_state` | 4543 | 4876 |
+| `nesting_limit` | 3982 | 3687 |
+| `region_escaped` | 547 | 295 |
+| `smt_error` | 9 | 0 |
+| `state_effect` | 107 | 115 |
+| `success` | 1100 | 654 |
+| `union_payload` | 14 | 2 |
+
+`pmpCheck@76`（受测 IR 对应 `sail-riscv/model/pmp/pmp_control.sail:123`）是已结束根区域的主要累计耗时位置；`matching_pma_bits_range@22` 对应 `sail-riscv/model/sys/pma.sail:112`。两者均已多次成功结束，因此不能描述成“完全卡在第一次 PMP/PMA”。完整逐位置数据在 analysis.json。
+
+| 已记录的循环轮次 | LOAD | STORE |
+| --- | ---: | ---: |
+| 条数 | 8192 | 4431 |
+| 单轮 P50（秒） | 1.214 | 0.748 |
+| P90 | 3.505 | 1.837 |
+| P95 | 4.310 | 2.114 |
+| P99 | 5.244 | 2.613 |
+| 最大值 | 7.902 | 3.628 |
+
+已记录轮次的保存点／事件缓冲累计分别为 LOAD 6209.3／5149.7 秒、STORE 1665.9／1452.5 秒，显示无 check 后仍有显著构造与执行成本。这些是可跨线程重叠的累计值，不是进程墙钟或完整 CPU 分账。普通 probe 事件有 250,000 条上限；LOAD 的 round 还在约 1671.284 秒触及 8192 条上限，所以上述分布是有记录前段，不代表全程或未结束轮次。check 使用独立 200,000 条额度，未触截断，实际记录为 0；累计区域 SMT 查询亦为 0。
+
+`--memory-stats` 的最后 resident_paths 为 5460／6833，略早于最终终态数。resident_bytes、frame_bytes 是逻辑估算，会重复计共享载荷；不能把它们相加当 RSS。本轮没有存活分配归因，不断言全部内存具体归属于 Rust 或 Z3，也不把共享历史修复后的剩余增长重新归为已修掉的深复制。
+
+### 未认证标记、假设与无法继续的分布
+
+两路全部终态行均带 `uncertified`。长测没有最终 manifest／summary，因此不能宣称已在这两份实际缓存上核实未认证标记；该行为只由上面的缓存／摘要回归覆盖。最后已见累计 `assumed_safe_checks` 下界为 **LOAD 1584、STORE 1115**；结构证明计数下界分别 221／433。取消后没有最终全量快照，不冒充精确最终总数。
+
+每个假设位置的次数与 Sail 文件／行号，以及所有执行错误的位置分布，见 [完整位置表](raw/nosmt-2h-20261118/source-distributions.md)。主要假设包括 `sys/mem.sail:184:10` 和 `:184:20`（LOAD 各615、STORE 各391）、`sys/mem.sail:86:18`（127／72）、`sys/vmem.sail:212:11`（21／39）；这些相对文件名均以 `sail-riscv/model/` 为前缀。
+
+明确记录为无法继续并终止路径的原因如下：
+
+| Clause | 原因 | 受测 Sail 位置 | 路径日志条数 |
+| --- | --- | --- | ---: |
+| LOAD | `extension` | `sail-riscv/model/prelude/prelude.sail:90:29` | 3 |
+| LOAD | `read_mem` | Sail 标准库 `concurrency_interface/read_write_v1.sail:182:20` | 1 |
+| STORE | `subrange_internal` | `sail-riscv/model/sys/vmem_utils.sail:224:30` | 21 |
+
+标准库位置的完整仓库相对来源由受测 IR 文件表解析，保存在 analysis.json。所有行号均指冻结 IR 的源位置，不等于本轮重新生成或逐行复核了当前模型。诊断调用下界另有 LOAD extension=12／read_mem=1、STORE subrange_internal=21；调用计数包含推演尝试，不与明确终止路径数混算。
+
+完整 raw.log 中 LOAD **801**、STORE **952** 条执行错误，主要为 `core/types.sail` 的 `Type error: No possible value for constructor`（例如 LOAD 的299行164条、296行154条，STORE的265行193条、262行190条）。它们不同于已保留的 sail_exception 终态；不能仅凭这些未认证路径断言存在真实可达模型错误。scheduler 的 error_count=0 来自包装过滤后的控制台，不能拿来推翻原始日志。正式计数采用原始文件，无控制台尾段重复计数。
+
+### 离线抽样、退出与未验证项
+
+两路都未满足“探索结束且发布缓存／manifest”的前提，故 **TraceReader 的随机 N=64 离线抽样未执行**；SAT／UNSAT／Unknown、认证耗时、不可行比例及误差均为 NA，不能从执行错误比例替代估计。没有实现无输入可消费的抽样工具，也没有解除普通缓存读回的 uncertified 拒绝。本轮终态均为候选，不是验收结果。
+
+两项请求均 execution_confirmed=true、143、remaining_group_cleanup=false；scope inactive、ControlGroup 为空，原 supervisor／timeout PID 和进程组成员均不存在，OOM／oom_kill／oom_group_kill／memory.max 命中计数全为0。scheduler 与观察器已退出，controller/入口返回0仅表示取消后的批次收尾成功，不能当作探索 PASS。[退出审计](raw/nosmt-2h-20261118/exit-audit.json)、[LOAD scope journal](raw/nosmt-2h-20261118/load-scope-journal.txt)、[STORE scope journal](raw/nosmt-2h-20261118/store-scope-journal.txt)。
+
+原始日志、全部任务、观察与处理脚本集中于 `raw/nosmt-2h-20261118/`；[汇总 JSON](raw/nosmt-2h-20261118/analysis.json) 保存完整累计快照与诊断截断边界。没有修改 Isla／Sail 源码、IR、模型或基础配置，没有 workaround，没有提交／合并／push，也未干预其它任务。配置与 scheduler 的资源覆盖仅存在本实验新建副本中；原有 dirty／untracked 内容保留。按 brief 的具体写入范围，仅向本报告追加结果，其余记录新建在本轮 raw 目录。
+
+完整 DAG、更多内存下是否能在两小时完成、候选可行比例、完整语义与 judge 均未验证。本轮直接结论是：**在指定停止条件下，两路都先碰到内存线，队列尚未耗尽；零 SMT check 本身不足以达到完整 DAG 目标。**
+
+
+## 欠账验证（isarch@fe2c9e08）
+
+**2026-11-18：两项均通过有限语义签收。** 当前基线构建在本机和4090各完成一次PMP=2两输入探索与judge。sample0未接纳，sample1恰好接纳一次，guard_unique／post_unique均为true；148个前态寄存器、147个后态寄存器、前后内存各1项、终态、result、ret_val及isa_state与已签收结果一致。4090的scope峰值为**4.706GiB**，在60GiB上限内完成、OOM=0，补齐“4090／62GiB以内judge”的实测。两侧探索仍partial，完整DAG和全域等价未验证。
+
+### 版本、输入、选择与预算
+
+- 按[简报](brief-owed-verify.md)，只读使用 `.worktree/isla-verify-20261118`，detached HEAD `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`；开始和收尾工作树均干净。独立target构建 `cargo build --release --locked --bin isarch -j 8`，Rust 1.93.1、RUST_MIN_STACK=67108864、官方Z3 d6c9b4fbb／5.4.0；构建耗时1m18s，通过ldd确认使用该库。没有改源码、模型、IR或基础配置，没有提交、合并或push。[来源](raw/owed-verify-20261118/provenance.json)、[构建日志](raw/owed-verify-20261118/build.log)。
+- 沿用 `raw/resident-batch-20261118/local-task.json` 的功能参数、原IR `exp/cache/inputs/rv64d.ir`、PMP=2的 `raw/lazy-pmp2-judge-20261117/inputs/pmp2.toml`／base-frozen.toml、两份完整r4输入；不改写前态，不增加过滤或workaround。CLI仍开启defer-exit-check、lazy-z3-scope、witness-eval及原诊断，均为当前配置／CLI入口。两侧实际读取的输入、scenario、base配置与原文件内容一致；没有用哈希或字节身份作样本语义门。[本机任务](raw/owed-verify-20261118/local-task.json)、[4090任务](raw/owed-verify-20261118/4090-task.json)、[本机输入核对](raw/owed-verify-20261118/local-input-check.json)、[4090输入核对](raw/owed-verify-20261118/4090-input-check.json)。
+- **提交前预算：两项均T32、逐路径30s、程序墙钟900s、scheduler外限1000s。** 分批恢复使用默认batch_size=T=32；本机scope上限96GiB，4090为60GiB，MemorySwapMax=0。4090实读物理内存62.460GiB，60GiB为保留少量余量的保守选择；全部内存值均有实际scope证据。两项都在首个15分钟窗口内完成，无延长或重复运行。
+- 共享daemon已退出，因此使用现有scheduler前台批次，带 `--continue-on-timeout --continue-on-error`；两项分别用nodes白名单固定本机／public-4090server，不选preston。只新建本目录的调度配置副本，不修改基础nodes.conf。初始本机owner被另一实验占用，预检暂报Resource temporarily unavailable；等待其释放后自然准入，没有删除锁、抢占或改变T。
+
+实际调度命令：
+
+```sh
+python3 scheduler/scripts/run_remote.py \
+  --config agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/owed-verify-20261118/scheduler.conf \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/owed-verify-20261118/batch.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/owed-verify-20261118/scheduler-run \
+  --continue-on-timeout --continue-on-error
+```
+
+### 实测结果
+
+| 项目 | 本机 | 4090 |
+| --- | ---: | ---: |
+| 探索墙钟 | 444.467s | 347.366s |
+| 保留路径数 | 3618 | 2847 |
+| 完成批次 | 114 | 89 |
+| 路径×两输入bind次数 | 7236 | 5694 |
+| 累计恢复墙钟 | 49.516s | 43.303s |
+| 累计judge墙钟 | 55.935s | 23.565s |
+| resident总墙钟，含释放等开销 | 125.151s | 73.125s |
+| 同时驻留solver峰值 | 32 | 32 |
+| scope峰值／上限 | 5.112／96GiB | 4.706／60GiB |
+| scope OOM／oom_kill／oom_group_kill | 0／0／0 | 0／0／0 |
+| scheduler确认任务耗时 | 599.614s | 431.370s |
+| 逐路径execution-timeout | 292 | 395 |
+| 模型异常路径 | 3 | 3 |
+| 探索状态／程序返回码 | partial／1 | partial／1 |
+
+两侧全部保留路径均恢复，且每条路径对两输入完成bind；没有首次接纳后跳过剩余路径。恢复、judge及批次释放全部完成，分批solver峰值32符合预期。scope峰值取内核memory.peak，不是轮询最大值；memory.max实读分别为103079215104／64424509440字节，swap.max=0，memory.events的max计数也为0。[本机汇总](raw/owed-verify-20261118/local-summary.json)、[4090汇总](raw/owed-verify-20261118/4090-summary.json)、[本机scope终值](raw/owed-verify-20261118/local-work/scope-final.json)、[4090scope终值](raw/owed-verify-20261118/4090-work/scope-final.json)。
+
+两侧程序返回1、scheduler outcome=error均保留：探索partial及路径超时不构成整条LOAD通过；两输入judge报告已经完整输出。不同节点、保留路径数与探索前缀不同，本表不推版本加速比或内存缩放公式。
+
+### 语义签收口径与证据
+
+两侧都只输出sample1一行，接纳报告均为sample0=0、sample1=1、inconsistent=[]。对关闭侧、历史普通执行模型、此前lazy签收、共享历史签收及resident-batch结果分别比较完整执行状态和唯一性，均一致。
+
+对四份合并执行参照，还核对相同path_signature、99位guard_vector、守卫数量及按各自行guard_order排列后的赋值，均一致。历史普通执行模型采用不同路径形状，其path_signature／守卫结构不作执行状态的语义门；完整差异仍保存在对照JSON中。两节点guard_order的全局记录编号不同，但按顺序对齐的赋值相等，全部Sample字段也相等。这延续此前“记录编号不稳定”的发现，**没有补签旧任务要求的真实同批路径全量／分批逐字节验收**。
+
+[本机逐字段对照](raw/owed-verify-20261118/local-field-comparison.json)、[4090逐字段对照](raw/owed-verify-20261118/4090-field-comparison.json)、[两节点对照](raw/owed-verify-20261118/cross-node-comparison.json)、[只读分析入口](raw/owed-verify-20261118/analyse.py)。每项12个检查全部满足，分别通过有限两输入签收。原始日志、输出行、scope统计和任务参数集中在 `raw/owed-verify-20261118/`；远端通过manage_data fetch取回，另读实际输入链接目标核对内容，归档不保留下载包中的二进制／IR副本。
+
+### 退出与未验证范围
+
+两项均execution_confirmed=true；本轮两个isarch PID均已不存在，两scope均inactive、ControlGroup为空，监督器证据无剩余进程组清理标记。受测源码HEAD与干净状态保持不变。[退出审计](raw/owed-verify-20261118/exit-audit.json)。
+
+运行中另一Codex会话向同一scheduler追加了 `nosmt_mem_load_long_20261118`。本轮两项已全部收尾，无本轮模型进程残留；controller仍为该会话任务服务，未停止controller或取消他路，不能把“本轮结束”写成“整个共享scheduler已退出”。[调度交接](raw/owed-verify-20261118/controller-handoff.md)。
+
+结论仅适用于当前构建、原PMP=2配置、两份具体输入及各自窗口内保留路径。sample0零接纳不证明全域不可达；超时路径、完整PMP=64、STORE、fast模式、任意路径规模的62GiB保证、完整DAG和全域等价均未验证。旧310秒未进入judge和旧96GiB／32GiB失败保留其原版本与窗口，现行基线这两项欠账已补齐。
+
+
+## 平铺队列合并（Angr 式）
+
+**2026-11-18：原型、两种事件模式及六项短对照完成；不建议合并，未做 PMP=2 judge。** flat 在30秒内更早产出正常终态，但它主动拒绝有环区域，转由普通分叉继续执行；这不能单独归因于平铺队列，也不能证明覆盖更完整或整条 clause 更快。查询成本增加，六项均未生成完整 DAG。
+
+源码仅在 `.worktree/isla-flat-merge-20261118`、`exp/flat-merge-20261118@fe2c9e08` 上修改，未提交／合并／push；未改 Sail、基础配置或其他工作树。默认 recursive 仍进入原函数，原事务实现未改。新文件 `flat_region_merge.rs` 承载队列逻辑，旧 `region_merge.rs` 仅增加策略分派和共享帮助函数可见性。完整来源见[最终补丁](raw/flat-merge-20261118/final.patch)和[版本／调度参数](raw/flat-merge-20261118/provenance.json)。
+
+### 设计与支持边界
+
+[实施前一页设计及追加要求修订](raw/flat-merge-20261118/plan.md)。一个根保存点、一条 FIFO 就绪队列、按分叉调用实例编号索引的等待表；片段携带 LocalFrame 和完整守卫，SMT 定义／带守卫的事件／义务在同一根 solver 中共享。内部 if 只交回队列，不递归调用区域执行器，不新增保存点；24层嵌套测试全部记录 depth=1。
+
+同函数、同实际 PC、同调用深度／调用实例的两臂才汇合，复用最近后支配点和现有状态合并。虚拟出口对应不同 End PC 时明确 region_escaped 拒绝。任一拒绝回滚整个根尝试，普通分叉继续；符号断言拒绝沿用 replay，Unknown 始终拒绝。defer 仍先冻结错误义务再假设成功，根义务 UNSAT、出口 SAT 后才发布。**内部汇合尚不能独立脱离根回滚**；本原型没有改变默认递归事务契约，也不是跨 worker 的全局状态合并器。
+
+| 状态 | 处理与理由 |
+| --- | --- |
+| 寄存器、内存、完整守卫、SMT依赖、读足迹、合并记录、断言义务 | 必须保留；决定后续执行、输入域及导出语义。定义先于使用、断言先后不能因无序模式丢弃。 |
+| 继续执行会读的 vars、未来赋值仍需的槽位、地址逃逸槽位、RETURN | 保留；复用活跃性分析。未来赋值槽位若被删除，执行器会把它误当寄存器，红测已复现并修正。 |
+| join后已死的普通 vars | 汇合前从两臂、基态和恢复帧删除；进入区域前已存在的死局部值也不做 ITE。 |
+| caller 局部值、stack_vars、stack_call、MergeHistory | 两臂内容相同则共享原帧的 Arc／共享历史，不做 ITE；返回后的 caller 局部值仍可继续使用。临时调用 push/pop 的容器地址可不同，按内容核对。 |
+| backtrace | 当前必须共享保留：候选 `isla-lib/src/executor.rs:2859` 的返回闭包从 backtrace.pop 恢复 function_name；并非纯调试数据。不按回溯内容做 ITE，只检查调用深度和 continuation 身份。 |
+| lets | 属于跨调用可访问的语义绑定，本轮保守保留／共享；单函数 vars 活跃性不足以证明它们已死。 |
+
+支持无环结构化 if、嵌套汇合、臂内调用及调用内 if、已有可推演全局状态。明确拒绝回边、已返回 Dead／具体失败臂、不同返回PC、不可兼容状态、内存写及设备副作用；其中新标签 flat_dead_arm 专门记录死臂不支持。defer 中仅加入约束的 assume(false) 不等于即时返回 Dead，仍作为候选受根条件认证，不能据此宣称实现了任意死臂的足迹清理。
+
+### 全局配置和事件语义
+
+按用户追加要求，新增字段只放 `[execution_limits]` 顶层：
+
+```toml
+[execution_limits]
+path_merging = true
+merge_strategy = "flat"  # 默认 recursive
+ordered_events = false  # 默认 false；本原型仅 flat 消费
+```
+
+对应 `--merge-strategy=recursive|flat`、`--ordered-events=true|false`，无运行时环境变量开关。既有 `region_options` 字段原样保留，新增字段放旧嵌套位置会报错。没有新增深度／solver／化简开关。
+
+关闭顺序时，将 AccessLog 的读足迹和最终寄存器写出按寄存器／字段规范排序，视为带完整臂守卫的集合，不要求互斥臂有共同访问偏序。实际事件仍以现有 `(guard, Event)` 缓冲、按片段追加，缓存格式未增加集合类型；SMT定义顺序、臂内执行和断言顺序保持。开启时沿用原访问偏序检查，反向写序形成环则 register_sequence 拒绝，保留普通路径。这保留的是兼容的**访问足迹偏序**，不能把两种模式说成精确并发事件回放。
+
+候选树内的具体消费者与约束（[带行号源码证据](raw/flat-merge-20261118/source-audit.json)）：
+
+| 消费者（Isla内路径） | 依赖及本轮影响 |
+| --- | --- |
+| `src/isarch/samples.rs:282` | 按读／写顺序补前态，写后读不能倒灌成输入。根提交仍先发布初态读取、再发布合并后的最终写出；不能任意洗牌这些事件。 |
+| `isla-lib/src/executor/samples.rs:327`、`:365` | 按访存事件遍历，pre首次插入、post后写覆盖；改变同一路径内存写后读顺序会改变语义。本原型两种模式都拒绝推演内存写，读事件保留臂守卫。 |
+| `isla-lib/src/executor/path_cache/trace.rs:14`、`:60`、`:88` | 缓存保存／恢复有序 Vec<Event>；无序是上层足迹语义，不改变SMT重放的定义依赖顺序。未签真实候选缓存恢复等价。 |
+| `isla-lib/src/executor/sample_dag.rs:46`、`:58`、`:153` | 按trace顺序导出SMT定义及sequence，并序列化访存；不能把无序理解为删除定义依赖或任意交换访存。源码路径已核对，本轮无完整DAG产物。 |
+| `src/isarch/resident.rs:102`；`isla-lib/src/executor/samples.rs:392`、`:528`、`:804` | judge／--check-samples 继续经原SamplePath绑定和内存物化；读取的守卫来自合并记录。两输入真实签收本轮未执行，不继承fe2c9e08基线PASS。 |
+| `src/isarch/exec.rs:391` | 普通输出显式恢复真实访存时间顺序；精确事件使用者不能把互斥臂足迹并集直接当成一次执行。 |
+
+### 验证
+
+TDD留有配置未实现、死局部值、未来赋值槽位、反向事件序、不同End PC的红测。最终区域套件 **127通过／5忽略**，其中新增flat **9项×即时／defer-lazy×有序／无序四种组合**；去重／义务14、共享历史4、顶层配置1、CLI1通过，fmt／diff检查与最终release通过。[验证日志](raw/flat-merge-20261118/flat-merge-regions-final.log)、[本次审查及修正](raw/flat-merge-20261118/review.md)。
+
+简报的120/5与18不是该指定基线实际测试数量：fe2c9e08原区域为118通过用例＋5忽略，去重／义务模块为14；本轮没有删改原测试。首次并行区域套件有全局计数诊断失败（34/28），原证据保留；串行整组通过后，最终修正再次串行复验通过，不签并行测试模式PASS。默认recursive的原行为回归通过，但没有证明所有模型输出逐字节一致。
+
+### 同二进制、同输入的30秒对照
+
+六项均在4090依次由共享scheduler调度，T32、官方Z3 5.4.0、同完整current.toml／IR，lazy/defer/witness开启。逐路径30秒、程序墙钟30秒、TERM清理最多5秒、scheduler外限60秒；scope限制32GiB。两项continue选项已启用，没有改他路队列项或线程数。[提交前预算](raw/flat-merge-20261118/budgets.md)、[六项参数](raw/flat-merge-20261118/batch-30s-r2.json)。
+
+| clause／策略 | 正常终态 | 正常／总终态每分钟 | 已返回 check 数／线程秒 | scope 峰 GiB | RSS 短窗斜率 GiB/min |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD／recursive | 0 | 0／12 | 951／79.672 | 2.804 | 3.149 |
+| LOAD／flat 无序 | 222 | 444／456 | 4780／597.666 | 3.428 | 6.277 |
+| LOAD／flat 有序 | 233 | 466／478 | 4639／631.341 | 2.214 | 1.227 |
+| STORE／recursive | 1 | 2／18 | 965／22.913 | 2.166 | 2.474 |
+| STORE／flat 无序 | 156 | 312／328 | 4281／623.249 | 3.591 | 6.211 |
+| STORE／flat 有序 | 226 | 452／468 | 5181／651.849 | 3.344 | 5.432 |
+
+终态/min按共同30秒窗口折算；总终态含Sail异常。check列仅包含已返回的真实查询，耗时为线程秒，不含仍在执行并被TERM结束的查询；没有查询导出截断或JSON损坏。RSS每项只有约17秒和30秒两个采样点，斜率是这两点的弦，不能外推长期内存增长；scope峰值是完整任务scope口径。
+
+| clause／策略 | 已结束根尝试结果（次数） |
+| --- | --- |
+| LOAD／recursive | region_escaped=73；solver_unknown=23；state_effect=3；success=107 |
+| LOAD／flat 无序 | exit=2；flat_dead_arm=204；has_back_edge=83；region_escaped=71；solver_unknown=318；state_effect=3；success=735 |
+| LOAD／flat 有序 | flat_dead_arm=200；has_back_edge=77；region_escaped=63；solver_unknown=337；state_effect=3；success=725 |
+| STORE／recursive | exit=2；region_escaped=70；solver_unknown=24；state_effect=8；success=116 |
+| STORE／flat 无序 | flat_dead_arm=215；has_back_edge=82；region_escaped=66；solver_unknown=263；state_effect=15；success=776 |
+| STORE／flat 有序 | flat_dead_arm=243；has_back_edge=95；region_escaped=69；solver_unknown=327；state_effect=8；success=819 |
+
+结果分布取最后周期快照的**已结束根尝试**，不包括在途尾段；flat内部等待项不登记递归子尝试，不能把它与recursive的inclusive成功数直接相除。完整inclusive／root及查询分账在[处理数据](raw/flat-merge-20261118/tables.json)，只读入口为[analyse.py](raw/flat-merge-20261118/analyse.py)。
+
+六项PMP64区域提交均未观测到。recursive的区域轮号最远LOAD45／STORE44；flat拒绝该有环区域，普通分叉没有采集相同轮号，故最远轮号为**未测，而非0**。flat正常终态说明部分路径已抵达clause出口，不能据此补签PMP64区域提交。六项均无manifest／完整DAG，不能计算整条clause完成加速比；单次有序／无序结果也不足以排性能名次。
+
+### 收尾与建议
+
+六项全部按测量窗口退出124，execution_confirmed=true、OOM=0；远端六scope均inactive且ControlGroup为空。[退出审计](raw/flat-merge-20261118/exit-audit.json)。首版六项因审查修正而在启动前取消，未执行；最终实际模型运行仅上述六次。共享controller仍为其他会话服务，未停止或接管它。源码及冻结程序留在指定树，根仓只更新本议题文档／证据。
+
+**建议保留为默认关闭的实验候选，不合并。** 下一步先补普通分叉的轮号观测，并在相同合并支持域下做1–2分钟对照，或先实现平铺循环前沿；这样才能区分“平铺队列收益”与“提前放弃长区域”的收益。死臂的跨片段足迹清理、内部成果独立发布、精确事件消费者、完整LOAD／STORE、真实cache恢复、PMP=2两输入judge／--check-samples及全域等价都未验证；本轮不自动长跑、不借用旧语义签收。
+
+## 表达式化简与共享
+
+**结论：本轮未发现值得新增生产化简层或共享缓存的收益，按 brief 的“有收益才做”停在评估完成，不实施开关、不提议合并。** `fe2c9e08` 已对定义、已发布断言和目标调用 `Z3_simplify`，变量定义直接复用 AST；同 Context 的 Z3 已进行结构共享。5 份真实 PMA 范围查询的展开树约 572 万节点，但实际共享 DAG 只有 3683–3696 节点，重复出现比例约 99.935%。再次化简仅减少每份 **65 次树节点出现（约 0.00114%）**，DAG 反增 2 节点；三种化简后的内部化子句与布尔变量计数均和原式完全相同。LOAD／STORE 完整离线重放均未显示稳定加速。
+
+### 范围、版本与现有机制
+
+2026-11-18 执行 `brief-ast-simplify.md`。指定 `.worktree/isla-ast-simplify-20261118`／`perf/ast-simplify-20261118`，初始及结束 HEAD 都是 `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`，受跟踪源码零改动，无 Git 写操作、合并或 push。复用同 HEAD 已验证构建，复制到本树 `artifacts/isarch-baseline`；来源及构建证据见 [provenance](raw/ast-simplify-20261118/provenance.json)。官方 Z3 `d6c9b4fbb`／5.4.0；完整 IR、配置与原 whole-clause 实验相同，无 PMP 条目数或指令域裁剪。
+
+- `Exp` 是带 `Box`／`Vec` 的 Rust 树，没有通用驻留表；`Exp::eval` 已有具体运算、布尔恒等式、常量切片／拼接和 ITE 化简，但不是每个构造入口都自动调用它。
+- `DefineConst` 翻译并化简后保存 AST，不增加等式断言；`Var` 取得现有 AST 的引用。Z3 原生 `ast_manager::register_node_core` 通过驻留表复用同结构节点。
+- 已发布断言、定义与查询目标均先化简。**事务里未发布的断言在 `transaction_assertions` 只翻译，没有逐条再化简**；不能把“所有 assumption 都提前化简”当作事实。
+- 慢查询导出重放 checkpoint 时会再次化简断言；它保持完整查询的语义，但不是原进程未化简 assumption 的逐节点副本，也不保存原 solver 搜索状态。以下实验不能单独排除这条未化简路径还有改进空间。
+
+[逐处源码及测量边界](raw/ast-simplify-20261118/source-audit.md)。用户追加的配置要求已写入计划：将来若实施，新增开关只能在 `[execution_limits]` 顶层并配同名 CLI；本轮无新增字段、已有 `region_options` 不动。
+
+### 采样与在线观察
+
+所有计算走 scheduler，带 `--continue-on-timeout --continue-on-error`，没有自写队列或后台脱管程序。原共享 controller 因其原有任务 launch 确认失败退出，本任务最初两条尚未进入 worker，已仅标记本任务条目取消。随后用独立 scheduler，其他会话后来也向它追加任务；不干预他路。实际 LOAD／STORE 各一次，同 T32／4090／Default、defer 与 lazy scope 开启。程序逐路径限时 **120 秒**、整进程包装 **120 秒**、scheduler 外限 **150 秒**、scope 上限 **32 GiB**；提交前已记录。导出阈值 5 秒、每进程最多 5 份。
+
+| 采样 | scheduler 实际耗时／退出 | 全部已返回 check 中位／P90／最大 | `range_subset:22` 已返回数量／中位／最大 | PMP 64 轮成功提交 | 正常终态／模型异常终态 | RSS 采样峰值 |
+| --- | --- | --- | --- | ---: | --- | --- |
+| LOAD | 121.073 秒／124 | 0.00119／0.03021／55.917 秒（1025 次） | 20／38.798／55.917 秒 | 32 | 0／8 | 8.150 GiB |
+| STORE | 120.877 秒／124 | 0.00112／0.03528／53.394 秒（1016 次） | 16／30.906／53.394 秒 | 32 | 0／11 | 8.197 GiB |
+
+正常终态／分钟均 0，模型异常不当作正常成果；已返回分布不含限时结束时还在求解的查询。每项导出 5 份，其中 4 份目标 PMA 范围查询，共 8 份；其余 2 份是访存相关检查。原进程目标导出耗时：LOAD 24.631–30.419 秒，STORE 12.035–19.359 秒。离线取 LOAD 001/002/003 与 STORE 001/002，共 5 份，保留完整前缀与目标，无删断言。
+
+[采样参数](raw/ast-simplify-20261118/capture-batch.json)、[完整统计](raw/ast-simplify-20261118/summary.json)。不是候选开关 A/B，不由 LOAD 与 STORE 的差值推优化收益；没有完整 DAG。
+
+### 冗余、规则和内部化规模
+
+离线用 ctypes 调相同 Z3 RC Context／原生 solver；每变体建新 Context 和 solver。对每个带参应用重新用相同声明和子节点构造，均返回现有节点，确认实际结构共享。树大小按展开后的出现次数计，DAG 按唯一表达式节点计，不把重复出现当作实际分配。
+
+| 查询 | 原树节点 | 原DAG | 化简后DAG | 少掉的树节点 | 内部化子句/二元子句/布尔变量（各变体相同） |
+| --- | ---: | ---: | ---: | ---: | --- |
+| load-001 | 5715840 | 3688 | 3690 | 65 | 157538/171849/109041 |
+| load-002 | 5715728 | 3683 | 3685 | 65 | 157543/171851/109103 |
+| load-003 | 5715839 | 3687 | 3689 | 65 | 157538/171849/109041 |
+| store-001 | 5715841 | 3688 | 3690 | 65 | 157540/171849/109047 |
+| store-002 | 5715857 | 3696 | 3698 | 65 | 157540/171851/109113 |
+
+比较原式、再次默认化简、逐子节点自底向上默认化简、`bv_le_extra+bv_sort_ac` 位向量规范化四组。三种变体在上述五份公式都只移去 65 次树节点出现，DAG 均增加 2；额外耗时中位分别 **0.024／0.203／0.030 秒**。逐子节点记录的变化只有 `bvule` 1 处与 `or` 64–65 处；不是移除了 64 条 PMP 断言。未观察到常量折叠、双重否定、ITE、切片／拼接规则带来的额外缩减。8 条合成恒等式确认该库支持这些规则，各化简至 true，差异公式检查 UNSAT；只是评估器检查，不替代生产 TDD。
+
+5 份×3 变体的 **15 次整组逐断言差异检查均 UNSAT**，各变体原式与化简式等价；2 秒短档的 20 次原公式求解全部 Unknown，不算性能或语义 PASS。等价检查与完整公式求解分别记录。
+
+内部化时间用 **首次 `solver_push` 强制内部化的墙钟**代理，非精确互斥 CPU 归因。五份四组的 push 为 0.360–0.557 秒；assert 另计。统计 `mk clause`、`mk clause binary`、`mk bool var` 均在 push 后读取，已经包括位向量编码相关规模，但不把它们统称成纯位爆破子句。各变体三个计数完全相同，尚无内部化规模下降证据。最终 check 统计也完整保留，搜索子句会受限时与机器负载影响。
+
+[离线评估器](raw/ast-simplify-20261118/replay.py)、[八条规则检查](raw/ast-simplify-20261118/astsimp_offline_five_2s_r1/rule-probes.json)、[五份全部前后数据](raw/ast-simplify-20261118/astsimp_offline_five_2s_r1/results.json)。
+
+### 较长离线对照及取舍
+
+首份 pilot：逐 check 2 秒／包装55秒／外限65秒。五份四组：2秒／80秒／90秒。2秒不足，随后仅对 LOAD-001 与 STORE-001 做10秒档，原式／默认化简正反顺序各一次，包装110秒／外限120秒。STORE三项仍Unknown，最后只补该一份30秒档，先化简再原式，包装70秒／外限80秒；两边均完成后停止，不扩大候选或样本。所有对照同台4090、同库；离线本身每个solver为单线程、任务预约2核，不能当在线T32开关对照。
+
+| 查询／档位 | 原式 check | 再次默认化简 check | 化简＋assert＋push＋check 总耗时 |
+| --- | --- | --- | --- |
+| LOAD-001，10秒档，第一顺序 | SAT 8.836 秒 | SAT 9.870 秒 | 9.363 → 10.448 秒 |
+| LOAD-001，10秒档，反向顺序 | SAT 7.605 秒 | SAT 7.515 秒 | 8.011 → 7.961 秒 |
+| STORE-001，10秒档，两轮 | Unknown 10秒／SAT 9.074秒 | Unknown 10秒／Unknown 10秒 | 超时项不计加速比 |
+| STORE-001，30秒档，先化简后原式 | SAT 9.013 秒 | SAT 9.322 秒 | 9.369 → 9.869 秒 |
+
+LOAD两轮check中位8.221→8.692秒，总耗时中位8.687→9.204秒；STORE完整对照总耗时增加约5.3%。样本很小且共享节点有负载变化，结论是**无稳定正收益证据**，不是证明任何Rust前置化简一定负收益。各项2秒超时及10秒Unknown均保留，未静默删样。离线RSS是评估进程累计高水位，五份四组峰约128.84MiB，不能用于推断生产RSS改善。
+
+[10秒对照](raw/ast-simplify-20261118/astsimp_offline_pair_10s_r1/results.json)、[STORE完整对照](raw/ast-simplify-20261118/astsimp_offline_store_30s_r1/results.json)。
+
+按收益门不增加Rust模块、开关或自定义规则，不引入模型／位置特判、环境开关或fallback。源码未变，所以本轮不重跑区域120（5忽略）／去重义务18／共享历史4，也不冒称重新通过；不运行候选在线A/B和PMP=2合并签收，不做无关的make solve或长实验。未来若专门评估事务未化简assumptions，应直接在原生查询边界取得其真实AST，与已发布前缀分开计量，再做默认关闭顶层开关的同输入T32对照；这是后续选项，本轮未实施。
+
+### 收尾与未验证项
+
+6 项实际请求全部 `execution_confirmed=true` 并退出：2采样124、4离线0；OOM均0、监督器剩余进程组清理标记均false。旧队列2条未派发采样已标cancel。scheduler继续服务他路regionutil／ondemand，不关闭共享队列或停止controller。[退出审计](raw/ast-simplify-20261118/exit-audit.json)、[交接](raw/ast-simplify-20261118/controller-handoff.md)。
+
+未验证：原进程未化简assumptions的逐节点收益、真实内部化CPU精确分账、生产候选T32 A/B、完整DAG、全域非退化、PMP=2新候选judge；本轮没有候选可签收。无源码、Sail模型、基础配置或其它工作树修改，无提交、合并、push。证据与复现参数均在 [raw/ast-simplify-20261118](raw/ast-simplify-20261118/plan.md)。
+
+
+## 无 SMT 内存归因（长测）
+
+**2026-11-18：主因已找到并修复，限定回归通过；完整 LOAD／STORE 在 80 GiB 内跑完仍未验证。** 最新基线保存每条终态时，又把已经共享的合并历史复制成完整数组。15 分钟时，这类数组占存活堆 **83.42%／23.43 GiB**，是 5—15 分钟增长的主体。最终 LOAD 5 分钟配对的 RSS 峰值 **9.38→3.63 GiB**，后 3 分钟斜率 **+1.99→−0.03 GiB/分钟**；终态速率 **232→217 个/分钟**，没有签吞吐不退化。STORE 候选 5 分钟峰值 **3.60 GiB**。两路均零真实 SMT check、未完成 DAG；所有候选终态仍未认证。
+
+### 归因：保存端重新复制了共享历史
+
+受测源码只在 `.worktree/isla-nosmt-mem-20261118`，分支 `perf/nosmt-memory-20261118`，冻结基线 `9e12d4e7`（fe2c9e08 加已合入的 no-smt）。起始干净，独立 `target-nosmt-mem`、release、`RUST_MIN_STACK=67108864`、官方 Z3 d6c9b4fbb／5.4.0。沿用原 LOAD task 的 IR、T32 和七项 TOML：no_smt、defer_exit_check、lazy_z3_scope、witness_eval、progress、probe_round_cost、probe_query_timings。没有修改模型或基础配置。
+
+先运行 30 秒采样探针（包装40秒／scheduler60秒），确认采样堆与分配器统计可对账；再运行 LOAD，程序上限2400秒／包装2430秒／scheduler2700秒。取得 5／10／15 分钟快照后，数据已足够判断，约973.8秒主动取消，不等满40分钟。RSS停止线70GiB、内层scope80GiB、swap0；长测借用现有scheduler时另有96GiB外层scope，实际更紧的内层80GiB已核实。首次自建controller因本机owner锁只排队，取消后用既有append_queue接入正在运行的owed-verify批次；未重复执行长测、未绕过锁或修改线程数。其它会话的区域利用率请求也由scheduler调度。
+
+存活分配工具沿用上轮 **gperftools `MallocExtension::GetHeapSample`，heap_v2/524288**，外部预加载tcmalloc及observer；固定快照约0／10／30／60／120／300／600／900秒。使用分配概率校正、ELF整体加载基址、`addr2line -C -f`及关键栈的`-i`内联展开，按分配调用栈互斥分账。不是累计分配量，也不将逻辑MEMORY_STATS相加当RSS。15分钟采样堆与分配器current_allocated之差约−0.023%，5／10分钟分别约−0.205%／−0.289%。采样器会改变执行耗时，不能外推默认allocator性能。
+
+| 时刻 | RSS GiB | 存活堆 GiB | 保存记录数组 GiB | 最近resident路径数 | RSS/保存路径 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5.01分钟 | 12.196 | 10.992 | 8.753 | 1535 | 8.136 |
+| 10.01分钟 | 20.154 | 19.364 | 14.932 | 2377 | 8.682 |
+| 15.02分钟 | 28.788 | 28.089 | 23.431 | 2883 | 10.225 |
+
+RSS/路径只是进程总量除以附近路径快照，包含活动帧、队列、IR及共享对象，不是单个对象大小。15分钟记录数组单独约8.32MiB/保存路径；路径计数有日志发布延迟。
+
+| 15分钟互斥类别 | GiB | 占采样存活堆 | 5—15分钟增量斜率 GiB/分钟 |
+| --- | ---: | ---: | ---: |
+| 保存终态的记录数组 | 23.4311 | 83.417% | +1.4662 |
+| 合并历史连续视图缓存 | 0.9834 | 3.501% | +0.0686 |
+| 共享历史段 | 0.0352 | 0.125% | +0.0018 |
+| 区域帧／访问记录 | 0.8097 | 2.882% | +0.0408 |
+| 其它表达式复制 | 0.3364 | 1.198% | +0.0174 |
+| 事件复制栈 | 0.0020 | 0.007% | +0.0002 |
+| solver恢复／事务容器栈 | 0.0115 | 0.041% | +0.0007 |
+| Z3分配 | 0.5901 | 2.101% | +0.0010 |
+| 其它／未细拆Rust载荷 | 1.8899 | 6.728% | +0.1112 |
+
+最大的分配栈经内联展开明确指向原 `src/isarch/exec.rs:2067` 的 `frame.region_merge_records().to_vec()`。原getter先返回切片，样本守卫遍历触发`MergeHistory::Deref`的连续缓存；终态又整份to_vec。读取载荷本来已经Arc共享，因此这次是**记录位置元数据数组**，不是历史旧版的读取值深复制。事件缓冲／冻结checkpoint没有成为本窗口的主导；上表“事件复制栈”不等于全部事件内存，“其它”也包含路径前后态、IR及未拆清的容器。没有把未归因部分强行分给Z3或碎片。
+
+[堆快照归因](raw/nosmt-mem-20261118/load-long-attribution.csv)、[原分配栈](raw/nosmt-mem-20261118/load-long-heap.json)、[内联到具体保存语句的证据](raw/nosmt-mem-20261118/record-array-inline-evidence.json)、[分配器与RSS快照](raw/nosmt-mem-20261118/load-long/allocator.jsonl)。原始任务、包装、observer与分析脚本均在本轮raw目录。
+
+### 按块共享的选择与复制成本
+
+用户追加“先量化复制成本、优先分块共享／写时复制”时，首轮共享候选5分钟已经在途。本轮保留它的原结果，并在同一指定树内暂时恢复冻结HEAD加成本诊断，先完成旧表示的复制测量，再恢复最终候选做相同测量；所有源码完整备份在本树独立target内，没有Git写操作。[追加测量安排](raw/nosmt-mem-20261118/diagnostic-plan.md)。
+
+选择继续使用已有`MergeHistory`分段结构：终态保存只克隆共享根，已有段不可变，更新后缀沿用原写时复制；无需另造寄存器或内存页分块层。getter返回历史引用，SamplePath读取守卫和memory_stats走分段迭代；ResidentPath持有历史根。缓存读回将记录数组变成叶段，实际需要切片的judge沿用原连续视图。记录出现次数、顺序、编号、守卫和缓存DTO不变。
+
+`RegionMergeRecord`运行时大小152字节，诊断复用既有`probe_round_cost`，逐次记录保存字节及线程CPU；进程总CPU取GNU time完整user+system。perf因`perf_event_paranoid=4`不可用，未改宿主设置。SamplePath创建CPU另计，包含状态提取与其它转换，不能全部叫复制CPU。
+
+| 复制指标（同T32，各300秒） | 原表示 | 最终共享候选 |
+| --- | ---: | ---: |
+| 完成保存次数 | 1167 | 1083 |
+| 累计复制记录载荷 | 6.297 GiB | 0字节 |
+| 平均／中位每次复制 | 5.525／5.891 MiB | 0／0字节；共享句柄8字节 |
+| 记录保存线程CPU | 10.894227秒 | 0.013511秒 |
+| 记录保存CPU占比 | 0.151994% | 0.000192% |
+| SamplePath创建线程CPU | 6.491秒 | 7.018秒 |
+
+所以保存复制是**内存保留的主因，CPU占比很小**，不能由复制微观耗时下降推出整条clause大幅加速。执行帧分叉中的合并历史原已共享，本轮主类每次分叉复制的记录载荷为0；没有动态测量每次分叉的全部寄存器、内存页或事件状态CPU，也没有把保存端数据冒充全状态复制成本。样本数不同，累计量不直接作性能加速比。[逐次保存数据与CPU分账](raw/nosmt-mem-20261118/copy-summary.json)。
+
+![保存次数与累计复制字节／CPU](raw/nosmt-mem-20261118/copy-comparison.png)
+
+### 前后曲线与边界
+
+各项均本机、T32、同配置和采样器；5分钟任务程序300秒／包装330秒／scheduler360秒。表内速率与斜率来自存活进程前300秒观察，约5秒采样，末点可能略早于期限；终态均未认证，不能叫有效覆盖或corpus增长。首对基线为长测前5分钟，首候选含附带修复的额外帧快照；最终对照按无SMT模式免除此额外克隆。没有删除或改署首轮数据。
+
+| 条件 | RSS峰 GiB | 全窗斜率 GiB/分钟 | 120—300秒斜率 | 终态/分钟 | 最后正常／异常终态 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 首轮基线前5分钟 | 12.172 | +2.236 | +2.758 | 320.8 | 758／841 |
+| 首轮共享候选 | 3.621 | +0.247 | -0.028 | 193.4 | 200／755 |
+| 最终配对原表示＋成本诊断 | 9.384 | +1.608 | +1.985 | 231.7 | 306／834 |
+| 最终共享候选＋成本诊断 | 3.631 | +0.240 | -0.028 | 216.6 | 283／800 |
+| STORE最终候选（无同期旧表示） | 3.596 | +0.291 | -0.023 | 277.9 | 511／864 |
+
+![前5分钟RSS和终态、长测存活分配](raw/nosmt-mem-20261118/memory-comparison.png)
+
+两次LOAD都显示内存明显下降，且保存不再复制整段记录；首轮和最终对照的终态速率都较低，外部负载／路径次序与窗口差异仍限制因果判断，未签全域非退化或吞吐提升。STORE只做候选5分钟观察，不与旧两小时任务跨版本计算加速比。所有运行的真实check=0，但队列未清空、无完整manifest／DAG；因此**不能确认80GiB能完整跑完LOAD或STORE**。候选长时队列增长、真正切片消费和最终缓存发布的峰值仍待验证；未用短窗平台外推整条完成内存。
+
+### 附带修复、验证与退出
+
+修复a+b缺声明的通用原因：旧`finish_region`先发布帧，根出口验证拒绝后只回滚solver。新增红测在a+b开启且入口不可满足时观察到pc=4、预期0；候选在私有帧上推演，通过出口义务和可行性后才发布。无SMT没有出口认证，保持原地推演，免除额外帧克隆；不补伪造声明、不吞错误、不引入fallback。回归覆盖绑定、记录、事务深度和普通执行接续；没有另跑真实a+b完整clause，因此不签全输入域panic已消除。
+
+TDD后区域 **121通过／5忽略**、共享历史 **5**、resident **4**、缓存 **7**、fmt和release通过。最终控制路径及成本诊断后，无SMT **10**、回滚 **1**、共享 **5** 再次通过。缓存／resident输出夹具保持原字段与结果；没有运行最终make solve、完整judge或全模型等价验收。[构建与回归](raw/nosmt-mem-20261118/checks.json)、[最终增量复验](raw/nosmt-mem-20261118/checks-final.json)、[限定自审](raw/nosmt-mem-20261118/review.md)、[最终源码增量](raw/nosmt-mem-20261118/implementation.patch)。准备时的测试夹具类型／返回分支及缺导入错误均已修正，不计PASS；真正红测依据为出口拒绝后pc未恢复。
+
+本轮共7项请求：1项owner锁排队后取消、6项实际执行。长测约973.8秒取消143；30秒探针及四项5分钟运行均真实墙钟超时124，不把scheduler入口0或队列finished写成DAG成功。全部execution确认、原监督器／timeout／进程组均为空，scope inactive、ControlGroup为空；采样未触70GiB线，无本scope OOM或任务遗留。共享批次其它会话自行接续，本轮未停止它们。[逐任务退出核对](raw/nosmt-mem-20261118/exit-audit.json)。
+
+源码只改指定树，本轮报告与证据按brief写在指定位置；其它未提交内容保留。不提交、不合并、不push、不移动gitlink。可复用发现另留[本轮事实记录](raw/nosmt-mem-20261118/reusable-findings.md)，未越过本次写入边界改其它总表。后续验证应从最终候选的较长LOAD／STORE和缓存发布阶段接续，不能继承本轮短窗为完整运行PASS。
+
+## 区域合并利用率
+
+2026-11-18，本轮完成默认值调整、原因细分和三个独立方向的短测，**不建议现在合并性能候选；LOAD/STORE完整DAG与各≤2h目标仍未达成**。范围证明延后有局部吞吐收益，但内存与真实查询长尾上升；提高区域深度的真实收益尚未测到，不能把“默认无限”说成已经解决长测的深度回退。
+
+### 已实施及版本边界
+
+只改 `.worktree/isla-region-util-20261118`，分支 `perf/region-utilization-20261118`，起点 `fe2c9e08` 干净；没有commit、merge、push，也没改模型、基础配置或其他源码工作树。新增开关均为TOML/CLI。
+
+- `[execution_limits.region_options] max_merge_depth` / `--region-max-merge-depth`：缺省或 `-1` 不限，正数限制；拒绝0和其他负数。
+- `[execution_limits] region_step_budget` / `--region-step-budget`：默认关闭（-1），仍可配置正数。旧默认用 `--region-max-merge-depth=16 --region-step-budget=8192` 显式恢复。
+- `--merge-diagnostics=summary|detail` 输出所有进入区域尝试计时点的深度分布、最大区域/调用/事务深度；同出口循环挂起不重复记为新区域尝试。新增defer必答查询按类型和源码位置累计统计。诊断关闭时不统计/输出。
+- `defer_range_proofs` / `--region-defer-range-proofs=true`、`defer_ctor_checks` / `--region-defer-ctor-checks=true`：均默认关闭，分别测试，未同时启用。
+
+指定基线不含 `no_smt`。本轮沿用 `whole-clause-20261117` 的整条clause输入、真实IR及既有defer/lazy/witness选项，没有迁入另一支no_smt实现。因此**这是该指定源码版本下的有SMT短测，不是无SMT长测的性能复验**。历史无SMT诊断另行只读抽取，明确区分。v1为默认/诊断，v2加范围候选，v3加构造子候选；最后v4另去掉保存点64层硬阈值。v1/v2/v3数据不改署最终v4，最终v4有独立旧/新默认短测。
+
+### 两类回退是否必要
+
+**16层限制不是模型语义要求。** `RegionExecution.depth` 数的是同时活动的区域推演，普通函数调用本身不加层；调用里新开的区域才加层，调用栈深度独立。原注释给64层求解器保存点留余量，每层通常持有根回滚/当前臂两层。只省Z3 push/pop不会消除Rust保存点。原固定64层保存点也只是人为资源上限：96层红测准确在当前64层触发panic；最终移除该阈值，保留LIFO、句柄与状态恢复不变量，96层提交/回滚绿测通过。
+
+最终40层通用嵌套用例对41条普通路径做全输入返回/覆盖等价检查：16/32配置会因准入限制保留多路径，64/-1/缺省都合成单路径且保留40层记录；没有模型或函数特判。这证明这类限制可在有限安全区域中取消，**不证明真实长测所有深区都应合并**。真实30–120s任务的最大区域深度一直为6、事务10；nesting_limit=0，也没有栈溢出或scope OOM。未复现历史17层拒绝，不能给出历史被拒点实际深度分布或真实放宽收益；本轮不靠加大时间掩盖版本/热点未覆盖。
+
+**incompatible_state不能整体放行。** `region_merge.rs`原始入口是根错误归类（:682）、普通臂错误映射（:867）、merge_states闭包（:1111：局部/let槽配对失败、局部或寄存器值合并失败）、循环臂错误映射（:2051）；:1092是诊断标签，不是独立错误源。SMT、超时、union载荷、读写顺序等分别有自己的错误类。完整说明见[源码审计](raw/region-util-20261118/source-audit.md)。
+
+只读历史无SMT快照：LOAD原始叶子4557项=execute_arm4528、具体机器整数15、union宽度不符14；STORE4878项=execute_arm4870、具体机器整数6、union初始化不符2。主要执行位置为 `exceptionType_bits_forwards@79` / `exceptionType_to_str@79`，分别对应Sail `core/types.sail:265/299`，均是构造子解包；不是寄存器/内存/事件值合并主导。其余STORE执行臂位置包括 `clint_dispatch@11`（5）、`translationException@3`（1）。历史summary不含底层错误字符串，不能把所有execute_arm都进一步断言为同一错误。原始叶子与根4543/4876、传播33990/36490是不同计数层，不能相加。详见[历史细分类](raw/region-util-20261118/historical-nosmt-diagnostics.json)和[IR到Sail位置](raw/region-util-20261118/source-map.json)。
+
+本轮指定基线的短测 **incompatible_state=0**：更早的必答查询已拒绝推演，没覆盖历史热点。通用构造子候选只允许已有候选载荷参与执行，把 `tag=ctor` 冻结为出口义务；没候选载荷、真实标签不匹配或类型形状不一致仍不能编造结果。其潜在收益上界只包括可证明标签正确的解包，不是历史全部4528/4870项。独立30s关/开对照 `ctor_obligation=0`，因此本轮仅验证候选表达与回滚，没有真实收益依据，默认关闭。
+
+### defer规则、量化与尝试
+
+普通分支可行性在这个基线已经延后：`region_merge::feasible`在defer内保留两臂，`note_jump_results`不把候选记成双SAT；臂收尾也不当场查SAT。故不能把本轮所有拒绝称为“分支条件必须即时求真”。仍会拒绝的是需要安全证明、索引具体化或模型值的其他查询。
+
+旧默认120s：LOAD根已结束272，solver_unknown23（占8.46%；在106次失败中21.70%）；STORE已结束279，solver_unknown24（8.60%；在109次失败中22.02%）。LOAD累计必答调用为get_X位置general9、split_misaligned范围14；STORE为general12、范围12，后者相对最初30s为10/14的分布会随线程调度变化，总根拒绝24不变。本轮 `branch_feasibility` 被拦截调用为0。
+
+范围候选把“越界反例可行吗”转换为原到达守卫下的反例义务，暂继续推演，最终在现有 `check_deferred_assertions` 检查；只有反例UNSAT才可提交。测试专门加入后续false断言，仍能识别原域的错误，禁止用自身成功条件或后续退出域遮住反例。构造子候选遵循同一义务规则，两个候选默认均关闭。
+
+范围30s对照：
+
+| 项目 | LOAD关→开 | STORE关→开 |
+|---|---|---|
+| 根solver_unknown | 23→9 | 24→12 |
+| 根成功/已结束 | 119/223→133/223 | 116/218→112/205 |
+| 正常终态/分钟 | 0→2 | 0→8 |
+| RSS峰GiB | 2.158→3.321 | 2.357→4.370 |
+| 真实check P95秒 | 0.0727→2.1031 | 0.0669→2.6476 |
+
+范围义务确实减少早期拒绝，但把工作和内存留到后面；STORE成功次数反而下降。开侧仍出现模型/通用查询（LOAD14、STORE12），不能把这些直接返回伪SAT或凭空给具体长度。LOAD失败根solver_unknown已完成推演时间为关37.955→开39.475线程秒，并未降低这部分绝对重算前工作。旧默认120s此类失败根耗时LOAD38.168、STORE17.505线程秒；这只计算回滚前已结束推演，**没有把普通分叉后的重算成本精确归因**。
+
+### 默认值与深度的实测对照
+
+所有对照都在4090、同输入、同T32，每节点一项、32GiB scope。30s为程序/包装/scheduler 30/40/60s，120s为120/130/150s，query分布只含已返回真实check，不把截断的在途查询当0。终态按normal与Sail异常分开；表内根成功率仅以已结束根尝试为分母，周期快照可能少于截断末尾，不是DAG完成比例。完整数据、来源查询分布、深度直方图和失败分布见[统计](raw/region-util-20261118/comparison.json)与[全部表格](raw/region-util-20261118/tables.md)。
+
+旧/新默认v1的120s结果：LOAD成功166/272→171/276，正常终态0→0，RSS8.358→8.101GiB；STORE170/279→169/274，正常终态1→0，RSS8.079→7.952GiB。全部深度≤6、step_budget=0、nesting_limit=0，默认变动尚未触及控制条件，差异不能宣称为提速。深度32/64/-1各LOAD/STORE30s均执行，最大深度均6，未发生栈或内存错误，同样不能凭成功率小幅波动声称放宽有效。
+
+最终v4同二进制的30s旧/新默认对照（全部最大区域深度6、事务10，无深度/步数回退）：
+
+| 输入/选项 | 根成功/已结束（%） | 失败根分布 | 正常/异常终态 | 正常/异常终态每分钟 | RSS峰GiB | 深度最大 | 真实check数 / P50 / P95 / 最大秒 |
+|---|---:|---|---:|---:|---:|---:|---|
+| final30_new_load | 117/225（52.0） | region_escaped:81, solver_unknown:23, state_effect:4 | 0/7 | 0.00/14.00 | 2.542 | 6 | 1040 / 0.0018 / 0.1096 / 8.6330 |
+| final30_new_store | 119/226（52.7） | exit:2, region_escaped:76, solver_unknown:24, state_effect:5 | 0/11 | 0.00/22.00 | 2.313 | 6 | 1008 / 0.0013 / 0.0664 / 6.7040 |
+| final30_old_load | 118/223（52.9） | region_escaped:76, solver_unknown:23, state_effect:6 | 0/8 | 0.00/16.00 | 2.302 | 6 | 1015 / 0.0012 / 0.0746 / 6.3940 |
+| final30_old_store | 114/218（52.3） | region_escaped:74, solver_unknown:24, state_effect:6 | 0/9 | 0.00/18.00 | 2.521 | 6 | 979 / 0.0013 / 0.0984 / 7.9996 |
+
+### 验证、收尾与下一步
+
+新增TDD涵盖配置非法值/CLI覆盖、默认预算关闭、长区域和循环预算、原域安全义务、40层输入行为与96层保存点恢复。v3区域168通过/6忽略，查询义务15通过，诊断6通过，CLI4通过；最终v4新增/受影响5项通过、release及fmt/diff检查通过。额外保存点组初次因未初始化SMT出现16失败；与初始化用例同进程重跑后17通过、1失败：`smt_savepoint_restores_model_and_check_state` 的缓存断言，与既有[延迟作用域审查](raw/lazy-z3-scope-20261117/review.md)记录一致，本轮未改模型缓存逻辑，也不把该组报全绿。所有原始红/绿/失败记录保留。
+
+PMP=2两输入judge未运行：简报只在提议合并某个候选时要求，本轮没有此建议。未验证完整DAG、≤2h完成、真实深层区域的内存/栈边界、无SMT模式下同候选的收益、全域等价。未导出完整新缓存，不把局部终态当完整结果。
+
+建议下一步先把这组默认/诊断补丁交审，再对范围义务做同输入2分钟及内存斜率确认；构造子候选应先在当前基线真正到达解包位置后再评估，或在明确授权的no_smt整合基线上单独复验。32/64/不限的真实深层对照需要能覆盖深度17以上的输入窗口；目前没有数据支持直接长跑两小时。两个实验候选继续默认关闭，不合并、不push。调度失败/取消和退出证据见[退出审计](raw/region-util-20261118/exit-audit.json)、[交接记录](raw/region-util-20261118/scheduler-handoff.md)及[来源版本](raw/region-util-20261118/provenance.json)。
+
+本轮共47个队列请求：26项实际执行均确认限时退出124，20项启动前取消，1项launch未知但远端目录及匹配进程均不存在。全部实际scope均inactive、ControlGroup为空，OOM0、无本任务遗留；共享scheduler继续由其所有会话接续，本轮不停止他路。完整2h目标仍未达成。
+
+
+## 配置统一迁移
+
+**结论：指定工作树内的实现和限定验证完成，默认样本逐字节一致；整个仓库的配置切换尚未落地。** 原因是brief同时要求“只改本工作树”和同步树外现用配置：真实scheduler与Sail-RISC-V配置不能直接改，已提供可审阅、可应用的[树外迁移补丁](raw/config-layout-20261118/external-migration.patch)，并通过副本测试及`git apply --check`。这些真实旧配置在补丁应用前会被新二进制明确拒绝，因此不能把现有make／scheduler入口称为可直接使用。未提交、合并或push，Git写操作依brief留Claude。
+
+### 版本、边界与实施
+
+工作树 `.worktree/isla-config-layout-20261118`，分支 `refactor/config-layout-20261118`，HEAD保持 `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`。开始时干净；只有本树源码／文档／任务产物和brief要求的根报告／状态追加，没有重置用户修改或改其它源码工作树。未改Sail模型和IR，未改合并或求解算法，未加环境变量配置入口。构建使用本树 `.cargo/config.toml` 指定独立target及官方Z3链接与rpath；只有测试工具沿用既有64MiB Rust测试栈。
+
+- 外部DTO删除旧`path_merging`、`region_step_budget`、整张`region_options`及四类旧局部规则／旧枚举表；入口遇旧字段即报新位置，之后用`deny_unknown_fields`拒绝未知字段，没有兼容别名、fallback或旧值转换逻辑。
+- 功能参数进入`path_merge`，只读诊断进入`path_merge.diagnostics`，本基线已有的证明资源上限进入`solver`，枚举配置进入`path_merge.enumeration`。默认path merge仍关闭，运行时步数预算仍8192；正数／-1／非法值校验不变。
+- 局部数组统一为`path_merge.regions`，增加显式`kind`区分四种原有语义。这是对草案的字段微调，避免把原“限制筛选范围”误作“合并策略”。原范围清除预置预算、局部覆盖、未匹配文件、策略优先级及策略子序列编号均保留。
+- `--path-merging`、`--region-step-budget`及全部既有区域／诊断CLI名称与覆盖顺序保留；`isla-execute-function`同步。内部`RegionOptions`保留为进程冻结快照，已不是外部配置表。
+- 本基线没有`no_smt`、`skip_branch_checks`、`skip_bool_proofs`、`no_smt_keep_bool_proofs`和另外五路新增字段，本次均未预加。原独立slow-query-* CLI没有TOML字段，保持原入口。
+- 本树31份`configs/*.toml`不含execution_limits，无需改写；现用Rust测试内嵌配置、README、CLI规范、术语表均迁移。历史`agents/**`原记录／冻结配置没有改写，仅新增本任务记录。
+
+[源码补丁](raw/config-layout-20261118/implementation.patch) · [差异审查](raw/config-layout-20261118/review.md) · [来源与工具链](raw/config-layout-20261118/provenance.json)。
+
+### 逐字段映射
+
+来源：`isla-lib/src/config.rs`、`isla-lib/src/config/region_options.rs`、`src/isarch/region_options.rs`、`src/isarch_main.rs`，基线 fe2c9e08。
+
+| 旧 execution_limits 字段 | 新位置 | 语义 |
+| --- | --- | --- |
+| path_merging | path_merge.enabled | 全局合并启用 |
+| region_step_budget | path_merge.step_budget | 默认8192；-1关闭，原校验不变 |
+| region_options.defer_exit_check | path_merge.defer_exit_check | 功能开关 |
+| region_options.lazy_z3_scope | path_merge.lazy_z3_scope | 功能开关，仅defer内生效 |
+| region_options.witness_eval | path_merge.witness_eval | 功能开关 |
+| region_options.prefix_compact | path_merge.prefix_compact | 功能开关 |
+| region_options.bool_proof_rlimit | solver.bool_proof_rlimit | 求解参数，默认0 |
+| region_options.witness_shadow | path_merge.diagnostics.witness_shadow | 只读诊断 |
+| region_options.witness_local_shadow | path_merge.diagnostics.witness_local_shadow | 只读诊断 |
+| region_options.bool_proof_profile | path_merge.diagnostics.bool_proof_profile | 只读诊断 |
+| region_options.progress | path_merge.diagnostics.progress | 只读诊断 |
+| region_options.native_snapshot | path_merge.diagnostics.native_snapshot | 只读诊断 |
+| region_options.call_census | path_merge.diagnostics.call_census | 只读诊断 |
+| region_options.probe_round_cost | path_merge.diagnostics.probe_round_cost | 只读诊断 |
+| region_options.probe_query_timings | path_merge.diagnostics.probe_query_timings | 只读诊断 |
+| region_options.query_dump_sites | path_merge.diagnostics.query_dump_sites | 只读诊断 |
+| region_options.same_context_sites | path_merge.diagnostics.same_context_sites | 只读诊断 |
+| region_options.query_dump_dir | path_merge.diagnostics.query_dump_dir | 只读诊断 |
+| region_options.obligation_dump_dir | path_merge.diagnostics.obligation_dump_dir | 只读诊断 |
+| regions | path_merge.regions，kind=limit_filter | 原分支/循环限制范围，保留原有清除override语义 |
+| branch_region_limits | path_merge.regions，kind=branch_limit | 原每分支点的局部预算 |
+| region_fork_limits | path_merge.regions，kind=fork_limit | 原区域预算及sample_bias和sample_bias_direction |
+| merge_policy | path_merge.regions，kind=merge_policy | 原mode及函数/源码位置选择器；优先级不变 |
+| merge_enumeration | path_merge.enumeration | 全局枚举配置；原enabled/mode/class_cap/path_cap/sample_stride/enumeration_threads/outputs(format,path)/max_output_bytes/predict_probes/predict_seed/predict_domain_cap原样保留 |
+| strict | strict（不动） | IR校验 |
+| ir_sha256 | ir_sha256（不动） | 来源/严格校验 |
+| enabled | enabled（不动） | 执行限制总开关 |
+| max_forks_per_branch | max_forks_per_branch（不动） | 非合并限制 |
+| max_forks_per_path | max_forks_per_path（不动） | 非合并限制 |
+| max_backjumps_per_loop | max_backjumps_per_loop（不动） | 非合并限制 |
+| max_path_depth | max_path_depth（不动） | 非合并限制 |
+| max_fork_pct_per_branch | max_fork_pct_per_branch（不动） | 非合并限制 |
+| max_fork_pct_check_delay | max_fork_pct_check_delay（不动） | 非合并限制 |
+| call_context_depth | call_context_depth（不动） | 限制计数上下文 |
+| branch_sampling_seed | branch_sampling_seed（不动） | 具体化抽样 |
+| on_limit_reached | on_limit_reached（不动） | 限制后行为 |
+| case_quota | case_quota（不动） | 输出配额 |
+| filter_model_exceptions | filter_model_exceptions（不动） | 输出过滤 |
+| judge_resident_batch_size | judge_resident_batch_size（不动） | judge恢复上限 |
+
+草案微调：regions使用显式kind区分四种现有语义，避免把范围筛选误当合并策略。求解组本基线只有bool_proof_rlimit；no_smt、skip_branch_checks、skip_bool_proofs、no_smt_keep_bool_proofs不存在，不新增。CLI诊断slow-query-*是现有独立全局SMT接口，基线无TOML字段，本轮保留。
+
+运行时ExecutionLimits的path_merging、region_step_budget等名称不改；配置DTO删除对应旧字段。进程冻结只安装功能/诊断/证明参数，保持原冻结粒度。
+
+
+### 验证（实现与结果分开）
+
+Rust／Cargo 1.93.1，官方Z3 d6c9b4fbb／5.4.0；候选ldd确认链接官方库。没有长实验或scheduler任务。ITYPE小样本两侧均本机T32、逐路径程序30秒、包装40秒另加TERM后的5秒收尾；两侧实际退出均为0。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| TDD：两项新布局／旧字段指引测试，迁移前 | 预期FAIL：新表被拒绝、旧字段仍接纳；保留原日志 |
+| config库回归（含新增测试） | 63通过 |
+| 区域回归，64MiB测试栈 | 118通过、5既有忽略 |
+| 去重／义务 | 14通过 |
+| 共享历史 | 4通过 |
+| ExecutionLimits | 31通过 |
+| 区域／诊断CLI | 3通过，全部既有开关双向覆盖、保留未指定字段和非法值拒绝 |
+| isarch配置应用 | 9通过 |
+| isarch样本／缓存／主入口 | 8／7／27通过 |
+| scheduler迁移副本 | 11通过；真实scheduler未改 |
+| 外部配置的运行时策略对照 | 78份现存workaround、129条局部规则，加1份混合四类规则配置，共79组；前后ExecutionLimits逐项一致 |
+| release构建 | `isarch`、`isla-execute-function`均通过 |
+| 格式与差异 | `cargo fmt --check`、`git diff --check`通过 |
+| 默认小样本 | ITYPE/0x00000013，两侧48945字节，逐字节相同；候选TOML显式enabled=false，由CLI覆盖为true |
+
+简报引用的“区域120／去重义务18”来自其它整合基线；当前fe2c9e08实际是区域118／去重义务14，不新增镜像测试凑数，也不转署其它分支结果。
+
+构建及测试入口：
+
+```sh
+cargo test --locked -p isla-lib --lib config:: -- --test-threads=1
+cargo test --locked -p isla-lib --lib --no-run
+cargo test --locked --lib --bin isarch --no-run
+cargo build --locked --release --bin isarch --bin isla-execute-function
+python3 output/config-layout/verify.py
+python3 output/config-layout/default-compare.py
+python3 output/config-layout/config-audit.py
+cargo fmt --check
+git diff --check
+```
+
+上面verify首轮保留失败：默认测试线程栈在深循环耗尽，64MiB测试栈重跑区域全组通过，见[区域结果](raw/config-layout-20261118/regions-64m.json)。配置63项等最终分组、命令和计数见[检查明细](raw/config-layout-20261118/checks.json)、[isarch定向结果](raw/config-layout-20261118/isarch-focused-checks.json)。测试栈只影响验证工具，不是新增产品配置。
+
+默认样本首次候选被未迁移的冻结配置正确拒绝；改用迁移副本后，复用基线输出目录导致append多出一行，严格字节门仍报FAIL。最后改为两侧全新输出目录，48945字节逐字节通过；初次记录保留在[首次输出](raw/config-layout-20261118/default-attempt1/)。最终见[默认对照](raw/config-layout-20261118/default-comparison.json)，不是把非相等记录改成PASS。
+
+未通过／未验证项：
+
+- 首次不限定`--lib`的cargo test因基线`path_cache_golden`集成夹具仍使用旧共享历史类型而编译失败，未修改该历史夹具；[原日志](raw/config-layout-20261118/tdd-before.log)。
+- 整组`isarch::exec::tests`在debug180秒及release90秒内未结束，没有完整计数，不能记PASS；[分组明细](raw/config-layout-20261118/release-checks.json)。本轮实际受影响的配置应用9项已单独通过。
+- 额外release区域整组在90秒预算内未结束，不覆盖已完成的debug64MiB栈118/5结果；没有继续延长。一个独立loop过滤串匹配0项，不计有效验证；循环测试实际包含在已通过的区域全组。
+- 未跑完整integration、347 clause、PMP两输入judge或长实验；本任务只做配置迁移，不继承旧全域／性能PASS。
+
+### 树外落地、失效配置与交付
+
+[external-migration.patch](raw/config-layout-20261118/external-migration.patch)包含`scheduler/native/inputs.py`、其测试夹具、`scheduler/MAKE_INTEGRATION_PLAN.md`、根`TRANSLATOR.md`及`sail-riscv/configs/isla/workarounds/*.toml`。实盘现存78份，不把历史文档写的79份当实际数量；只迁移表结构／明确kind和相关注释，不改坐标、预算、偏置或模型。补丁文本检查通过，迁移配置解析及运行时对照通过。真实文件尚未应用；`scripts/run.mk`依旧从权威Sail目录读取配置，故下一步必须由Claude按仓库边界应用补丁，再做Git提交／整合。
+
+因此，当前候选的合入阻塞是**树外现用配置仍旧布局**；可回退选项是维持旧二进制运行现有调度，或在应用迁移补丁后切换新二进制。没有添加兼容层绕过这个边界。
+
+以下归档路径类别中，凡包含本次删除字段者不能直接由新二进制解析，原适用版本和证据仍保留：
+
+- `agents/fuzz_strategy_20261112/exp/**/raw/**/*.toml`及对应冻结输入配置，包括fullsym-timeout旧`region_options`、旧预算、旧枚举和局部策略。
+- Isla子仓`agents/path_merge_call_support/*.toml`及其它`agents/**`历史夹具／实验快照。
+- `archives/**`、历史`output/**`及其它`.worktree/**`里仍含旧布局的冻结配置。
+
+这是配置格式不能直接复用，不是已有corpus entry或样本的语义失效；复用时迁移配置并用judge／`--check-samples`重新确认，不以哈希或二进制身份作门槛。
+
+原始命令、日志、映射和处理后数据在[raw/config-layout-20261118](raw/config-layout-20261118/)，不归档二进制、IR或构建缓存。所有本任务进程已退出，未启动scheduler任务，也未触碰其它会话的controller；见[退出审计](raw/config-layout-20261118/exit-audit.json)。
+
+
+## 按需求解
+
+**2026-11-18：可切换原型与短测已完成，建议保留实验模式，不推广为默认，也不合并。** 新模式确实消除了路径同步的 native push：关闭 lazy scope 的 LOAD 30秒对照中，增量侧43,554次 push／线程累计321.8秒，按需侧均为0。但已有defer＋lazy的120秒对照收益不稳定：LOAD scope峰值4.030→3.487GiB，STORE反而3.751→5.672GiB；STORE正常终态速率23.5→19.0条／分钟。缓存命中约25%–27%，没有抵消重复求解成本。两侧所有PMP64成功提交均为0，完整DAG与真实resident两输入语义未验收。
+
+按[简报](brief-on-demand-solve.md)仅在 `.worktree/isla-on-demand-20261118`／`exp/on-demand-solve-20261118` 实施，基线 `fe2c9e08ce961cf00b8b35090ad30772dcbf3bbd`，开始干净。源码、测试与使用说明留在该树；本节及原始资料按简报写入指定位置。没有Git写操作、合并或push，没有修改Sail模型、IR、基础配置和其它工作树。所有本路请求已终结、OOM0、无本路模型进程残留。
+
+### 实施前设计与实际契约
+
+[一页设计](raw/on-demand-solve-20261118/plan.md)在实现前写入；[本次增量审查](raw/on-demand-solve-20261118/review.md)、[完整补丁（含新增文件）](raw/on-demand-solve-20261118/candidate.patch)和[版本来源](raw/on-demand-solve-20261118/provenance.json)可独立查阅。
+
+先修正生命周期前提：当前 `LocalFrame`／冻结任务携带 `Checkpoint`，其定义／约束执行记录通过 `Arc<Trace>` 共享，**冻结帧本身不持native solver**。`Solver::from_checkpoint`恢复时才重放；当前resident基线也已按批恢复，默认batch=T。旧“每条保存路径各持一个冻结solver”只描述旧resident恢复后的持有方式，不能概括所有路径快照。
+
+当前增量模式在 `Solver::new` 创建native solver。事务保存符号表、模型、事件偏移和统计；带guard时push/assert，lazy仅在defer内改用延迟AST。内层提交包装guard→断言，最外层发布；回滚恢复符号表并截断事件。next_var不回退，全局枚举定义仍保留。新模式沿用这些发布、回滚和认证规则，只改变后端存在时间。
+
+运行时入口：
+
+```toml
+[execution_limits]
+solver_mode = "on_demand" # 或 "incremental"，默认 incremental
+```
+
+CLI为 `--solver-mode on_demand`／`--solver-mode incremental`，覆盖TOML；非法值拒绝，初始化前冻结，不用环境变量选模式。
+
+- 新逻辑放在 `isla-lib/src/smt/on_demand.rs`。定义仍即时建立Context AST，供length／类型查询等现有接口使用；并非AST也延迟。定义和约束的路径前缀复用既有Trace／Checkpoint共享。活动Solver的已发布断言另用不可变Arc链持有AST；恢复时重建该本地链，不声称跨Context共享Z3对象。
+- 新模式活动Solver没有native solver。guard全部复用延迟AST表示，不随事务push／pop。真实check才装入**全部已发布断言＋缓冲断言＋活动guard＋目标**，创建临时solver；不切片，不削弱前提。Sat模型独立增引用，查询结束释放临时solver。暂不复用native前缀，因而每次都有重新装配／内部化成本。
+- 缓存键为同Context中完整约束AST集合的排序去重结果；保留AST引用，避免指针重用。每个Solver最多16项，保存Sat及模型或Unsat；Unknown／超时不缓存。回滚、改绑后重新形成完整键，不依赖会回退的事务编号。不跨Solver／Context命中，也不把不同但等价的公式保证规范化到同一键。
+- 分支可行性、臂／区域出口、范围／模型必需查询、断言义务保持原调用点；defer仍按原规则返回Unknown，出口认证未放宽。义务验证器从原入口域恢复，并采用选择的模式；未把后续正常结果约束用作错误不可达的证明。
+- `lazy_z3_scope`只在旧模式按原规则生效；新模式本身无native guard栈。旧witness_eval／native_snapshot／prefix_compact是增量后端的优化，新模式采用完整集合缓存＋临时求解，不沿用其优化路径。显式枚举作用域也逐次按需查询，保留模型归还及深度／事件检查。
+- resident不改调度／分批策略，恢复时建定义AST而不建native solver，bind／judge真实查询时才创建临时solver。公开恢复入口和义务内部恢复有定向测试，**真实PMP=2两输入resident尚未跑过本候选**。
+- 主solver文本转储在新模式中明确panic，不fallback；检查点的超时／诊断文本仍在专用native构造中生成。持久断言链迭代释放，避免长链析构递归。
+
+### TDD、限定回归与审查
+
+先写4项核心红测，初次因新API不存在而编译失败；实现后通过，再补公开恢复／义务验证器覆盖。最终5项覆盖分支两极与模型、嵌套回滚、完整键命中及符号改绑、guard提交／检查点、公开恢复和入口域义务。结果与命令见[验证清单](raw/on-demand-solve-20261118/validation.json)、[初始红测](raw/on-demand-solve-20261118/tdd-red.log)、[最终核心测试](raw/on-demand-solve-20261118/tdd-core-final.log)。
+
+| 验证 | 实际结果 |
+| --- | --- |
+| 新核心测试 | 5通过 |
+| 指定基线区域套件 | 118通过、5忽略 |
+| 去重／义务套件 | 14通过；义务另有区域套件覆盖 |
+| 共享历史 | 4通过 |
+| 配置（含新模式解析） | 49通过 |
+| isarch二进制单测 | 27通过 |
+| release／cargo fmt --all --check／git diff --check | 通过 |
+
+**数量按实际源码记录，未把brief的120／18照抄成通过数。** 原区域／去重／共享历史测试内容未改。默认回归采用incremental；新模式有5项定向测试及下述真实探索，不称旧套件已全量跨模式复验。最初未加 `--lib` 的测试还编译到既有 `path_cache_golden`，遇到未适配共享历史Arc类型的夹具错误，保留在[日志](raw/on-demand-solve-20261118/tdd-green.log)，未扩修；后改为库单测。`obligations-tests.log`的过滤器匹配0项，不算验证通过，真正义务覆盖位于dedup／region套件。
+
+构建使用Rust1.93.1、官方Z3 d6c9b4fbb／5.4.0，`cargo build --release --locked --bin isarch -j 8`，独立target、RUST_MIN_STACK=67108864。没有启动额外agent；本轮审查只针对本次增量，未发现致命问题。实现通过和完整语义签收分开。
+
+### 实验输入、预算与调度
+
+全部成对对照使用**同一候选二进制、同一输入、同一本机、T32**。IR为 `exp/cache/inputs/rv64d.ir`，配置为 `raw/merge-iterate-20261116/inputs/current.toml`：PMP count=64／usable_count=32；不改前态或模型。CLI开启path-merging、defer、lazy scope、witness-eval、原查询／成本／内存诊断；只切solver-mode。完整argv／inputs见各task JSON。
+
+提交前预算分三档记录在[设计及调度选择](raw/on-demand-solve-20261118/plan.md)：
+
+1. LOAD／STORE各一对：程序墙钟30s，scheduler外限45s，逐路径30s，T32／scope32GiB。
+2. 数据不足看PMP64，再各一对：程序120s，外限135s，逐路径30s，T32／32GiB。
+3. 隔离push的一对LOAD：仅双方CLI改lazy_z3_scope=false；程序30s，外限45s，其余不变。
+
+全部走现有 `scheduler/scripts/run_remote.py`，带 `--continue-on-timeout --continue-on-error`，不指定preston、不降T、不自行排队。首次独立4090 controller被已有controller占用，取消4个未派发请求；随后向该常驻队列追加4项，仍未派发时取消本路等待项。保留其它任务与其controller。本机上一批退出后转本机，但另一会话又占用本机，仍由scheduler自然等待释放。首次本机4项因未建立inputs链接返回127，Isla未启动；补齐链接后以新ID重试。这些不计入性能样本。
+
+实际有效批次为[30秒](raw/on-demand-solve-20261118/local-s30r1-batch.json)、[120秒](raw/on-demand-solve-20261118/local-s120-batch.json)、[push探针](raw/on-demand-solve-20261118/local-push30-batch.json)，统一使用本轮 `scheduler-local.conf`，分别对应 `scheduler-local-s30r1`／`scheduler-local-s120`／`scheduler-local-push30` 日志。各run均本回合轮询到终结。
+
+### 120秒主对照
+
+| 指标 | LOAD增量 | LOAD按需 | STORE增量 | STORE按需 |
+| --- | ---: | ---: | ---: | ---: |
+| 已返回真实check数，末次快照 | 3656 | 3669 | 3951 | 3344 |
+| check耗时，线程墙钟累计秒 | 159.660 | 322.970 | 178.236 | 252.588 |
+| 按需构建次数／装配累计秒 | — | 3670／11.733 | — | 3355／8.324 |
+| 完整集合缓存命中／查找 | — | 1228／4898 | — | 1220／4575 |
+| 命中率 | — | 25.07% | — | 26.67% |
+| push次数／耗时 | 0／0 | 0／0 | 0／0 | 0／0 |
+| scope峰值GiB | 4.030 | 3.487 | 3.751 | 5.672 |
+| 末次采样RSS GiB | 3.939 | 3.428 | 3.678 | 5.607 |
+| 末30秒RSS斜率GiB／分钟 | 0.731 | 0.341 | 0.987 | 2.388 |
+| 末次保留路径数 | 92 | 88 | 83 | 63 |
+| 总RSS／保留路径，MiB代理 | 43.84 | 39.89 | 45.38 | 91.13 |
+| 正常／模型异常终态 | 53／39 | 52／36 | 47／36 | 38／25 |
+| 正常终态／分钟 | 26.5 | 26.0 | 23.5 | 19.0 |
+| 全部终态／分钟 | 46.0 | 44.0 | 41.5 | 31.5 |
+| 最大PMP轮数 | 64 | 61 | 63 | 64 |
+| PMP64成功提交 | 0 | 0 | 0 | 0 |
+| 子返回码 | 124 | 124 | 124 | 124 |
+
+[结构化汇总](raw/on-demand-solve-20261118/comparison.json)、[分析入口](raw/on-demand-solve-20261118/analyse.py)及各项 `*-memory.csv`保留曲线。check／构建计数是末次已输出累计快照；TERM可能截断在途查询及最后日志，构建数大于返回check数属在途／截断边界。线程墙钟可大于程序120秒，不是CPU时间，也不是单查询延迟。按需装配包括创建和加入断言，**内部化仍可发生于check，不能把11.733／8.324秒当作全部重复内部化代价**。本轮未精确拆分check中的内部化与搜索。
+
+RSS斜率按MEMORY_STATS及相邻probe时间拟合，非严格同步；使用末30秒观察增长，不外推到长跑。总RSS含活动路径、IR、AST和全局数据；除以保留路径只给进程口径代理，**不是单路径对象大小或线性内存保证**。scope峰值取内核memory.peak，未用空白的time.txt伪造RSS峰。
+
+两侧已有defer＋lazy，push均0，故本表不能重现旧push65%成本。LOAD按需check累计约2.02倍、正常速率约相同；STORE累计约1.42倍、正常速率低约19.1%，峰值内存高约51.2%。窗口内调度／路径前缀不同、无重复试验，因此这些是候选评估数据，不是严格加速因果估计。
+
+30秒起步同样全部124、正常终态0、PMP提交0；LOAD scope峰3.428→3.549GiB、STORE3.482→2.951GiB，按需命中率26.87%／27.03%。短窗口方向随输入和推进阶段变化，不能只挑STORE30秒较低的峰值作结论。
+
+### lazy关闭的push对照
+
+| LOAD，30秒 | 增量 | 按需 |
+| --- | ---: | ---: |
+| 已返回真实check数 | 1097 | 814 |
+| check累计秒 | 62.085 | 87.927 |
+| native push次数 | 43,554 | 0 |
+| push线程累计秒 | 321.822 | 0 |
+| 采样轮次native_scope占比 | 73.82% | 0 |
+| 按需构建／累计装配秒 | — | 815／2.037 |
+| 缓存命中 | — | 315／1130＝27.88% |
+| scope峰GiB | 3.406 | 3.378 |
+| 最大PMP轮数／64轮成功提交 | 33／0 | 60／0 |
+| 正常／异常终态 | 1／9 | 0／0 |
+| 子返回码 | 124 | 124 |
+
+这里native_scope占比来自已完成轮次成本采样，含原scope边界开销；push321.822秒为全线程全窗口计时，二者分母不同。按需确实避免了push内部化路径，并推进更多轮次；仍无成功PMP64提交，且没有正常终态产出，不称完整性能或覆盖通过。
+
+### 风险、收尾与下一步
+
+本轮10次实际模型执行均限时124，无完整clause或DAG；PMP64“达到第64轮”与“出口认证后提交”分开，后者为0。没有新manifest可据此签完整探索，也没有以部分终态替代真实两输入judge。完整DAG、全域等价、STORE长期收敛、真实resident两输入、任意规模内存上限、跨Context／跨路径缓存与重复内部化的精确分摊均未验证。
+
+16项缓存只限制项数，单项完整公式及模型可以增长；定义AST、事务符号表、共享执行记录仍驻留。STORE的内存回升尚未逐对象归因，不能直接说全是缓存或Z3。新模式没有复用增量学习，25%–27%命中仍留下数千次完整求解；这正是当前负收益风险。主模式语义未要求修改，停止条件未触发OOM；数据已足以否定“去掉push即可普遍改善”，不升级长跑。
+
+建议保留默认incremental与本候选，不合并。下一步优先在同一有限场景内区分按需缓存／模型保留、反复装配与check内部化成本，再评估同Context的有界查询复用或共享缓存；这些属于后续改动，本轮未擅自加入。若要进入合入评估，先补本候选真实PMP=2两输入resident语义签收，再谈更大规模或完整DAG。
+
+[退出审计](raw/on-demand-solve-20261118/exit-audit.json)共22个请求：8项启动前取消、4项准备失败127、10项模型执行124；全部execution_confirmed、无遗留进程组，14个实际scope均inactive且ControlGroup为空，OOM0。本轮5个独立controller均已退出；共享4090 controller可能继续服务他路，未停止或取消其它任务。未Git提交、合并、push。
+
+
+## 共享终态保存历史语义签收
+
+**2026-11-18：6ff879d5 通过本轮有限语义签收，缓存往返检查通过。** PMP=2 两输入的接纳、唯一性、148 个前态／147 个后态寄存器、前后内存、终态、result、ret_val、isa_state 与 `fe2c9e08` 本机已签收结果逐字段一致；sample0 未接纳、sample1 唯一接纳。默认分批 judge 完成全部 2911 条保留路径，scope 峰 **4.763 GiB**、OOM=0。另复用现有非空合并记录缓存回归，实际 **1 项通过**，记录数 **1→1**。探索仍 partial，本轮不签完整 DAG 或全域等价，不执行 Git 提交／合并／push。
+
+### 版本、输入与预算
+
+- 受测树 `.worktree/isla-nosmt-mem-20261118`，分支 `perf/nosmt-memory-20261118`，HEAD `6ff879d59c7669c8ea644eebe5b7536bf45ddd22`；开始与结束均仅有原未跟踪 `target-nosmt-mem/`。未修改源码、模型、IR 或基础配置；只新增本轮调度配置副本与证据。现有 release 构建时间早于提交，无法直接证明对应版本，故保守重建，不用旧 PASS 代替本轮验证。
+- 独立 `target-nosmt-mem`；Rust 1.93.1，`RUST_MIN_STACK=67108864`，官方 Z3 d6c9b4fbb／5.4.0，`ldd` 已确认依赖。构建命令 `cargo build --release --locked --bin isarch -j 8`，2m46s 完成；使用 `CARGO_TARGET_DIR=target-nosmt-mem` 及指向官方 Z3 lib 的 `LIBRARY_PATH`／`LD_LIBRARY_PATH`。[来源](raw/nosmt-mem-signoff-20261118/provenance.json)、[构建日志](raw/nosmt-mem-signoff-20261118/build.log)。
+- 完全沿用 `raw/owed-verify-20261118/local-task.json` 的模型功能参数：原 `exp/cache/inputs/rv64d.ir`、原 PMP=2 scenario／base-frozen.toml、两份完整 r4 输入；defer/lazy/witness 与原诊断开启，**不开 no_smt**，默认 judge batch_size=T=32。实际输入链接内容及 argv 与原任务核对一致，身份核对只作来源记录，语义由 judge 与逐字段比较确认。[输入检查](raw/nosmt-mem-signoff-20261118/input-check.json)、[任务](raw/nosmt-mem-signoff-20261118/local-task.json)。
+- **提交前预算：T32、逐路径30秒、程序900秒、scheduler外限1000秒，本机 public-Super-Server，scope 96 GiB、swap=0。** 沿用原 scheduler.conf/batch 写法、nodes 白名单；带 `--continue-on-timeout --continue-on-error`。缓存回归程序60秒、外限90秒，也通过 scheduler 本机执行，cores 预约仍为32；夹具内部原有单线程执行参数保留，不用于性能对照。没有选择 preston 或调整模型线程数。
+
+正式 judge 调度命令（仓库根目录）：
+
+```sh
+python3 scheduler/scripts/run_remote.py \
+  --config agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/nosmt-mem-signoff-20261118/scheduler.conf \
+  --batch agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/nosmt-mem-signoff-20261118/batch-r2.json \
+  --run-dir agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/nosmt-mem-signoff-20261118/scheduler-run-r2 \
+  --continue-on-timeout --continue-on-error
+```
+
+缓存正式补跑使用同一命令入口、同一 config，将 batch 换为 `cache-batch-r3.json`、run-dir 换为 `scheduler-run-r3`，都在本回合轮询到退出。
+
+### 两输入逐字段结果
+
+| 项目 | 本轮 6ff879d5 本机 |
+| --- | ---: |
+| 探索墙钟 | 328.396 s |
+| 保留路径／完成批次 | 2911／91 |
+| 路径×两输入 bind | 5822 |
+| 恢复累计墙钟／judge累计墙钟 | 31.283／35.943 s |
+| resident总墙钟（含释放等） | 79.257 s |
+| 同时驻留solver峰值 | 32 |
+| scheduler确认任务耗时 | 424.193 s |
+| scope峰值／上限 | 4.763／96 GiB |
+| scope OOM／oom_kill／oom_group_kill | 0／0／0 |
+| 逐路径 execution-timeout／模型异常路径 | 376／3 |
+| 探索状态／程序返回码 | partial／1 |
+
+所有保留路径均恢复并完成两个输入的 bind，91 个批次全部测量完毕，没有首次接纳后跳过剩余路径。程序返回1、scheduler outcome=error如实保留：这是带路径超时的 partial 探索，不是整条 LOAD 通过。[汇总及12项检查](raw/nosmt-mem-signoff-20261118/local-summary.json)、[scope终值](raw/nosmt-mem-signoff-20261118/local-work-r2/scope-final.json)、[原始judge输出](raw/nosmt-mem-signoff-20261118/local-work-r2/judged.jsonl)。
+
+复用原 `analyse.py`，仅增加 `owed_local` 直接参照；12项检查均通过。两输入接纳报告为 sample0=0、sample1=1、inconsistent=[]；唯一输出的 guard_unique/post_unique 均为 true。148／147 个寄存器、前后内存各1项以及全部 Sample 字段一致；相同 path_signature、99位 guard_vector、守卫数量与按各自 guard_order 顺序对齐的赋值一致。全局守卫记录编号字面不同，**没有把编号／哈希作为语义门，也没有跳过守卫赋值比较**。
+
+直接参照 `raw/owed-verify-20261118/local-work/judged.jsonl` 与另外五份历史参照的对应语义检查全部满足。普通执行历史模型不要求相同合并路径结构，保持原分析口径。[逐字段对照](raw/nosmt-mem-signoff-20261118/local-field-comparison.json)、[分析入口](raw/nosmt-mem-signoff-20261118/analyse.py)。两次探索的路径数及窗口不同，不由耗时或峰值差计算版本加速比／缩放比例。
+
+### 缓存DTO有限往返
+
+按照简报允许的“沿用现有缓存读回回归”执行，不追加完整路径缓存长测。受测版本的 `isarch::exec::tests::cache_fuzz_restore_enumerates_same_classes_and_judges_without_execute_ir` 使用现有 save/load 入口，含1条路径、1条非空合并记录（record_id=7）；同时保存 JSON/bin，读回 crosscheck 后逐字段断言完整 CachedPath DTO 相等，其中包含 records 数组。三次 `dto_rebuild` 均 `dto_equal=true`，所以记录数保持 **1→1**，字段、顺序和编号均保留；同夹具的两类 corpus entry 重新认证也通过。
+
+库测试构建 `cargo test --release --locked --lib -p isla cache_fuzz_restore_enumerates_same_classes_and_judges_without_execute_ir --no-run -j 8`；调度器实际运行其独立 target 的库测试可执行文件，参数为完整测试名 `--exact --nocapture --test-threads=1`。实际 running 1 test、1 passed、0 failed，测试0.41s，scheduler确认0.813s，scope峰0.093GiB／OOM0。[缓存任务](raw/nosmt-mem-signoff-20261118/cache-task-r3.json)、[完整日志](raw/nosmt-mem-signoff-20261118/cache-work-r3/raw.log)、[记录数与DTO证据](raw/nosmt-mem-signoff-20261118/cache-summary.json)。夹具会删除它创建的临时缓存，因此保留日志、代码入口及处理后证据；本轮不把该有限夹具推广为2911路径的全量缓存发布验收。
+
+### 准备失败、退出与未验证项
+
+首次启动前本机被另一controller占用，scheduler自然等待约5分钟，没有抢锁、改他路配置或取消他路。随后 r1 两项因本机输入链接遗漏退出127，未执行模型／测试；新 r2 目录补齐 inputs 链接后才完成正式 judge。r2 缓存误选 CLI 测试可执行文件，running 0 tests、返回0，**不计PASS**；改为库测试程序后 r3 才实际1项通过。以上失败和0项筛选全部保留，不覆盖旧日志。[首次失败](raw/nosmt-mem-signoff-20261118/startup-failure.md)、[0项说明](raw/nosmt-mem-signoff-20261118/cache-zero-tests.md)。
+
+共5项调度请求全部 execution_confirmed=true，正式模型执行仅1次；模型PID、全部监督器／timeout PID与进程组均已不存在，5个scope均inactive、ControlGroup为空，OOM0。三个本轮controller均已退出，未停止共享controller或他路任务。受测HEAD与起始工作树状态一致，无Git写操作。[逐项退出审计](raw/nosmt-mem-signoff-20261118/exit-audit.json)。
+
+有限结论只适用于本次版本、原PMP=2配置、两份输入与窗口内保留路径。sample0未接纳不证明全域不可达；超时路径、STORE、PMP=64、no_smt模式本身、任意规模内存上界、全量真实路径缓存、完整DAG和全域等价均未验证。本轮不再扩测试，不提交、不合并、不push；候选可交后续合入流程，既有长测结果仍按原版本与窗口解释。
+
+
+## 无 SMT 与内存修复并入新配置结构
+
+**结论：已完成指定任务分支的合并提交 `fc7cc763`，四个无 SMT 字段迁入新结构；限定回归、默认样本字节对照及一次30秒LOAD接线验证通过。** 提交在 `perf/nosmt-memory-20261118`，父提交为 `6ff879d5` 和固定的 `isarch@ae8db4b3`；`isarch` 分支、父仓库gitlink及其他工作树未改，未push。
+
+LOAD按30秒包装限时退出124，真实check为0，保留72个终态（全部sail_exception），全部标为`uncertified`。**本轮没有normal候选、缓存manifest或完整DAG，不签本次合并版本的PMP=2 judge或全域等价。** 旧6ff879d5签收仅作为合并前证据保留。
+
+### 实施与选择
+
+- 在 `.worktree/isla-nosmt-mem-20261118` 执行 `git merge isarch --no-commit`。唯一文本冲突在 `src/isarch/region_options.rs`；沿用新版先克隆配置、校验后整体发布的写法。自动合并遗漏的运行时快照字段与主入口旧表读取一并修正。
+- `no_smt`、`skip_branch_checks`、`skip_bool_proofs`、`no_smt_keep_bool_proofs` 只接受 `[execution_limits.solver]`，与`bool_proof_rlimit`同表；默认均false。`RegionOptions::from_config`将四字段传到执行器快照和主入口的`SolverOptions`，CLI名称及覆盖顺序不变。
+- `defer_exit_check`、`lazy_z3_scope`、`witness_eval`保留在`path_merge`，诊断仍在`path_merge.diagnostics`，枚举及局部规则沿新版位置。旧`region_options`整表及四字段的其它错误位置一律报错，不留兼容别名。
+- 同步内嵌配置测试、README及`specs/isarch-cli.md`；本树现用TOML没有旧表。历史`agents/`冻结配置及迁移记录保留其适用版本，不改树外现用源码或Sail配置。
+- 初始工作树仅有未跟踪的`target-nosmt-mem/`，完整保留。构建通过本树被忽略的`.cargo/config.toml`指定官方Z3链接与rpath；实验以动态加载器指定库，不新增或设置环境变量。为保证基线来源，从固定ae8db4b3只读导出源码，在本树target目录构建基线，不检出或移动其他分支。
+- 现有共享controller只管理4090，因此为本轮本机三项任务使用独立前台scheduler，只配置`public-Super-Server`，`--queue-depth 1 --continue-on-timeout --continue-on-error`；未修改全局scheduler配置或其它任务。未使用nohup、setsid、后台shell或自写排队器。
+
+[来源与工具链](raw/nosmt-merge-newconfig-20261118/provenance.json) · [相对isarch完整增量](raw/nosmt-merge-newconfig-20261118/implementation.patch) · [相对合并前增量](raw/nosmt-merge-newconfig-20261118/merge-from-first-parent.patch) · [限定审查](raw/nosmt-merge-newconfig-20261118/review.md)。审查未发现阻止本轮提交的问题。
+
+### 有限验证
+
+先补新结构读取、旧位置拒绝及依赖测试；初次构建因自动合并遗漏两个`RegionOptions`初始化中的字段失败，实际0项运行，见[tdd-red.log](raw/nosmt-merge-newconfig-20261118/tdd-red.log)。修复后以下实际执行通过；不把构建失败称为已运行的红测。
+
+| 范围 | 实际结果 |
+| --- | --- |
+| `cargo fmt` / `cargo fmt --check` / `git diff --check` | 通过 |
+| release：isla-lib测试、isla库/isarch入口测试、isarch候选及固定基线 | 构建通过 |
+| config（含四字段新结构、旧位置、类型、依赖及20字段快照） | 66通过 |
+| 区域合并 | 121通过，5忽略 |
+| 去重／义务 | 18通过 |
+| 共享历史 | 5通过 |
+| 执行限制 | 31通过 |
+| isarch CLI | 5通过 |
+| 路径缓存 | 7通过，含未认证manifest标记及普通load拒绝 |
+| resident分批恢复 | 3通过 |
+| 摘要 | 3通过 |
+| isarch配置应用 | 9通过 |
+| 样本选项 | 8通过 |
+| isarch主入口 | 27通过 |
+
+[命令、耗时与逐项计数](raw/nosmt-merge-newconfig-20261118/checks.json)。resident最初误用模块名筛选出0项，已保留该记录并核对测试列表，最终用`isarch::resident::tests`实际执行3项；0项不计PASS。区域5个真实IR专项忽略项未补跑，未跑整组`make solve`，按简报限定验证。
+
+### 默认字节对照与无 SMT 短跑
+
+所有实验通过本机scheduler、T32，沿用 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`，无IR或模型变化。默认对照配置沿用原`default-comparison.json`写法并迁到新结构：ITYPE／0x00000013、default tactic、path-merging，逐路径30秒、包装40秒、scheduler外限50秒。基线2.410秒、候选1.598秒均退出0，各导出1条**48,945字节**样本，逐字节一致；不比较含来源／耗时的主JSON，也不从这两个耗时推出加速比。[默认对照数据与完整argv](raw/nosmt-merge-newconfig-20261118/default-comparison.json)。
+
+LOAD配置在新`solver`表设置`no_smt=true`，argv不含`--no-smt`，确认走TOML；defer/lazy/witness和原进度、分账诊断按新版分表。提交前固定逐路径30秒、**包装30秒、TERM后3秒强制收尾、scheduler外限50秒**，全部T32。scheduler实际30.885秒确认退出124，最大RSS3,331,168KiB（约3.177GiB）、swap0，未命中资源保护。
+
+真实check由只读观察器通过动态加载器`--preload`记录`Z3_solver_check`及`Z3_solver_check_assumptions`，不改变返回值；默认两侧各捕获28次，证明观察器实际接线。LOAD同一观察器就绪后**0次真实check**，保留72个终态全部`certification=uncertified`，2份`no_smt_summary`也标`uncertified`。此处只验证无SMT接线；限时未发布manifest，manifest标记及普通读回拒绝由上述现有缓存回归验证，不能称本次LOAD完成缓存导出。
+
+[新TOML](raw/nosmt-merge-newconfig-20261118/load-nosmt.toml) · [LOAD完整参数与统计](raw/nosmt-merge-newconfig-20261118/load-summary.json) · [原诊断行](raw/nosmt-merge-newconfig-20261118/load-diagnostics.log) · [观察器源码](raw/nosmt-merge-newconfig-20261118/check-observer.c) · [scheduler结果](raw/nosmt-merge-newconfig-20261118/scheduler/results.jsonl)。逐查询大日志仅留任务树`output/nosmt-merge-newconfig-20261118/load-nosmt/raw.log`；归档保留文本配置、命令、诊断、处理后统计和默认样本，不归档二进制、IR或构建缓存。
+
+### 收尾与未验证项
+
+三项任务均在本回合轮询到结果，`execution_confirmed=true`，监督器及timeout PID均不存在，`remaining_group_cleanup=false`；本轮前台controller已退出，[退出审计](raw/nosmt-merge-newconfig-20261118/exit-audit.json)。工作树已跟踪文件提交后干净，仅保留原有target构建目录；无push，无主线合入。
+
+本轮未验证完整LOAD／STORE DAG、长时间内存曲线、可行候选比例、两个单变量开关及第三种真实模型运行、合并版本PMP=2两输入judge及全域语义。配置／接线单测不覆盖这些结论；后续可以在本提交上继续既定长测或主线整合，本轮不扩展实验。
+
+
+## 区域合并利用率第二轮
+
+2026-11-18，**已在指定任务分支合入新 isarch 并完成无 SMT 四组合对照；本轮没有看到仅放宽深度的吞吐收益，不建议凭这组数据合入性能候选。** 16层的深度回退已复现，取消上限后转为更深处的构造子解包不兼容；步数预算回退本窗口为0，关预算的实际收益仍未验证。八项全部退出，无本任务在途或残留。没有完整DAG，所有终态都是未认证候选。
+
+### 实施与固定版本
+
+任务树 `.worktree/isla-region-util-20261118`、分支 `perf/region-utilization-20261118`，从已提交 `0c985a9f` 合入固定 `isarch@fc7cc763`，形成合并提交 **`d9491ef9`**。开始时只有原有未跟踪日志/构建产物，已保留；结束时已跟踪文件干净。没有合回 isarch、push、移动父仓gitlink或修改其他源码树。
+
+- `max_merge_depth`、`defer_range_proofs`、`defer_ctor_checks` 外部配置只在 `[execution_limits.path_merge]`；运行时快照与原CLI同步。旧表及顶层旧位置拒绝，不保留别名。
+- `path_merge.step_budget` 缺省仍为关闭（-1），显式8192有效；区域深度缺省不限。两个证明延后候选仍默认关闭，本轮未开启或修改它们，也没有修复构造子解包回退。
+- 诊断仍在 `path_merge.diagnostics`，`no_smt=true` 在 `execution_limits.solver`。模型、IR、九段PMA与前态配置不变；七项设置沿用无SMT旧任务，只迁配置位置。共享合并历史与共享终态保存继承新基线。
+
+[来源与测试](raw/region-newbase-20261118/provenance.json) · [相对新基线增量](raw/region-newbase-20261118/source-delta.patch) · [局部审查](raw/region-newbase-20261118/review.md) · [完整新配置](raw/region-newbase-20261118/scenario.toml)。
+
+### 实验口径与数据
+
+全部通过本机 `public-Super-Server` 的正式 scheduler，**同二进制、同IR、T32**；深度16/不限 × 预算8192/关闭，各LOAD/STORE一次。提交前固定逐路径120秒、墙钟包装130秒（TERM后3秒收尾）、scheduler外限150秒，80GiB scope、RSS达到70GiB取消。沿用原任务64MiB Rust工作线程栈和统计运行环境；功能选择只用TOML/CLI。每分钟按 `time.txt` 的实际墙钟约131秒归一，排队不计入。所有8项返回124，说明限时中断，不能称完整clause通过。
+
+独立本机队列首次遇现有owner锁，8项尚未派出即取消；随后通过 `append_queue` 加入持锁的构造子调查scheduler（原有watch-queue、continue-on-timeout/error），未改其锁、配置、线程数或任务。实际执行只统计后8项。[任务清单](raw/region-newbase-20261118/batch120-shared1.json) · [调度交接](raw/region-newbase-20261118/scheduler-handoff.md) · [scheduler原结果](raw/region-newbase-20261118/scheduler-results.json)。
+
+根成功率只用已结束根尝试为分母，不含未结束推演，不能当DAG完成比例。深度为真实区域尝试准入时的诊断，包含随后被拒的尝试；因此上限16的最大尝试深度是17。事务列是同一采样点的最大已活动保存点数。
+
+| 输入 | 深度上限 | 步数预算 | 根成功/已结束（%） | nesting_limit | incompatible_state | 最大区域/事务深度 |
+|---|---:|---:|---:|---:|---:|---:|
+| LOAD | 16 | 8192 | 352/1749（20.13） | 576 | 512 | 17/32 |
+| LOAD | 不限 | 8192 | 346/1750（19.77） | 0 | 1088 | 34/66 |
+| LOAD | 16 | 关 | 351/1754（20.01） | 576 | 512 | 17/32 |
+| LOAD | 不限 | 关 | 346/1553（22.28） | 0 | 890 | 34/66 |
+| STORE | 16 | 8192 | 310/1666（18.61） | 576 | 512 | 17/32 |
+| STORE | 不限 | 8192 | 304/1420（21.41） | 0 | 878 | 34/66 |
+| STORE | 16 | 关 | 308/1317（23.39） | 576 | 144 | 17/32 |
+| STORE | 不限 | 关 | 310/1669（18.57） | 0 | 1088 | 34/66 |
+
+| 输入 | 深度/预算 | 正常/异常候选 | 正常/异常每分钟 | RSS峰GiB | 实测墙钟秒 |
+|---|---|---:|---:|---:|---:|
+| LOAD | 16/8192 | 1/135 | 0.46/61.76 | 3.917 | 131.15 |
+| LOAD | 不限/8192 | 0/137 | 0.00/62.56 | 4.150 | 131.39 |
+| LOAD | 16/关 | 2/174 | 0.91/79.34 | 4.057 | 131.58 |
+| LOAD | 不限/关 | 0/65 | 0.00/29.71 | 4.126 | 131.28 |
+| STORE | 16/8192 | 28/217 | 12.81/99.25 | 3.925 | 131.19 |
+| STORE | 不限/8192 | 14/86 | 6.42/39.41 | 4.206 | 130.94 |
+| STORE | 16/关 | 31/84 | 14.10/38.20 | 3.941 | 131.92 |
+| STORE | 不限/关 | 17/147 | 7.76/67.14 | 4.167 | 131.36 |
+
+预算回退8项均0。实际区域深度直方图及最大值保存在[深度数据](raw/region-newbase-20261118/depths.csv)，最大区域深度在16侧均17、不限侧均34；相应事务最大值均32/66。16侧四项的576次深度拒绝全发生在区域17、事务32，主要是 `exceptionType_to_str` 在 `core/types.sail:277–296` 的18个准入点，各32次。事务数据同时保留[拒绝直方图与循环保存点采样](raw/region-newbase-20261118/transaction-depths.csv)；现有诊断记录全量区域深度直方图和最大事务深度，没有全量事务深度直方图，未用循环采样冒充全部区域。
+
+### 回退去向、收益与风险
+
+**LOAD的8192预算对照最清楚：**取消16层上限后，nesting_limit 576→0、incompatible_state 512→1088，恰好把576次拒绝转为不兼容；根成功352→346、正常候选1→0，RSS3.917→4.150GiB。预算关闭侧正常候选2→0，仍未看到改善。
+
+**STORE同样没有正常候选吞吐改善：**8192预算下正常终态每分钟12.81→6.42、RSS3.925→4.206GiB；预算关闭侧14.10→7.76、RSS3.941→4.167GiB。已结束根成功率有升有降，受截断时仍在途或已超时的推演影响，不能挑其中一个比例称为提速。共享主机背景负载、线程调度及单次运行也限制对小差异的归因，未做重复统计或全程性能保证。
+
+所有8项不兼容诊断**100%属于执行臂构造子解包**：`exceptionType_to_str@79`，`core/types.sail:299:16–17`，完整错误为 `Type("No possible value for constructor", ...)`，对应 `E_Extension` 载荷不存在。没有发现本窗口的其他值形态、寄存器、内存或事件合并不兼容。各项计数就是表中incompatible_state；与更外层的传播计数不相加。无SMT保留了未剪枝的臂，更深处需要不存在的候选载荷时仍须回退；单独取消深度保护不会补出载荷。本轮只分类、定位和报告占比，未实现另一任务负责的构造子修复。[全部细项、根结果及SMT统计](raw/region-newbase-20261118/analysis.json) · [IR到Sail位置](raw/region-newbase-20261118/source-map.json)。
+
+无栈溢出、panic或OOM，RSS峰3.917–4.206GiB，距离70GiB停止线很远；但这是64MiB工作线程栈、区域34/采样事务66以内的短窗口，**不能证明任意深度或长时间的栈/内存安全**。内置SMT计数8项均0，终态行全标uncertified；没有完整manifest，不能把正常候选数当作可行覆盖或可直接使用的corpus entry。
+
+### 验证、停止决定与收尾
+
+配置55项（含新增迁移用例）、区域利用率5项、无SMT11项、诊断6项及CLI6项通过，release与fmt通过；检查范围限本轮接线。初次错误与修正均保留：配置快照测试漏字段、CLI夹具误分表已修；初次测试加载系统旧Z3后改官方5.4重跑通过；误编译的旧缓存集成夹具存在继承的Arc类型不匹配，本轮未扩张修复。没有把0项筛选或失败尝试报PASS，详见审查与原日志。
+
+**按“数据够判断就停”在2分钟档停止，没有升5/10分钟。** 原因是两类目标回退、深度分布和资源风险均已取得可解释数据，深度放宽在两种预算下都没有带来正常候选吞吐改善；继续长跑不能代替先处理已定位的解包问题。本结论限定本窗口；未触发的预算热点、5/10分钟曲线、修复后的深度收益、完整DAG、全域等价和PMP=2 judge均未验证。本轮不提议合入isarch，故未启动judge。
+
+共16队列请求：8项无节点派出即取消、8项实际执行全部限时退出；8个scope均inactive且ControlGroup为空，RSS取消0/OOM0、遗留进程0、在途0，退出证据见[审计](raw/region-newbase-20261118/exit-audit.json)。共享scheduler继续服务其他会话，不由本轮停止。原始日志、采样、time与scope状态已保留在 `raw/region-newbase-20261118/<case>/`，未归档二进制、IR、构建缓存或partial缓存。
+
+
+## 构造子解包回退
+
+2026-11-18。**原假设在真实现场得到支持，但本候选不建议启用。** 缺失构造子载荷的失败来自不可行match臂被继续执行；普通SMT对同条件的80份完整现场全部得到UNSAT。默认关闭候选减少了这类区域失败，但5分钟对照没有通过整体性能门：LOAD 总终态/分钟变化-20.6%，正常终态数 978→594，RSS采样峰4.204→5.444GiB；STORE 总终态/分钟变化+10.6%，正常终态数 986→863，RSS采样峰4.147→4.377GiB。未合入、未提交、未push，未改主工作区源码、模型或基础配置。
+
+### 根因与实证
+
+首份LOAD值只有`E_Load_Addr_Align`、`E_Load_Access_Fault`载荷，实际标签表达式为`#x000008d0`（2256=`E_Load_Access_Fault`），却尝试取2250=`E_Extension`的载荷。在`exceptionType_to_str` pc13，IR的`is`检查含义是“不是此构造子”：跳到pc16的`tag != E_Load_Access_Fault`本已为假，普通执行应在pc14返回`load-access-fault`。无SMT/defer跳过分支可行性检查，继续经过这些不可能的match臂，到pc79解包不存在的Extension载荷，区域于是拒绝。
+
+Extension末臂没有独立assert(tag=Extension)，而是靠前面的match排除隐含选中；这是原假设需要补准的细节。`exceptionType_bits_forwards`同为pc79，Sail位置`core/types.sail:265:14`；字符串函数对应299:16。另捕获261/262/295/296行的Breakpoint载荷解包，同属不可行臂，不是新增的模型类型错误。
+
+所有回放保留原已发布前缀、缓冲断言及完整活动守卫，用普通SMT配置离线检查，没有在无SMT运行中插入check。80份结果分布为{'unsat': 80}；源码分布：261行/E_Breakpoint 1份、262行/E_Breakpoint 6份、265行/E_Extension 16份、295行/E_Breakpoint 9份、296行/E_Breakpoint 16份、299行/E_Extension 32份。采样每个源码位置最多4份、每进程最多16份，覆盖多个关闭侧运行，**不是随机抽样，也不是对全部失败逐条证明**。符号if产生A/B、C臂解包的最小测试复现原错误，普通分支查询UNSAT；区域差分测试验证完整覆盖与返回关系。
+
+### 出现位置、类别与占比
+
+| 运行 | 最深叶总数 | 执行臂构造子解包 | 当前表示/值合并限制 | 其它 |
+| --- | ---: | ---: | ---: | ---: |
+| LOAD off | 1504 | 1488（98.94%） | 16（1.06%） | 0 |
+| LOAD on | 781 | 0（0.00%） | 781（100.00%） | 0 |
+| STORE off | 1308 | 1308（100.00%） | 0（0.00%） | 0 |
+| STORE on | 694 | 0（0.00%） | 692（99.71%） | 2 |
+
+本表最深叶总数含`union_payload`，不是传播后的`incompatible_state`分母。这里“执行臂构造子解包”指pc79的最深错误分类，其中抽取的完整现场已证不可达；未逐条查询余下每个叶子。其余为当前表示不支持的具体字符串/I64或载荷位宽合并，未把它们的臂可行性另行认证，不宣称模型在语义上绝对无法合并。开启后的主要限制是`exceptionType_to_str` pc64的`String`/`String`、`concrete_required`；没有放宽这些检查。其它2次为`clint_dispatch` pc11的执行臂不支持值，未逐例定位，未计作构造子解包。完整分类及源码位置见[leaf-causes.json](raw/ctor-unpack-20261118/leaf-causes.json)。
+
+### 实施与证明边界
+
+性能受测v1为原冻结`isarch-final`及`implementation.patch`。收尾新增符号重定义反例实证v1误把可行守卫判为假，已在最终v2用新鲜DefineConst冻结记录时的守卫；v2性能待复验，以下5分钟数据不转署v2。只改`.worktree/isla-ctor-unpack-20261118`，分支`perf/ctor-unpack-20261118`，基线`fc7cc763c4496bcf0b72bd25dd6f921cfff167b0`。新增`[execution_limits.path_merge] defer_ctor_unpacks=false`，只处理延迟区域中SymbolicCtor缺少目标载荷的情形，不伪造载荷、不改普通执行的Type错误，也没有模型名、函数名或位置特判。
+
+缺失载荷发送专用内部控制信号；臂结束时用完整到达守卫和前序前提冻结“此臂不可行”义务，再加入正常结果的false条件，撤去非SMT事件足迹，恢复周期计数和定义属性。SMT定义、类型事实和义务保留到根出口。普通SMT沿用原反例查询，只有UNSAT可提交；自身成功条件和正常出口域不能证明自身。无SMT则额外要求完整守卫自身经既有`structural_bool`化简为假，不借用未认证的安全假设；化简不成恒假即Unknown、拒绝整个区域。
+
+5分钟真实运行中新增根出口死臂证明日志共0次；因此本轮未获得真实根出口签收样本，不能把单元测试签收转述成整条LOAD/STORE的语义签收。候选输出仍标记uncertified，PMP judge、完整DAG、全域等价及更长时间RSS均未验证。
+
+### 5分钟同程序对照
+
+| 指令 | 开关 | incompatible_state | 区域成功率 | 总终态/分钟 | 正常终态/分钟 | 总/正常终态 | RSS采样峰 GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | off | 12652 | 58.11% | 340.95 | 194.77 | 1712/978 | 4.204 |
+| LOAD | on | 5423 | 71.55% | 270.70 | 118.06 | 1362/594 | 5.444 |
+| STORE | off | 10200 | 62.57% | 337.03 | 196.28 | 1693/986 | 4.147 |
+| STORE | on | 4835 | 70.97% | 372.78 | 171.85 | 1872/863 | 4.377 |
+
+全部T32、本机`public-Super-Server`、同一冻结isarch-final、同一IR与完整PMP=64配置，只有新开关不同；沿用无SMT、defer/lazy/witness，诊断两侧均开启。同一主控串行调度，未改其它任务的线程数。程序墙钟300秒（保留逐路径`--timeout 300s`），包装收尾最多5秒、scheduler外限315秒；RSS达到24GiB即停止。实际都按预算结束，panic 0、未触RSS门槛。
+
+`incompatible_state`和成功率取最后一个完整15秒周期快照（各285, 285, 285, 285秒），成功率=successes/(successes+failures)；最深原因取结束信号快照，父传播另列，二者不能混成一个分母。终态取全部PATH_CACHE_TERMINAL日志，按实际墙钟算每分钟；“正常”只表示正常返回的未认证候选，不表示judge接纳。RSS为每秒采样峰。单次配对、诊断开启的结果不证明稳定加速或全域退化；本次未达到推广条件。
+
+### 验证、保留数据与收尾
+
+先30秒复现、再2分钟定位和4项开关短档，最后4项5分钟。短档LOAD总终态428→524、正常192→152；STORE总620→709、正常176→153；与5分钟形状不同，不以短档总终态增加签收收益。早期原样输出错误被scheduler按单项错误提前取消，后续包装保留raw.log并仅向scheduler输出结束摘要；各次失败和退出码均保留，不冒充跑满或PASS。
+
+性能受测v1的17项定向通过；最终v2的18项构造子定向测试、release构建、fmt和diff检查通过；覆盖符号重定义反例、配置默认关闭/错误位置、最小复现、区域覆盖和返回差分、自证反例SAT、Unknown拒绝、零check、事件与周期撤销、诊断完整守卫。一次未加--lib的命令被继承的path_cache_golden夹具Arc字段编译错误阻塞，未修历史夹具、未记为通过。未做完整make solve或真实judge。
+
+本任务15个已执行scheduler请求均已确认退出，无本任务在途或待清理后代；包装0只表示完成预算收尾，子程序-15不是完整探索成功。共享主控继续服务其它会话，未停止其它任务。代码、冻结程序、原始日志、配置、命令清单及补丁保留在指定工作树`output/ctor-unpack-20261118/`；根raw只留Markdown与处理数据。不开启默认、不合并，保留候选供后续决定。
+
+[源代码与轨迹核对](raw/ctor-unpack-20261118/source-audit.md) · [方案](raw/ctor-unpack-20261118/design.md) · [有限验证](raw/ctor-unpack-20261118/verification.md) · [局部审查](raw/ctor-unpack-20261118/review.md) · [原始指标](raw/ctor-unpack-20261118/comparison.json) · [普通SMT回放](raw/ctor-unpack-20261118/replay-results.json) · [退出审计](raw/ctor-unpack-20261118/exit-audit.json)。
+
+### 追问：具体条件为何仍执行不可能臂
+
+**结论：用户指出了一个通用实现缺口。这里不是执行器拿到`Val::Bool(false)`后仍执行两臂，而是执行器拿到`Val::Symbolic(v)`，其后台表达式已经是恒假，却在defer／无SMT分支入口没有读取这个恒值。** 上文“条件本已为假”说的是后台表达式，没有区分执行器的值类别；只归因为“不做可行性检查”不够准确。这个现场无需SMT搜索即可选定一边，应优先考虑在分支入口识别结构化恒值，而不是等解包失败后再补死臂义务。
+
+本次只读核对源码和已有日志，没有运行cargo、isarch、Z3或新实验，没有修改源码、配置或提交。源码行号以下均以`.worktree/isla-ctor-unpack-20261118`当前`a201c1c7`为准；主工作区`isla/`的HEAD为`fc7cc763`，本节涉及的Kind、Jump、feasible、note_jump_results及structural_bool逻辑在两者间未改，结论也适用于前述受测v1。仅本小节写入本文件，既有结论和历史状态保留。
+
+**1. 现场是“符号包装，后台已为恒假”，不是具体布尔值。**
+
+首份现场仍为`SymbolicCtor(v9607, {E_Load_Addr_Align: Unit, E_Load_Access_Fault: Unit})`，`v9607`的后台表达式是`#x000008d0`，即2256=`E_Load_Access_Fault`。IR的`exceptionType_to_str` pc13为`jump ze is zE_Load_Access_Fault goto 16`，对应Sail `core/types.sail:274:4`；pc14返回`load-access-fault`，pc15跳到出口81。**pc13是检查位置，pc16是条件为真时的跳转目标，不是同一检查的第二个位置。**
+
+[executor.rs:703–710](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L703)明确区分：`Val::Ctor`的Kind直接返回`Val::Bool`；`Val::SymbolicCtor`则调用`define_const(tag != ctor)`，始终返回`Val::Symbolic(b)`。首份快照的定义元数据恰有`v9832`，源码为274:4、依赖`v9607`，所以结合这条求值路径，可确定该次Jump的条件包装是`Val::Symbolic(v9832)`，不是`Val::Bool(false)`。这是现场元数据与源码共同推出的结果，原日志没有另行打印Jump返回值。
+
+[smt.rs:2691–2705](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt.rs#L2691)在处理DefineConst时已经翻译并调用AST化简：此处是`#x000008d0 != #x000008d0`，后台值为false；但[define_const:2819–2822](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt.rs#L2819)的接口仍返回Sym，不会把它提升成执行器的`Val::Bool`。**化简已经发生，缺的是在分支处分辨并使用其结果。** 现场与来源为既有`output/ctor-unpack-20261118/ctor_diag_load_120s_r1/ctor-dumps/ctor-0.json`及同名SMT2，位于上述候选树内。
+
+**2. 真正的具体条件现在只取一臂；note_jump_results不决定分支。**
+
+| 条件与入口 | 当前处理 | 是否进入两臂候选 |
+| --- | --- | --- |
+| `Val::Bool(false)` | [executor.rs:2343–2349](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2343)直接`pc += 1` | 否 |
+| `Val::Bool(true)` | 同处直接`pc = target` | 否 |
+| `Val::Symbolic(v)`、defer区域 | [feasible:133–147](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor/region_merge.rs#L133)先命中延迟检查，直接返回`Ok(true)`，没有先读恒值 | 两个方向均返回true |
+| `Val::Symbolic(v)`、无SMT／跳过分支检查 | [executor.rs:2197–2211](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2197)直接把两个方向设为true，甚至不调用feasible | 是 |
+
+Jump在[2101–2104](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2101)先求值，在2185处分派上述值类别；具体值路径对普通执行、defer区域和循环区域共用，没有“具体false也必须走两边”的设计。限制采样分支的具体值处理在2164–2176，同样只取一边或按限制截断。
+
+`branch_checks_skipped`在[smt.rs:3024–3025](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt.rs#L3024)包括`skip_branch_checks || no_smt`。defer的设计是把尚未判定的符号分支保留为两臂候选，避免臂内SAT查询；[region_merge.rs:838–847](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor/region_merge.rs#L838)随后执行两个带守卫的臂。这种保守处理有其目的，但不要求连已经恒真的／恒假的条件也保留两臂。
+
+[executor.rs:2215–2216](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/executor.rs#L2215)先调用`note_jump_results`，再检查两边是否均可行；[dedup.rs:62–65](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/dedup.rs#L62)只在非defer且未跳检查时缓存“两边已证可满足”。它不剪枝，也没有把defer的两个true冒充成SAT证明。控制流缺口在它之前，改它不能解决问题。
+
+**3. 有现成的无查询工具；当前Jump捷径没有使用它。**
+
+[structural_bool:45–51](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/no_smt.rs#L45)会读取符号对应的AST，尝试结构化比较，必要时做AST化简并读取布尔恒值。它不查询路径可满足性、不取求解模型，也不调用check_sat；因此适合在保留无SMT要求的同时识别此处恒假。它已有用途，例如同文件83行的结构化标量取值，但上述Jump／feasible捷径没有调用它。
+
+`smtlib::Exp::eval`是另一层的语法树处理：[419–478](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/smtlib.rs#L419)能折叠显式布尔常量的And／Or／Not；[549行](../../../../../.worktree/isla-ctor-unpack-20261118/isla-lib/src/smt/smtlib.rs#L549)让Var等未匹配项原样返回，不查Solver的定义表。Eq／Neq的分支在433–434行也只是递归处理子项。因此只对`Var(v9832)`调用`eval()`，不会找出它的false定义；这里应复用`structural_bool`，不必新写一套变量展开或常量传播。
+
+**4. 最小修法与已有数据可支持的估计——仅方案，不实施。**
+
+建议在共用Jump条件求值成功后、进入执行限制决策和值类别分派前（executor.rs:2104之后），对`Val::Symbolic(v)`先尝试一次`structural_bool(Var(v))`；至少覆盖defer／skip_branch_checks／no_smt这些将要跳过查询的模式。返回`Some(b)`时，把本次已求值条件按`Val::Bool(b)`处理，复用现有单臂路径、执行限制与追踪；返回None则保留原符号处理和原有查询／候选语义。只使用这次已经求得的Sym，不重跑可能记录读取副作用的IR表达式，不使用模型见证或正常出口条件作证明，不把None当作不可行。
+
+**不能只在feasible里补化简**：无SMT的Jump在调用feasible之前就把两边设为true，区域外的无SMT分叉也不经它。只针对Kind特殊返回Bool可以解决局部现象，但共用Jump入口能覆盖其它运算产生的恒值条件，更符合通用最小修改方向。
+
+本次仅逐行读取已有5分钟关闭侧raw.log，按`ctor_unpack_failure`记录重计标签文本，未运行任何模型或求解器：
+
+| 已有数据 | 区域内解包失败记录 | 其中标签为常量且对应可用载荷 | 构造子解包占结束时最深叶原因 |
+| --- | ---: | ---: | ---: |
+| LOAD关闭侧300秒 | 1488 | 1488/1488，全部E_Load_Access_Fault | 1488/1504，98.94% |
+| STORE关闭侧300秒 | 1310 | 1310/1310，其中E_Load_Access_Fault 1182、E_SAMO_Access_Fault 128 | 1308/1308，100% |
+
+STORE的1310条是在解包处打印的现场记录，1308条是随后进入叶原因统计的记录；二者采集位置不同，结束边界差2，不能替换分母。区域外另有LOAD 251条、STORE 227条同类失败，标签也全部是常量；只修区域内部会漏掉这部分。先前80份完整导出现场也全部具有常量标签，旧普通SMT回放均为UNSAT；本轮未重跑回放。
+
+这些常量标签都应在前面的对应match项选定单臂：例如E_Load_Access_Fault在pc13跳转为假，E_SAMO_Access_Fault在其对应match项亦同。因此**对已观察到的这批构造子解包失败，预计可阻止接近100%；折算成旧5分钟最深叶原因，目标量级是LOAD约98.94%、STORE约100%。** 这是根据固定标签、匹配控制流和既有日志作出的静态估计，不是补丁实测消除率。没有把这个比例外推到原2小时日志中的每个错误，也没有估计含父传播的incompatible_state会按同一比例下降。
+
+未验证项：方案未实施、未编译或运行；修后可能暴露其它字符串／I64／载荷位宽限制，运行轨迹及失败分母也会变化；构造子错误消失不代表同等比例的终态增益或完整DAG完成。结构化检查自身的时间开销、修后吞吐、RSS与真实judge均未测。此次仅修正诊断解释并给出下一步最小方案，不改源码。
+
+
+## 平铺合并第二轮
+
+**结论：配置合并和预算内循环支持已提交，限定回归通过；真实PMP循环仍被死臂拒绝，性能证据不支持合入，两种事件模式的PMP2 judge均未完成。** 指定工作树已提交 `76235a36`，合入固定 `isarch@fc7cc763`，没有合入 isarch、没有 push。循环支持与配置迁移已完成限定回归；PMP64 30秒和2分钟的12项对照均无64轮成功提交，正常终态增长混有普通分叉恢复路径，查询成本明显增加，不建议据此合并。
+
+### 实施、设计和支持边界
+
+[实施前设计](raw/flat-merge2-20261118/plan.md)、[来源及测试版本](raw/flat-merge2-20261118/provenance.json)、[相对固定isarch增量](raw/flat-merge2-20261118/flat2-final.patch)、[有限审查](raw/flat-merge2-20261118/review.md)。工作树 `.worktree/isla-flat-merge-20261118`，分支 `exp/flat-merge-20261118`；合并父提交为原flat `4ef44861` 与固定 `fc7cc763`。原有未跟踪 artifacts 保留；树外源码、模型、IR及其它分支未改。
+
+- `merge_strategy` / `ordered_events` 从旧顶层迁到 `[execution_limits.path_merge] strategy/ordered_events`；旧位置与错误类型报错，无兼容别名。CLI 名称保持 `--merge-strategy` / `--ordered-events`，只覆盖显式值，默认 recursive / false。README、CLI文档、配置与CLI测试同步。
+- 原平铺队列的两个“遇回边即拒绝”删除。循环继续状态按调用作用域、函数、调用深度、PC、出口和轮次匹配；本轮其它臂到达后，退出状态并入累计前沿，继续状态进入下一轮，所有片段仍只共享1个根保存点；本轮平铺沿用整个区域共享步数预算，尚未复制递归的只读单轮续配和预算切段优化。嵌套循环完成后恢复外层等待项，没有调用递归执行器代跑。
+- 退出前沿共享原递归的记录重编号和状态合并核心，递归调用方的原限制和算法保留。平铺汇合前清理死局部值，保留后续赋值槽位；累计前沿参与初值提升。内层循环的出口约束受原父臂保护，最终仍经根义务与出口认证才发布。
+- 支持定长循环、符号条件提前退出、循环体内if、嵌套循环、每轮独立符号判断。每个轮次只有一个可继续前沿的形状可按轮折叠；两臂同时继续、不同实际出口等不能收敛形状明确拒绝 `flat_loop_shape` / `region_escaped`。未知迭代数且无法收敛的循环受区域预算拒绝并计数，不猜测其终止，也不静默截掉补集。无限预算下的任意无界循环没有终止保证，未签收。
+- 有序模式保留访问偏序校验；无序模式只规范访问足迹，SMT定义依赖、断言和真实访存事件仍有顺序与守卫。死臂仍沿原flat显式拒绝 `flat_dead_arm`，根回滚后依原adaptive契约继续普通执行；本轮没有实现任意死臂的跨片段足迹清理。
+
+### 限定验证
+
+最终区域 **137通过、5忽略**；配置55、运行时选项1、去重义务18、共享历史5、执行限制31、isla库CLI1通过。fmt、diff检查与release构建通过。[最终区域](raw/flat-merge2-20261118/flat2-regions-signoff.log)、[构建](raw/flat-merge2-20261118/flat2-release.log)。区域忽略项需要外部IR，未追加整套make solve；没有过度扩大测试。循环支持限于区域预算内可完成的形状，未声称长循环均能收敛。
+
+新增循环用例在 eager/defer-lazy × 两事件模式中实际执行；四独立判断的普通5条路径合并为1条，覆盖域与128位返回关系经SMT检查相同；另检查父if分支域保留、无界形状拒绝和根回滚、无回边拒绝计数。递归原区域／循环回归通过。TDD初版独立循环实际为4条而非1条，暴露退出前沿死局部值问题；修复后通过。最初提前返回夹具漏设RETURN是夹具错误，不作为功能红测。初次遗漏`--lib`编译到继承的path_cache_golden，10个Arc接口错误，后改为限定库测试，不把该失败写成全仓构建通过。
+
+### 同输入、同T32、同二进制对照
+
+复用原完整PMP64配置与rv64d.ir，仅追加新版诊断表；平台、前态、PMA配置逐字段相同。官方Z3 d6c9b4fbb / 5.4.0，默认tactic，defer/lazy/witness开启。全部通过现有scheduler、固定4090、32GiB scope（低于62.46GiB），不改其它任务或线程数；未设置任务环境变量。使用包装器`ulimit -s 65536`保留栈余量。[提交前预算](raw/flat-merge2-20261118/budgets.md)、[30秒任务](raw/flat-merge2-20261118/batch-30s.json)、[120秒任务](raw/flat-merge2-20261118/batch-120s.json)。
+
+逐路径30秒；程序30/120秒，TERM后5秒收尾，scheduler外限50/140秒。12项均按窗口退出124，后者包含逐路径Timeout，不能说clause完整通过。数据足以判断当前收益不足，停止在2分钟，不升级5分钟。
+
+| 秒／输入／策略 | 正常／总终态 | 正常／总终态每分钟 | check数／线程秒 | scope峰GiB | RSS弦斜率GiB/min | 最远区域轮号／PMP64提交 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30／LOAD／递归 | 1／8 | 2.0／16.0 | 1019／41.989 | 2.433 | 2.347 | 41／0 |
+| 30／LOAD／平铺无序 | 209／217 | 418.0／434.0 | 4522／616.469 | 1.892 | 0.675 | 13／0 |
+| 30／LOAD／平铺有序 | 211／218 | 422.0／436.0 | 4740／601.976 | 1.938 | 0.832 | 14／0 |
+| 30／STORE／递归 | 0／9 | 0.0／18.0 | 977／32.302 | 2.321 | 2.710 | 45／0 |
+| 30／STORE／平铺无序 | 195／203 | 390.0／406.0 | 4527／608.816 | 2.308 | 1.967 | 10／0 |
+| 30／STORE／平铺有序 | 210／217 | 420.0／434.0 | 4517／629.228 | 2.160 | 1.433 | 14／0 |
+| 120／LOAD／递归 | 85／122 | 42.5／61.0 | 4239／154.006 | 3.033 | 0.584 | 47／0 |
+| 120／LOAD／平铺无序 | 350／356 | 175.0／178.0 | 12377／3341.858 | 2.240 | 0.284 | 20／0 |
+| 120／LOAD／平铺有序 | 375／381 | 187.5／190.5 | 11093／3275.953 | 2.253 | 0.277 | 16／0 |
+| 120／STORE／递归 | 39／74 | 19.5／37.0 | 3849／84.420 | 2.840 | 0.596 | 46／0 |
+| 120／STORE／平铺无序 | 355／365 | 177.5／182.5 | 17338／3344.302 | 6.242 | 1.430 | 21／0 |
+| 120／STORE／平铺有序 | 322／327 | 161.0／163.5 | 11811／3306.164 | 2.560 | 0.300 | 17／0 |
+
+[完整统计及终态来源](raw/flat-merge2-20261118/tables.json)、[分析入口](raw/flat-merge2-20261118/analyse.py)；逐项内存CSV与状态JSON见同目录。
+
+真实check数和线程秒仅统计已返回查询，在途尾段不计；线程秒可超过程序墙钟。STORE两个120秒flat日志各有1行JSON在TERM边界截断，已保留malformed计数，不补造该尾段事件。RSS斜率按MEMORY_STATS时间戳的首尾弦计算，另留末30秒斜率和CSV，短窗不能外推长期内存。scope峰是整任务内核口径。根结果来自完整attempt_end事件，周期merge_timing快照作为交叉记录；flat内部等待项不作为递归子尝试登记，不能用inclusive次数比算法收益。
+
+所有真实窗口的`has_back_edge`拒绝均0，但未观测到`flat_loop_iteration_fold`真实按轮成功；实际PMP64成功提交均0。轮号只是区域推演观测，普通执行的轮号未完整采集，不能用最远区域轮号宣布全部路径停在那里。新增终态诊断显示每条终态都带合并记录且继承过根拒绝；因此属于“合并成功＋普通恢复执行混合”来源，没有纯合并成功或纯普通路径终态可用于归因。`fork_count`还包含递归切段的继续任务，不能直接当拒绝次数；`region_fallbacks`才标记路径继承的根拒绝。
+
+| 秒／输入／策略 | 已结束根区域结果分布 |
+| --- | --- |
+| 30／LOAD／递归 | exit=2；region_escaped=78；solver_unknown=23；state_effect=4；success=114 |
+| 30／LOAD／平铺无序 | exit=2；flat_dead_arm=271；region_escaped=68；solver_unknown=317；state_effect=6；success=703 |
+| 30／LOAD／平铺有序 | flat_dead_arm=288；region_escaped=67；solver_unknown=327；state_effect=1；success=744 |
+| 30／STORE／递归 | region_escaped=71；solver_unknown=24；state_effect=8；success=117 |
+| 30／STORE／平铺无序 | flat_dead_arm=273；region_escaped=65；solver_unknown=287；state_effect=21；success=747 |
+| 30／STORE／平铺有序 | flat_dead_arm=271；region_escaped=62；solver_unknown=293；state_effect=23；success=806 |
+| 120／LOAD／递归 | exit=58；region_escaped=108；solver_unknown=23；state_effect=93；success=495；timeout=119 |
+| 120／LOAD／平铺无序 | flat_dead_arm=1069；region_escaped=65；solver_unknown=542；state_effect=2；success=1984；timeout=232 |
+| 120／LOAD／平铺有序 | exit=2；flat_dead_arm=894；region_escaped=67；solver_unknown=525；state_effect=4；success=1743；timeout=192 |
+| 120／STORE／递归 | exit=52；region_escaped=95；solver_unknown=24；state_effect=53；success=482；timeout=115 |
+| 120／STORE／平铺无序 | flat_dead_arm=1639；region_escaped=75；solver_unknown=527；state_effect=11；success=2779；timeout=207 |
+| 120／STORE／平铺有序 | flat_dead_arm=973；region_escaped=69；solver_unknown=508；state_effect=23；success=1943；timeout=185 |
+
+真实PMP循环的已结束根尝试进一步定位为：`pmpCheck@76` 在四个flat 120秒窗口的死臂拒绝分别252/219（LOAD无序/有序）、374/254（STORE无序/有序），另有17/16/28/15次timeout；循环入口success均0。其后91/105位置的局部合并成功不能算循环提交。[按位置结果](raw/flat-merge2-20261118/root-outcome-sites.json)。这解释了为何移除无条件拒绝回边后，真实PMP循环仍未成功。下一步优先处理通用死臂及其足迹清理，保留安全义务和根回滚边界，再评估长循环预算续配；本轮不擅自扩展。
+
+### PMP2两输入语义签收
+
+沿用 `owed-verify-20261118/local-task.json` 的原LOAD、PMP2配置、两份完整r4输入和默认32路径一批resident恢复，改用同一候选二进制并分别启用两种事件模式。输入文件结构逐字段相同，不以文件/二进制哈希作语义门。预定语义比较要求两输入接纳、完整Sample的前后寄存器/内存、terminal/result/ret_val/isa_state与唯一后态一致；路径签名、全局记录编号与守卫向量只作来源，不要求两种算法产生相同合并结构。[两任务参数](raw/flat-merge2-20261118/judge-batch.json)、[判定脚本](raw/flat-merge2-20261118/analyse-judge.py)。
+
+| PMP2 / LOAD | 无序flat | 有序flat |
+| --- | ---: | ---: |
+| 程序限时 / scheduler外限 | 900 / 920秒 | 900 / 920秒 |
+| 末探索快照保留路径 | 7167 | 6867 |
+| 末次进度秒数 | 898.915 | 898.832 |
+| scope峰GiB / 上限 | 6.322 / 32 | 6.321 / 32 |
+| OOM / panic | 0 / 0 | 0 / 0 |
+| 已完成恢复批次 / 接纳输出 | 未进入 / 0 | 未进入 / 0 |
+| 程序返回码 | 124 | 124 |
+
+两项均耗尽900秒仍在探索；没有`JUDGE_RESIDENT_SAVED/REPORT/MEASUREMENTS`，没有完成任何bind或逐字段对照，不能签有限语义PASS。末次快照路径数仅为当时保留候选，不是完整DAG或已判定样本数。**未签收不表示发现前后态不一致；目前没有接纳结果可比较。** 不继承原recursive版本的旧PASS，不把空输出当成两输入均未接纳。[无序结果](raw/flat-merge2-20261118/flatmerge2_20261118_judge_flat-signoff.json)、[有序结果](raw/flat-merge2-20261118/flatmerge2_20261118_judge_flat_ordered-signoff.json)。未追加更长窗口或换用缩小输入域的验证。
+
+
+### 风险、推荐与收尾
+
+建议保留默认关闭的实验候选，**不合入isarch**。本轮消除了原型无条件拒绝循环的缺口，并通过合成语义回归；真实模型的死臂拒绝／solver_unknown仍阻止平铺循环发挥作用，窗口内更多终态不能替代完整DAG、PMP64提交或同域加速证据。完整LOAD/STORE收敛、真实循环64轮成功提交、任意规模内存保证、任意无界循环、真实缓存往返和全域等价均未验证。
+
+14项请求全部在本回合轮询到真实结果，均`execution_confirmed=true`、包装返回124；OOM=0，全部监督器/timeout PID与进程组已退出，14个scope均inactive、ControlGroup为空。[退出审计](raw/flat-merge2-20261118/exit-audit.json)。共享controller仍服务他路，未停止或接管；本任务无在途。未使用nohup/setsid/后台shell或自写排队器，准备与监控脚本分别只生成任务/读取证据。源码工作树已跟踪文件干净，仅保留原artifacts；父gitlink及isarch分支未动、不push。
+
+下一步如继续，应先实现通用死臂处理并保留安全义务和完整足迹清理，再评估平铺循环的预算续配/切段，随后重做真实PMP2签收。单纯增加运行时间不能替代这些缺口，本轮不作主线合入建议。
+
+
+## 基线回归核对
+
+**本次LOAD对照未复现PMP64提交从32降到0的基线回归：`fe2c9e08`与当前isarch主线`fc7cc763`同限时均32次成功提交、最远轮号64。** 旧表的32次是完整循环成功；平铺第二轮递归表的0在其原实验设置下也成立。主要已确认的比较差异是逐路径预算：旧采样为120秒，平铺第二轮虽有120秒包装窗口，传给isarch的`--timeout`始终是30秒；后者还使用含flat改动的候选构建，不是原版fc7cc763。现有数据不支持以该跨实验差异判定配置迁移或无SMT合入使主线退化。
+
+### 口径与差异来源
+
+旧`ast-simplify/analyse.py`数`region_progress(function=pmpCheck,outcome=success)`，原筛选没有显式限定轮号；本轮复核LOAD/STORE全部32条均为`pmpCheck@76`，回边`$17`到64，同日志各有32条对应`region_commit`和32条`loop_call_return`。新表按`region_commit`关联同attempt的`round`，以最大`$17>=64`计数。统一重算仍是旧LOAD/STORE各32、新递归各0，**不是单纯统计名称不同**。
+
+新递归LOAD/STORE分别有153/144条目标`region_progress(timeout)`、无目标success，`range_subset:22`返回次数均0；原日志bucket2在96.972/100.284秒触250000条上限。因此47/46仅代表已记录区域轮号，不能当作完整探索最大值，单凭截断后的提交事件缺失也不能证明全程无提交。
+
+`raw/flat-merge2-20261118/prepare.py`对所有窗口固定`argv[argv.index('--timeout')+1]='30s'`；其`budgets.md`原本也注明逐路径30秒。旧采样32个提交在LOAD55.809–67.714秒、STORE55.853–65.719秒才出现，与30秒路径预算下反复超时的现象相符。这里是跨实验限时口径不同，未改写原任务或历史表。
+
+此外，平铺递归对照实际运行`76235a36`候选（recursive策略），旧采样还开有界慢查询导出及统计环境。本轮A/B统一环境和诊断、两侧都不导出慢查询，仅比较fe2c9e08与fc7cc763。完整核对见[口径与输入审计](raw/baseline-regress-20261118/source-audit.md)。未补跑同一B二进制30/120秒的单变量对照，因此不宣称全部历史差异只由限时一项造成。
+
+### 同输入T32实测
+
+复用A的ast-simplify冻结构建及B的构造子任务初始冻结`isarch-baseline`（fc7cc763，不使用ctor候选构建）；当前构造子工作树已是a201c1c7，未拿其当前编译结果冒充基线。相同原IR、完整平台/PMP64/32/10和符号前态、官方Z3 5.4.0、default tactic、defer/lazy/witness、三项诊断、环境、加载器和32GiB scope。配置副本去除`execution_limits`后逐表相同；A用旧表、B用`execution_limits.path_merge`，两侧显式step_budget=8192，源码默认也均8192，无SMT等开关均默认关闭。
+
+提交前预算为逐路径120秒、整进程包装130秒、scheduler外限150秒，T32/4090顺序运行。`--timeout`是路径活动时间预算，不是整clause墙钟；下表终态速率按共同130秒包装窗口归一。所有计算沿用既有scheduler及continue-on-timeout/error；不调整线程、不碰他路任务。
+
+| LOAD | A：fe2c9e08 | B：fc7cc763 |
+| --- | ---: | ---: |
+| PMP64成功进度／提交事件／关联64轮 | 32／32／32 | 32／32／32 |
+| 最远已记录轮号／调用返回 | 64／32 | 64／32 |
+| 首／末次目标提交（秒） | 49.268／66.233 | 54.863／62.483 |
+| range_subset已返回数量 | 19 | 22 |
+| range_subset累计／中位／最大（线程秒） | 789.448／40.942／60.810 | 1015.438／42.524／70.236 |
+| 全部已返回check数／累计线程秒 | 1057／889.964 | 1097／1046.202 |
+| 正常／模型异常终态 | 0／5 | 0／7 |
+| 正常／全部终态每分钟 | 0.000／2.308 | 0.000／3.231 |
+| RSS采样峰／scope峰（GiB） | 8.126／8.151 | 8.035／8.059 |
+| scheduler耗时／退出码 | 130.952秒／124 | 130.880秒／124 |
+| 探针截断／scope OOM | 无／0 | 无／0 |
+
+B仍有32次完整目标提交，末次提交时间与RSS未明显变差；range_subset中位40.942→42.524秒，B返回22次而A19次，累计线程秒还受返回数量与限时未返回查询影响。单次各一条短窗不足以给稳定加速比或精确性能回归比例，不能把累计线程秒增长直接当单查询慢28.6%。按brief的条件未触发提交二分，不额外跑ae8db4b3/6ff879d5探针，避免无依据扩测。
+
+### 退出、交付与未验证项
+
+两项均由130秒包装限时退出124，scheduler标FAILED/timeout；这是观测窗结束，**没有完整clause或完整DAG PASS**。原始业务日志仍有逐路径Timeout（A 1次、B 4次），说明120秒路径预算也在部分路径上耗尽；scheduler将其归超时，error_count=0不表示没有路径超时。逐项execution_confirmed=true，scope OOM及max事件均0，监督器确认无剩余进程组清理。另行只读查验两个scope均inactive/dead，监督器PID和进程组均不存在；本任务无在途，保留共享controller服务其他会话。
+
+初次排队因cwd未创建而被driver拒绝，没有worker执行；创建目录后仅将本任务priority 0→1触发队列重新校验，最终每项一个实际attempt。无源代码/生产配置/模型修改，无Git写操作、提交、合并或push。
+
+未验证：当前版STORE动态对照、同一二进制只改30/120秒路径预算的因果拆分、flat候选对递归的独立影响、长时稳定性能、完整DAG及全域语义等价。它们不影响本次“同条件LOAD未复现主线PMP64计数归零”的有限结论。
+
+证据：[计划](raw/baseline-regress-20261118/plan.md)、[版本与参数](raw/baseline-regress-20261118/provenance.json)、[A/B任务](raw/baseline-regress-20261118/batch.json)、[统一重算脚本](raw/baseline-regress-20261118/analyse.py)、[完整数据](raw/baseline-regress-20261118/comparison.json)、[退出证据](raw/baseline-regress-20261118/exit-audit.json)、[远端收尾核对](raw/baseline-regress-20261118/remote-exit-check.json)。复核命令：仓库根目录执行`python3 agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/baseline-regress-20261118/analyse.py`；本轮提交使用既有`append_queue.py --queue-file .../ast-simplify-20261118/scheduler/queue.json --batch .../baseline-regress-20261118/batch.json`，原始task含完整argv、配置和构建来源，不重复提交同id。
+
+
+## 区域默认值语义签收
+
+**2026-11-18：d9491ef9 的新默认与显式旧默认均通过 PMP=2 两输入有限语义签收。** 两侧 sample0 均未接纳，sample1 均恰好接纳一次、guard_unique/post_unique 均为真；148个前态寄存器、147个后态寄存器、前后各1条内存记录、终态、result、ret_val、isa_state，以及按顺序对齐的99个守卫赋值，均与 owed-verify 已签收结果一致，两侧彼此也一致。**本次两侧最大区域深度均为12，没有触发16层上限或8192步回退，因此未验证越过旧边界的新增路径，也不签放宽预算的收益。** 探索仍为partial，有限签收不等于完整DAG或全域等价。
+
+[任务简报](brief-region-defaults-signoff.md) · [提交前计划与选择](raw/region-defaults-signoff-20261118/plan.md) · [版本与预算](raw/region-defaults-signoff-20261118/provenance.json) · [退出审计](raw/region-defaults-signoff-20261118/exit-audit.json)。
+
+### 受测条件与实际调度
+
+受测工作树 `.worktree/isla-region-util-20261118`，提交 `d9491ef9e4a2defb131f0e3a7810a45f9b5c6c4c`，跟踪源码干净。核对构建使用该树独立 `target-region`、release、`RUST_MIN_STACK=67108864`、官方 Z3 d6c9b4fbb／5.4.0；本轮cargo构建31.84秒完成，运行显式loader和官方库链接，与两份任务共用同一程序。没有重算哈希或把二进制身份当成语义门。
+
+沿用 owed-verify 的本机任务、原LOAD指令 `0x00008103`、原IR和两份完整r4输入。基础配置副本内容与冻结参照一致，只在实验scenario副本添加新结构 `[execution_limits.path_merge]`；新默认**完全省略**max_merge_depth和step_budget，旧默认只多两字段16／8192。defer_exit_check、lazy_z3_scope、witness_eval开启；defer_range_proofs、defer_ctor_checks显式false；solver的no_smt及两个跳查询开关沿用关闭默认，没有CLI覆盖。两输入内容相同已核对，无前态具体化增量。
+
+两项都固定本机 `public-Super-Server`、T32、逐路径30秒、程序900秒、TERM后最多5秒收尾、scheduler外限1000秒、96GiB user scope、MemorySwapMax=0。900秒为上限，两项均在上限前自然返回partial的退出码1；scheduler因此记outcome=error，不能把签收PASS写成完整求解成功。
+
+本机已有带watch-queue、continue-on-timeout、continue-on-error的正式主控，使用append_queue追加，不争抢owner锁。该主控本机配置没有启用memory_guard，所以仅本轮任务argv显式包裹96GiB systemd scope，未修改共享节点配置、线程数或他路任务。`scheduler.conf`是提交时配置快照，实际主控位置见provenance。首次队列解析拒绝相对可执行名，修为绝对路径；随后r1两项因本机不自动stage inputs、缺少启动文件而各0.26秒返回127，均未进入模型。r2在新cwd逐项链接声明输入后重提，失败证据保留，没有覆盖或计入有效实验。
+
+[最终任务数组](raw/region-defaults-signoff-20261118/batch.json) · [原启动失败](raw/region-defaults-signoff-20261118/startup-failures.json) · [解析拒绝](raw/region-defaults-signoff-20261118/submission-rejection.json) · [输入与配置核对](raw/region-defaults-signoff-20261118/input-config-checks.json) · [构建日志](raw/region-defaults-signoff-20261118/build.log) · [运行库列表](raw/region-defaults-signoff-20261118/runtime_linker-version.txt)。
+
+### 有限比较与资源证据
+
+| 项目 | 新默认（不限深度、步数预算关闭） | 显式旧默认（16／8192） |
+| --- | --- | --- |
+| scheduler实际耗时（秒） | 507.602 | 293.166 |
+| 探索耗时（秒） | 382.116 | 238.607 |
+| 保存并判定的路径数 | 3025 | 1567 |
+| resident批数／峰值solver数 | 95 / 32 | 49 / 32 |
+| 全部输入×路径bind次数 | 6050 | 3134 |
+| 恢复累计墙钟／判定累计墙钟（秒） | 37.664 / 52.081 | 14.808 / 20.637 |
+| resident全程墙钟（秒） | 108.548 | 41.934 |
+| scope峰值（GiB） | 4.940 | 3.952 |
+| 进程最大RSS（GiB） | 4.798 | 3.868 |
+| 最大区域深度／准入时活动事务深度 | 12 / 22 | 12 / 22 |
+| nesting_limit／step_budget回退 | 0 / 0 | 0 / 0 |
+| 逐路径超时／模型异常 | 268 / 3 | 296 / 3 |
+| 程序退出码／探索状态 | 1 / partial | 1 / partial |
+| OOM／残留进程 | 0 / 0 | 0 / 0 |
+
+复用 owed-verify 的analyse.py，仅增加其本机与4090结果为直接参照，原有关闭侧、普通历史模型、lazy／共享历史／resident分批签收参照仍保留。两侧均扫描完所有保存路径与两份输入，bind总数分别为路径数的两倍；恢复批数、判定批数和最终报告一致。全部必需字段比较通过。普通历史模型按其原规则比较执行状态和唯一性，不要求普通执行具有相同合并结构。
+
+两侧与owed参照的路径签名、guard_vector、守卫数量和按序赋值也相同。不同次探索的守卫记录编号字面不同；按简报按guard_order对齐赋值，未改输出追平编号。每个寄存器和每条内存记录的比较结果另存独立JSON。
+
+[新默认全部检查](raw/region-defaults-signoff-20261118/new-summary.json) · [旧默认全部检查](raw/region-defaults-signoff-20261118/old-summary.json) · [两侧互比](raw/region-defaults-signoff-20261118/cross-default-comparison.json) · [新默认各参照逐字段](raw/region-defaults-signoff-20261118/new-field-comparison.json) · [旧默认各参照逐字段](raw/region-defaults-signoff-20261118/old-field-comparison.json) · [新默认逐寄存器／内存](raw/region-defaults-signoff-20261118/new-per-entry-comparison.json) · [旧默认逐寄存器／内存](raw/region-defaults-signoff-20261118/old-per-entry-comparison.json)。
+
+深度来自开启summary诊断后每次真实区域尝试累积的最终 `region_depth_summary`，新默认最终snapshot33／旧默认19；不是由调用栈深度猜测。两侧最大区域12、最大调用27；诊断的事务22是在准入时采集，不冒充所有事务内部的全程峰值。最终MERGE_STATS均没有nesting_limit或step_budget失败项。3025与1567的路径数量差异出现在受逐路径墙钟预算影响的两次独立探索，不能归因预算放宽带来的新增覆盖或性能提升。
+
+[新默认深度与合并统计](raw/region-defaults-signoff-20261118/new-depths.json) · [旧默认深度与合并统计](raw/region-defaults-signoff-20261118/old-depths.json) · [正式scheduler四请求结果](raw/region-defaults-signoff-20261118/scheduler-results.json)。
+
+### 未验证项与收尾
+
+- 新默认268条、旧默认296条逐路径超时，两侧各3条模型异常；没有完整DAG、全域覆盖或全域等价结论。
+- 此PMP=2窗口未超过16层，旧默认侧未触发8192步回退；更深区域、超8192步路径、PMP=64及任意深度的栈安全未由本轮签收覆盖。不追加与简报无关的长档或候选修复。
+- 两个延后证明候选保持关闭，未签开启侧；没有修改源码、模型、IR或现用配置，没有提交、合并、push或移动gitlink。
+- 共4个执行请求全部确认退出（2次启动127、2次实际模型执行1）；本任务两scope均inactive、ControlGroup为空、已采样模型PID均不存在、cwd无残留进程，OOM0、在途0。共享主控保留供其它会话使用。
+
+复核命令（均针对已经完成的产物，不会重跑模型）：
+
+```sh
+python3 agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/region-defaults-signoff-20261118/analyse-final.py new
+python3 agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/region-defaults-signoff-20261118/analyse-final.py old
+```
+
+## PMA 查询搜索成本拆解
+
+**结论：有通用、保持语义的离线加速候选。五份完整查询用“数据 ITE 的相等判断展开＋位掩码恒等式”后，check 为 2.261–3.340 秒；两份同期确认分别从 6.768→2.063 秒、4.587→2.259 秒。** 两项规则单独及组合均先做差异 UNSAT 证明，组合结果的模型也逐条满足原公式。**增量复用值得进一步验证，但收益依赖前缀、目标及顺序；没有一种已测参数能保证所有检查都降到几秒。** 本轮只做离线分析，不改源码、模型、基础配置，不运行 isarch，无 Git 写操作或在线实现。
+
+慢的结构可进一步定位：PMP 断言携带累积匹配条件，包含大量 128 位有符号比较、地址计算和嵌套枚举数据 ITE；不是 65 个独立的小条件，也不是当前那一个简单范围目标本身复杂。删除最后一条仍慢、只保留最后一条也慢，因为这些断言的内部已经包含前面多项的条件。NAPOT 掩码只是其中一部分，现有实验不能给各部分分摊独立时间或证明某个条目在语义上可删除。
+
+### 输入、版本与测量边界
+
+2026-11-18 执行 [brief-pma-search.md](brief-pma-search.md)。输入是前次 `fe2c9e08`／完整 PMP=64 采样的 LOAD 001/002/003、STORE 001/002，保留原 SMT-LIB 与伴随 JSON；没有重新采样、裁剪指令域或改变配置。原件在 [前次 LOAD 采样](raw/ast-simplify-20261118/astsimp_capture_load_120s_r1/queries/)及[STORE 采样](raw/ast-simplify-20261118/astsimp_capture_store_120s_r1/queries/)。官方 Z3 `d6c9b4fbb`／5.4.0，本机 AMD EPYC 7543，每个 solver 单线程。Python 绑定的枚举常量按同库头文件重新生成；未使用系统 Z3 4.16 作主对照。
+
+新 solver 的 assert／首次 check 与增量 solver 的 push／assumptions 分开计时。表中都是 **check 墙钟**，不含解析、Python 改写和离线等价证明；这些额外成本另记。逐条筛选每 check 1 秒，后续每 check 30 秒，没有升级至 60/120 秒。单检查进程外限40秒；含证明的进程70秒；两目标70秒、四目标140秒、五查询序列180秒，序列中的各个 check 仍各限30秒。共享机负载变化明显，不能拿最早的4–8秒原式与稍后20–30秒原式直接计算收益；主要比较使用交错顺序及同期确认。
+
+[计划与预算](raw/pma-search-20261118/plan.md)、[环境、失败与修正](raw/pma-search-20261118/execution-notes.md)、[处理后完整统计](raw/pma-search-20261118/summary.json)。原在线12–55秒与本轮离线表不是同进程搜索状态，不承诺相同线上加速比。
+
+### 1. 贡献者：累积表达式，不是65条独立约束
+
+五份总断言数83/83/83/83/84。其中17或18条普通前缀、65条PMP来源断言、最后1条目标。来源以 JSON 的 `preceding_source` 定位：PMP64条来自 `pmp_control.sail:50–54`，最后一条来自同文件123行；这只是导出关联位置，不把缺失的直接source补成精确来源。STORE-002 的PMP索引18..82，其余17..81，均为0起始。
+
+每份从目标单独开始，逐条添加前缀，每一步用新 solver：**416次1秒筛选全部完成**。耗时随加入条目总体增长，有局部波动，未出现“固定少数几条一加就解释全部成本”的证据。30秒分组确认如下，所有保留断言都按原始顺序送入solver：
+
+| 原式的删除／保留诊断 | 五份结果／check范围 | 解释 |
+| --- | --- | --- |
+| 删除全部65条PMP | 5 SAT，0.016–0.052秒 | 简单前缀和目标本身很快 |
+| 只保留最后一条PMP＋普通前缀＋目标 | 4 SAT，17.400–24.830秒；STORE-001 Unknown 30.238秒 | 单个顶层断言已可承载慢结构 |
+| 仅删除最后一条PMP | 4 SAT，15.731–25.053秒；LOAD-002 Unknown 30.283秒 | 成本也存在于前面累积断言 |
+| 只保留前16／32／48条PMP | LOAD-001依次0.502／10.288／22.063秒，均SAT | 同一代表上随累积结构增长 |
+| 保留后半部分PMP及最后一条 | 3 SAT，20.195–29.534秒；2 Unknown | 后半断言内部仍引用前半结构，不能当“独立32个条目” |
+
+LOAD-001 最后一条PMP断言已有3045个唯一AST节点，完整查询3688个。PMP子图含 **315个枚举数据ITE、380个128位有符号比较、126个64位数据ITE、63个64位XOR、62个64位无符号比较**。典型掩码是 `p ^ (p+1)`，低端点含 `~(~p | (p ^ (p+1)))`；128位端点由零扩展、常数乘4及加法构成，TOR还比较相邻条目。不能把常数乘法误称为非线性整数求解，也未观察到变量移位是此组的主结构。
+
+再对 LOAD-001／STORE-002做结构弱化：将枚举数据ITE换成自由变量后0.040／0.050秒，将有符号比较换成自由布尔量后0.278／0.274秒，将位掩码运算换成自由变量后仍7.742／6.320秒。这定位了值得改写的交互结构，**弱化本身不保持语义，不能上线**；这些时间不可相加成归因百分比。
+
+完整查询均为SAT或限时Unknown，没有可解释搜索成本的UNSAT core。删除实验量的是成本，不证明可删约束；“只保留最后一条已慢”也不是正式的最小不可满足子集或全局最小慢公式。
+
+[逐步数据](raw/pma-search-20261118/ladder-load-001.jsonl)、[全部分组](raw/pma-search-20261118/groups-v2.jsonl)、[节点与来源](raw/pma-search-20261118/structure.json)、[结构弱化](raw/pma-search-20261118/ablation.jsonl)。其余四份ladder在同目录。
+
+### 2. 参数与策略：三种候选，未继续扫参数
+
+最终固定如下三种候选，对照默认；各做五份、每check30秒：
+
+| 策略／精确参数 | 结果 | check墙钟 |
+| --- | --- | --- |
+| 默认 `Solver()` | 3 SAT、2 Unknown | SAT 20.920–24.325秒；Unknown约30秒 |
+| `smt.bv.solver=2` | 1 SAT、4 Unknown | SAT 29.876秒；其余约30秒，无收益依据 |
+| `smt.phase_selection=5` | 5 Unknown | 均约30秒，不采用 |
+| `simplify → elim-term-ite → dt2bv → simplify → bit-blast → sat` | 5 SAT，模型核对通过 | 8.870–13.630秒，有离线收益，但未到稳定几秒 |
+
+最初直接 `simplify + bit-blast + sat`，以及仅增加 `dt2bv`，仍残留枚举数据ITE，约0.5秒返回Unknown；**不能把快速Unknown当提速成功**。`elim-term-ite` 后才得到完整SAT。曾试的 `sat.branching.heuristic=chb` 不被该solver接受，5项退出1，已记录并停止；不把它列为有效策略。`rlimit count`、conflicts、decisions、子句与布尔变量统计均保留；没有再扫rlimit，也没有通过降低资源上限把超时包装成优化。
+
+[最终20项策略数据](raw/pma-search-20261118/summary.json)、[tactic剩余类型检查](raw/pma-search-20261118/probe-v2.log)。默认与增量模式选择的内部路径不同，不能直接把这条tactic替换进所有线上查询。
+
+### 3. 通用等价改写：先证明，再重放完整公式
+
+候选没有模型名、函数名或来源位置特判，不增加前态限制：
+
+1. **数据ITE相等判断展开**：`ite(c,a,b) == k` 改为 `ite(c,a==k,b==k)`，递归处理嵌套数据ITE，并复用相同子表达式。实际每份改写63个相等判断，消除相关嵌套枚举数据项，让判断落到布尔层。
+2. **位掩码恒等式**：`~(~a | (a ^ b)) == a & b`，保留原位宽及回绕。实际每份命中63处；不以 `b=a+1` 为准入条件。
+3. **无符号比较换向**：`ULE(a,b) == !ULT(b,a)`，五份无条件差异UNSAT；重放约11.5–17.7秒，没有稳定收益依据。
+4. **符号扩展与常量比较**：若n位操作数是m位x的符号扩展，且 `2^(m-1)-1 ≤ C < 2^(n-1)`，则 `ULE(sext(x),C)` 等价于x符号位为0。五份各命中目标1处，差异均UNSAT，check4.517–6.365秒。实际五份目标都是12位量符号扩展到64位后与 `0x10000000` 比较，因而非常简单；不是每份都含完整三个64位范围比较的合取。未证明任何一般的 `a+b-c` 无回绕前提，不作该改写。
+
+证明方式：按AST自底向上，用已证明的子节点同余构造每个局部前后式，再检查所有局部差异的析取UNSAT。数据ITE的布尔条件抽象为独立布尔量，证明更一般的实例；实际条件代回即得原式等价，不依赖路径。首次直接整组原式差异检查30秒Unknown已保留，**只在后续证明成功后才计入候选**。最终有效证明43次均UNSAT；组合与确认中的SAT模型也逐条满足原始全部断言。单纯SAT一致不被当作等价证明。
+
+两项主要规则以新进程／新Context交错正反顺序各一轮，结果均SAT。下表前三列为两轮check中位，组合为另一轮五份；由于共享机负载，组合列不直接与旧中位计算严格加速比：
+
+| 查询 | 原式两轮中位 | 数据ITE相等判断展开 | 位掩码恒等式 | 两者合用（单轮） |
+| --- | ---: | ---: | ---: | ---: |
+| load-001 | 15.669秒 | 3.960秒 | 4.503秒 | 2.373秒 |
+| load-002 | 11.487秒 | 3.719秒 | 8.366秒 | 2.455秒 |
+| load-003 | 12.341秒 | 4.086秒 | 5.469秒 | 2.360秒 |
+| store-001 | 9.996秒 | 3.148秒 | 7.662秒 | 3.340秒 |
+| store-002 | 8.943秒 | 3.222秒 | 4.585秒 | 2.261秒 |
+
+最后同期确认：LOAD-001原式6.768秒、组合2.063秒；STORE-002原式4.587秒、组合2.259秒。组合Python改写另约0.36–0.37秒，加上改写后总约2.43／2.62秒，收益仍在。每份组合的离线UNSAT证明另需约19–23秒，**不含在check表里**；将来若实现已证明的通用规则，不应在线为每次应用再跑这项证明。
+
+另以已证明的同两份输入做全新进程、**本进程不运行证明**的冷重放，排除证明阶段Context分配对收益的影响：LOAD-001组合check3.010秒，STORE-002为3.262秒，均SAT且模型满足原式；改写另0.481／0.389秒。新进程准备、解析和模型核对计入后，进程总3.974／4.174秒，同期原式进程总7.081／6.780秒。仍有收益，但不能只取最优的2秒档代表所有调用。[冷重放与同期对照](raw/pma-search-20261118/cold.log)。
+
+收益并非靠公式节点数减少几个数量级：组合只从3688→3498（LOAD-001）、3696→3506（STORE-002）。但数据ITE展开后统计转为SAT层；LOAD-001默认868618次decisions／2360次conflicts，对应展开后的SAT统计28136／669。两种引擎的指标不可当相同工作量单位，只能与完整耗时一起支持“搜索组织改变”的判断，不能把布尔变量数差额当全部收益。
+
+[改写与证明脚本](raw/pma-search-20261118/rewrite.py)、[所有有效证明](raw/pma-search-20261118/rewrite-proofs-v2.jsonl)、[证明构造口径](raw/pma-search-20261118/proof-definition.jsonl)、[完整交错数据](raw/pma-search-20261118/summary.json)、[同期确认](raw/pma-search-20261118/confirm.log)。
+
+### 4. 增量复用：有条件有效，不能只归因学习子句
+
+**先修正输入假设：这五份的目标表达式完全相同，变化在路径前缀。** LOAD-001／003共有81条前缀，仅一条普通布尔路径断言相反；五份全部共同的前缀只有8条。因此五份串联不是“同一PMP前缀上的五个不同目标”。所有共有部分按精确AST相等提取，差异断言每次作为后缀恢复；未忽略或串入其他路径条件。
+
+- 真实近似前缀对，assumptions复用：正向首项29.418秒、次项0.177秒；反向首项27.575秒、次项0.181秒。fresh-assumptions对应次项分别12.588／11.586秒，两个首项30秒Unknown。push/pop复用正向次项0.215秒；反向首项Unknown后次项4.955秒，仍有顺序差异。Unknown未当作解出。
+- 五份全部串联，只共有8条普通前缀：没有稳定收益，复用的30秒Unknown可比新建更多。不能把上面的局部收益推广到跨线程／跨路径统一solver。
+- 同一真实完整前缀配四个不同模拟目标：原目标、其否定、阈值1024、阈值512。阈值目标间复用可到0.083–0.906秒；否定目标大多30秒Unknown。它们是离线模拟目标，不冒称导出的真实后续查询。
+- 为排除旧见证复用，又用互斥目标 `a≤512` 与 `1024≤a≤2047`，正反顺序分别对照新建／同solver assumptions。**第二项前的旧模型在四组中均不满足新目标**，所有完成结果逐条模型核对：
+
+| 互斥目标顺序 | 新建solver各次check | 同solver各次check |
+| --- | --- | --- |
+| 低区间→高区间 | 8.254／9.759秒 | 8.312／0.115秒 |
+| 高区间→低区间 | 7.844／6.609秒 | 9.511／4.536秒 |
+
+这证明同一真实前缀、不同且互斥目标也可能大幅受益；反向收益较小。首个检查成本不能省。当前没有分离学习子句、已内部化约束、相位及其它启发式状态各自的贡献，结论应叫**复用搜索状态有效**，不能独称学习子句收益。
+
+[真实前缀定义](raw/pma-search-20261118/reuse-definition.jsonl)、[真实查询复用](raw/pma-search-20261118/reuse.jsonl)、[四目标模拟](raw/pma-search-20261118/multigoal.jsonl)、[互斥目标结果](raw/pma-search-20261118/disjoint.jsonl)。
+
+### 在线方向、风险与收尾
+
+优先方向是**通用表达式规则**：在发送断言／assumptions前，按实际运算与类型应用上述两项恒等式，保留位宽、守卫和共享DAG；不按PMP/PMA函数名匹配。数据ITE展开可能增大布尔结构，需记忆化及增长控制；本轮只对五份公式证明、测量，不签其它BV/FP/递归数据类型全域收益。此前“再次默认化简无收益”的结论仍成立于默认化简规则；本轮是新增了明确的通用等价规则，不改写旧结果。
+
+第二方向是**在确实相同的路径前缀上保留solver**，用作用域或assumptions轮换目标。符号重绑定、断言撤销、事务恢复和Context边界必须正确失效；搜索状态会增长，需控制生命周期。五份共同前缀实验已有反例，不能全局混合查询。完整tactic仅作后备研究方向，不能因位向量单测变快就替换所有类型或把Unknown丢弃为不可达。
+
+本轮未实施在线方案，未验证原生未化简事务assumptions、线上T32收益、完整DAG、完整LOAD/STORE、judge或语义覆盖。已保存check的进程RSS高水位最高约348MiB，AST清点另超过500MiB，中断诊断未完整采样；不能当作本轮总体峰值或生产内存数据。各批检查及诊断全部退出，无本任务遗留；早期绑定／参数／索引修正、被中断的诊断与短暂总装载进程超出上限的偏差均在执行记录中说明。数据足以支持方向后停止，没有运行isarch、scheduler或更长预算。
+
+复现：先运行 [setup-bindings.sh](raw/pma-search-20261118/setup-bindings.sh)，再在本目录用 `bash run.sh baseline --query load-001 --limit 30`、`bash run.sh script rewrite.py combined load-001`、`bash run.sh script disjoint.py reuse 0`。脚本只有离线Z3入口；全部证据、阶段退出记录、脚本与统计位于 [raw/pma-search-20261118](raw/pma-search-20261118/status.md)。
+
+
+## 平铺合并第三轮
+
+**按用户追加第5条停在设计阶段：复用审计与共享核心设计已交付，共享引擎重构、死臂补全、统一口径重测与PMP2签收尚未实施。不建议合入。** 当前FIFO队列与递归的保存点、死臂撤销和循环完成条件不同，统一它们必须改动递归的挂起／恢复及事务协议，已超出“机械、局部抽取”的本轮边界。
+
+### 版本与已经完成的工作
+
+指定 `.worktree/isla-flat-merge-20261118`／`exp/flat-merge-20261118` 内完成合并提交 `f0f916bf`，父提交为 `76235a36` 与固定 `isarch@220d30c1`。三处冲突保留strategy／ordered_events，采用上游 `DEFAULT_REGION_STEP_BUDGET: Option<usize> = None` 与不限区域深度默认值；CLI帮助同步。`step_budget=-1` 时，两实现均不创建预算计数器；**有限预算下flat没有递归的只读逐轮续配及预算切段**，未伪装成已对齐。
+
+没有引入其它四个并行分支，没有新增平铺死臂实现或修改默认递归算法。原artifacts与其它工作区内容保留；未合回isarch、未push，父仓gitlink未移动。
+
+完整[复用审计](raw/flat-merge3-20261118/reuse-audit.md)逐项列出执行、汇合、出口／义务、死臂、循环、预算、见证、记录、事件与分类的共用／重复／缺失情况及行数；[一页设计](raw/flat-merge3-20261118/design.md)说明共享片段状态、核心输出与两个组织者的边界、实施顺序和验收门。计数以合并解决树为准：region_merge.rs 2123行，flat_region_merge.rs 426行，普通execute_region 161行，循环execute_loop_region 425行；功能范围可能重叠，不把全部行数都称作重复。
+
+### 复用审计的关键结论
+
+- **已经共用**：真实run_loop、finish_region／merge_states、fold_exit_frontiers的重编号和折叠、promote_initials、根try_region的义务与出口认证／提交、底层check_sat_for_arm与witness_fast_sat。不能把flat说成完全没有见证快路或根出口检查。死臂判定和处理尚未在两组织者间共用；本轮没有新增这部分代码。
+- **仍是两套协议**：recursive逐臂创建有守卫保存点，成功提交、失败回滚；flat只持根保存点，用临时完整守卫在FIFO片段间切换。前者的commit_dead_transaction会恢复声明表、cycles、义务和事件，后者没有相同的可回滚逻辑臂。
+- **跨片段死臂需要重新设计所有权**：A写a、B写b、A后继死亡；对A起点删连续后缀会连b一起删除，不删则泄漏a。现有discard_transaction_effects_since只表达连续后缀；直接对flat根调用commit_dead_transaction会撤销整个区域。
+- **循环不能只换容器**：递归的single_work、exit_spine、arm_start、exit_prefix、largest_round与return_guard一起决定完整轮、续配、查询前缀压缩及切段；FIFO须将这些DFS脊柱条件改成显式依赖完成条件。主要影响425行循环组织逻辑和事务／run_loop挂起交界，超出搬函数。
+- **策略还改变支持域**：flat的prepare_states独自裁剪槽位并在无序模式排序读写足迹，递归merge_states不读ordered_events。把排序推广给recursive会改变其既有行为，不能在要求“递归不变”时静默实施。
+
+推荐后续以统一逻辑事务与循环依赖状态为新的实施边界，共享核心保管判定、死亡撤销、预算、出口和记录；组织者只选下一片段和保存等待关系。仅机械搬已有共用函数不能满足追加要求，继续单独补flat也不能满足要求；本轮未采用这两种方式冒充完成。
+
+### 上游合并的有限验证
+
+命令均在指定树内执行，源码为f0f916bf的同一解决树；无新环境变量开关。完整日志与命令见[validation.json](raw/flat-merge3-20261118/validation.json)。
+
+| 检查 | 实际结果 | 适用边界 |
+| --- | --- | --- |
+| `cargo fmt --check`、工作树／暂存diff空白检查 | PASS | 合并解决树 |
+| `cargo test -p isla-lib --lib smt::dedup::tests -- --test-threads=8` | 19项通过 | 公共去重／义务库内测试 |
+| `cargo test -p isla-lib --lib shared_history -- --test-threads=8` | 5项通过 | 共享历史 |
+| `cargo test -p isla-lib --lib config::tests -- --test-threads=8` | 56项通过 | 配置解析 |
+| 未限定--lib的region_merge筛选 | FAIL，退出101 | path_cache_golden集成测试的Vec／Arc类型不匹配，10处编译错误；夹具文件在两个父提交间无差异；未扩展本轮范围修它 |
+| 库内完整region_merge筛选 | FAIL，退出101／SIGABRT | loop_iteration_frontiers_finish_sixty_four_rounds_in_one_region栈溢出，不能签区域137项全过 |
+| 排除sixty_four_rounds后的有限复查 | FAIL，退出101／SIGABRT | loop_iteration_frontiers_nested_call_preserves_complete_relation仍栈溢出；保留原失败，停止继续扩大／重复测试 |
+
+栈溢出发生在现有循环测试，未修改这些测试或默认递归循环主体；**未在合并前版本用相同进程栈重新复现，不能确定是既有资源问题还是新默认带来的影响**。不使用环境变量增栈绕过，也不声称递归行为已经验收不变。
+
+### 性能与语义签收状态
+
+设计停止发生在共享核心实施前，不能用旧程序重测来代替目标候选；本轮未提交scheduler任务，未构建新release程序。
+
+| 必需验收项 | 本轮结果 |
+| --- | --- |
+| 默认小样本逐字节一致、recursive／defer＋lazy／120秒LOAD PMP64保持32次提交 | 未执行，不能移署旧PASS |
+| LOAD／STORE、PMP64、同程序同输入T32、三组织配置 | 未执行；逐路径120秒、程序120／包装130／外限150秒为后续预算 |
+| PMP64提交次数及首末时间、根结果分布、flat_dead_arm降至接近0 | 未测；旧flat_dead_arm仍存在 |
+| 分来源终态与正常／总终态每分钟 | 未测；需保留“成功合并＋曾回退”的混合来源，不能误当互斥两类 |
+| 真实查询线程秒、range_subset次数／耗时、RSS斜率 | 未测 |
+| 同位置真实查询断言数／AST规模对照 | 未测；共享solver积累导致慢查询的归因尚未确立 |
+| PMP2两输入，有序／无序各1800秒程序／1900秒外限，逐字段比对owed参照 | 未执行，未签收 |
+
+用户指出的3342／154约21.70倍为旧数据，存在逐路径30秒、支持域差异与回退普通执行等混杂；不把它记为本版本结果，也不将全部差距归因共享solver积累。
+
+### 停止依据、风险与交付
+
+直接依据追加第5条：“如果重构需要大幅改动递归实现（超出机械抽取），先停下写设计，不要硬改。” 本轮选择停止并交付共享逻辑事务／循环依赖方案；没有要求用户实时答复，没有继续危险改造或耗费长实验资源。区域回归栈溢出另记为未解决风险；未签完整DAG、全域等价、有限样本语义或性能收益。
+
+全部本任务测试进程已退出，新模型实验请求0、在途0；既有共享controller继续服务其它会话，未暂停、重启或清队列。[来源记录](raw/flat-merge3-20261118/provenance.json)／[退出记录](raw/flat-merge3-20261118/exit-audit.json)。下一步选择与推荐见[设计](raw/flat-merge3-20261118/design.md)，本轮至此结束。
+
+## 条件恒值折叠
+
+2026-11-18。**通用缺口已在指定候选树修复，真实窗口中已定位的构造子解包死臂被阻止；整体性能门未通过，建议保持默认关闭，按简报不启动PMP=2 judge。** LOAD正常终态/分钟 136.44→25.48（-81.3%）；STORE正常终态/分钟 120.92→36.00（-70.2%）。局部死臂消除不等于完整指令提速。未提交、未合入、未push，未改主工作区源码、基础配置或模型。
+
+### 实现与统一逻辑
+
+基线 `fc7cc763`，工作树 `.worktree/isla-fold-const-20261118`、分支 `perf/fold-const-cond-20261118`。Jump 在 `eval_exp` 成功后、执行限制决策和类型分派之前，用既有 `structural_bool(Var(v))` 读取本次求得的符号表达式。Some转成具体Bool，复用原单臂控制流和追踪；None保持原Symbolic处理。没有SMT查询、模型见证、出口域自证或IR重复求值，没有函数/模型/源码位置特判。没有实现解包失败后的删臂补救。
+
+新增 `[execution_limits.path_merge] fold_constant_conditions` 与 `--fold-constant-conditions=true/false`，默认false；旧位置和非布尔类型直接报错。**有SMT与无SMT共用这一结构判定和后续单臂路径，新增生产代码无no_smt/skip_*分叉。** 未知仍交原符号判定入口，沿用既有完整守卫与认证处理；局部恒值被证明不把整个无SMT结果改成已认证。无SMT沿用Z3 AST构造/化简，只关闭求解查询。用户新增原则已同步指定树 `agents/guides.md`。
+
+### 五分钟同二进制对照（本机/T32/无SMT）
+
+| 档位/输入 | 开关 | 折叠真/假¹ | 不兼容² | 解包/不兼容叶³ | 区域成功率² | 总/正常终态 | 总/正常终态每分钟 | RSS峰GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 300s/LOAD | off | 0/0 | 14211 | 1679/1684 (99.70%) | 67.57% | 1304/685 | 259.74/136.44 | 5.806 |
+| 300s/LOAD | on | 201/1 | 90 | 0/95 (0.00%) | 97.69% | 386/128 | 76.82/25.48 | 5.811 |
+| 300s/STORE | off | 0/0 | 11560 | 1360/1360 (100.00%) | 63.69% | 1227/608 | 244.03/120.92 | 4.368 |
+| 300s/STORE | on | 394/122 | 0 | 0/0 (—) | 99.58% | 263/181 | 52.31/36.00 | 8.501 |
+
+全部无SMT运行真实查询次数和查询线程秒均为0。对照采用相同冻结程序、IR、PMP=64配置和8192步区域预算；A/B只切此开关，defer/lazy/witness沿用ctor-unpack任务。程序30/120/300秒，外限45/135/315秒；每项应用RSS24GiB停止，未因此停止。时长包含启动/加载和收尾，和既有报告一样按实际程序墙钟计算每分钟。
+
+这里normal表示未认证的正常终态，不等于经judge接纳的有效用例；未逐项认证少生成的终态是否原本不可行，不能把原始终态数下降全部解释为有效用例吞吐下降。性能门仅按简报要求的当前候选终态指标判断。
+
+历史ctor-unpack五分钟关闭侧：LOAD总/正常340.95/194.77每分钟，STORE337.03/196.28每分钟。历史数值仅作同口径参照，不把共享机不同时刻的差异归因于补丁；因果比较以本轮同二进制关闭/开启为准。
+
+¹ 折叠真/假计数来自最后观察到的ExecutionStats快照，含后来回滚的尝试，SIGTERM前最后一段可能尚未进入周期快照，故是已观察下界，不冒充全运行精确总数。² 不兼容为最后ExecutionStats的`incompatible_state`，含嵌套传播；成功率=successes/(successes+failures)，有在途尝试。³ 解包占比只在同一完整诊断快照的最深`incompatible_state`叶子内部计算；不把最深解包叶子除以含传播的区域拒绝数。两类快照采样时点不同，计数不能相加或互作分母。全部原终态日志、诊断及时间采样留在指定树output；[处理数据](raw/fold-const-20261118/comparison.json)。
+
+### 小档与SMT对照
+
+| 档位/输入 | 开关 | 折叠真/假¹ | 不兼容² | 解包/不兼容叶³ | 区域成功率² | 总/正常终态 | 总/正常终态每分钟 | RSS峰GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30s/LOAD | off | 0/0 | 0 | 130/130 (100.00%) | 97.04% | 106/4 | 206.99/7.81 | 3.279 |
+| 30s/LOAD | on | 12/0 | 0 | 0/5 (0.00%) | 97.19% | 99/8 | 192.70/15.57 | 3.234 |
+| 30s/STORE | off | 0/0 | 0 | 112/112 (100.00%) | 97.95% | 106/18 | 206.66/35.09 | 3.143 |
+| 30s/STORE | on | 42/0 | 0 | 0/0 (—) | 98.19% | 122/44 | 237.84/85.78 | 3.271 |
+| 120s/LOAD | off | 0/0 | 8569 | 1024/1025 (99.90%) | 66.24% | 770/339 | 381.78/168.08 | 4.095 |
+| 120s/LOAD | on | 94/4 | 41 | 0/48 (0.00%) | 97.60% | 226/63 | 111.74/31.15 | 4.676 |
+| 120s/STORE | off | 0/0 | 11288 | 1328/1328 (100.00%) | 62.06% | 575/162 | 284.88/80.26 | 4.169 |
+| 120s/STORE | on | 243/57 | 0 | 0/0 (—) | 99.43% | 232/155 | 114.98/76.82 | 5.131 |
+
+4090/T32、有SMT、defer+lazy每项程序120秒/外限135秒，32GiB scope上限加应用24GiB停止。四项零OOM、未触发RSS停止。正常终态均为0，不能据此声称SMT吞吐提速或完整DAG完成。4090通用命令未输出ExecutionStats，折叠次数未采集，不能当作0；该表不兼容和成功率由最后同组merge_timing_summary的已结束outcomes求得（success/finished，in_flight=0），不是本机ExecutionStats。为遵守不用环境变量及不过度测试的范围，未另设ISLA_STATS重跑；这项计数缺失保留为未验证项。
+
+| 输入 | 开关 | 折叠真/假¹ | 不兼容² | 区域成功率² | 总/正常终态每分钟 | 真实查询/线程秒 | RSS峰GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | off | 未采集 | 0 | 99.46% | 4.47/0.00 | 1050/771.493 | 8.355 |
+| LOAD | on | 未采集 | 0 | 99.44% | 3.47/0.00 | 1065/872.730 | 8.050 |
+| STORE | off | 未采集 | 0 | 99.50% | 4.46/0.00 | 998/779.110 | 8.019 |
+| STORE | on | 未采集 | 0 | 99.49% | 5.46/0.00 | 1020/866.428 | 8.143 |
+
+真实查询线程秒为各线程已返回受保护Z3调用的累计墙钟，可大于120秒，不是进程CPU秒；进行中调用尚未计入。
+
+### 剩余限制与语义门
+
+开启侧五分钟的最深解包叶子和当前表示限制，逐项见[分类](raw/fold-const-20261118/leaf-causes.json)。这里的“解包”沿用旧报告已定位的`exceptionType_to_str`/`exceptionType_bits_forwards` pc79分类；报告用函数名做定位，执行器代码没有这些特判。没有把短窗口归零外推为全模型不存在其它未知构造子场景。五分钟LOAD开启侧剩余载荷位宽95、I64必须具体95，另86行extension限制（总执行错误日志94行）；STORE开启侧最深值合并拒绝0。这里是观察窗口的分类，不代表其它位置已全量排除。具体错误次数见处理数据。
+
+两分钟LOAD开启侧最深拒绝为`clint_load`返回载荷位宽不一致66、`vmem_read_addr` I64必须具体48，已定位解包0；另有48行“无SMT无法继续：extension”执行错误，属于无SMT具体形状能力限制。五分钟也保留实际错误记录，不将scheduler的正常预算收尾当作求解无错误。无SMT输出均为uncertified候选；没有完整DAG、全域等价或CPU fuzzing全流程验收。性能数据不好，按简报跳过PMP=2两输入judge；未取得真实语义签收，不建议改默认。
+
+### 验证、调度和结束状态
+
+TDD真实红测：恒值条件仍启动额外区域；修复后五种独立进程模式均覆盖恒真/恒假/未知，配置类型和位置检查通过。有限回归：区域执行122、区域分析24、去重义务18、共享历史5、配置55+1、CLI5项通过；新测试独立子进程已由父测试运行，不把ignored子入口记作漏测。继承的可选真实IR项未运行。release、cargo fmt --all --check、git diff --check通过；一次bin CLI过滤匹配0已改用正确lib测试入口，不记为通过。详见[验证](raw/fold-const-20261118/verification.md)与[增量审查](raw/fold-const-20261118/review.md)。
+
+先复用已有本机/4090 scheduler，均带continue-on-timeout/error；五分钟入队后共享队列因另一会话已删除cwd重载失败，未实际启动。只移走本任务四个未启动条目，转指定树独立scheduler-300顺序执行，未修改或停止其它会话。原共享主控继续服务其它会话，不是本任务遗留。退出确认另见[审计](raw/fold-const-20261118/exit-audit.json)；版本和配置见[来源](raw/fold-const-20261118/provenance.json)。
+
+最终退出审计：16/16请求均execution_confirmed、scheduler返回0，监督器记录remaining_group_cleanup=false、sent_sigkill=false；程序均按预算SIGTERM收尾，无本任务在途，OOM0。scheduler成功仅说明调度/预算收尾正常，不代表求解完整或无执行错误。独立scheduler有限批次已退出，共享主控为其它会话保留。
+
+<!-- unify-smt-nosmt-20261118 -->
+
+## 有/无 Z3 逻辑统一
+
+2026-11-18 收尾：**完成审计、20处主流程判定下沉和有限行为对照；保留1处D，未扩大结构剪枝范围，未签全量准则达成，不合入。** 指定分支 `refactor/smt-nosmt-unify-20261118`，实际起点 `6faf20b7`（相对 `fc7cc763` 只有指南文档）；全部源码改动留在 `.worktree/isla-unify-20261118`，未提交/合并/push。其它工作树和原有未提交改动保留。
+
+### 审计和整改
+
+改代码前用brief原式检索 `no_smt\(|branch_checks_skipped|skip_branch_checks|skip_bool_proofs|no_smt_keep_bool_proofs`：79行，生产60、测试19。后续查漏把 `.no_smt`、`keep_bool_proofs` 字段访问及模块声明一并列入：**105行，生产79、测试26；A判定16、B认证/诊断4、C配置37、D主流程21、E模块声明1**。逐处包含原文件行号、函数、判断和整改方案；计数按匹配行而非单行词数。
+
+- [改前逐处审计](raw/unify-20261118/audit-before.md)、[扩展清单及剩余项](raw/unify-20261118/audit-complete.md)；整改后原式61行，不能仅按模式词减少声称所有流程已统一。
+- 复用 `SmtResult`、`dedup`、`deferred_assertions` 与完整查询；没有新建合并器或化简器。可选判定返回 `Option<SmtResult>`：`None`表示未知、未查询、未认证；`Some(Unknown)`表示实际查询不确定，继续报错/拒绝。去掉臂关闭处伪装的Sat，分支/出口/构造子/初态/编码/终态统一消费可选结果。断言在一个入口决定立即检查或登记义务；必需查询拒绝及布尔证明开关仍走原实现。
+- **剩余D一处**：`region_merge.rs`原541行的候选帧复制，改为能力谓词但依然按是否验证选择复制帧/使用原帧。若彻底统一帧所有权，会改变复制成本和回滚策略，本轮不扩成内存/所有权改造；没有把改名记作消除。
+- **普遍结构优先剪枝未实施**：改前特征证明，skip/defer连符号形式的false也保留为完整守卫候选。把 `structural_bool` 插到所有分支前会改变无SMT行为，与本轮“固定现有行为再机械整改”冲突。继续复用既有结构安全检查/具体化，不扩大剪枝范围；严格指南的全量达成仍待单独处理。
+- 诊断变化明确记录：无SMT根出口现在通过统一接口，新增 `obligation/exit_check` 阶段，结果为null；本次444条阶段结束事件均未作查询，不能当成认证。未发现已测默认样本变化。
+
+实现补丁及范围见 [implementation.patch](raw/unify-20261118/implementation.patch)、[自查](raw/unify-20261118/review.md)。
+
+### 验证和预算
+
+先新增3项改前特征测试并实际通过，再重构；最终加1项区分未查询候选与真实Unknown并保留义务的回归。`cargo fmt`/`cargo fmt --check`/`git diff --check`及release isarch构建通过。
+
+| 验证 | 结果 |
+| --- | --- |
+| 区域 | 122通过、5忽略（基线121加本轮1；本树没有平铺分支新增至137的测试） |
+| 去重/义务 | 原18及本轮3，共21通过 |
+| 共享历史 / 配置 | 5 / 66通过 |
+| 原语 / 查询资源边界 | 10 / 13通过 |
+| isarch配置CLI / 主入口 | 5 / 27通过 |
+| 新增特征及可选Unknown | 改前3、最终4通过；与上述测试有重叠，不能相加 |
+
+误用 `executor::tests::region_loop_merge_tests` 与 `--bin isarch region_options::` 各筛出0项，**不计PASS**；真实循环测试已嵌在region_merge_tests内，CLI改在 `--lib` 下运行。首次从根目录cargo调用未加载工作树构建配置，在测试运行前取消，随后从指定树构建；不冒充失败测试或性能数据。[测试清单](raw/unify-20261118/lib-checks.json)、[最终去重](raw/unify-20261118/dedup-final.log)、[最终特征](raw/unify-20261118/tdd-final.log)。
+
+所有实验通过scheduler，T32、原冻结 `rv64d.ir`，不新设环境变量，不使用preston。本机另一主控持有owner锁，首项未启动即取消、其余3项未入队；改用4090共享主控，未绕过锁或改他路配置。默认逐路径30s/包装40s/外限50s；无SMT逐路径120s/程序30s/外限50s；有SMT逐路径120s/包装130s/外限150s。均带continue-on-timeout/error。详见 [任务与版本](raw/unify-20261118/provenance.json)、[节点决策](raw/unify-20261118/scheduling-decision.md)。
+
+| 对照 | 整改前 | 候选 | 结论 |
+| --- | --- | --- | --- |
+| 默认ITYPE / 0x00000013 | 48,945字节；真实check28 | 48,945字节；真实check28 | samples.jsonl逐字节一致，双方退出0 |
+| 无SMT LOAD，30s | check0；69异常候选，全部uncertified | check0；77异常候选，全部uncertified | 双方观察器ready，无正常终态；零真实查询及认证边界保持 |
+| 无SMT区域分布，最终累计快照 | success24811 / region_escaped617 / state_effect74 | success25113 / region_escaped630 / state_effect76 / exit10 | 成功占比97.2904% / 97.2279%，差0.0625个百分点；短窗口接近，不能据此证明逐路径相同 |
+| 有SMT defer/lazy LOAD | 历史fc7cc763：PMP64成功提交32、最远64 | 成功进度32、提交事件32、最远64 | 与整改前数量一致；scope峰8.727GiB，历史8.059GiB，OOM均0 |
+
+无SMT RSS采样峰1.920/1.938GiB；只作短窗数据，不签内存收益。候选有SMT共12终态（2正常、10异常），包装限时124；历史SMT对照有RUST_MIN_STACK等基础设施环境，本轮按brief不设置，因此不签精确耗时/内存等价。两项无SMT均按30秒包装退出124；这些是预算窗口结束，不是complete/PASS整条clause。数据见 [comparison.json](raw/unify-20261118/comparison.json)，历史参照仍归 [基线回归核对](#基线回归核对)。
+
+### 收尾及未验证
+
+5项实际执行全部取得退出凭据；五个scope均inactive/dead、监督进程和进程组不存在，OOM0。本机入队的1项确认取消且未执行，无本任务在途；共享4090主控继续服务其它会话，不停止共享主控。[退出凭据](raw/unify-20261118/exit-audit.json)、[远端复查](raw/unify-20261118/remote-exit-check.json)。
+
+未运行完整DAG、STORE、PMP=2新版本judge或全域等价验证；没有修改IR、模型或现用配置。20处下沉及本轮有限行为门可供review；剩余帧所有权差异和结构优先范围需要另行设计/行为签收。本轮依brief不合入。
+
+## 区域合并具体值
+
+候选已实现并通过合成语义差分。它能保留两臂的不同字符串和 I64，在消费者真正需要具体值时按守卫拆开。真实短测尚未显示吞吐收益；异常路径大多在更早的构造子解包处停下，字符串分支没有得到足够曝光。不建议合入或改默认。
+
+历史构造子候选开启的 LOAD／STORE 五分钟窗口中，具体值合并失败 1,468 次，1,460 次是字符串（99.46%），8 次是 I64（0.54%）。字符串既流向日志，也流向 `internal_error` 的错误信息；I64 决定非对齐访存循环的计数和下一次地址。两类都必须保留差异。三个位置、Sail 行号、调用链及能从 IR 验证的值例子见[消费者核对](raw/merge-values-20261118/source-audit.md)。原历史统计未保存实际字面量或调用关联，不能把静态例子当作现场采样，也不能分配日志和错误路径的动态占比。
+
+本轮选择 `Val::Guarded`，冻结守卫，传递左右具体值。一般消费者在当前指令拆分；区域内复用两臂事务，按照同一汇合点重新合并；普通路径保留两臂检查点和份额。有查询时先排除不可行臂；无 SMT 时保留未认证候选。开关为 `[execution_limits.path_merge] merge_concrete_values`／`--merge-concrete-values`，默认关闭。同类型叶子及已支持复合载荷可合并；寄存器合流、缺失载荷与其它类型检查依旧严格。详见[方案](raw/merge-values-20261118/design.md)和[审查](raw/merge-values-20261118/review.md)。
+
+先红测 3 项按预期失败，v2 后 8 项定向、区域 128 项（5 忽略）、去重 20 项（其中义务 18）、共享历史 5、配置 66、CLI 6 和 release／fmt 通过。简报所列区域137项与指定基线实际不同；报告按实测项数记录。详见[验证](raw/merge-values-20261118/verification.md)。
+
+[开关对照表](raw/merge-values-20261118/metrics.md)按本机 T32、同一档内同二进制和配置记录。30秒／120秒均使用v1；30秒未触发候选，120秒仅LOAD开启创建2个候选，没有消费者分裂。120秒LOAD正常终态/分114.0→42.5，STORE 23.7→18.8。候选曝光极低、单次窗口且出路径次序有波动，不能据此量化本机制的成本。五分钟 v2 四项（程序300秒、外限330秒）在共享本机队列等待30分钟未启动，按简报只取消本批。八项实际运行均退出确认，子进程由包装限时终止；scheduler退出0表示包装收尾，不代表模型完成。最高采样RSS 4.107GiB，无panic、无完整DAG、无本轮在途。没有达到真实性能门，不启动PMP=2两输入judge。
+
+复验入口是本机队列有可用窗口时重投同一v2四项；要覆盖主要String现场，再做单独的构造子方案对照，不能据此转署本轮结果。详见[退出审计](raw/merge-values-20261118/exit-audit.json)。
+
+本文件在简报指定的独立树内提供同名报告章节，父仓库既有 `iter/result.md`、模型和配置均保持，源码未提交／合入／push。
+
+## 进展指标重定
+
+**阶段结论。终态／分钟应退出 path merge 的性能门。** 同一输入可以由多条普通分叉路径表示，也可以由一条带条件的合并路径表示。完整 PMP 的同二进制记录已经显示，折叠开启后终态下降，积压队列也大幅缩小。五分钟时仍有活跃任务，现阶段证据只能撤回旧指标给出的整条退步判断。候选的完成时间结论待有界运行。
+
+本次选 LOAD 复现简报举出的 1304→386 对照，T32、冻结 IR、PMA 和前态固定。只在实验配置把 `sys_pmp_count` 改为 2、4、8、16 或保留 64，`sys_pmp_usable_count` 保持 32。共同显式设置区域预算 8192，避免基线新版本默认关闭预算引入差异。两个候选分别从 `fc7cc763` 分出，开关因果比较采用各自冻结二进制。另跑 `220d30c1` 作为版本参照。无 SMT 在本机，有 SMT 在 4090。详细命令、版本和限时见[来源](raw/progress-metric-20261118/provenance.json)和[实验计划](raw/progress-metric-20261118/plan.md)。
+
+### 完整 PMP=64 的五分钟证据
+
+本机 LOAD 无 SMT，冻结折叠二进制关闭→开启，终态 1304→386，正常 685→128，五分钟末的队列 2334→941，两侧仍各 32 个活动执行作用域。开启侧从 60 秒附近约 500 个待处理任务增长到 941，五分钟内未排空。PMP 区域推演记录已经观察到第 64 轮，两侧尚有下游探索。队列取最近一次运行时采样并保留样本年龄，轮号按可见 `pmpCheck` 调用的 `$17` 统计。日志对逐轮输出和根细节都有上限，普通执行的轮号未完整采集。旧构造子 v1 五分钟 LOAD 的末队列 1228→1523，仍有 32 个活动执行作用域。v1 证据单列，最终 v2 使用独立运行复验。[15 秒历史快照](raw/progress-metric-20261118/historical-pmp64-snapshots.json)
+
+
+新基线五分钟到期时有 1,813 个终态，其中正常 1,050，最后采样队列 891，活动执行作用域 32，已结束根 3,406。最后五个周期点的队列拟合为 −201 项／分钟，末点仍有活跃工作。折叠关闭／开启两侧末段为 +293／+123 项／分钟，表示增长变慢。三个程序对照的源码版本有差异，折叠效果以冻结的开关配对为准。[五分钟数据](raw/progress-metric-20261118/tables.md)
+
+构造子 v2 在 PMP=64 的末队列为 1,164→1,215，终态 1,935→1,244，根结束量 3,710→3,694。队列末段斜率从约 +97 增至 +316 项／分钟，开启侧末次仍有 26 个活动作用域，未见收敛优势。[五分钟数据](raw/progress-metric-20261118/tables.md)
+
+### PMP=2 的统一窗口
+
+无 SMT 折叠开关采用 `1e243a99` 冻结程序。同约五分钟内，关闭→开启的总／正常终态为 11,059／7,253→3,092／1,384，已结束根 17,519→22,572，根成功率 6.3%→53.8%，末队列 3,796→6,139。开启侧在 225／240／255／285 秒的队列为 5,418／5,660／5,910／6,139。折叠改善了局部合并，待处理工作仍持续增长。两个版本参照在约五分钟时的状态分别为无 SMT 3,927 项待处理、12,087 个终态，有 SMT 201 项待处理、597 个终态。两种求解模式分别比较。[统一窗口表](raw/progress-metric-20261118/tables.md)
+
+PMP=2 无 SMT 构造子 v2 关闭→开启的末队列为 5,691→5,105，总／正常终态 11,349／7,139→8,937／4,075，根成功率 6.1%→13.8%，已结束根 19,916→16,750。开启侧在 225 秒队列 4,349，270 秒 5,372，285 秒 5,105，仍有 32 个活动作用域。末队列略低，根完成量也低，且没有持续排空趋势。[统一窗口表](raw/progress-metric-20261118/tables.md)
+
+### 终态来源与平铺第二轮
+
+已有平铺第二轮日志同时记录 `merged_records` 和 `region_fallbacks`。120 秒 LOAD 递归／平铺无序／平铺有序分别为 122／356／381 个终态，三组均 100% 同时带成功合并记录与根拒绝恢复标记，纯合并成功和仅根拒绝恢复均为 0。STORE 及 30 秒组也全为混合。更多终态与“恢复执行参与其中”相符。源数据无法推出新增终态中有多少能独立归因于恢复分叉。旧平铺记录的 PMP64 根完整提交仍是 0，120 秒 LOAD 真实查询线程秒从递归约 154 增到约 3342／3276，完成性仍未证实。[来源比例](raw/progress-metric-20261118/flat2-terminal-origins.json) [第二轮数据](raw/flat-merge2-20261118/tables.json)
+
+三份新受测构建的终态日志没有 `region_fallbacks`，已记录为来源未知。仅凭该运行的区域失败总数、路径分叉数或成功合并数无法还原每条终态的来源。本轮沿用现有诊断。
+
+### 候选性能门
+
+1. 固定输入、配置、二进制、线程数和节点。主比较队列排空及结束摘要写出所需墙钟；同时列出退出状态、未完成路径、错误、峰值 RSS、真实查询线程秒和终态总数／正常数。有 SMT 的性能通过需要完整摘要，含截断或执行错误的自然排空只报告机械完成时间。无 SMT 的终态整体保持未认证。
+2. 达到预算时报告观测下界及停因。完整 PMP 用同窗队列末段斜率、活动量、根区域完成量和可见 PMP 轮号作辅助。低积压和持续排空分别报告，单个队列读数不足以宣告收敛。
+3. 终态总数和终态来源用于解释分叉与合并。加速还需与相同输入域的语义验证一起判断。
+
+### 本轮任务状态
+
+用户更新了预算。PMP=2 在 1202 秒仍有 7527 项待处理，继续让其余开关各占一个 20 分钟长档代价高，且会推迟取得能比较的队列曲线。本轮改为统一约五分钟窗口，程序 300 秒、包装 330 秒、scheduler 外限 360 秒。无 SMT 基线用原长档约 300 秒处的周期快照，保留整段作不收敛证据。取消原队列中尚未开始的 1500 秒项。仅当五分钟末段持续下降且活动量也显示排空迹象时，才考虑 10–20 分钟确认；N=4/8/16 原 360 秒项照跑。[队列取消](raw/progress-metric-20261118/long-queue-cancellation.json)
+
+首个正式完成性结果已经确认。本机无 SMT，PMP=2，`220d30c1` 于 1202.03 秒退出 124，20,943 个终态，其中正常 13,596，RSS 峰 9.14 GiB、真实查询线程秒 0。信号快照仍有 7,527 个待处理任务、32 个活动执行作用域、33,227 个已结束根区域，未排空也未写出结束摘要。[完成性表](raw/progress-metric-20261118/tables.md)
+
+有界运行、PMP64 补测正在 scheduler 中推进。初版 5 项无 SMT 因 scheduler 即时将逐路径错误判为整项失败而提前中止，保留退出证据。重跑把该诊断单独落盘，并按退出码和资源状态对账。4090 原共享主控因其他任务清单已移除而退出。故障时 SQLite 中没有本实验的新 job／attempt，后续在独立目录重投。未验证项包括各 N 的完整探索时间、候选 v2 在 PMP64 的最终趋势，以及三个新构建逐终态的来源占比。[当前测量](raw/progress-metric-20261118/measurements.json) [15 秒快照](raw/progress-metric-20261118/snapshots.csv)
+
+## 区域测试并行隔离
+
+两处开启全局诊断的区域测试已改为在各自的单用例子进程中运行。修复前的八线程套件三次都因查询计数串扰失败。修复后连续五轮每轮 124 项通过，单线程仍为 124 项通过，指定回归全部通过。改动留在 `fix/test-global-isolation-20261118` 工作树，由 Claude 接手 Git 操作。
+
+### 修复前复现
+
+2026-11-18，指定工作树 `.worktree/isla-test-isolation-20261118`，分支 `fix/test-global-isolation-20261118`，干净基线 `isarch@ef5e571b`。在该树内用独立的 `CARGO_TARGET_DIR="$PWD/target"`，`LIBRARY_PATH` 与 `LD_LIBRARY_PATH` 指向官方 Z3 `z3-official-d6c9b4fbb/lib`，先连续运行以下命令三次，再修改测试。每次外限 1200 秒，测试本身没有单项限时。
+
+```sh
+export CARGO_TARGET_DIR="$PWD/target"
+export LIBRARY_PATH="$HOME/.local/opt/z3-official-d6c9b4fbb/lib"
+export LD_LIBRARY_PATH="$LIBRARY_PATH"
+mkdir -p "$CARGO_TARGET_DIR/test-isolation-logs"
+for run in 1 2 3; do
+    RUST_MIN_STACK=67108864 timeout 1200 cargo test -p isla-lib --lib region_merge -- --test-threads=8 \
+        > "$CARGO_TARGET_DIR/test-isolation-logs/baseline-parallel-$run.log" 2>&1
+done
+```
+
+三次均退出 101，每次 123 通过、1 失败、5 忽略。唯一失败均为 `merge_diagnostics_execution_is_observational`（基线 `isla-lib/src/executor/tests/region_merge_tests.rs:4546`），进程级 `all_smt.queries.sum` 依次为 30、34、30，当前测试线程的 `on_queries` 三次均为 5。区域套件本身耗时依次为 33.57、30.95、34.25 秒。
+
+### 源码清点
+
+在基线上执行简报给出的 `rg -n "test_query_count|summary_for_test|diag::configure|merge_timing::|reset_for_test" isla-lib/src`，并补查 `merge_diagnostics` 的别名、未限定的 `configure` 及 `execution_stats`。下表路径和行号相对于 Isla 基线 `ef5e571b`。原查询没有命中 `reset_for_test`，计时汇总由 `configure` 调用 `reset`。
+
+| 状态 | 直接读写的测试及入口 | 被测函数和共享范围 |
+| --- | --- | --- |
+| 进程级诊断开关与汇总 | `merge_diagnostics_execution_is_observational`（`isla-lib/src/executor/tests/region_merge_tests.rs:4504`，开关、诊断和计时读取在 4530–4638）；`loop_segment_sixty_four_rounds_keep_first_match_and_reduce_paths`（`isla-lib/src/executor/tests/region_loop_segment_tests.rs:162`，168、173 开关）；`merge_diagnostics_snapshot_child`（`isla-lib/src/executor/stats/merge_diagnostics_tests.rs:97`，99 开启，120、159 是已用子进程隔离的周期和信号父测试）；`memory_stats_snapshot_child` 也在独立进程创建快照报告器（`isla-lib/src/executor/stats/memory_stats.rs:454,461,500`）。 | `isla-lib/src/executor/stats/merge_diagnostics.rs:19` 保存全局开关和计数，`:23` 的 `configure` 重置汇总，`:46` 的 `enabled` 读取开关，`:504` 的 `emit`、`:525` 的 `record_depth`、`:532` 的 `record_deferred_query`、`:550` 的 `propagated` 写入汇总，`:680` 的 `print_with_trigger` 和 `:821` 的 `summary_for_test` 读取汇总。区域执行入口 `isla-lib/src/executor/region_merge.rs:414` 的 `try_region` 在 454–458 建立尝试并记录深度，后续执行和合流经 `:750,1061,1126,1668` 记录诊断。延后查询记录由 `isla-lib/src/smt/deferred_assertions.rs:60` 的 `note_deferred_mandatory_query` 写入。 |
+| 进程级合并计时 | 同一观察性测试在 `isla-lib/src/executor/tests/region_merge_tests.rs:4543` 读取汇总。快照子进程由 `isla-lib/src/executor/stats/merge_diagnostics_tests.rs:120,159` 驱动，其中周期测试在 147–150 检查计时输出。 | `isla-lib/src/executor/stats/merge_timing.rs:131` 是进程级汇总，`:142` 重置，`:149,170` 的 `AttemptGuard` 写入尝试起止，`:189` 的 `record_smt_call` 写入 `all_smt`，没有活动区域时也写入 `outside_smt`。`:216,230` 分别为快照与测试读取。诊断 `AttemptGuard::start`（`isla-lib/src/executor/stats/merge_diagnostics.rs:476`）启动计时，快照在同文件 715 调用计时输出。通用 `record_path_smt_call`（`isla-lib/src/smt/z3_timeout.rs:115`，122 写入）接收 check/check assumptions/deadline 和 model eval 返回的计时（357、382、426、448）。 |
+| 原有线程局部测试查询计数 | 观察性测试（`isla-lib/src/executor/tests/region_merge_tests.rs:4531–4539`）；`temporary_guard_restores_unchanged_caller_witness`、`witness_native_sat_refreshes_pool_after_fast_miss`、`witness_eval_fast_sat_keeps_symbolic_both_arms_and_never_skips_unsat`、`witness_eval_rechecks_current_assertions_after_symbol_rebinding`（`isla-lib/src/smt/query.rs:342,430,459,490`）；`default_bitvector_queries_keep_original_backend`（`isla-lib/src/smt/query_tests.rs:32`）；`probe_transaction_snapshot_counts_guarded_assertions_without_solver_work`（`isla-lib/src/smt/transaction_tests.rs:763`）；`witness_local_completion_solves_only_new_variables_and_preserves_source`（`isla-lib/src/smt/witness_shadow.rs:225`）；`memory_stats_savepoints_report_each_layer_without_queries`（`isla-lib/src/executor/stats/memory_stats.rs:437`）。 | `TEST_QUERY_COUNT` 在 `isla-lib/src/smt/z3_timeout.rs:26–34` 以 `#[cfg(test)] thread_local!` 定义，三种 check 包装在 365、391、434 递增。测试经 `isla-lib/src/smt.rs:4783` 转发或直接从 `z3_timeout` 读取。 |
+| 实例级执行统计 | 本案两项测试分别在 `isla-lib/src/executor/tests/region_merge_tests.rs:4507,4534–4541` 和 `isla-lib/src/executor/tests/region_loop_segment_tests.rs:164–174` 创建、重置或读取各自的实例。 | `SharedState.execution_stats` 是随实例传递的 `Arc<ExecutionStats>`（`isla-lib/src/ir.rs:1140–1144,1252,1322`）。`isla-lib/src/executor/region_merge.rs:460,484,533,690,728,731` 向调用方提供的实例记账，`isla-lib/src/executor/stats.rs:202,287` 重置和读取该实例。 |
+
+另外，`merge_diagnostics_value_failures_and_paths` 在当前线程启用 `ValueTrace::start_for_test`（`isla-lib/src/executor/stats/merge_diagnostics_tests.rs:12,36,45`；线程局部开关见 `isla-lib/src/executor/stats/merge_diagnostics.rs:90–102`）。`merge_diagnostics_off_sampling_and_summary_limits` 使用自己构造的 `DiagnosticCounts`（`isla-lib/src/executor/stats/merge_diagnostics_tests.rs:63`）。计时的两个单元测试各自构造 `Counts`（`isla-lib/src/executor/stats/merge_timing_tests.rs:11,35`）。这些局部读取与上述其他线程局部查询计数测试可继续并行。
+
+### 方案与实现
+
+进程级汇总会计入任何线程经通用 Z3 包装返回的查询。对直接读写诊断的两个测试加互斥，只能避免这两个测试相互重置汇总。其它区域用例和库内 SMT 回归仍会在诊断开启期间写入汇总。若用同一把锁覆盖所有潜在写入者，需要在库测试中广泛接入，或者改动被测统计路径。
+
+选择单用例子进程，沿用同一测试模块既有的 `current_exe + --exact` 隔离做法（基线 `isla-lib/src/executor/tests/region_merge_tests.rs:4805`）。两项区域用例通过共享的 `run_in_diagnostics_process` 启动当前测试程序，完整匹配子进程参数后才运行原测试体。父测试核对退出成功且确实通过 1 项，避免筛到 0 项时误报通过。出错时父测试回显子进程的标准输出和标准错误。两个测试文件共新增 29 行，测试继续使用原断言及生产统计路径。进程隔离使用标准库和命令行参数。
+
+### 修复后验证
+
+受测版本为 `ef5e571b2dbfb958a4514a6598dd1bd98e0f644d` 加上述测试补丁。Cargo 和 rustc 均为 1.93.1，确认测试程序实际链接官方 Z3 5.4.0（`d6c9b4fbb`）。沿用复现环境、独立 target、64 MiB 测试栈和每次 1200 秒外限。表中耗时取自测试框架，所有进程均已退出。
+
+| 命令或轮次 | 通过 | 失败 | 忽略 | 测试耗时 |
+| --- | ---: | ---: | ---: | ---: |
+| `cargo test -p isla-lib --lib region_merge -- --test-threads=8` 第 1 轮 | 124 | 0 | 5 | 38.68 秒 |
+| 同命令第 2 轮 | 124 | 0 | 5 | 54.64 秒 |
+| 同命令第 3 轮 | 124 | 0 | 5 | 53.69 秒 |
+| 同命令第 4 轮 | 124 | 0 | 5 | 38.16 秒 |
+| 同命令第 5 轮 | 124 | 0 | 5 | 37.95 秒 |
+| `cargo test -p isla-lib --lib smt::dedup -- --test-threads=8` | 22 | 0 | 0 | 0.35 秒 |
+| `cargo test -p isla-lib --lib shared_history -- --test-threads=8` | 5 | 0 | 0 | 0.20 秒 |
+| `cargo test -p isla-lib --lib config::tests -- --test-threads=8` | 55 | 0 | 0 | 0.01 秒 |
+| `cargo test -p isla-lib --lib region_merge -- --test-threads=1` | 124 | 0 | 5 | 99.98 秒 |
+| `cargo test -p isla-lib --lib merge_diagnostics -- --test-threads=8`（五轮前的定向检查） | 6 | 0 | 0 | 0.71 秒 |
+
+`cargo fmt`、`cargo fmt --check` 和 `git diff --check` 均成功。本地原始日志位于指定工作树的 `target/test-isolation-logs/`。未运行完整库套件、`make solve` 及原有的 5 项忽略测试（4 项真实 IR、1 项 16,384 类压力验证）。本轮没有提交、合并或推送。
+
+
+## 臂内执行错误叶子
+
+2026-11-18。候选支持结构判死、带守卫的未认证失败叶子和 SMT 出口证明。五分钟对照中两个指令的 `incompatible_state` 均下降，STORE 正常终态吞吐下降 24.5%。性能门未过，按简报跳过 PMP=2 两输入 judge。开关默认关闭。候选分支已按追加要求同步 `isarch@ef5e571b`，未并回主线。
+
+### 设计和验证
+
+`[execution_limits.path_merge] arm_error_leaf` 默认 `false`，也可用 `--arm-error-leaf` 设置。普通非 defer 的 SMT 行为沿用基线。启用后，区域内只接收白名单里的值、类型或原语执行错误，既有控制信号、求解器错误和不变量保持原处理。结构可以证明守卫恒假时，直接提交死臂处理，保留路径剪枝所需约束，去掉失败叶子与该臂的事件。具体失败断言沿用已有死臂机制。
+
+其余错误先冻结完整到达守卫、前序约束和事件，再排除正常执行域中的错误臂。两种模式共用此过程及存活臂合并。无 SMT 时没有出口求解结果，区域提交后才发布带独立分叉信息的 `execution_error` 叶子，标为 `uncertified`。有 SMT 时，根出口义务 UNSAT 才丢弃失败叶子，SAT 或真实 Unknown 拒绝推演。外层后来发现继续臂已死并回滚时，仍检查已冻结的早期失败快照。judge 对绑定前态后 UNSAT 的叶子忽略，SAT 报可达执行错误。失败叶子有独立终态和缓存计数。
+
+首轮实测发现失败任务缺少 Fork 元数据，开启 LOAD/STORE 在 22.009/20.007 秒触发 panic。v2 使用既有分叉提交接口冻结守卫和位置，补了统计开启时提交、及外层回滚后保留较早义务的回归。首轮八项退出确认，数据仅供诊断。v2 定向 6 项及 7 个子模式通过，合并前还验证了区域 122、去重义务 18、共享历史 5、配置 55、isarch 缓存和 CLI。双格式缓存测试验证错误终态的往返和计数，合成 judge 测试验证 UNSAT 忽略与 SAT 报错。[设计](raw/arm-error-leaf-20261118/design.md) · [验证](raw/arm-error-leaf-20261118/verification.md) · [首轮退出](raw/arm-error-leaf-20261118/r1-exit-audit.json)
+
+### 合并前 v2 的对照
+
+本机 T32/PMP64，分别使用 30/120/300 秒程序预算、35/125/305 秒包装和 60/145/325 秒 scheduler 外限。4090 T32/PMP64 的有 SMT defer＋lazy 各 120 秒，包装 125 秒，外限 145 秒。每组关开使用同一冻结程序、IR 与配置，只有开关不同。每分钟以实测墙钟为分母。“可比总终态”只合计正常和 Sail 异常，包括错误叶子的总数另列。区域成功率取最后一次完整统计快照。4090 任务无周期区域统计，保留缺数。
+
+| 节点和模式 | 程序限时 | 指令 | 不兼容状态 关→开 | 区域成功率 关→开 | 正常终态/分钟 关→开 | 可比总终态/分钟 关→开 | 含错误总终态/分钟 关→开 | RSS 峰 GiB 关→开 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 本机无 SMT | 30s | LOAD | 0→0 | 97.00%→97.13% | 1.95→5.84 | 173.11→169.30 | 173.11→169.30 | 2.961→3.097 |
+| 本机无 SMT | 30s | STORE | 0→0 | 97.81%→97.70% | 54.41→52.64 | 202.08→222.24 | 202.08→224.19 | 2.977→3.092 |
+| 本机无 SMT | 120s | LOAD | 9,385→3,641 | 63.04%→74.64% | 166.66→80.36 | 413.68→324.42 | 413.68→347.24 | 4.077→4.201 |
+| 本机无 SMT | 120s | STORE | 8,568→4,733 | 67.58%→70.36% | 80.26→90.13 | 330.94→366.94 | 330.94→395.66 | 4.254→4.598 |
+| 本机无 SMT | 300s | LOAD | 11,561→7,049 | 71.34%→65.80% | 11.34→93.66 | 95.90→260.89 | 95.90→278.39 | 5.608→5.124 |
+| 本机无 SMT | 300s | STORE | 14,144→5,825 | 55.49%→57.80% | 281.21→212.31 | 430.97→435.94 | 430.97→466.53 | 4.074→4.304 |
+| 4090 有 SMT | 120s | LOAD | 缺 | 缺 | 0→0.50 | 3.97→3.97 | 3.97→3.97 | 8.104→8.409 |
+| 4090 有 SMT | 120s | STORE | 缺 | 缺 | 0→0.50 | 4.96→5.96 | 4.96→5.96 | 8.190→8.341 |
+
+构造子专项历史五分钟关闭侧的可比总/正常终态每分钟为 LOAD 340.95/194.77、STORE 337.03/196.28，本轮关闭侧分别是 95.90/11.34 和 430.97/281.21。两轮绝对吞吐偏差较大。LOAD 在两分钟和五分钟的开关方向相反。这些单次墙钟窗口不足以确认稳定收益，也不能把错误叶子的计数当成正常进展。
+
+### 两类错误臂及来源
+
+“结构判死”只计新增白名单错误触发的恒假裁定。“待保留”是在推演期间生成的候选，祖先回滚会取消发布。发布数是已提交给调度器的任务数，在限时窗口结束前完成收集的数量单列。
+
+| 本机开启侧 | 结构判死 | 待保留 | 发布 | 收到错误终态 | 另有既有确定死臂 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD 30s | 58 | 29 | 2 | 0 | 1,881 |
+| STORE 30s | 86 | 43 | 3 | 1 | 1,884 |
+| LOAD 120s | 1,158 | 579 | 59 | 46 | 4,006 |
+| STORE 120s | 1,701 | 850 | 97 | 58 | 4,351 |
+| LOAD 300s | 2,336 | 1,168 | 131 | 88 | 5,656 |
+| STORE 300s | 2,037 | 1,018 | 173 | 154 | 4,362 |
+
+五分钟结构判死集中在 `exceptionType_to_str` IR pc 71/75（`core/types.sail:295/296`，LOAD 各 1,112 次、STORE 各 910 次）和 `exceptionType_bits_forwards` IR pc 71/75（261/262 行，LOAD 各 56 次、STORE 各 108 次），均为缺少构造子载荷。STORE 另有一次位宽错误，位置为 `clint_dispatch` IR pc 11（`sys/platform.sail:130`）。待保留出现在两个函数的 IR pc 79（299/265 行），LOAD 各 1,112/56 次、STORE 各 910/108 次。发布 LOAD 75/56、STORE 65/108。4090 开启每项只观察到已有结构死臂 2,048 次（`pmp/pmp_control.sail:77`），新增错误叶子及新增 SMT 出口判定均为零。[逐次计数与位置](raw/arm-error-leaf-20261118/comparison.json)
+
+### 版本边界和收尾
+
+程序实测使用独立工作树的合并前 v2，对应 WIP `847ed6a1`（父 `fc7cc763`）。合并 `isarch@ef5e571b` 后的分支 HEAD 为 `07aa32fa`。区域测试文件尾部同时新增用例，解决时保留两边测试。串行区域测试匹配 137 项，125 项通过，12 项默认忽略。其中 7 个为已由父测试执行的子进程模式。去重 22、共享历史 5、配置 56 项通过，isarch 缓存及 CLI 定向测试、release 构建通过。出口断言义务冲突采用上游 `Option<SmtResult>`，并把回滚丢失的义务用冻结失败快照接回该接口。区域消费 `None` 保留未认证候选，只有真实 UNSAT 才认证并丢弃，SAT/真实 Unknown 仍拒绝。保留上游不限深度及步数预算、两项默认关闭的 defer 选项和诊断。性能数据仅适用于合并前 v2。[验证与冲突](raw/arm-error-leaf-20261118/verification.md)
+
+24 个请求均退出确认，共 8 项首轮、16 项正式。正式任务无 panic、OOM 或 RSS 超限，按程序预算停，子进程 TERM 有记录，包装返回 0。没有发布完整缓存。PMP=2 judge、实模型新增 SMT 出口义务、完整 DAG、全域等价及合并后的性能仍未验证。保留合并前冻结程序和调度原日志在指定工作树。实验复用两个主控，未停止共享主控。解除本机队列重载阻塞时，只移除 8 个已完成、退出已确认且工作树已不存在的旧条目，旧 results 留存，备份与逐条依据留在指定树。[退出审计](raw/arm-error-leaf-20261118/exit-audit.json) · [逐项时间与 RSS](raw/arm-error-leaf-20261118/run-timing.json)
+
+
+## 调度器热交接补完与验收
+
+2026-11-18。**真实 4090 SSH、本机 systemd cgroup、两端 controller 和 driver 同时崩溃恢复均通过。Scheduler 全量 316 项通过，另有 198 个子用例通过。建议合入代码，首次部署等旧批次正常结束。** 交付分支为 `feat/sched-handover-20261116@62408cf5`，实现提交为 `5430a439`。按简报由用户合入 master。
+
+### 复核与修复
+
+- 原分支已有稳定 run／attempt／owner 身份、计划交接、独立执行管理进程、代次拒绝和结果唯一登记，实机验证尚缺。复核发现原分支把 durable 和 systemd 的 `KillMode=process` 变成默认。本轮让 `sched_ctl start/restart --durable` 显式开启，普通 daemon 保留原启动方式和 `KillMode=mixed`。独立执行后端通过参数选择。README 补上旧批次排空、从新代码启动和 `check_handover.py --require-durable` 检查步骤。[合并前复核](raw/sched-handover-20261118/review-before-merge.md)
+- 交接前的最后续租和新代次认领均验证原 owner 和 attempt 的截止。过期的远端控制记录不会被刷新。崩溃恢复在发布就绪前续上原 attempt。两项租约检查均先做红测。[初始红测](raw/sched-handover-20261118/tdd-red.log) [旧代次交接红测](raw/sched-handover-20261118/tdd-old-attempt-red.log)
+- 修了两处会丢结果的竞态。批次停止时，proxy 会等仍存活的 controller 写出退出证据。启用 durable 时，controller 若在 driver 一轮循环的中途死亡，由下一轮恢复，避免误取消原任务。队列状态测试改为给每个子用例独立的队列 ID 和 job ID，以符合结果唯一登记约束，原分类断言保留。[停止红测](raw/sched-handover-20261118/tdd-stop-red.log) [崩溃竞态红测](raw/sched-handover-20261118/tdd-controller-race-red.log) [崩溃竞态绿测](raw/sched-handover-20261118/tdd-controller-race-green.log)
+
+### 实机证据
+
+每次只有一个 `sleep` 假任务，预约 1 核、`--threads 1`，队列项用 `nodes` 限定到单节点，scope 上限 128 MiB，swap 上限 0。配置仅从原节点表读取地址与已有参数，另建独立 queue、run 和 work_dir。4090 使用严格已知主机密钥 SSH，且用专用远端 work_dir。程序／调度外限分别为 4090 30／55 秒、本机 100／120 秒，本机在恢复后立即取消。计划交接请求上限 20 秒。测试的 attempt／owner 租约为 60／120 秒。
+
+| 验收 | 结果 |
+| --- | --- |
+| 4090 真实 SSH | controller 代次 0→1→2，原 attempt `f3576724193c47f69c4bdc236c94ea97`、owner session、远端 worker 90367 和监督器 90368 均不变。旧代次 owner 续租、observe 取消及策略修改、释放 owner、launch 均被拒绝。启动标记一行，任务退出 0。 |
+| 本机真实用户 scope | 计划交接后杀掉测试自己的 controller 和 driver，再用 `--resume-run` 恢复。原 proxy、监督器、本机 owner 和管理进程均存活，原 cgroup 在两进程退出期间保持 active。`reload.py cancel` 后任务退出 143、证据确认、scope inactive、cgroup 目录与成员身份均消失。 |
+| 唯一登记及收尾 | 两例各有一条 `results.jsonl`、一条 controller 完成记录和一条 driver 完成记录。三次远端检查及两次本机检查均报告 `durable_ready=true`。两端本轮 unit／scope 全部 inactive，远端 worker 与监督器退出，owner 锁已释放，本机审计无残留。 |
+
+[实机摘要](raw/sched-handover-20261118/accepted-scenarios.json) · [4090 命令与日志](raw/sched-handover-20261118/ssh-5.log) · [本机命令与日志](raw/sched-handover-20261118/local-6.log) · [退出和锁审计](raw/sched-handover-20261118/units-and-owners-audit.json) · [本机进程审计](raw/sched-handover-20261118/process-audit.json)
+
+复验脚本为 [verify_handover.py](raw/sched-handover-20261118/verify_handover.py)。从仓库根目录运行以下命令。用新的标签创建独立 run，并提供指定工作树中的 Isla 监督器。脚本记录原生 `run_remote.py --durable --execution-backend=systemd`、`handover.py`、`check_handover.py`、`--resume-run` 和 `reload.py cancel` 的完整参数。
+
+```bash
+LAB=agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/sched-handover-20261118
+TREE=.worktree/sched-handover-20261116
+ln -s "$(mktemp -d "/run/user/$(id -u)/isla-sched-handover-20261118.XXXXXXXX")" "$LAB/scratch"
+/usr/bin/python3 "$LAB/verify_handover.py" ssh ssh-new --crash-remote --state-root "$LAB/scratch" --source "$TREE" --repo .
+/usr/bin/python3 "$LAB/verify_handover.py" local local-new --state-root "$LAB/scratch" --source "$TREE" --repo .
+```
+
+### 合并与全量回归
+
+| 版本 | `python3 -m pytest scheduler/tests -q` |
+| --- | --- |
+| master `ca9f84c1` | 273 通过，196 子用例通过。[日志](raw/sched-handover-20261118/pytest-master-ext4.log) |
+| 初次合并 `1e541919` | 309 通过、7 失败，191 子用例通过。失败来自分支的停止／恢复竞态和复用任务身份的夹具，master 对照通过。[日志](raw/sched-handover-20261118/pytest-merged-ext4.log) |
+| 最终实现 `5430a439` | **316 通过，198 子用例通过**。`git diff --check` 和修改文件语法检查通过。[日志](raw/sched-handover-20261118/pytest-acceptance.log) |
+
+两次合并均无冲突。首次合入 `ca9f84c1` 为 `1e541919`。期间 master 更新到 `80414954`，仅涉及状态文档和 Isla gitlink，因此再次合并为 `8e701813`。该合并的 scheduler 127 个文件与三份 Isla 夹具同受测版本逐字节一致。最终 `62408cf5` 仅调整 README 中检查的次序及清理一处文件尾空行，未重跑实验。队列 `nodes`、`skip_blocked_head` 和新 TOML 路径识别均随全套回归通过，节点配置与最新 master 的已提交版本一致。[受测版本](raw/sched-handover-20261118/tested-source.json)
+
+初跑遇到独立树缺少 Isla 测试夹具，按 gitlink 提取三个原文件。其后共享 Btrfs 上 SQLite 建库耗时超过启动预算，两项假任务均在派发前退出。全量测试使用独立 ext4 快照。实机状态通过证据目录的临时链接写入用户 tmpfs，本机节点 work_dir 仍在指定证据目录，完成后有效记录复制回该目录并移除临时状态。续接时两端假任务已经完成，沿用原在跑的最终 pytest，按原日志核对结果，未重复提交。先前失败和中止的日志保留。[初跑 pytest](raw/sched-handover-20261118/pytest-merged.log) [首次 SSH](raw/sched-handover-20261118/ssh-1.log) [首次本机](raw/sched-handover-20261118/local-1.log)
+
+### 部署影响与未验证项
+
+生产 daemon、队列和节点配置均未操作，工作区现有 `scheduler/nodes.conf` 改动保留。driver 启动时 `freeze_code(..., activate=True)` 把 Python 和集成入口复制到 `RUN/code/scheduler`，并重定向运行中的包搜索路径；controller 和 proxy 从该快照启动。合代码不会更新现用进程。首次使用新能力时，须先排空旧批次，再通过 README 步骤显式启用 `--durable`。
+
+实机验收覆盖了独立执行服务和任务 scope，以及原 driver/controller 的接管。整个 systemd 包装单元的 replace/recover 链路为隔离测试，未做生产部署或安装、自启、linger 生命周期验收。多节点并发、慢链路下租约耗尽、执行管理进程或主机本身死亡、掉电和跨协议升级不在本次实机签收范围。恢复窗口受原租约约束，需要保留旧批次结束证据。
+
+## Sail 模型符号写法还原
+
+### 改动前审计
+
+基线为 Sail-RISC-V `d877550e`、Isla `966486b7`。恢复会话时独立 Sail 分支干净且仍在基线，报告尚无本章节，原生构建配置及 Isla release 已落盘，基线 IR 生成进程仍在运行。检查现有主控的队列和结果，未发现本任务 ID，未重复启动已在运行的 IR 生成。[计划](raw/sail-revert-20261118/plan.md)
+
+以 `d877550e` 的可达历史作为恢复边界。`--follow` 仅适合单文件，目录审计用 `git log -m d877550e --author=msuad -- model/`，逐提交读取 `git show` 的 `model/` 补丁。另保存本地引用上其余同作者提交，供追溯来源。每个条目以首次引入的补丁和父版本为准，沿历史复用的合并提交不重复计为新增写法。[基线历史](raw/sail-revert-20261118/base-model-commits.txt) · [所有本地引用历史](raw/sail-revert-20261118/all-model-commits.txt) · [逐提交补丁](raw/sail-revert-20261118/history/)
+
+| 基线文件与位置 | 函数 | 提交 / 类别 | 父版本写法、等价范围及验证门槛 |
+| --- | --- | --- | --- |
+| `extensions/I/base_insts.sail:285,327` | LOAD、STORE | `aad1e554` / P1 | 分别一次带 `width` 的读写。STORE 先切片 `X(rs2)[width * 8 - 1 .. 0]`。保留符号执行短跑能完成且后态一致的还原。 |
+| `extensions/A/zalrsc_insts.sail:39,68` | LOADRES、STORECON | `aad1e554` / P1 | 泛型预留读、泛型有条件写。LOADRES 的旧展开多了兜底非法指令，映射 `lrsc_width_valid` 约束合法编码为 4/8；试验保留兜底行为并共用一个读调用。STORECON 恢复动态切片和单次写。 |
+| `extensions/A/zaamo_insts.sail:63,135` | AMO、execute_amo_width | `aad1e554` / P1 | `let 'width = width` 后在 execute 内使用依赖类型，不用五个常量构造调用。回到父版写法时保留现行 AMO 操作和参数。 |
+| `extensions/FD/fext_insts.sail:280,315` | LOAD_FP、STORE_FP | `aad1e554` / P1（仅 STORE_FP） | LOAD_FP 当前已经是一次泛型读。STORE_FP 父版为动态切片和一次泛型写，保留原错误分派。 |
+| `extensions/V/vext_control.sail:28–99` | assert_sew、assert_lmul_pow、assert_widened_sew、assert_sew_32、assert_sew_32_or_64、assert_widened_lmul_pow、assert_nfields | `0a6375a5` / P2 | 父版本没有这组枚举辅助函数。一般 SEW/LMUL 来自 `vtype`，宽化来自其派生值，32/64 类由相应执行合法性检查收窄。访存的 `nf` 则由 `encdec_nfields` 或 `encdec_nfields_pow2` 的映射给出。 |
+| `extensions/V/vext_control.sail:101–277` | assert_vector_num_elem_upto_32/64/128/256/512/1024、assert_vector_num_elem、assert_vector_num_elem_value | `0a6375a5` / P2 | 父版本直接使用元素数。前七项匹配后返回 unit。value 逐臂返回相同的具体常量，直接换回原数值仍需验证依赖位宽和向量长度的消费者。元素数由 VLEN、SEW 和 LMUL/EMUL 派生。 |
+| `extensions/V/vext_control.sail:307–530` | get_num_elem、read_vreg_default/extra/num_elem/extra_by_sew、write_vreg_default/extra、read_vmask、read_vmask_carry、write_vmask | `0a6375a5` / P2 | 删除新增域断言是待验证候选。保留现行寄存器读写、掩码和外部原语分派。 |
+| `extensions/V/vext_utils_insts.sail`、`vext_fp_utils_insts.sail`、`vext_mask_insts.sail`、`vext_arith_insts.sail`、`vext_vm_insts.sail` | 向量辅助函数及算术 clause 中的调用 | `0a6375a5`、`f8ce8490` 等 / P2 | 父版直接传入 SEW、LMUL 和元素数。普通算术编码没有这三个字段。具体化时机必须通过符号执行核对。 |
+| `extensions/vector_crypto/{zvbb,zvkg,zvkned,zvknhab,zvksed,zvksh}_insts.sail` | 宽化移位、GHASH、AES、SHA2、SM3、SM4 调用处 | `0a6375a5` / P2 | 父版使用 execute 内已有的 SEW 合法性检查。32/64 仍取自 vtype。SHA2 的另一份实现是原语分支，保留。 |
+| `extensions/V/vext_utils_insts.sail:36` | assert_vstart | 原生实现及后续标准策略 / P4 | 返回用于控制非法指令和非陷阱检查的布尔值，保留。 |
+
+`aad1e554` 共七个文件，五个属于 `model/`。四个执行文件有 P1，`sys/vmem_utils.sail` 的 `zeros` 赋值是依赖类型形状调整（P5）。同提交的配置和说明不在还原范围。`isla-changelog.md` 已明确说原来的 width 覆盖四个值，失败来自当时 `subrange_internal` 不能接受符号上界。这份历史记录支持“旧执行器无法消费符号值”，没有提供“当时 width 取值无界”的证据。
+
+`0a6375a5` 的算术、掩码、寄存器读写和 SHA2 同时引入了具体与符号后端的实现分派、原语和类型调整。逐臂常量复制与那些用原语实现同一数据运算的分派有不同作用，后者按 P3 保留。保留 `e1e4f089`、`d91d5ca3`、`da73b441`、`b88854b1`、`bc5aa9a2`、`12ce9bba` 的原语、查表和接线，以及全部标准行为修补。
+
+`fork_symbolic_value` 可在受支持的消费者收到多值符号量时取一个模型候选并查询剩余域。若编码映射已经给每个启动检查点固定了 width，消费者也可能直接求出唯一值，分叉计数为零仍可证明该条路径能处理符号位宽。无 SMT 路径的 `SymbolicLength` 会在 `retry_symbolic_length` 早退，实测区分“未进入重试”和“进入后被拒绝”。
+
+
+
+### 选项 B 实施、断点恢复与最新上游
+
+阶段 1 和阶段 2 的递归门均通过。阶段 1 `f9a9da57` 抽取共享单臂和汇合核心；与上游 `ef5e571b` 同步为 `52543a17`，可选判定保持 `None` 未认证与真实 `Unknown` 分离。阶段 2 `5788d469` 增加可跨原生作用域的逻辑臂归属，以及显式循环汇合依赖。重启时阶段 2 的两项任务仍在原 scheduler 队列，没有重新投递。先提交源码再合入最新 `isarch@966486b7`，合并提交 `3f4d8706`；唯一冲突在 64 轮的测试，保留显式 64 MiB 深测试栈和上游的诊断子进程隔离。生产文件与阶段 2 已冻结程序所用树相同。
+
+三版本、两用例、两种测试线程栈共 12 个独立进程：`76235a36`、`220d30c1`、`f0f916bf` 默认栈均两项溢出，64 MiB 均两项通过；进程主栈 RLIMIT 统一为 8 MiB。旧默认也复现，因此是既有测试线程栈限制。[栈矩阵](raw/flat-merge3-20261118/option-b/stack-matrix.json)／[上游冲突与验证](raw/flat-merge3-20261118/option-b/sync.md)。
+
+阶段2：区域144项通过/5忽略，去重义务22、共享历史5、配置56通过；原事务套件一个缓存模型断言的失败在 `220d30c1` 同样复现。新交错事务测试证实 A 与后代死亡只撤其事件和周期，保留 B 以及先前冻结的义务；新依赖图测试证实两侧均到达后才可关闭。同步后指定串行大栈区域144项复验通过；不把该命令算作默认线程栈通过。
+
+| 4090/T32 任务 | 退出 | 样本字节 | 120秒内PMP64完整提交 | 首末完整提交（秒） | scope峰（GiB） |
+| --- | ---: | ---: | ---: | --- | ---: |
+| sync_upstream_itype | 0 | 48948 | — | — | 0.202 |
+| sync_stage1_itype | 0 | 48948 | — | — | 0.202 |
+| sync_upstream_load | 124 | — | 32 | 60.027–66.565 | 8.277 |
+| sync_stage1_load | 124 | — | 32 | 55.799–64.714 | 8.060 |
+| stage2_itype | 0 | 48948 | — | — | 0.202 |
+| stage2_load | 124 | — | 32 | 51.433–70.071 | 8.384 |
+
+三版 ITYPE 的 48,948 字节逐字节相同。LOAD 逐路径120秒、包装130秒、外限150秒，均按窗口退出124；不代表完整 DAG。六项均确认退出，scope OOM0；旧派发前取消项和已退出的旧版本 ITYPE 保留来源，不重复运行。[调度及查询数据](raw/flat-merge3-20261118/option-b/sync-gate-metrics.json)。
+
+### 更正：内层汇合失败只影响本汇合点
+
+已把 [单页设计](raw/flat-merge3-20261118/option-b/nested-rejection-design.md) 并入总设计。新合成 IR 的对称四路每路内有字符串汇合，字符串在内层活跃、在顶层前被覆盖；旧树复现普通 8 条、合并仍 8 条，11 次拒绝均 `incompatible_state`，覆盖与返回相同但顶层记录缺失。此处是汇合失败，不是臂执行错误。
+
+## SMT 等价改写在线实现
+
+**建议保留实验开关并默认关闭。** 两条指令在 300 秒窗口内都约减半 PMA 查询中位耗时，正常终态明显增加。LOAD 的 32 次 PMA 返回中位数 59.53→29.35 秒，正常终态 9→40；STORE 返回 32→35 次，中位数 62.82→31.85 秒，正常终态 20→45。仅按返回先后取两侧最早返回的 32 次，STORE 中位数仍为 62.82→34.28 秒；没有逐路径配对，因此不当作同一查询的直接加速比。关闭/开启的全部已返回 check 分别为 LOAD 1282/1734、STORE 1306/1668，累计线程秒分别为 6516→6106 与 6447→5835。
+
+120 秒短档已显示较多 PMA 查询回到调用者，但关闭侧长尾未返回；这就是追加 300 秒对照的原因。首组 PMP64 提交时间没有同步改善，LOAD 的 RSS 峰值略升，首次 PMP2 judge 探索也比旧签收慢。收益只在固定的 LOAD/STORE 条件和时间窗得到确认；不足以默认开启。
+
+**实现与限定测试。** 指定 `perf/smt-rewrite-20261118` 工作树，基线 `220d30c1`。开关 `[execution_limits.solver] bv_rewrite` 支持布尔或规则列表，CLI `--bv-rewrite` 支持裸开、显式关及规则名逗号列表。共用翻译入口为 `Solver::translate_exp`：定义 AST、发布/缓冲断言、事务守卫和查询目标均经过它；`structural_bool` 使用同一翻译。只使用既有 AST 构造与结构化简，不增加在线证明。最终差异 UNSAT 与入口回归 6 项，区域 123 通过/6 忽略、去重 19 项（含 18 义务）、共享历史 5、配置 56、CLI 4，`cargo fmt --check`、`git diff --check` 与 release 构建通过。137 是另一平铺候选的条目数；指定基线没有其专项测试。详见 [源码核对](raw/smt-rewrite-20261118/source-audit.md)、[构建来源](raw/smt-rewrite-20261118/provenance.md) 与 [定向测试](raw/smt-rewrite-20261118/tdd-final.log)。
+
+**同一最终二进制 A/B。** 4090／T32／32 GiB scope，PMP=64、同一冻结 IR 及配置，启用延迟出口检查、延迟 Z3 作用域和见证求值。120/150 和 300/330 分别是程序墙钟/scheduler 外限，逐路径与程序墙钟相同。PMA 是 `range_subset:22`；线程秒是所有实际返回 `CheckSat/CheckSatAssuming` 的耗时之和，仍在执行的不在统计内，不能直接当作固定工作量成本。PMP64 用同一调用 64 轮与成功提交关联；窗口吞吐按终态日志计。命中为进程累计展开次数，可包含重放和重复使用，并非唯一 DAG 节点数。P25/P50/P90 用线性分位数；完整分布与事件在 [对照 JSON](raw/smt-rewrite-20261118/comparison.json)。
+
+| 指令 / 窗口 / 改写 | PMA 返回次数 | PMA P25 / P50 / P90（秒） | PMP64 提交 / 首末（秒） | 全部已返回 check 数 / 线程秒 | 总 / 正常终态每分钟 | RSS HWM / scope 峰（GiB） | ITE / 掩码 / 符号 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD / 120s / off | 17 | 30.59 / 38.64 / 50.79 | 32 / 52.66–63.20 | 1053 / 686.23 | 4.5 / 0.0 | 7.93 / 7.96 | — |
+| LOAD / 120s / on | 30 | 25.19 / 28.15 / 42.17 | 32 / 59.41–71.65 | 1083 / 996.75 | 6.0 / 0.5 | 8.07 / 8.10 | 10260 / 2048 / 50 |
+| STORE / 120s / off | 16 | 24.59 / 31.76 / 53.79 | 32 / 50.39–67.48 | 1017 / 613.73 | 4.5 / 0.0 | 8.21 / 8.23 | — |
+| STORE / 120s / on | 26 | 22.59 / 29.34 / 42.26 | 32 / 58.94–74.65 | 1020 / 934.27 | 5.0 / 0.0 | 7.93 / 7.95 | 10248 / 2048 / 50 |
+| LOAD / 300s / off | 32 | 39.37 / 59.53 / 118.12 | 32 / 55.80–63.50 | 1282 / 6516.12 | 3.4 / 1.8 | 8.65 / 8.68 | — |
+| LOAD / 300s / on | 32 | 24.35 / 29.35 / 42.85 | 32 / 57.64–70.92 | 1734 / 6106.33 | 10.0 / 8.0 | 9.09 / 9.12 | 23454 / 4656 / 67 |
+| STORE / 300s / off | 32 | 33.92 / 62.82 / 100.09 | 32 / 51.96–65.99 | 1306 / 6447.15 | 6.8 / 4.0 | 8.62 / 8.64 | — |
+| STORE / 300s / on | 35 | 23.32 / 31.85 / 57.43 | 33 / 51.73–274.93 | 1668 / 5834.54 | 11.0 / 9.0 | 8.31 / 8.34 | 25038 / 4963 / 79 |
+
+首轮诊断发现冻结 IR 的 `@neq` 把 `Eq` 包在 `Not` 内层，初版数据 ITE 仅命中 8 次。先保留红测再修正，最终表只使用修正后的同一版；两版原始指标均保留。调度控制器交接见 [记录](raw/smt-rewrite-20261118/scheduler-handoff.md)。
+
+**语义签收。** PMP=2 两输入有限签收 **PASS**。sample0=0, sample1=1。前后态的全部字段、访问内存、返回与守卫同已签收参照；不同运行的全局守卫编号按各自顺序对齐。 已完成 135 批，绑定 8590 次，solver 峰 32，scope 峰 5.995 GiB，OOM 0；实际用时 900.066 秒。scheduler 记录退出 1：探索为 partial，207 条执行超时、3 条模型异常，SMT 超时和未完成路径计数均为 0。有限签收只覆盖已保留的 4295 条路径与这两条输入。逐字段结果见 [judge 摘要](raw/smt-rewrite-20261118/judge-summary.json) 与 [比对](raw/smt-rewrite-20261118/judge-field-comparison.json)。 首次 900 秒探索得到 4305 条路径，完成 117/135 批；已有 sample1 逐字段一致，但未完成所有输入×路径判定，不能签收。随后同配置将程序墙钟/scheduler 外限放到 1050/1080 秒重试一次。[首次摘要](raw/smt-rewrite-20261118/judge-900-summary.json)。[全部 14 项退出凭证](raw/smt-rewrite-20261118/exit-audit.json)。
+
+**边界。** 限时终态不代表完整 clause 或 DAG；有限 judge 不覆盖未探索路径，不证明所有程序或不同资源配置下的全域等价。14 项均确认退出，未触 scope OOM，无本路在途。候选默认关闭，不合入、不推送。为遵守只改指定工作树的边界，报告在本树同相对路径追加，根仓已有报告和其他会话文档保留原样。
+
+## 求解器超时：路径直接 dead
+
+Isla `fb0fa098` 已在 `perf/solver-timeout-dead-20261118` 提交。scheduler 的退出码分类已在父仓独立分支 `fix/solver-timeout-exit-code-20261118` 提交为 `85b8c7f3`。两者均待合入。PMP=2 两输入逐字段签收通过。4090 上的 LOAD 短探针实际丢弃 10 条路径并返回 **66**，scheduler 记录 `error`，运行 JSON 与缓存 manifest 的计数均为 10。 [原始证据](raw/solver-timeout-dead-20261118/probe-results.json)
+
+### 实现与约定
+
+- 缺省 `[execution_limits.solver] on_unknown = "dead"`。CLI `--solver-on-unknown=dead|error` 覆盖 TOML。解释器在路径边界处理真实 Z3 Unknown 和线程中断超时。普通分支逐侧判定，两侧都丢弃时计两条。区域沿用死臂事务处理，撤销该臂的事件、定义、周期和义务。符号值具体化保留仍可行的剩余候选及重试操作数。
+- 根出口可行性和整体义务没有单臂归属。真实未判定时复用区域拒绝和普通分叉回放，随后每条路径各自查询。defer 主动略过的查询、无 SMT 的未查询判定及显式可选布尔证明资源预算沿用原有控制流。单次 SMT 限时和独立终值限时按原参数生效。
+- 逐路径记录 IR 函数和 PC、Sail 位置、用途、耗时、限额和累计计数。输出 `valid=false`、`invalid_reasons`、丢弃计数和前五个位置。缓存顶层与内部执行摘要都有同一作废标记。读取端先检查标记，再读路径和前态。验收求解继续传播真实失败。
+- 已丢弃路径的运行收尾优先返回 66，覆盖正常退出和普通 partial 或执行错误的 1。强制区域失败、panic、信号、外层限时以及资源和基础设施失败保留原状态。`error` 模式遇到真实失败后停止探索，按旧错误码非零退出。 [源码盘点](raw/solver-timeout-dead-20261118/audit.md) · [实施前设计](raw/solver-timeout-dead-20261118/design.md)
+
+### 回归
+
+| 检查 | 结果 |
+| --- | --- |
+| 普通分支红测 | 注入一侧 Unknown 时，基线未继续另一侧。 [日志](raw/solver-timeout-dead-20261118/rust-red-test.log) |
+| 协议红测与绿测 | scheduler 基线将 66 加 partial 摘要归为 partial，修正后归为 error。 [红测](raw/solver-timeout-dead-20261118/scheduler-red.log) · [绿测](raw/solver-timeout-dead-20261118/scheduler-green.log) |
+| 路径策略 | 7 项通过，含断言、两侧 Unknown、具体化剩余候选、验收传播、error 模式及递归和平铺区域。 [日志](raw/solver-timeout-dead-20261118/lib-final-policy.log) |
+| 区域与既有回归 | `RUST_MIN_STACK=67108864 cargo test -p isla-lib --lib region_merge -- --test-threads=1` 148 通过、5 忽略，`nested_merge_failure` 15 通过，含原 13 项。去重 24、历史 8、配置 76 通过。 [区域](raw/solver-timeout-dead-20261118/retest-region_merge.log) · [嵌套](raw/solver-timeout-dead-20261118/test-nested_merge_failure.log) · [去重](raw/solver-timeout-dead-20261118/test-dedup.log) · [历史](raw/solver-timeout-dead-20261118/test-history.log) · [配置](raw/solver-timeout-dead-20261118/retest-config.log) |
+| isarch 入口 | 进程专用码、无丢弃时的 0／1、严重状态优先级、作废缓存拒绝、配置位置和终值收集定向回归通过。 [摘要与缓存](raw/solver-timeout-dead-20261118/isarch-tests.log) · [CLI](raw/solver-timeout-dead-20261118/test-solver_unknown_policy.log) · [终值](raw/solver-timeout-dead-20261118/test-terminal_query.log) |
+| 构建 | `cargo fmt --check`、`git diff --check` 和官方 Z3 5.4.0 下启用 `smt-thread-interrupt` 的 release 构建通过。 [构建](raw/solver-timeout-dead-20261118/release-verified.log) |
+
+### 4090 LOAD／STORE 对照
+
+同一候选程序、冻结 IR、PMP64 配置和 T32。启用延迟出口检查、延迟 Z3 作用域及见证求值，沿用历史配方的 8192 步预算。逐路径 120 秒，程序墙钟 120 秒，scheduler 外限 150 秒，单次 SMT 限时 5 秒，scope 32 GiB。表中根区域按返回 `attempt_end` 的次数计，终态按 `PATH_CACHE_TERMINAL` 计。 [任务清单](raw/solver-timeout-dead-20261118/run-batch.json) · [原始统计与完整结果分布](raw/solver-timeout-dead-20261118/probe-results.json)
+
+| 指令 | 策略 | 实际秒／退出码 | 丢弃 | 根成功／观察到的根结果 | 正常／异常终态 | scope 峰值 GiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD | dead | 120.77／124 | 33 | 256／401 | 6／18 | 7.015 |
+| LOAD | error | 21.88／1 | 0 | 147／254 | 0／9 | 1.976 |
+| STORE | dead | 120.75／124 | 33 | 250／387 | 11／14 | 6.809 |
+| STORE | error | 19.51／1 | 0 | 146／247 | 0／10 | 1.837 |
+
+LOAD 和 STORE 各有 32 次丢弃在 `core/range_util.sail:22` 的 `range_subset`，另各有一次在 `sys/vmem_utils.sail:141` 或 `:191`。两侧的根拒绝统计仍分别保留 23／24 个旧 `solver_unknown` 标签，来自 `get_X` 和 `split_misaligned` 等延迟模式挡下的必需查询。这些根尝试的真实查询数为零。窗口内可见的整体义务查询均为 UNSAT，出口可行性查询均为 SAT。两路 dead 都碰到程序外限，124 优先，保留逐条日志。error 提前停止，根成功率和终态数据只反映各自观察窗口。 [LOAD 日志](raw/solver-timeout-dead-20261118/load_dead_r2/raw.log) · [STORE 日志](raw/solver-timeout-dead-20261118/store_dead_r2/raw.log)
+
+附加 LOAD 探针把逐路径限时缩到 10 秒、单次 SMT 限时缩到 1 秒，以便观察自然收尾。程序和 scheduler 外限仍为 120／150 秒。实际 60.95 秒返回 **66**。10 条丢弃都在 `sys/vmem_utils.sail:89`，同一计数见逐条诊断、最终统计、stderr 作废结论、运行摘要和 manifest。完成窗口记录了 99 条正常终态及 66 条 Sail 异常终态，scope 峰值 2.721 GiB。 用正式 CLI 以签收样例读回该 manifest 时，在加载路径前明确报作废并返回 134，沿用 release 对无效缓存的终止方式。 [拒绝日志](raw/solver-timeout-dead-20261118/cache-read-reject/raw.log) · [日志](raw/solver-timeout-dead-20261118/load_dead_exit_probe/raw.log) · [摘要](raw/solver-timeout-dead-20261118/load_dead_exit_probe/output/rv64_zLOAD.json) · [manifest](raw/solver-timeout-dead-20261118/load_dead_exit_probe/cache/LOAD/manifest.json) · [scheduler](raw/solver-timeout-dead-20261118/scheduler-results.jsonl)
+
+### PMP=2 两输入语义门
+
+沿用 owed-verify 的两份输入、固定编码 `0x00008103`、延迟及见证配方、T32 和单路径 30 秒。使用缺省 SMT 时限，程序／scheduler 外限 900／1000 秒。4090 在 446.27 秒收尾，峰值 7.173 GiB。85 批恢复 2707 条路径，共绑定 5414 次，最大同时驻留 solver 为 32。sample0 接纳 0 条，sample1 唯一接纳。全部前态、后态、访存、返回和按顺序核对的守卫同已签收参照。执行路径时限报 337 次，真实 SMT 超时、终值超时和丢弃均为 0，运行摘要无作废标记，退出沿用 1。 [签收摘要](raw/solver-timeout-dead-20261118/candidate-summary.json) · [逐字段对照](raw/solver-timeout-dead-20261118/candidate-field-comparison.json)
+
+首次提交的四个探针清单遗漏了 `-A`，四项均在启动期退出。共享队列随后因旧任务清单缺失退出。两次独立磁盘队列遇到数据库落盘慢于主控就绪限时，最终将独立队列状态放在 tmpfs，仍由 scheduler 在 4090 运行。最终六项均确认退出，scope OOM 为零。本轮无在途请求。PMP64 两个 120 秒窗口只覆盖已观察的路径。 [调度退出](raw/solver-timeout-dead-20261118/scheduler-ended.json) · [最终队列](raw/solver-timeout-dead-20261118/scheduler-queue-status.json) · [首次退出](raw/solver-timeout-dead-20261118/scheduler-initial-results.jsonl)
+
+### 2026-11-19 并入最新 isarch
+
+Isla 候选最终提交为 `b5897ae9`。先把简报指定的 `80e794c8` 合进 `851544ff`，再把工作期间前进到的 `08585f92` 合进 `1587389b`。后者含平铺与递归共用的区域引擎，两种组织者的丢路径测试均通过。父仓 `85b8c7f3` 与当时的 `master@63c368af` 合并试算无冲突，保留原提交。两条候选分支均待主线合入。
+
+A1 的重试死亡返回值、A2 的时限和模型异常、match 失败过滤均保留。终值诊断直接记录 A2 传入的实际命中限额。`on_unknown` 仍位于 `[execution_limits.solver]`。缓存沿用 schema 4 和旧 schema 3 的 JSON 读回规则。首次缓存回归发现带可选字段的有类型 manifest 无法二进制往返，`b5897ae9` 将作废字段放到 JSON manifest 顶层和 `errors` 内，保留原二进制布局。golden 格式无需变更。 [缓存红测](raw/solver-timeout-dead-20261118/merge-20261119/test-path_cache.log) · [缓存复验](raw/solver-timeout-dead-20261118/merge-20261119/retest-path_cache.log)
+
+`cargo fmt --check` 和启用 `smt-thread-interrupt` 的 release 构建通过。区域 161 项通过、5 项忽略，嵌套失败 15 项、配置 80 项、超时策略 7 项通过。isarch 的作废退出码与缓存拒绝 2 项、策略配置 1 项、终值 2 项和缓存 8 项通过。scheduler 的 66 分类定向测试通过。 [区域](raw/solver-timeout-dead-20261118/merge-20261119/test-region_merge.log) · [配置](raw/solver-timeout-dead-20261118/merge-20261119/test-config.log) · [策略](raw/solver-timeout-dead-20261118/merge-20261119/test-solver_unknown.log) · [作废](raw/solver-timeout-dead-20261118/merge-20261119/retest-solver_timeout.log) · [最终构建](raw/solver-timeout-dead-20261118/merge-20261119/release-final.log)
+
+PMP=2 的原 live `--judge-resident` 口径在 `1587389b` 返回 **66**，实际运行 358.67 秒。A2 把终值重解以路径剩余时间为限，其中 210 次真实求解中断触发作废并阻止进入验收求解。`model-query-timeouts` 合计 462，另 252 次在发查询前已用完路径预算。两边的限时与作废规则都照此保留。 [live 摘要](raw/solver-timeout-dead-20261118/merge-20261119/judge/live-summary.json) · [中断记录](raw/solver-timeout-dead-20261118/merge-20261119/judge/live-key-events.log) · [调度](raw/solver-timeout-dead-20261118/merge-20261119/scheduler-live-results.jsonl)
+
+最终 `b5897ae9` 用现有 `--path-cache-only` 探索，再以 `--path-cache-read --check-samples-judge` 完成两输入判定。两步均使用 4090、T32、原 IR 和配置、逐路径 30 秒及缺省 SMT 限时，总程序／scheduler 外限 900／1000 秒。读回接口要求期望后态字段，校验输入补齐这四个字段，两个前态逐字段保持一致。合计 359.86 秒，scope 峰 4.819 GiB。323 条执行路径到限，探索 partial。schema 4 缓存重建 1773 条保留路径，SMT 超时和丢弃均为 0。读回判定返回 0，sample0 接纳 0 条，sample1 唯一接纳。物化的前后态、访存、返回值、路径签名，以及按各自顺序对齐的守卫赋值与三个已签收结果一致。有限语义门在缓存读回口径通过，原 live 口径仍会因旧 JSON 代表值的终值重解触发作废。两项实验均确认退出，OOM 为零。 [逐字段比较](raw/solver-timeout-dead-20261118/merge-20261119/cache-judge-comparison.json) · [实测命令](raw/solver-timeout-dead-20261118/merge-20261119/cache-judge-task.json) · [调度](raw/solver-timeout-dead-20261118/merge-20261119/scheduler-cache-results.jsonl)
+
+## 汇合点按兼容性分组合并
+
+**`perf/group-merge-20261119@fe38bdc8` 完成跨臂分组合并。** 递归和平铺在同一汇合点使用同一组兼容性检查。S1 的三个外层臂各留下一个 b 片段和一个 c 片段。现在把三个 b 合成一条、三个 c 合成一条，总数从 6 降到 2。两条路径分别覆盖全部合法外层取值与各自的内层取值，返回值符合独立规格。 [实现与验收设置](raw/group-merge-20261119/design.md)
+
+| Sail 用例 | 关闭合并 | 原递归／平铺 | 新递归／平铺 |
+| --- | ---: | ---: | ---: |
+| S1 | 9 | 6／6 | 2／2 |
+| S2 | 9 | 1／1 | 1／1 |
+| S3 | 9 | 9／9 | 3／3 |
+| S4 | 12 | 8／8 | 2／2 |
+| S5 | 9 | 6／6 | 2／2 |
+| S6 | 8 | 4／4 | 2／2 |
+
+B64 和 B129 的 54 项 property 测试全部通过，含 S6 边界、S1 对照及故意写错规格的反例检查。带标记的一轮报告 20 个 XPASS，随后删除 10 个对应的 XFAIL 标记。测试运行器的 XPASS 检查保持原样。 [property 最终日志](raw/group-merge-20261119/tests/final-property.log) · [XPASS 证据](raw/group-merge-20261119/tests/property-with-xfail.log)
+
+共享 `finish_arrivals` 先走完整汇合，再按逻辑臂顺序匹配兼容组。分桶只采用所有片段都有的活跃具体字符串槽，命中同一桶后仍走原状态合并。每个试合并用独立保存点，组守卫是成员守卫的析取，ITE、Poison、访问足迹和历史重编号沿用原逻辑。最外层出口的义务与可行性检查通过后，各组携带自身守卫与非 SMT 事件继续执行。单片段也可携带用于条件读取的记录。保留强制合并和二路根拒绝的原契约。显式循环预算已经产生续配片段时，沿用原分段拒绝路径处理不兼容出口。新增代码没有有／无 SMT 分叉和缺省数量上限。
+
+Rust 红测中，旧版把混合兼容的四个片段留下四条，新版保留两条并核对了最终寄存器与每组写迹。同一用例还覆盖完全兼容、完全不兼容，以及同桶内具体机器整数不兼容导致的试合并回滚。诊断测试原先断言的三条路径中有两条可归为一组，现核对开启与关闭诊断均得到两条且覆盖、返回一致。串行区域测试 162 项通过、5 项既有忽略，内层失败 13、配置 61、SMT 去重 22、共享历史 5 项通过，release 构建、格式及 Git 差异检查通过。额外保存点回归 32 项通过，`smt_savepoint_restores_model_and_check_state` 在模型缓存断言处失败，旧 `b0e89796` 二进制同为 32 通过、同一断言失败。 [Rust 测试与构建](raw/group-merge-20261119/tests/)
+
+**PMP=2 LOAD 和 STORE 均通过有限语义签收。** 两项使用同一冻结 IR、缺省递归组织者、4090/T32，逐路径／程序包装／外限为 30／1800／1900 秒。LOAD 完成 15 条路径的 30 次绑定，输入 0 未接纳，输入 1 接纳一次。STORE 完成 17 条路径的 17 次绑定，NAPOT 输入接纳一次，地址 `0x80000080` 的后态字节为 `0x5b`。两项后态均唯一，前后寄存器、前后内存、返回值、结果和终止逐字段与签收参照一致。LOAD 的路径签名随探索变化。两项均约 36 秒写出完整 judge 报告，各有 10 条路径到逐路径时限，探索为 `partial`，进程退出 1，OOM 为零。 [逐字段签收](raw/group-merge-20261119/signoff.json) · [scheduler 退出证据](raw/group-merge-20261119/scheduler-results.jsonl)
+
+最终提交基于 `08585f92`，保留在指定实验工作树，由该分支交付。PMP=2 的签收限于上述具体输入，路径计数和耗时仅记录本次运行。 [受测提交](raw/group-merge-20261119/version.txt)
+
+### 2026-11-19 恢复 live 常驻判定
+
+**修复提交为 Isla `19955761`，PMP=2 两输入 live `--judge-resident` 与未引入丢路径策略的 `isarch@08585f92` 逐字段一致，有限验收通过。** sample0 接纳 0 条，sample1 恰好接纳 1 条，守卫与后态均唯一。比较涵盖 148 个前态寄存器、147 个后态寄存器、前后内存、124 项 ISA 状态字段、访存结果、返回值、路径签名，以及按各自顺序对齐的 99 个守卫。两边均判完各自的保留路径和两份输入。 [逐字段证据](raw/solver-timeout-dead-20261118/live-fix-20261119/live-field-comparison.json)
+
+**210 次中断发生在终值重解。** 在旧 `1587389b` 上，收集器已保存可供常驻判定的路径，然后为旧 JSON 的代表值重新求解。A2 按各路径剩余时间和单次查询限额计算截止时间。210 个 `terminal_value` 事件均为 Z3 线程中断，实际限额 6.70 毫秒至 3.33 秒，中位 0.726 秒。首个位于 `extensions/Zicbop/zicbop_insts.sail:36`，IR `execute@52007`。另有 252 次发查询前已耗尽路径预算，合计 462 次终值查询预算相关失败。收集器误把 210 次真实超时记成探索丢路径，作废门因此跳过 `resident::run` 并返回 66。这批中断发生时，常驻判定尚未创建上下文。 [旧版中断日志](raw/solver-timeout-dead-20261118/merge-20261119/judge/live-key-events.log) · [旧版摘要](raw/solver-timeout-dead-20261118/merge-20261119/judge/live-summary.json)
+
+终态收集现在复用普通错误记录，保留真实 SMT 错误、超时计数和迹诊断。与基线一样，已保存且可供判定的路径继续送给 judge，进程保留错误退出。辅助编码、反汇编和译码回环在执行 IR 时也向收集器传递求解器错误。编码完整约束的可行性筛选在真实求解错误之后处理，避免错误被后续不可满足结果覆盖。译码回环保留类型化 SMT 错误。真实探索丢弃仍作废并以 66 收尾，探索 `on_unknown=error` 仍触发停止。两类执行都沿用 A2 的时限计算。
+
+两次运行均在 4090／T32 使用原冻结 IR、PMP=2、LOAD `0x00008103` 和两份原输入，启用延迟出口检查、延迟 Z3 作用域和见证求值。逐路径／程序墙钟／scheduler 外限为 30／900／1000 秒，SMT 使用缺省时限，scope 为 32 GiB。两版顺序调度，保持资源和命令行口径一致。首次队列创建因传入已存在目录退出，调整为 tmpfs 中的未创建子目录后正常启动。数据盘写入阻塞时，候选构建和证据暂存转到 tmpfs，源文件和实测参数保持一致。 [基线命令](raw/solver-timeout-dead-20261118/live-fix-20261119/baseline-task.json) · [候选命令](raw/solver-timeout-dead-20261118/live-fix-20261119/candidate-task.json)
+
+| 受测 Isla | 用时（秒） | 判完路径／批次／绑定 | 执行超时／SMT 超时／终值查询超时计数 | 探索丢弃 | 退出码 | scope 峰值（GiB） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `08585f92` | 402.22 | 2611／82／5222 | 537／177／351 | 0 | 1 | 7.183 |
+| `19955761` | 435.89 | 2819／89／5638 | 638／164／426 | 0 | 1 | 7.309 |
+
+终值查询超时计数包含实际中断和发查询前已耗尽的预算，与前两项有重叠。两边探索均为 `partial`，真实错误继续报出，摘要均无 `valid=false`。两项任务及其独立控制器均确认退出，OOM 为零。语义验收覆盖已保留路径和这两份输入。 [基线退出](raw/solver-timeout-dead-20261118/live-fix-20261119/scheduler-baseline-results.jsonl) · [候选退出](raw/solver-timeout-dead-20261118/live-fix-20261119/scheduler-candidate-results.jsonl)
+
+两项新回归先红后绿。终值收集注入详细 Unknown 和线程中断，核对普通错误、`smt-timeouts`、退出 1 及零探索丢弃。辅助 IR 注入 Unknown 后由收集器收到错误，探索停止标志和丢弃计数均未变。64 MiB 测试栈下，区域 161 通过／5 忽略、嵌套失败 15、配置 80、求解器 Unknown 策略 8、去重 24、终值 2、真实 IR 编码回环 7、常驻判定 3、缓存 8 项通过。另跑的编码诊断套件有一个既有失败，修复前后 `encoding_poison_preserves_sail_exception_and_source` 均读到 `current_exception=None`。`cargo fmt --check`、`git diff --check` 和官方 Z3 5.4.0 下启用 `smt-thread-interrupt` 的 release 构建通过。 [终值红测](raw/solver-timeout-dead-20261118/live-fix-20261119/test-terminal-red.log) · [辅助执行红测](raw/solver-timeout-dead-20261118/live-fix-20261119/test-validation-red.log) · [回归及构建日志](raw/solver-timeout-dead-20261118/live-fix-20261119/)
+
+Isla 交付在 `perf/solver-timeout-dead-20261118@19955761`，基线固定为本轮开始时已并入候选的 `08585f92`。本轮结束时主线已前进到 `fe38bdc8`，合并试算无冲突，实测证据对应表中两个版本。父仓 scheduler 的退出码分类仍由独立分支提交 `85b8c7f3` 提供。两份提交留在各自分支待合入。
+
+### 2026-11-19 同步汇合点分组合并
+
+**Isla 候选更新至 `2731b181`。** 在候选工作树以 `5d397837` 合并 `isarch@fe38bdc8`，Git 无文本冲突。编译红测复现 10 条 E0277／E0308，均来自 `isla-lib/tests/path_cache_golden.rs`。该夹具仍用直接收集的集合和 `Vec` 构造汇合记录，并把共享切片引用传给 `zip`。共享历史在合并前已使用 `Arc<HashSet<Sym>>` 和 `Arc<[T]>`，夹具未同步。普通 `cargo test -p isla-lib region` 会编译集成测试，因此暴露此问题。修复提交只更新夹具的构造和遍历，保留缓存生产代码、格式与预期文件。 [编译红测](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/region-compile-red.log) · [提交来源](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/version.txt)
+
+`cargo test -p isla-lib region -- --test-threads=1` 通过 255 项库测试和 1 项集成测试，另有 7 项既有忽略。启用 SMT 线程中断的库区域测试同为 255 通过、7 忽略。缓存正向逐字节对照与反向重建各通过 1 项。求解器 Unknown 策略 8 项、终值查询 2 项通过。Sail `nested_merge_` 在 B64 和 B129 各通过 27 项，覆盖递归、平铺和关闭合并三种配置。官方 Z3 5.4.0 下的 release 构建、`cargo fmt --check` 和 `git diff --check` 通过。 [串行区域](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/region-green.log) · [缓存](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/path-cache-golden.log) · [Sail property](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/nested-merge-property.log)
+
+**三轮 PMP=2 live judge 有限回归通过。** 复用两套已签收配置，以覆盖上游的 LOAD／STORE 和上一轮终值超时用例。冻结 IR、样本和参数原样复用，三轮均依次在 4090／T32／32 GiB 运行，逐路径 30 秒、SMT 缺省时限。上下两套程序／scheduler 外限分别为 1800／1900 秒和 900／1000 秒。两轮 LOAD 的 sample0 均未接纳，sample1 均唯一接纳。STORE 的单个输入唯一接纳。三轮均判完各自全部保留路径，前后态、内存、返回、路径签名及按各自编号顺序对齐的守卫与各自参照逐字段一致。 [任务清单](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/batch.json) · [逐字段证据](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/judge-comparison.json)
+
+| 配置 | 用时（秒） | 路径／绑定 | 执行超时／SMT 超时 | 探索丢弃 | 退出码 | scope 峰值（GiB） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 分组合并 LOAD | 33.46 | 8／16 | 6／0 | 0 | 1 | 0.753 |
+| 分组合并 STORE | 33.36 | 10／10 | 6／0 | 0 | 1 | 0.786 |
+| 延迟检查与见证求值 LOAD | 417.58 | 2723／5446 | 617／184 | 0 | 1 | 7.255 |
+
+长档 LOAD 仍如实记录 184 次 SMT 超时，完成了全部 86 批判定。三轮探索均为 `partial`，无作废标记和 OOM。三个请求与独立控制器均已退出。有限验收覆盖所列具体输入及本次保留路径。候选留在 `perf/solver-timeout-dead-20261118`，`isarch` 仍为 `fe38bdc8`。父仓 scheduler 沿用独立分支 `85b8c7f3`。 [scheduler 退出](raw/solver-timeout-dead-20261118/group-merge-sync-20261119/scheduler-results.jsonl)
+
+
+## 2026-11-19 探索限制最终核查
+
+发现 **5 组遗漏，均已修复**：isarch 单次 Z3 操作的隐式时限、近似计数的隐式分量额度、campaign 的默认变异体总数、scheduler 的默认未完成请求数，以及两处磁盘阈值的默认停机动作。此前撤销的分叉、回跳、区域步数、区域深度、片段数、有限域候选数和样本输出上限，均按当前入口复核。基线为 Isla `6cdce385`、父仓 `cc55a55d`、Sail-RISC-V `8b454ed1`。
+
+| 遗漏 | 基线行为 | 本分支处理及证据 |
+| --- | --- | --- |
+| 单次 Z3 时限 | 线程中断构建中 isarch 省略参数仍取 60 秒。Make 另传 1 分钟 | isarch 省略 `--smt-timeout` 时不限。Make 仅在显式设置 `SMT_TIMEOUT` 时透传。保留显式中断及退出码 66。只有从未调用该配置接口的非 isarch 使用方沿用原线程中断缺省。见 `isla/src/isarch_main.rs:427,600`、`isla/isla-lib/src/smt/z3_timeout.rs:69,230,262`、`isla/scripts/run.mk:118–154` |
+| 预测分量精确计数额度 | 指定 `predict_probes` 即隐式使用 `predict_domain_cap=256`，超过就转近似 | 省略两项时精确计数。显式选择近似时须同时填写两项，单独写其中一项报错。保留显式 256 配方。见 `isla/isla-lib/src/config.rs:2004–2023`、`isla/isla-lib/src/executor/merge_predict.rs:209–219` |
+| campaign 变异体总数 | `--fuzz-budget` 缺省 2000。同时推导无反馈模式的邻类配额 | budget 缺省 `None`，轮转和反馈均可继续取批。有限预算保持原对照顺序。不限时对照比例按每 100 个编号分配，可由 SIGINT／SIGTERM 请求在批次边界收尾。批量仍只控制一轮工作大小。见 `isla/src/isarch/fuzz/options.rs:20,53,130`、`isla/src/isarch/fuzz/campaign.rs:15–100,166–241,512–531`、`isla/src/isarch/fuzz/difftest.rs:39–70` |
+| scheduler 未完成请求数 | 前 16 个请求进入 controller，后续请求可能暂时无法参与优先级选择 | 缺省复用既有不限路径 `--queue-depth=-1`。显式正数仍限制待处理请求，节点并发仍受 QoS 准入。见 `scheduler/scripts/run_remote.py:121,151–153,321`、`scheduler/native/qos.py:16–24` |
+| 磁盘预防阈值 | 节点低于 10 GiB、缓存及输出超过 150 GiB 缺省停机，已有配置可改告警 | controller、local 和远端 worker 缺省告警。显式 `storage_threshold_action="stop"` 可启用原行为。ENOSPC、超配额和真实 I/O 错误仍报告基础设施故障。见 `scheduler/native/worker.py:22–24,59,147–175,758`、`scheduler/native/controller.py:37–44,424–431`、`scheduler/native/live.py:138–141`、`scheduler/native/local.py:60–61` |
+
+### 审计 01 · 区域合并
+
+编号对应[原清单](raw/no-limits-audit-20261118/area-01-region-merge.md)。文件名为 `isla/isla-lib/src/` 下的相对路径。
+
+| 原项 | 核查结论 | 当前证据 |
+| --- | --- | --- |
+| 1 嵌套深度 | 已撤销 16。正数显式限制新区域，省略或 -1 不限 | `config/region_options.rs:60–65,101–104`，`executor/region_merge.rs:551–555` |
+| 2 区域步数 | 已撤销 8192。缺省 `None` | `executor/region_merge.rs:15,249–256`，`executor/execution_limits.rs:165,304–306` |
+| 3 片段数 | 缺省不限，显式额度按新增片段扣减 | `config/path_merge.rs:69,101–108`，`executor/region_engine.rs:204–215,301` |
+| 4 临近预算切段 | 缺省不触发。有限预算运行仍把继续臂带守卫放回队列 | `executor/region_merge.rs:1542–1559,1660–1695` |
+| 5 合并策略 | solve-state 与 fuzz 的 DAG 入口已缺省 Adaptive。Off 和 Force 仍可显式配置 | `executor/execution_limits.rs:179–193,395–408` |
+| 6 循环准入 | DAG 缺省开启循环分析。CFG 仍检查循环出口是否闭合 | `executor/execution_limits.rs:179–193`，`executor/region_merge.rs:350,504`，`ir/regions.rs:700–733` |
+| 7–8 递归折叠限制与形状 | 显式预算才触发相应预算门。循环形状、写入及 continuation 条件为合并资格。拒绝时保留普通分叉执行，由其重新探索守卫 | `executor/region_merge.rs:388–409,782–819,1480–1571` |
+| 9–10 平铺多继续臂、出口 PC | 组织者继续保留多条前沿。合并须匹配真实控制位置，兼容性拒绝交回执行入口 | `executor/region_merge.rs:625–728`，`executor/region_engine.rs:107–131,218–233` |
+| 11 循环退出与最后一组折叠 | 保留折叠策略。折叠失败保留原前沿，循环退出存储可继续增长 | `executor/region_engine.rs:173–201` |
+| 12 已采样路径 | 缺省无抽样来源。显式采样后保留采样来源，合并入口拒绝把它当完整覆盖 | `executor/region_merge.rs:490–497`，`executor/execution_limits.rs:887–925` |
+| 13–15 深度计数不等、回跳历史不等、PC 限额 | 缺省不限，只有显式限制会引入相应合并门 | `executor/region_engine.rs:605–624`，`executor/task.rs:138` |
+| 16 断言重放 | 保留。区域失败撤销未提交状态，在原守卫下普通分叉重放 | `executor/region_merge.rs:224–243,782–819` |
+| 17 局部隔离 | 保留兼容性检查。共享汇合会尝试分组，内层以及多片段根可保留独立片段，普通根拒绝会退回普通探索 | `executor/region_engine.rs:242–320` |
+| 18 Unknown 和根出口认证 | 保留显式求解中断和真正的 Unknown 处理。有、无 Z3 共用守卫处理，无 SMT 的结构未判定不等同实际求解失败。丢弃路径令批次无效并退出 66 | `executor/region_engine.rs:57–101`，`executor/region_merge.rs:787–817`，`isla/src/isarch/solve_summary.rs:106` |
+| 19 异常边、断言失败出口 | 保留 CFG 与 Sail 断言/异常行为。建图时筛选可作为合并候选的边，完整执行仍有其正常控制流与模型错误 | `ir/regions.rs:215–254,690–733`，`executor/region_merge.rs:350–353,1109–1111` |
+| 20 End 非返回 I64 槽 | 保留现有结束帧投影。只适用于两臂均到 End 的非返回、非 let 局部槽。共享执行不会再读取这些槽。审计指出其中也可能有相等具体值，此次未扩大结束帧的数据表示 | `executor/region_engine.rs:628–654` |
+| 补充 CFG、活跃性、宿主栈与整数表示 | 保留闭合性和效应检查，循环与活跃性求不动点，保存点用动态栈。线程栈与 checked 计数是运行时表示边界 | `ir/regions.rs:410–477,647–776`，`smt/transaction.rs:99–168`，`executor/region_merge.rs:260–328` |
+| PathTimeout | 保留时间安全点 | `executor/region_engine.rs:31–50,107–131`，`executor/path_timing.rs:103–125` |
+| 递归/平铺折叠日志、根摘要、位置、回边、轮次、足迹、局部整数、定点导出 | 保留诊断额度。包括 2048 折叠行、256 摘要、512 位置/回边、2048 轮次、4096 足迹和 64 个局部整数 | `executor/region_merge.rs:1604–1615`，`executor/stats/region_progress.rs:87–109,153–181,213–278,407–424` |
+| 函数调用、拒绝键/详情/字段、计时键、两类排行、内存采样与信号、查询/保存点探针 | 保留诊断额度。查询探针的 8192 是 round 日志条数 | `executor/stats/call_census.rs:7–16`，`executor/stats/merge_diagnostics.rs:239–242,680–710,795–875`，`executor/stats/merge_timing.rs:94–102`，`executor/stats.rs:367,388`，`executor/stats/memory_stats.rs:76–97,161–175`，`smt/z3_timeout.rs:86–112`，`smt/transaction.rs:53–74` |
+
+### 审计 02、03 · 执行核心和配置
+
+原项按[执行核心](raw/no-limits-audit-20261118/area-02-executor-core.md)和[配置](raw/no-limits-audit-20261118/area-03-config.md)中的序号标注。以下 `lib/` 代表 `isla/isla-lib/src/`。
+
+| 02／03 原项 | 核查结论 | 当前证据 |
+| --- | --- | --- |
+| 1–6／1–6：每分支／路径 fork、回跳、路径深度、fork 比率及延迟 | 每项缺省 `None` | `lib/executor/execution_limits.rs:146–156,281–299` |
+| 7–9／9–11：`limit_filter`、`branch_limit`、`fork_limit` | 缺省无过滤及局部额度。旧数组键拒绝，局部规则使用 `path_merge.regions` 的显式 kind | `lib/executor/execution_limits.rs:154–156,328–370`，`lib/config/path_merge.rs:140–180`，`lib/config.rs:1817–1855` |
+| 10／7 调用上下文深度 | 缺省使用完整调用上下文。有限深度只影响显式计数划分 | `lib/executor/execution_limits.rs:157,433,510–524` |
+| 11／补表 10 采样随机初值 | 保留确定性初值，须先启用采样 | `lib/executor/execution_limits.rs:158,921–951` |
+| 12／12 采样偏置和方向 | 缺省无局部采样偏置；只用于显式抽样 | `lib/config/path_merge.rs:144–168`，`lib/executor/execution_limits.rs:887–951` |
+| 13／8 到限动作 | 已去除隐式 Truncate。缺省 `None`，显式限额触发且未选动作时报告错误。显式截断和具体化仍可配置 | `lib/executor/execution_limits.rs:172,882–919` |
+| 14–16／15–17 区域步数、片段数、深度 | 缺省 `None`。显式正数和 -1 的配置校验仍覆盖 | `lib/config/path_merge.rs:65–75,101–108`，`lib/config/region_options.rs:60,101`，`lib/executor/region_merge.rs:15` |
+| 17–19／13–14 及补表 9 开关、局部合并、循环分析、IR 严格校验 | DAG 缺省 Adaptive 和循环分析，显式禁用和 Force 保留。IR 严格校验为来源检查 | `lib/executor/execution_limits.rs:179–193,273–279,395–408`，`lib/config.rs:1848–1936` |
+| 20–22 PC 次数、StopConditions、`zero_announce_exit` | isarch 缺省无 PC 限额、无停点、关闭 zero_announce；其他入口见审计 08 | `lib/executor/task.rs:130–164`，`lib/executor.rs:1578–1637,2785–2825` |
+| 23–25 控制流、fork、局部计数及序号 | 已加宽主要运行计数到 u64。溢出显式报内部错误，有限额度只在配置后比较 | `lib/executor/execution_limits.rs:532–605` |
+| 26 Force | 保留显式失败退出 86，用来验证指定位置一定能合并 | `lib/executor/speculation.rs:153–225` |
+| 27／19–21 无 SMT 和跳过判定 | 缺省不开启。显式无 SMT 可因具体值缺少可用证据而报错。合并和守卫用同一执行逻辑 | `lib/config/path_merge.rs:23–36`，`lib/smt/no_smt.rs:39–91`，`lib/executor/symbolic_length.rs:89–139` |
+| 28／23 旧 gen 用例配额 | 缺省 `None`，显式配额仅影响旧 gen 输出 | `lib/config.rs:2059–2075`，`isla/src/isarch/exec.rs:1234–1289` |
+| 补表候选数、枚举支持域与区域多值 | 旧 64 已去除。枚举由可证明的候选和执行者类型决定。具体化继续使用完整约束，区域内不能直接消费时按现行拒绝和普通重试语义 | `lib/smt/finite_domain.rs:243–314`，`lib/executor/symbolic_length.rs:89–139,393–539` |
+| 补表 Unknown／03.18 `bool_proof_rlimit` | 额度缺省 0，即不限。真实 Unknown 遵从 solver.on_unknown 及退出语义 | `lib/config/region_options.rs:146`，`lib/smt/proof_budget.rs:4–7`，`lib/config/path_merge.rs:35–43` |
+| 补表位宽/索引/访问长度、任务中断、Sail 终止和 footprint 投影 | 保留数据类型、IR 控制和非 isarch 工具语义 | `lib/executor/symbolic_length.rs:179–278`，`lib/executor.rs:957–1008,3194–3229,3838–3869` |
+| 补表合并定义收集 | DAG 和类枚举入口收集所需定义。旧 gen 可只输出代表模型，见审计 05 | `lib/executor/frame.rs:562–645`，`lib/executor/merge_record.rs:276` |
+| 03.22 异常过滤 | 缺省空集合。match 失败过滤缺省关 | `lib/executor/execution_limits.rs:162–164` |
+| 03.24–28 类／路径／stride／输出字节／停写 | 1024、65536、25 GB 与停滞终止已去除。stride=1 全写。显式字节预算及操作者 .stop 仍可停止输出 | `lib/config.rs:1650–1655,2024–2056`，`lib/executor/sample_outputs.rs:103–118`，`lib/executor/sample_budget.rs:58–80` |
+| 03.29 分片 case_limit | 缺省 `None`，显式正数才裁掉定向分片旧 gen | `lib/config.rs:552–558`，`isla/src/isarch/exec.rs:2960–2962` |
+| 补表估算、驻留批量、枚举线程、分片时间盒 | 预测额度遗漏已修。两类并发参数只控制同时处理量，分片时限显式设置 | `lib/config.rs:2004–2023`，`isla/src/isarch/resident.rs:50–115`，`lib/executor/merge_parallel.rs:9–16,158`，`isla/src/isarch/exec.rs:1556–1562` |
+| 补表枚举模式、后端格式/路径、组织者、事件顺序、延后判定、前缀和区域坐标 | 保留输出选择和执行组织方式。缺省路径合并忽略读写顺序，查询与见证优化使用共享框架 | `lib/config/path_merge.rs:23–92,140–180`，`lib/executor/execution_limits.rs:159–171`，`lib/config.rs:1950–2056` |
+| 02 外限、RSS、执行限制统计、拒绝和队列统计、超时/转储命名；03 诊断开关、导出地址 | 保留时间、内存保护与诊断。Z3 内部隐式时限另见遗漏表 | `lib/executor.rs:1840–1881,2029,2051–2064`，`lib/executor/speculation.rs:89–110`，`lib/config/path_merge.rs:39–57,85–92` |
+
+### 审计 04 · SMT
+
+以下 `smt/`、`smt.rs` 相对于 `isla/isla-lib/src/`。[原清单](raw/no-limits-audit-20261118/area-04-smt-layer.md)
+
+| 原项 | 核查结论与当前证据 |
+| --- | --- |
+| 布尔证明 rlimit | 缺省 0，无一般求解工作量上限。显式正数只限制可选证明。见 `smt/proof_budget.rs:4–7` 与 `config/region_options.rs:146` |
+| `unsigned_upper` 结构证明 256 次访问 | 已去除。以 AST 为键迭代遍历，缓存每个子式结果。128 位边界属于该证明算法的整数表示。见 `smt/no_smt.rs:164–248` |
+| 无 SMT、保留布尔证明、跳过分支检查、跳过布尔证明、延后出口验证 | 缺省关闭。显式启用改变查询时机或认证状态。见 `config/path_merge.rs:23–36,86–90` 与 `smt/no_smt.rs:39–97` |
+| `finite_domain_max`、`finite_domain_enumeration`、`finite_domain_masked_slices` | 64 上限及字段已去除，开启后由路径约束决定域，旧字段报错。有限域功能和切片推导仍显式开启。见 `smt/finite_domain.rs:168–314`、`config/path_merge.rs:81–83`、`config.rs:2657–2663` |
+| 单次 Z3 与终值重解 | 单次隐式时限本轮修复。此前的终值 30 秒和环境变量入口已撤销，显式 `solver.model_timeout_ms` 缺省无值。见 `smt/z3_timeout.rs:69–82,230–272,390–435`、`config/path_merge.rs:38`、`isla/src/isarch/exec.rs:1422–1424,2420–2435` |
+| 保存点、事务、逻辑臂 | 动态栈，无层数配额。见 `smt/transaction.rs:91–168` 与 `smt/logical_arm.rs:61–95` |
+| 查询策略／缓存，见证缓存／修补候选 | 256 次形状检查会改用带完整前提的快照查询。4 个历史模型是见证复用优化容量，缺少可复用见证仍走正常判定。证明、模型键和事务均无采样式截断。见 `smt/query.rs:12–47,99–152,709–781` 与 `smt/witness_shadow.rs:12–25,128–207,386–449` |
+| 算术化简、BV/enum、无 SMT 标量、非法终态代表、FFI 及标识符 | 保留表达式识别边界、表示和 API 校验。非法终态多样化只服务代表输出。见 `smt/arithmetic.rs:15–55`、`smt/no_smt.rs:100–162`、`smt/transaction.rs:141`、`smt/z3_timeout.rs:371` |
+| 查询探针、结构统计、前缀日志、事务探针、延后验证摘要／导出、慢查询导出、定点导出、同 Context、影子查询、无 SMT 日志、慢调用及路径统计、smtperf、AST 展开统计 | 每项均为诊断观察、输出或附加对照边界。保留其记录数和体积限额。见 `smt/z3_timeout.rs:85–115,155–199`、`smt/query.rs:221–276,773–781`、`smt/transaction.rs:53–74`、`smt/deferred_assertions.rs:40,194–215`、`smt/dump.rs:389–440,529–561,702`、`smt/witness_shadow.rs:441–462`、`smt/no_smt.rs:8–15` |
+
+### 审计 05 · isarch 入口
+
+编号对应[原清单](raw/no-limits-audit-20261118/area-05-isarch.md)。
+
+| 原项 | 核查结论与当前证据 |
+| --- | --- |
+| 01–02 合并默认及局部策略 | 两个 DAG 入口已共享 Adaptive 缺省及显式策略。见 `isla/src/isarch/exec.rs:1294–1297`、`isla/src/isarch/fuzz/classifier.rs:87–98`、`isla/isla-lib/src/executor/execution_limits.rs:179–193` |
+| 03–09 fork、回跳、深度、比率、区域规则、到限 | 逐项缺省均无上限、规则或自动截断。见 `isla/isla-lib/src/executor/execution_limits.rs:146–172,882–919` |
+| 10–14 步数、合并深度、片段数、有限域上限、布尔证明 rlimit | 均缺省不限。旧 64 和 `finite_domain_max` 已撤销，其他额度可显式配置。见 `isla/isla-lib/src/executor/region_merge.rs:15`、`isla/isla-lib/src/config/{path_merge.rs:35–38,65–83,101–108,region_options.rs:60–65}`、`isla/isla-lib/src/config.rs:2657–2663` |
+| 15–18 无 SMT、模型异常过滤、旧 gen 配额、编码分片配额 | 缺省关闭或无额度。见 `isla/isla-lib/src/config/path_merge.rs:23–36`、`isla/isla-lib/src/config.rs:552–558,1934,2059–2075`、`isla/src/isarch/exec.rs:1259–1289,1946,2960–2962` |
+| 19–24 枚举开关、class_cap、path_cap、stride、输出字节、样本检查范围 | 枚举按请求启动，启用后各数量缺省不限，stride 缺省全写，样本检查读到 EOF。见 `isla/isla-lib/src/config.rs:1644–1658`、`isla/src/isarch/samples.rs:140–148,205–250`、`isla/isla-lib/src/executor/samples.rs:792–793` |
+| 25–26 旧 gen 单见证、非法代表、FS/VS 见证偏好 | 保留既有代表输出口径。DAG 保存完整路径约束，投影枚举供请求多见证。见 `isla/src/isarch/exec.rs:1090–1196,2187–2223,2320–2360` |
+| 27 固定编码译码按具体初态取 allowed 首项 | 保留原显式固定指令入口的输入约定。多枚举前态的译码覆盖属于该接口的语义缺口，常规全符号入口不走该具体化。见 `isla/src/isarch/exec.rs:149–215,1849–1886` |
+| 28–29 分片布局和固定操作数、value_hints 代表列表及优先级 | 保留显式定向输入语义。普通入口保留自由批。非法分片/hint 配置仍报告规划错误。见 `isla/src/isarch/encoding_slices.rs:245–288,387–458`、`isla/src/isarch/value_hints.rs:101–163,290–332`、`isla/src/isarch/exec.rs:1447–1524` |
+| 30 缓存单 clause／单探索批 | 保留缓存当前单输入格式约束，目录内容遍历全部完成路径和合并记录。多 clause 可分别使用各自目录。见 `isla/src/isarch/exec.rs:1417,1523`、`isla/src/isarch/path_cache.rs:689–723,898–952` |
+| 31 有界样本停写监控 | 已撤销停滞自动终止，定期刷新与 .stop 文件继续生效。见 `isla/isla-lib/src/executor/sample_outputs.rs:103–118`、`isla/isla-lib/src/executor/sample_budget.rs:58–80` |
+| H1–H5 路径时间、单次 Z3、终态重解、分片期限、进程与内存 | 保留路径/进程时限、RSS 和 scope。单次 Z3 和终态重解期限由配置显式设置。见 `isla/scripts/run.mk:118–154`、`isla/src/isarch/exec.rs:1422–1424,1556–1562`、`scheduler/native/worker.py:156–167,181–201` |
+| D1–D5 慢查询、探针/调用、排行、同 Context/超时转储、预测 | 前四项保留诊断边界。预测显式成对配置，本轮移除 256 回落。见 `isla/src/isarch_main.rs:424–448`、`isla/src/isarch/exec.rs:1933`、`isla/src/isarch/timeout_report.rs:44–97`、`isla/isla-lib/src/executor/merge_predict.rs:209–219` |
+| P1–P3 驻留批量、worker 队列、枚举线程、二进制分块、缓存遍历 | 保留分批、背压及并发。每批和每块完成后可访问下一批。见 `isla/src/isarch/resident.rs:50–115`、`isla/src/isarch/resident_fast.rs:32–76`、`isla/isla-lib/src/executor/merge_parallel.rs:9–16,158`、`isla/isla-lib/src/executor/sample_budget.rs:128–143` |
+| 补项编码域、回环、乐观断言、内存平台、缓存认证、摘要 | 保留模型/输入、认证和格式约定。回环只过滤旧 gen，报告 `model-coverage` 仍未测量。见 `isla/src/isarch/encoding.rs:19–110,138–163`、`isla/src/isarch/exec.rs:354–372,2964–2972`、`isla/src/isarch_main.rs:713–729`、`isla/src/isarch/memory_builder.rs:453–491`、`isla/src/isarch/path_cache.rs:749–769`、`isla/src/isarch/solve_summary.rs:27–54` |
+
+### 审计 06、07 · workaround、Make、scheduler 与差分入口
+
+| 原项目 | 核查结论与当前证据 |
+| --- | --- |
+| 06 的 78 个 TOML 逐文件表，75 个全局 fork、129 个区域 fork、78 个 concretize、2 个旧 gen 配额 | 全部已去除。对照 audit 基线 `d877550e` 到父仓固定模型 `8b454ed1`，`git diff --name-status d877550e 8b454ed1 -- configs/isla` 实得 78 个 D、1 个 README M，`git ls-tree -r 8b454ed1 -- configs/isla` 只剩 README。无文件可注释，原文件位置与每条额度见 [逐文件清单](raw/no-limits-audit-20261118/area-06-workaround-configs.md#逐文件关闭清单) |
+| 06 旧 vexttype／vxtype 两处和 MVVCOMPRESS 三处已去除项；失效 Make 绑定 | 仍为已去除。现行 Make 使用 `-C` 数据，没有自动 workaround 绑定，独立配置只能主动指定。见 `isla/scripts/run.mk:107–109,152–154` |
+| 06 strict、IR 哈希以及无配置的其他限额键 | 原 156 个字段随目录移除。若显式配置独立文件，仍使用来源校验，哈希只表示配置适用来源。见 `isla/isla-lib/src/config.rs:1817–1855` |
+| 07 smoke 两份 TOML 的 TLB 和页表 4096、truncate、path_cap=1000000 | 四条局部规则、两个动作、一条路径上限均已去除。见 `difftest-xiangshan/smoke/isarch-fuzz/campaign.toml:1–5`、`difftest-xiangshan/smoke/isarch-fuzz/export.toml:1–13` |
+| 07 初始 corpus `class_cap=1`、stride 和线程 | 保留显式初始 corpus 配方。每类一份 corpus entry，路径枚举不限。见 `difftest-xiangshan/smoke/isarch-fuzz/export.toml:7–13` |
+| 07 smoke 单次 Z3 5s、Make 1m、自动执行限制配置 | smoke 默认 5s 已删除，参数选填。Make 1m 本次修复，自动限制文件绑定此前已撤销。见 `difftest-xiangshan/smoke/isarch-fuzz/run.py:20,49–54`、`isla/scripts/run.mk:108,118–154` |
+| 07 旧 8192、16 与片段数 | 已去除固定步数和深度，片段缺省不限。见审计 01 第 1–3 行 |
+| 07 日志停写 | A1/B 后缺省为 0；仍记录 idle，可显式配置正数停写终止。见 `scheduler/native/worker.py:150–175` |
+| 07 单项错误、外限后停止批次 | 保留原失败策略。它传播已确认失败，无独立数量额度。独立 clause 批次可显式使用两个 continue 参数，在逐项结果中保留失败证据。全局基础设施状态不明仍停。见 `scheduler/scripts/run_remote.py:57–72,122–126,361–374` 与 `scheduler/native/stop_policy.py:33–40` |
+| 07 磁盘 10 GiB、缓存和输出 150 GiB | 已改缺省告警，见遗漏表 |
+| 07 smoke、Make、scheduler 时间外限，RSS、MemoryMax、MemorySwapMax，租约和失联宽限 | 保留。进程外限及路径活动时间保护执行，内存阈值保护主机，租约保证执行归属。见 `difftest-xiangshan/smoke/isarch-fuzz/run.py:49–54`、`isla/scripts/run.mk:129–154`、`scheduler/scripts/run_remote.py:114`、`scheduler/nodes.conf:5,58–83`、`scheduler/native/worker.py:156–167,181–201,724` |
+| 07 历史 Python judge、emu、count/sample-mode、模板；原生 smoke 20 例 | 历史入口只作清单，保留历史参数。原生 smoke 显式 20 例是验收输入数量。见 `difftest-xiangshan/{paging_fuzz.py:474–521,paging_replay.py:685,pipeline.py:1223,rerun_shard.py:55,smoke/isarch-fuzz/run.py:55–70}` |
+| 07 日志行、错误保留、日志回传、摘要和退出证据、Condor、节点内存诊断 | 保留日志和协议边界，原作业数据不按回传窗口截断。证据超长时按未确认失败处理，低可用内存和全机 OOM 计数只诊断。见 `scheduler/native/worker.py:41–90,157–167,772–802`、`scheduler/nodes.conf:37–38`、`scheduler/scripts/job_runner.py:90` |
+| 07 Make 代理、任务模板资源绑定及未使用的历史环境变量 | 透传任务的显式参数。快照/打包文件不会激活其中的执行配置；旧终值限时变量已无 Isla 读取点。见 `scheduler/integration/solve.mk:4`、`scheduler/integration/make_shell.py:72`、`scheduler/native/inputs.py:91–142` |
+
+[区域 07 原清单](raw/no-limits-audit-20261118/area-07-repo-scripts-make.md)
+
+### 审计 08 · 非 isarch 入口清单
+
+仅核查列项和当前入口。[原清单](raw/no-limits-audit-20261118/area-08-isla-bins-opts.md)
+
+| 原项 | 当前证据和处理 |
+| --- | --- |
+| property 固定回跳 1,000／路径 1,000,000／fork 1,024 | 已由 A2 去除。两种位宽使用 `TaskState::new()`，仅加载显式 `-C` 限制。见 `isla/src/property.rs:79–89`、`isla/src/property129.rs:79–89` |
+| execute-function 路径合并与 Force，公共默认策略 | 非 isarch 入口由显式 CLI 或配置选择。见 `isla/src/execute-function.rs:71–80,109–136,201–217`、`isla/isla-lib/src/executor/execution_limits.rs:146–172` |
+| axiomatic PC 限额及模式、zero_announce、exhaustive/rf、ifetch、remove-uninteresting、merge-translations／split-stages、only-group | 保留原专用入口选项和投影。见 `isla/src/axiomatic.rs:134–178,307–334,410,501–553,654–659`、`isla/isla-axiomatic/src/run_litmus.rs:280–296,364–415,561–570,778–830` |
+| footprint/execute-function 的 kill、stop、断言模式；opts 的 abstract/fun-assumption | 保留显式停点及断言、抽象和假设语义。见 `isla/src/footprint.rs:317–347,496–498,605–612`、`isla/src/execute-function.rs:89–100,158–168,225–234`、`isla/src/opts.rs:95–113,381–404,543–545` |
+| 初始化 let／寄存器收集 | 保留初始化时的结构与确定性校验。见 `isla/isla-lib/src/init.rs:82–183,225–266` |
+| litmus 中断编号、候选笛卡尔积、页表单模型、from-file 解码、符号 opcode 拒绝 | 保留各入口既有格式和执行边界。见 `isla/isla-axiomatic/src/run_litmus.rs:283–290,420–458`、`isla/isla-axiomatic/src/page_table/setup.rs:1002–1037,1071–1101,1312–1315`、`isla/src/footprint.rs:424–471`、`isla/isla-axiomatic/src/footprint_analysis.rs:512–535` |
+| opcode_bytes、litmus 数字/自修改、S 表达式和模型位宽 | 保留表示与解码边界。见 `isla/src/footprint.rs:154–168,472–485`、`isla/isla-axiomatic/src/litmus/exp.rs:627–642`、`isla/isla-axiomatic/src/litmus.rs:770–798`、`isla/isla-axiomatic/src/{sexp.rs:699–701,smt_model.rs:137–150}` |
+| 旧步数 8192、深度 16；公共 max-depth/unroll/rlimit | 两个旧上限已撤销。公共 opts 没有这组通用探索选项；有显式的布尔证明资源额度，缺省不限。见 `isla/isla-lib/src/executor/region_merge.rs:15`、`isla/isla-lib/src/config/region_options.rs:60–65,146`、`isla/src/opts.rs:85–113` |
+| timeout、memory、z3 head | 保留非 isarch 时间及内存边界，查询输入前缀用于协议。见 `isla/src/footprint.rs:364–369,612`、`isla/src/execute-function.rs:138–143,234`、`isla/src/axiomatic.rs:420–426,973,1097` |
+| 图/迹/简化、首个错误、probe/trace、初始化导出、Rocq、sandbox、AArch64/消息、MML/CAT、OCaml 工具、并发/输入/IR 校验 | 按原审计项目保留工具的输出、错误、输入以及表示语义。见 `isla/src/axiomatic.rs:196–234,369–385`、`isla/src/footprint.rs:675–683`、`isla/src/client.rs:61–75,129–151,178–203`、`isla/src/opts.rs:251–268,318–374,532–545`、`isla/src/litmus-dump.rs:240–292,494–501,830–843`、`isla/isla-axiomatic/src/litmus.rs:246–270,319–339`、`isla/isla-elf/src/arch/aarch64.rs:107–118`、`isla/isla-mml/src/accessor.rs:149–168,425–436`、`isla/isla-mml/src/smt.rs:408–423`、`isla/isla-litmus/main.ml:12–31,40–50,65–84` |
+
+### 审计 09、10 · 数值常量、文档和测试夹具
+
+重叠条目仍在以下表中对应一次。原顺序和冻结证据见[数值审计](raw/no-limits-audit-20261118/area-09-hardcoded-caps.md)与[文档及夹具审计](raw/no-limits-audit-20261118/area-10-docs-tests.md)。
+
+| 原项 | 核查结论及当前证据 |
+| --- | --- |
+| 09 property 三项；控制流与 fork 计数 | 固定三项已去除，内部计数已加宽。见审计 02 第 23–25 项及审计 08 第一行 |
+| 09 class_cap、path_cap、输出字节、stride；10.17–20 | 旧 1024／65536／25 GB 已去除。缺省逐样写。见 `isla/isla-lib/src/config.rs:1644–1658` 与 `isla/specs/isarch-cli.md:528–534` |
+| 09 predict_probes、predict_domain_cap、f64 容量；10 预测诊断 | 缺省精确 `BigUint`，超出范围可省略浮点统计。近似两项须显式配对，隐式 256 本轮修复。见 `isla/isla-lib/src/executor/merge_predict.rs:209–219,289–315` |
+| 09 case_limit、case_quota、check-samples-limit、PC limit、旧 gen 单模型；10.16、23–25 | 显式限额保留，缺省不限。旧 gen 仍按代表输出；译码回环约束旧 gen 的见证，DAG 先保存。见审计 05 第 15–29 项及 `isla/isla-lib/src/executor/task.rs:138` |
+| 09 区域步数／深度／片段数、布尔工作量、fork／回跳／比例／采样、策略、有限域上限；10.01–02、04–14 | 已撤销固定数值，缺省不限。CLI/DAG 策略和显式配额行为见审计 01–04 |
+| 09 符号 i128 常见候选；10.03 事务深度 | 固定整数候选表早已换成唯一性证明。保存点动态增长。见 `isla/isla-lib/src/primop.rs:1291–1364`、`isla/isla-lib/src/smt/transaction.rs:99–168` |
+| 09 内部守卫目录、trace 和二进制 u64 容量 | 目录遍历全部守卫类。二进制和迹 ID 受格式和整数表示约束。见 `isla/isla-lib/src/executor/merge_enumeration.rs:425–449`、`isla/isla-lib/src/tracetool/sequence.rs:5–33,72–80`、`isla/isla-lib/src/executor/sample_binary.rs:14–29` |
+| 09 PMA 符号大小区间、BV 容量 | 保留平台可配置域和表示校验。默认区间是该平台的输入策略，改变它会更换被测前态。见 `isla/src/isarch/target/riscv/pma.rs:189–190,243–274,563–569`、`isla/isla-lib/src/bitvector/{b64.rs:161,b129.rs:211}` |
+| 09 初始 corpus、campaign 配额、分批和落盘 | 初始 corpus 每类一个是显式选择。campaign 的 2000 默认配额本轮修复。线程、批大小及队列背压按批继续。见 `isla/src/isarch/fuzz/classifier.rs:87–110`、`isla/src/isarch/fuzz/options.rs:49–58`、`isla/src/isarch/resident.rs:55–100` |
+| 09/10 超时热点、查询/探针限额、慢导出、合并细目、区域进展、分量/粘合诊断、快照、RSS、写停滞、时限 | 保留外部时间与内存及纯诊断边界。样本停滞终止已撤销。粘合诊断显式启用后仅用有界探查报告下界。见 `isla/isla-lib/src/executor/{merge_components.rs:353–372,merge_glue.rs:38,115,242–266,sample_budget.rs:58–80}` 及审计 01、04、05 |
+| 10.15 直接 Z3 rlimit=1；10.21–22 异常过滤和求解开关 | rlimit=1 仅夹具用于制造 Unknown，生产配置省略则不限。过滤和跳过求解默认关闭。见 `isla/isla-lib/src/smt/query_tests.rs:164,275,495,655`、`isla/isla-lib/src/config/path_merge.rs:23–44`、`isla/isla-lib/src/executor/execution_limits.rs:162–164` |
+| 10 长区域 8192 对照、40 层 16/32/64 对照、长单轮/显式片段、深层保存点 | 保留定向夹具，它们验证显式到限及省略不限。见 `isla/isla-lib/src/executor/tests/{region_merge_tests.rs,region_loop_merge_tests.rs,region_loop_segment_tests.rs,flat_region_merge_tests.rs,region_engine_tests.rs}`、`isla/isla-lib/src/smt/transaction_tests.rs:460` |
+| 10 配置 Off/Adaptive/Force、显式有限字段、旧 fork/PC/depth、参考枚举、字节预算、rlimit、有限域、异常过滤及分片 | 保留各自正例/边界夹具。配置测试覆盖无额度缺省、旧位置报错、有限域旧键报错、单个近似字段报错和显式 256 配对。见 `isla/isla-lib/src/config.rs:2657–2663,2865–2937,3092–3140,3280–3438`，`isla/isla-lib/src/executor/tests/{review27_tests.rs,review28_tests.rs,review29_tests.rs,review30_tests.rs,review31_tests.rs,review32_tests.rs,review35_tests.rs,merge_enumeration_reference.rs,symbolic_finite_domain_tests.rs}` |
+| 10 README／CLI 示例、现行工作流、指南和历史报告 | 当前根 README、Isla README、CLI 与 scheduler 文档与实现同步。有限示例标示为显式对照，历史结果按原版本引用。指南仍规定探索缺省不限、有无 Z3 共用逻辑。见 `README.md:68–76`、`specs/ir-workflow.md:6`、`isla/README.md:747–751,790–794`、`isla/specs/isarch-cli.md:420,524–536,575–587`、`scheduler/README.md:29–41`、`isla/agents/guides.md:23–36` |
+
+### 独立检索和取舍
+
+- 在 Isla 的 `isla-lib/src`、`src/isarch`、`src/isarch_main.rs`，以及父仓 scheduler、difftest 配置、README/specs 和测试夹具中重新检索 `max_`、`_max`、`limit`、`cap`、`budget`、`threshold`、`truncate`、`first_n`、`take(`、`.min(` 和分支条件中的硬编码数值。沿默认构造、配置解析、运行入口到停止或写出点核对。只从检查范围截断工作才计为遗漏，磁盘预防阈值的两条停机路径按一个配置策略计。
+- QoS、resident、枚举线程、campaign 批量、差分 worker 的有界通道只约束同时在途的工作。队列会继续处理后续输入。256 行／256 KiB 刷盘只切分记录。旧路径缓存的单 clause/单批次属于接口格式，每个缓存完整遍历自身数据。
+- 新分支采用基线已有的 TOML 和 CLI 布局。近似项留在 `[execution_limits.path_merge.enumeration]`，求解器终值配置留在 `[execution_limits.solver]`。限制机制没有新增环境变量。现有 Z3 的选用仅在查询层决定，模型行为及适用架构没有扩展。
+- 对照与收尾选择。有限 campaign 保留历史对照顺序，不限 campaign 每百个编号安排对照。接收信号后等待当前批次，强杀或 RSS 到限可能中断收尾。节点低水位只报预警，实际 I/O 失败仍按既有证据规则处理。此次未跑长期 campaign、真实远端集群压力或全符号 LOAD/STORE 全量实验。
+
+### 验收与交付
+
+本轮使用 Rust/Cargo 1.93.1，官方 Z3 5.4.0 `d6c9b4fbb`，Sail 0.20.1 `446fb477`。本机使用独立构建目录，区域串行线程栈为 `RUST_MIN_STACK=67108864`。property 使用其小型合成 Sail 夹具，由同版插件生成 IR，B64 与 B129 各 27 个变体。这里的运行属于定向验收，没有提交 4090 或 preston 任务。
+
+| 验证 | 结果 |
+| --- | --- |
+| `cargo test --locked -p isla-lib --lib config:: -- --test-threads=1` | 74 通过 |
+| `cargo test --locked -p isla-lib --lib region -- --test-threads=1` | 257 通过、7 个既有 ignore |
+| `cargo test --locked -p isla-lib --lib nested_merge_failure -- --test-threads=1` | 15 通过，与区域筛选有重叠 |
+| `ruby test/run_tests.rb --property-bin-dir <本分支编译目录> --property-filter '^nested_merge_'` | 54/54，预期错误规格找到反例，XFAIL／XPASS 0 |
+| `cargo test --locked -p isla --lib isarch::fuzz -- --test-threads=1` | 24 通过，包括无默认预算跨过 2000 及原差分执行器取消回归 |
+| `cargo test --locked --features smt-thread-interrupt --test smt_thread_interrupt` | 2 通过。修复前新增断言实测返回 `Some(60s)` |
+| scheduler `test_resource_retry` 与 `test_log_liveness` | 14 通过，测试临时目录在 `/dev/shm`。磁盘默认告警、显式停机、日志停写与实际 I/O 失败各有覆盖 |
+| `make -f scripts/run.mk -n solve-MRET THREADS=32`，再加 `SMT_TIMEOUT=3s` | 默认命令保留 `--timeout 55m`，省略单次 Z3 参数。显式值生成 `--smt-timeout 3s` |
+| `cargo fmt --all --check`、两仓 `git diff --check` | 通过 |
+
+初次 Rust 验收链接到系统 Z3 4.13.3，配置组有 6 项因版本门或其连带初始化失败。指定官方库及独立构建目录后重跑。scheduler 定向测试在数据盘临时目录的重跑达到外限，改用内存文件系统的测试临时目录后完成。Rust 日志保存于 Isla 任务工作树的 `target/final-verify/`。
+
+Isla 提交 `c652949e`，父仓分支更新 Isla gitlink、调度缺省、文档及本报告。两仓分支均为 `fix/no-limits-final-20261119`，按简报留在本地分支。
+
+
+## 2026-11-19 LOAD DAG 推进：恒值分支裁剪通过，错误叶子移植停下
+
+`perf/load-dag-20261119` 已从 `isarch@6cdce385` 快进到 `b0a01fe0`，该提交只包含 `prune_constant_branches`。第二项 `arm-error-leaf` 遇到逻辑臂事件归属问题，按用户指定的停止条件收尾。第三项 `merge-concrete-values` 与后续全符号 LOAD 探针未启动。
+
+| 项目 | 结果与证据 |
+| --- | --- |
+| 恒值分支裁剪 | `b0a01fe0`。字段在 `[execution_limits.path_merge]`，CLI 为 `--prune-constant-branches=true/false`。旧名及旧位置报错。保留候选默认关闭，签收显式打开。共用 Jump 只在结构可证明恒值时走既有单臂执行。有无 Z3 走同一段逻辑，无模型特例、数量上限及环境变量。见 `isla/isla-lib/src/executor.rs:2182–2200`、`isla/isla-lib/src/config.rs:2522–2544` |
+| 定向测试 | 复核独立候选工作树的同源码证据。已签收 commit 的 Git tree 与冻结受测源码一致。官方 Z3 5.4.0，配置筛选 82 项、CLI 配置 9 项、区域串行 258 项通过（12 个标记 ignore，其中裁剪的子进程用例由父测试运行），B64／B129 `nested_merge_` 54/54，fmt 与 release 构建通过。 [配置](raw/merge-three-candidates-20261119/01-prune/config.log) · [区域](raw/merge-three-candidates-20261119/01-prune/region.log) · [property](raw/merge-three-candidates-20261119/01-prune/property.log) |
+| PMP=2 限定 judge | 4090、T32、原 LOAD IR、`0x00008103`、两份冻结 r4 输入，沿用逐路径 30 秒、程序外限 900 秒、scheduler 外限 1000 秒。保留 2726 路径，共完成 5452 次绑定。输入 0 无接纳，输入 1 唯一接纳，寄存器、内存、终态、返回和 ISA 状态与已签收参照一致，守卫及后态均唯一。参照 99 个守卫，本次 95 个，守卫向量和对齐赋值不同。有限模板签收通过，探索仍 partial，子进程返回 1，未触发 66。墙钟 416.55 秒，scope 峰值 7.09 GiB、OOM 0，正常取回退出证据。 [对照](raw/merge-three-candidates-20261119/01-prune/judge-comparison.json) · [求解摘要](raw/merge-three-candidates-20261119/01-prune/solve-summary.json) |
+| 臂内错误叶子 | 停在架构审查。旧 `07aa32fa` 的 `commit_failed_arm_transaction` 按保存点起点从事件和守卫表删除后缀（`isla-lib/src/smt/transaction.rs:93–109,473–482`）。当前 `discard_logical_arm_effects` 同步维护事件、守卫、逻辑臂归属和周期（`isla/isla-lib/src/smt/logical_arm.rs:115–154`），根多组提交按这三份表的同位置投影（`isla/isla-lib/src/smt/transaction.rs:457–482`）。旧删除会使位置错位，兄弟臂访存可能投影到错误组。移植需走共享关臂和逻辑臂投影，并用“带事件的错误臂＋两个不兼容继续组＋外层回滚”回归核对，缓存需覆盖当前 schema 4。停在确认风险的源码证据，未改第二候选。 [审查](raw/merge-three-candidates-20261119/arm-review.md) |
+
+## 三个候选并入
+
+**条件恒值折叠已提交至独立分支 `perf/candidates-20261119`。PMP=2 两输入有限签收通过。臂内执行错误叶子触及当前共享区域引擎的事件归属，按简报在第二项停下。**
+
+| 候选 | 并入提交 | 签收结果 | 缺省值 | 架构评价 |
+| --- | --- | --- | --- | --- |
+| 条件恒值折叠 | `b0a01fe0` | 串行区域、配置、B64／B129 property 和 4090 PMP=2 judge 通过 | `prune_constant_branches = false` | 在共用 Jump 入口复用结构判定，已知恒值走具体布尔控制流，未知交给现有分支判定 |
+| 臂内执行错误叶子 | 未并入，源分支 `07aa32fa` | 静态架构审查触发停止条件，移植与签收未执行 | 源候选 `arm_error_leaf = false` | 旧版按保存点后缀清理两个事件表。当前分组合并还按逻辑臂归属投影，各表错位会破坏继续前沿的事件迹 |
+| 区域合并具体值 | 未并入，源分支 `2e11baac` | 依次并入的流程停在第二项，第三项待审查与签收 | 源候选 `merge_concrete_values = false` | 待评估带守卫值在当前分组汇合与有限域具体化中的交接 |
+
+工作树为 `.worktree/isla-candidates-20261119`，基线为 `isarch@6cdce385`。首个候选按单提交移植 `1e243a99`，补入源工作树中原来未跟踪的合成测试。提交的源码树与本轮受测源码树一致。父仓 gitlink 和 Isla 主线仍指向 `6cdce385`。 [计划](raw/merge-three-candidates-20261119/plan.md) · [版本](raw/merge-three-candidates-20261119/01-prune/version.txt)
+
+### 条件恒值折叠
+
+配置入口为 `[execution_limits.path_merge] prune_constant_branches`，CLI 为 `--prune-constant-branches=true/false`。测试覆盖旧位置、旧字段名 `fold_constant_conditions` 和非布尔值的报错。Jump 仅处理本次求值已得到的符号，借助 `structural_bool` 判断恒值。两种求解模式共用此逻辑。无新增环境变量、模型特例或探索数量上限。保留默认关闭，依据是原候选五分钟短测开启侧正常终态吞吐下降。当前签收验证有限语义，原短测性能结论仍适用于其历史版本。 [候选历史](#条件恒值折叠)
+
+| 验证 | 结果 |
+| --- | --- |
+| `RUST_MIN_STACK=67108864 cargo test --locked --features smt-thread-interrupt -p isla-lib region -- --test-threads=1` | 258 项库测试与 1 项集成测试通过，12 个标记为忽略的入口由父进程按各自测试安排执行或保持既有忽略 |
+| `cargo test --locked --features smt-thread-interrupt -p isla-lib --lib config -- --test-threads=1` | 82 项通过 |
+| `cargo test --locked --features smt-thread-interrupt -p isla --lib region_options -- --test-threads=1` | 9 项通过 |
+| `ruby test/run_tests.rb --property-filter '^nested_merge_' --property-bin-dir <release目录>` | B64 和 B129 各 27 项通过，覆盖递归、平铺与关闭合并 |
+| `cargo fmt --all --check`、`git diff --check`、isarch 和两个 property 入口的 release 构建 | 通过 |
+
+构建与测试使用官方 Z3 5.4.0、64 MiB Rust 测试栈和独立构建目录。串行区域测试中的五个剪枝子进程覆盖普通执行、延迟检查、跳过分支检查、无 SMT 和关闭候选，分别核对恒真、恒假及结构未知。 [区域日志](raw/merge-three-candidates-20261119/01-prune/region.log) · [配置日志](raw/merge-three-candidates-20261119/01-prune/config.log) · [CLI 日志](raw/merge-three-candidates-20261119/01-prune/cli-config.log) · [property 日志](raw/merge-three-candidates-20261119/01-prune/property.log) · [构建日志](raw/merge-three-candidates-20261119/01-prune/release.log)
+
+### PMP=2 两输入签收
+
+冻结原 LOAD IR、PMP=2 配置、指令 `0x00008103` 及两份完整 r4 输入。实验配置显式开启剪枝，沿用延迟出口检查、延迟 Z3 作用域和见证求值。调度用独立前台批次，固定 4090、T32、逐路径 30 秒、程序墙钟 900 秒、调度外限 1000 秒、32 GiB scope 和禁用 swap。 [任务与输入来源](raw/merge-three-candidates-20261119/01-prune/task.json) · [配置](raw/merge-three-candidates-20261119/01-prune/scenario.toml) · [调度批次](raw/merge-three-candidates-20261119/01-prune/batch.json)
+
+探索耗时 336.615 秒，常驻判定耗时 69.639 秒。86 批判完 2,726 条保留路径与两份输入，共绑定 5,452 次。sample0 接纳 0 次，sample1 接纳 1 次，守卫与后态均唯一。与 `2731b181` 的原 LOAD 签收参照比较，148 个前态寄存器、147 个后态寄存器、124 项 ISA 状态字段、前后内存、终态、结果和返回值逐字段一致。路径签名也一致。守卫记录由 99 条变为 95 条，向量与按序赋值随记录变化。签收口径是两份输入的接纳行为与执行结果，守卫记录形状单独报告。 [逐字段证据](raw/merge-three-candidates-20261119/01-prune/judge-comparison.json)
+
+总耗时 416.552 秒，scope 峰值 7.095 GiB，OOM 为零。探索仍为 `partial`，记录 587 次执行超时、184 次 SMT 超时，退出码 1。全部保留路径完成 judge，运行未作废。本轮签收覆盖这两份输入及本次保留路径，完整 DAG、全域等价和性能收益仍待验证。scheduler 报告任务已确认退出，核对远端 scope 已停、进程组为空且本地控制器已退出。 [调度结果](raw/merge-three-candidates-20261119/01-prune/scheduler-results.jsonl) · [退出审计](raw/merge-three-candidates-20261119/01-prune/exit-audit.json)
+
+### 第二项停止点
+
+旧候选的 `commit_failed_arm_transaction` 先记录错误臂不可达的待证义务，再删掉从保存点起的非 SMT 事件。当前引擎的 `commit_region_groups` 将事件、守卫和逻辑臂归属按下标对齐。照搬旧删除逻辑会留下被删事件的归属。例如，错误臂先读寄存器再出错，删除读取后，后续正常臂的访存事件会与前一个事件的归属配对。分组发布可能丢掉该事件，或把它交给另一组。旧快照还靠守卫化简过滤兄弟臂事件，当前分组用逻辑臂与依赖关系选择前缀、效果和周期。
+
+续做第二项需先确定错误前沿的归属、快照与发布方式。可复用共享关臂和按逻辑臂投影的机制，以“错误臂已有事件、两个正常组继续、外层回滚”覆盖最小回归，再跑缓存往返与 judge。本轮保留第一项提交，第二和第三项维持各自源分支。 [源码审查](raw/merge-three-candidates-20261119/arm-review.md) · [合并试算](raw/merge-three-candidates-20261119/arm-merge-tree.log)
+
+## translateAddr 调查
+
+在 `c652949e` 建立 `perf/translateaddr-20261119` 独立工作树。沿用原 LOAD、原 IR、本机 T32，启用两类过滤、有限域枚举及无 SMT。当前配置解析器已移除历史候选的 `fold_constant_conditions`、`arm_error_leaf`、`defer_call_effect_checks`、`finite_domain_masked_slices`、`merge_concrete_values`，复现配置删去这五个键。30 秒程序限时，40 秒外限。第一次启动发现默认链接到系统 Z3 4.13，改用历史探针的 Z3 5.4 build。 [计划](raw/translateaddr-20261119/plan.md)
+
+### LOAD 120 秒探针的载荷拒绝
+
+`c652949e` 本机无 SMT 探针到 121.28 秒，峰值 RSS 3.922 GiB。`translateAddr@13` 根成功 0，`state_effect` 42 次。所有区域的首要拒绝为 `union_payload` 159 次，分布在 `clint_load` 114、`mmio_read` 19、`checked_mem_read` 26。示例为两条路径同为 `Ok`，载荷分别为 BV64 和 BV32。最小测试复现了延后查询跳过恒假分支判定的通用缺口，复测用于量化这个缺口造成的拒绝。 [基线分布与最小例子](../../../../../.worktree/isla-translateaddr-20261119/artifacts/continuation-c/rejections.md)
+
+独立分支修复 `2a8cfa62` 在共用的分支可行性入口识别恒假条件，启用 Z3 但延后查询和无 SMT 复用同一处理。定向红测得到 `None`，修复后判定测试 23 项、值合并 4 项通过，格式检查和 release 构建通过。同配置的 120 秒复测中，`union_payload` 159→90，PMP 根成功 33→42，峰值 RSS 3.922→4.143 GiB，墙钟 121.28→121.27 秒。`translateAddr@13` 仍为 0 次成功、42 次 `state_effect`，更多路径到达 `sail_zero_extend` 的无 SMT 符号位宽枚举。 [修复与复测证据](../../../../../.worktree/isla-translateaddr-20261119/artifacts/continuation-c/rejections.md)
+
+
+### 调用效应与零扩展位宽
+
+静态复核确认，`translateAddr@13` 在 PC 231 汇合。区域 PC 154 的 `translate` 调用经传递摘要指到 `htif_store@400` 的 `print`。候选 `740a4793` 移植旧实验的延后检查分界。递归和平铺共用指令预检，直接效应仍在实际执行前拦截。开关默认关闭。 [最小例子、实测命令与证据](raw/state-effect-20261119/investigation.md)
+
+本机 T32 同二进制 120 秒对照，关闭侧 `translateAddr@13` 结束 47 次，全是 `state_effect`，所有区域根成功 806 次。开启侧三档均只结束 24 个成功根。10 分钟实测 603.70 秒、峰值 RSS 17.934 GiB、212 个区域在途，未记录 `translateAddr@13` 的结束结果。最早观察到 `satp_mode_width_forwards@11` 的内层 `incompatible_state`，两侧具体 I64 返回值为 57 和 48。 [逐档结果](raw/state-effect-20261119/investigation.md#全符号-load-阶段一)
+
+`17895cf8` 让扩展原语复用已知的有限位宽上界。例如访问宽度为 4 或 8 字节时，零扩展按 32 位或 64 位重试并保留两侧的完整守卫。10 项有限域测试通过。 [位宽例子与验证](raw/state-effect-20261119/investigation.md#扩展的符号目标位宽)
+
+累计候选本机 10 分钟实测 602.15 秒、峰值 RSS 18.106 GiB、219 个区域在途。三档仍各有 24 次根成功，首个可定位的内层拒绝及总拒绝分布均与阶段一相同。 [阶段二完整数据](raw/state-effect-20261119/investigation.md#全符号-load-阶段二)
+
+PMP=2 逐路径 300 秒复测，两版均判完 2 条保留路径，样例 0 未接纳、样例 1 唯一接纳且守卫、后态唯一。两版接纳记录逐字节一致。与冻结参考共享的寄存器和内存、结果、返回值一致，额外导出的 `mip`、`mtime` 等于冻结输入，前后值相同。两版逐路径 120 秒首跑均因零完成路径未能进入 judge。 [签收范围与记录](raw/state-effect-20261119/investigation.md#pmp2-judge)
+
+隔离探针查清了原零扩展错误。CLINT 守卫已约束中间宽度为 4 或 8 字节，原生化简令最终 AST 失去该中间表达式，原投影因而无法求出 32／64 位。独立提交 `56ae7c0f` 从原定义链做有限域投影，11 项定向和回归测试通过。关闭效应延后后，同配置 120 秒探针在零扩展包装器命中 82 次候选，原处枚举错误为 0，峰值 RSS 4.647 GiB，墙钟 121.18 秒。 [原始定义链与隔离数据](raw/state-effect-20261119/investigation.md#原始位宽定义链)
+
+最终版同配置复测 120／300／600 秒，墙钟 121.03／301.54／603.24 秒，峰值 RSS 7.470／12.740／17.952 GiB。三档各有 24 次根成功、45 次内层 `incompatible_state`。10 分钟仍有 218 个区域在途，`translateAddr@13` 已结束数为 0。 [最终探针](raw/state-effect-20261119/investigation.md#最终候选全符号-load)
+
+最终版本的 PMP=2 judge 在 222.11 秒正常退出，峰值 RSS 0.577 GiB。逐路径限时 300 秒，判完 2 条保存路径。三版的接纳记录逐字节一致，两份固定输入的有限语义签收通过。三个源码提交留在 `perf/state-effect-20261119`。 [最终签收](raw/state-effect-20261119/investigation.md#pmp2-judge)
+
+## 三个候选收尾
+
+三个候选均已在 Isla 独立分支 `perf/load-dag-20261119` 收尾。恒值裁剪的四条守卫差异已解释，建议保留默认关闭并合入。错误叶子和具体值合并已提交候选分支，建议暂缓合入。原 LOAD IR 和固定输入均沿用既有签收资料。 [计划](raw/candidates-local-20261119/plan.md) · [复现与验证](raw/candidates-local-20261119/verification.md)
+
+| 候选 | 提交 | PMP=2 签收 | 缺省值 | 合入建议与架构理由 |
+| --- | --- | --- | --- | --- |
+| 恒值分支裁剪 | `b0a01fe0` 实现，`e61362f6` 签收 | 两侧接纳次数为 0、1，执行结果一致。99 与 95 条守卫归一化后逐项相同 | `prune_constant_branches = false` | 建议合入并保留默认关闭。共用 Jump 入口只裁剪结构已知的恒值臂，证据覆盖本次守卫差异。旧窗口曾观察到正常终态吞吐下降 |
+| 臂内执行错误叶子 | `17d6e2a4` | 1,729 条保留路径全部判完，接纳结果和 95 条守卫向量同裁剪开启侧。访存归属、回滚和缓存有定向回归 | `arm_error_leaf = false` | 暂缓合入。按逻辑臂保存失败前沿，能保留未认证 DAG 的错误信息。真实模型中发布失败叶子的回归和性能收益仍缺证据 |
+| 区域合并具体值 | `3cfd1551` | 三开关都开启，4,859 条路径全部判完，接纳结果和 95 条守卫向量同错误叶子开启侧，探索 `finished`、退出 0 | `merge_concrete_values = false` | 暂缓合入。能减少具体值导致的合并拒绝，消费者仍要拆分，两分钟短测的正常终态数量持平。PMP=2 运行中具体值候选创建数为 0，真实触发由全符号短测和定向用例覆盖 |
+
+### 恒值裁剪守卫差异
+
+同版本、同输入、本机 T32。关闭侧判完 4,019 条保留路径，开启侧判完 3,961 条，均为样本 0 零接纳、样本 1 唯一接纳。唯一接纳路径的路径签名、前后寄存器、前后内存、ISA 状态、终态、结果和返回值完全相同。两侧均为 `partial`、退出 1。关闭侧墙钟 593.79 秒，峰值 RSS 8.06 GiB。开启侧为 571.02 秒和 7.99 GiB。 [逐条守卫和运行摘要](raw/candidates-local-20261119/prune-guard-comparison.json)
+
+关闭侧的 `pmaCheck` PC 31 在 PC 19 的两臂各出现一次。对两个守卫分别加假值约束，Z3 两次返回 `UNSAT`。两个 PC 31 的假臂各自带一条 PC 160 记录，随恒假到达条件一起移除。保留恒真臂的 PC 160，并接到原 PC 19 的对应臂。按 IR 位置、父记录、臂及规范取值对齐，余下 95 条全部相同。两侧 judge 还分别证明了该输入下活动守卫与后态唯一。本次证明针对该输入和这条接纳路径。 [证明结果和归一化对应表](raw/candidates-local-20261119/prune-guard-comparison.json)
+
+### 逻辑臂错误叶子
+
+失败时先冻结该臂及依赖的事件前缀和完整到达条件，再撤销失败臂的正常出口。失败前沿复用汇合组的事件投影，按投影后的读取序号保存访存条件。区域事务仍在提交时一起更新事件、守卫、归属和周期。任何祖先拒绝时，失败任务都随其推演作废。示例中，失败臂读取 `0x1008`，正常兄弟臂读取 `0x1000`，递归和平铺分别核对两个前沿各自只带自己的读取。缓存把失败前沿记为未认证的 `ExecutionError`。 [测试口径](raw/candidates-local-20261119/verification.md)
+
+普通执行继续报告原错误。开启延迟验证时，保留错误到达条件作为待证义务。Z3 证明不可达后可提交正常前沿；确定可达或无法证明时交回既有拒绝处理。无 SMT 时可以提交带条件的错误叶子，之后由 judge 判定给定前态是否能到达。PMP=2 本机墙钟 356.90 秒，峰值 RSS 6.33 GiB，探索 `partial`、退出 1，未观察到发布的错误终态。两份固定输入的限定签收和真实错误叶子的发布验证分别以此 judge 和合成用例为据。 [接纳结果与运行摘要](raw/candidates-local-20261119/arm-judge-comparison.json)
+
+### 带守卫的具体值
+
+例如两臂分别把机器整数写成 3 和 7。汇合时用 `Val::Guarded` 保存守卫 `g` 和两个具体值 3、7。普通复制可以继续带着它；原语需要具体 I64 时，按 `g` 的真假拆开，用 3 或 7 重试该指令。字符串同理。该表示类似 ITE，实际保存两份具体值并按需执行消费者。区域内的消费者复用同一臂事务和汇合组，寄存器合流继续采用原有严格检查。 [定向测试](raw/candidates-local-20261119/verification.md)
+
+对照使用本机 T32、PMP=64、原 IR 的全符号 LOAD、无 SMT。为隔离第三项，前两个开关都关。程序限时为 30／120 秒，外限为 45／135 秒。四次均按窗口退出 124，未发布完整缓存。
+
+| 窗口 | 具体值合并 | 正常终态 | Sail 异常终态 | 具体值不兼容 | 创建带守卫值／消费者拆分 | 峰值 RSS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 30 秒 | 关 | 0 | 0 | 0 | 0／0 | 3.30 GiB |
+| 30 秒 | 开 | 0 | 0 | 0 | 0／0 | 3.04 GiB |
+| 120 秒 | 关 | 28 | 9 | 15 | 0／0 | 5.35 GiB |
+| 120 秒 | 开 | 28 | 14 | 0 | 17／11 | 5.25 GiB |
+
+两分钟窗口说明候选确实接过了部分具体值不兼容，未观察到正常终态增量。最后的 PMP=2 judge 启用三个开关，墙钟 477.27 秒，峰值 RSS 8.89 GiB，4,859 条保留路径均判完。样本 0 零接纳，样本 1 唯一接纳且完整输出及守卫向量逐项相同。该次固定指令场景排空，执行、SMT 和模型查询超时均为 0。该次具体值候选创建为 0，排空不能归因于此优化。完整 PMP=64 LOAD DAG 仍未完成。 [短测](raw/candidates-local-20261119/values-short-probes.json) · [组合签收](raw/candidates-local-20261119/values-judge-comparison.json)
+
+本轮四次 PMP=2 judge 和四次短测均已退出。配置开关、编译日志与原始输出留在数据盘候选工作树的 `output/candidates-local/`。三个新提交留在候选分支，父仓 gitlink 未因本轮变更，未使用 scheduler。
+
+5 分钟和 10 分钟探针均到限，墙钟 301.29／602.18 秒，峰值 RSS 5.290／10.211 GiB，PMP 根成功 54／79。10 分钟共 1316 个区域根成功、105 个未认证正常终态。`translateAddr@13` 根成功 0／67，67 次结束均为 `state_effect`，仍未完成完整 LOAD DAG。 [逐档计数](../../../../../.worktree/isla-translateaddr-20261119/artifacts/continuation-c/rejections.md#加长探针)
+
+同一候选开启 Z3，本机 T32 对照各 300 秒。开启 `bv_rewrite` 后，PMA 查询中位耗时 25.16→6.24 秒（32／35 次已完成），全部根成功 286→363，PMP 根成功 32→40，峰值 RSS 9.834→11.521 GiB。两侧 `translateAddr@13` 根成功均为 0。 [在线对照](../../../../../.worktree/isla-translateaddr-20261119/artifacts/continuation-c/rejections.md#bv_rewrite-在线对照)
+
+PMP=2 judge 70.66 秒正常结束，保存 56 条路径。样例 1 被接纳一次且守卫、后态唯一，147 个后态寄存器、内存、结果和返回值与冻结参考逐字段一致。样例 0 未被这些路径接纳，与参考相同。六项本机运行均已退出。修复留在 `perf/translateaddr-20261119`，原有未提交的区域效应测试已保留。 [judge 证据与退出状态](../../../../../.worktree/isla-translateaddr-20261119/artifacts/continuation-c/rejections.md#pmp2-语义校验与收尾)
+
+
+## 全符号 LOAD 的在途区域与循环守卫
+
+### 在途位置与成本
+
+基线是 Isla `isarch@4bb6a77b`，`8bb1d22d` 增加只读快照。沿用原 `rv64d.ir`（来源记录 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）、原全符号前态以及上轮的延后效应检查配置。程序运行在本机 T32，使用官方 Z3 5.4.0（`d6c9b4fbb`）、本机互斥锁，以无 SMT 模式生成候选 DAG。短探针保持逐路径限时 1200 秒，程序限时分别 120／300 秒，外限 130／310 秒。实际命令、配置和每次的动态链接记录保存在数据盘。 [运行目录](../../../../../.worktree/isla-load-inflight-20261119/artifacts/)
+
+`translateAddr@13` 在两个窗口都已进入区域执行。五分钟信号快照有 15 个实例，均在 `execute@804 → execute@843 → execute@882 → translateAddr@13 → translateAddr@102` 的嵌套链上。每个 `translateAddr@13` 已运行 295.28–295.82 秒，累计执行 63,850–81,713 步，采样时保留 10–15 个待继续或汇合的前沿。内层 `pmpCheck@76` 的在途实例已运行 139.74–208.45 秒，各执行 17,345–35,208 步。快照的当前 IR 位置使用最后一次协作采样，区域时长包含内层执行，前沿计数按引擎持有的待执行或待汇合片段估算，祖先和子区域的时长、步数与前沿不能相加。 [两分钟](../../../../../.worktree/isla-load-inflight-20261119/artifacts/diagnostic-120/summary.json) · [五分钟](../../../../../.worktree/isla-load-inflight-20261119/artifacts/diagnostic-300/summary.json)
+
+| 五分钟样本中的任务 | `translateAddr@13` 最后采样位置 | 步数 | 待继续／汇合前沿 | 区域已运行（秒） | 求解器容器估算（MiB） | 其中事件守卫（MiB） |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 276 | `pmpCheck@105` 汇合 | 81,713 | 12 | 295.74 | 672.4 | 521.1 |
+| 284 | `pmpRangeMatch@6` 汇合 | 79,613 | 14 | 295.36 | 612.0 | 486.3 |
+| 281 | `pmpReadAddrReg@98` 汇合 | 75,525 | 12 | 295.28 | 557.6 | 443.6 |
+| 286 | `pmpAddrMatchType_encdec_backwards@9` 汇合 | 72,383 | 11 | 295.37 | 508.0 | 405.6 |
+| 288 | `pmpRangeMatch@16` 汇合 | 71,814 | 15 | 295.76 | 497.4 | 405.6 |
+
+表中内存归属到对应任务的整个活动事务，采样约比位置早 7 秒。五分钟合计估算 7.37 GiB，其中事件守卫 5.87 GiB，缓存事件 0.92 GiB。进程峰值 RSS 为 10.03 GiB。容器估算只统计 Rust 载荷和容量，不能当作单个内层区域的 RSS。该窗口实际 Z3 查询为 0，45 次内层 `incompatible_state` 均在 SATP 位宽汇合处，区域仍继续推演。PMP 循环逐轮日志记录两个逻辑前沿，返回记录的观测最大值为 69,592，历史重编号和追加仍有成本。 [原始日志](../../../../../.worktree/isla-load-inflight-20261119/artifacts/diagnostic-300/raw.log)
+
+### 守卫修复
+
+`ff6d0a2d` 在循环收敛边界复用已经定义的返回选择器。设继续守卫是 `g`，原代码已经定义 `returned := ¬g`，现用 `¬returned` 作为下一轮守卫。下一轮保留完整到达条件，事务事件只需引用符号。修复与 ISA、函数名和循环次数无关。
+
+64 轮夹具先复现单轮守卫从 6 个节点逐步增长至 189 个。修复后各轮至多 6 个节点，Z3 继续验证所有输入的返回关系及可达域与普通分叉等价，记录编号唯一且父记录完整。[`region_loop_segment_tests.rs`](../../../../../.worktree/isla-load-inflight-20261119/isla-lib/src/executor/tests/region_loop_segment_tests.rs) · [红测](../../../../../.worktree/isla-load-inflight-20261119/artifacts/loop-guard-red.log)
+
+| 版本 | 程序／外限（秒） | 墙钟（秒） | 峰值 RSS（GiB） | 区域在途 | `translateAddr@13` 结束／成功 | 全局根成功 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `4bb6a77b` 原二进制 | 120／130 | 121.02 | 6.48 | 116 | 0／0 | 24 |
+| `8bb1d22d` 诊断基线 | 120／130 | 121.35 | 6.66 | 132 | 0／0 | 24 |
+| 循环守卫 | 120／130 | 120.70 | 2.49 | 145 | 0／0 | 24 |
+| `8bb1d22d` 诊断基线 | 300／310 | 301.76 | 10.03 | 169 | 0／0 | 24 |
+| 循环守卫 | 300／310 | 301.32 | 3.48 | 178 | 0／0 | 24 |
+
+全局 24 个成功根均为 `execute@52009`。以上执行都到程序限时，进程退出 124。守卫修复使事件守卫估算 3.49→0.35 GiB 和 5.87→0.58 GiB，并使峰值 RSS 分别降低约 63% 和 65%。五分钟完成的所有内层及根尝试合计 35,556 次，诊断基线为 35,873 次。该对照只证明内存收益。 [两分钟](../../../../../.worktree/isla-load-inflight-20261119/artifacts/guard-120/summary.json) · [五分钟](../../../../../.worktree/isla-load-inflight-20261119/artifacts/guard-300/summary.json)
+
+PMP=2 judge 复用 `raw/state-effect-20261119` 的配置、两份输入和固定 LOAD 编码 `0x00008103`。默认位向量改写开启的一次在程序限时 330 秒（外限 340 秒）退出 124，产出 0 条判定记录。将改写显式设为 `false`，匹配冻结参照的设置后，233.66 秒退出 0，RSS 0.577 GiB，判完 2 条保存路径。两份输入各接纳 0、1 次，样例 1 的守卫和后态均唯一。150 项前态和 149 项后态寄存器、前后内存、ISA 状态、终态、结果、返回值、4,415 位守卫向量和冻结参照相同。此签收限于这两份输入和已保存路径。 [默认配置](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-guard/measure.txt) · [字段对照](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-guard-rewrite-off/comparison.json)
+
+### 保存点的声明撤销
+
+循环守卫版本运行约 29 秒时，GDB 取了一次线程栈。15 个执行线程中，13 个停在 Z3 AST 引用增减，调用来自保存点创建时复制符号声明表，或保存点结束时释放整表。一次线程栈采样可定位频繁工作，CPU 占比仍待精确计时。更早的合并历史夹具也复现了未变记录会被复制。依据本次执行线程采样，优先处理保存点的整表复制。 [线程栈](../../../../../.worktree/isla-load-inflight-20261119/artifacts/profile-guard/gdb.log)
+
+新增回归证明空保存点原来就复制 257 项已有声明。修复以一个撤销日志记录真正新增或改绑的常量、函数声明及位向量标记。创建保存点保存日志偏移，内层提交后给外层继续保留日志，回滚时逆序恢复旧绑定，根提交时释放撤销记录。回归还覆盖内层改绑后回滚、另一个内层提交后外层回滚，以及位向量标记和函数声明恢复。 [红测](../../../../../.worktree/isla-load-inflight-20261119/artifacts/savepoint-red-retry.log)
+
+| 版本 | 程序／外限（秒） | 墙钟（秒） | 峰值 RSS（GiB） | 区域在途 | 所有已结束尝试 | `pmpCheck@76` 成功 | `translateAddr@13` 结束／成功 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 循环守卫 | 120／130 | 120.70 | 2.49 | 145 | 22,685 | 7 | 0／0 |
+| 叠加声明撤销 `9582d6c9` | 120／130 | 120.96 | 3.29 | 172 | 43,248 | 22 | 0／0 |
+| 循环守卫 | 300／310 | 301.32 | 3.48 | 178 | 35,556 | 15 | 0／0 |
+| 叠加声明撤销 `9582d6c9` | 300／310 | 301.11 | 4.21 | 198 | 61,821 | 30 | 0／0 |
+| 叠加声明撤销 `9582d6c9` | 600／610 | 601.26 | 5.40 | 245 | 77,897 | 45 | 0／0 |
+
+用户更新本机实验规则后，声明撤销的三个正式探针均直接运行 T32，与已有长跑并行。前面的守卫对照在旧规则下持锁串行运行，因此读表时需考虑机器负载差异。两分钟和五分钟各完成了更多内层尝试，RSS 随进入更深的前缀增加。所有表中探针都完成收尾，程序退出 124。编辑独立运行脚本时恰逢十分钟包装层在等待，导致包装层收尾解析失败。程序退出码从同次 GNU time 中恢复，最终信号快照完整。 [120 秒](../../../../../.worktree/isla-load-inflight-20261119/artifacts/savepoint-120/summary.json) · [300 秒](../../../../../.worktree/isla-load-inflight-20261119/artifacts/savepoint-300/summary.json) · [600 秒](../../../../../.worktree/isla-load-inflight-20261119/artifacts/savepoint-600/summary.json) · [退出恢复](../../../../../.worktree/isla-load-inflight-20261119/artifacts/savepoint-600/exit-recovery.txt)
+
+十分钟最后快照中，15 个 `translateAddr@13` 实例各执行 150,801–162,450 步，保留 16–20 个前沿，已运行约 595 秒。内层 `pmpCheck@76` 记录 45 次成功，仍有 15 个在途实例处在下一批检查。实际 SMT 查询为 0。约 90 秒的后续 GDB 栈中，保存下来的 15 个执行线程有 8 个位于有限域判定。可见的耗时处包括从全部事务事件和已发布执行迹重建定义表，以及给候选值逐个代入断言。部分线程仍在表达式化简、内存诊断和其他执行阶段。GDB 包装在等待完整提示符时超时，已留下线程栈，子进程已退出。 [后续线程栈](../../../../../.worktree/isla-load-inflight-20261119/artifacts/profile-savepoint/gdb.log)
+
+### 验证范围
+
+两次代码修复的区域串行测试各通过 172 项，18 项原有忽略。守卫修复另包含独立夹具调整 `ab5a3522`。即使关闭预先裁剪，查询入口仍能排除恒假臂，所以夹具应当检查唯一返回值且折叠计数为零。声明撤销的区域、事务、诊断合计 206 项通过。额外的模型缓存旧测试有一项失败，修复前的守卫二进制在同一断言复现，保留原行为。两版 release 构建、`cargo fmt --all --check` 和 `git diff --check` 通过。 [守卫串行](../../../../../.worktree/isla-load-inflight-20261119/artifacts/region-serial-guard-final.log) · [声明撤销串行](../../../../../.worktree/isla-load-inflight-20261119/artifacts/region-serial-savepoint-direct.log) · [旧失败对照](../../../../../.worktree/isla-load-inflight-20261119/artifacts/model-rollback-baseline.log)
+
+声明撤销的 PMP=2 首次沿用冻结参照且关闭等价改写。与十分钟探针并行时，300 秒逐路径限时只保留 0 条完成路径，触发 resident 空路径断言，308.16 秒退出 134。随后单独将逐路径限时放到 450 秒、程序／外限 480／490 秒，进程 480.10 秒退出 124，保留的判定记录为 0。 [300 秒逐路径](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-savepoint-rewrite-off/raw.log) · [450 秒逐路径](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-savepoint-450/raw.log)
+
+随后复用位向量改写签收的另一份 PMP=2 配方，保留同样的 IR、固定 LOAD 编码及冻结输入，沿用默认开启的位向量改写与延后出口检查，逐路径限时 120 秒。程序／外限 660／670 秒的先跑在 628.57 秒完成探索，判完 29 批后到限。按同一配方扩大到 825／835 秒后，探索 464.59 秒，判定 110.97 秒，全程 592.40 秒退出 0，RSS 6.37 GiB。4,859 条路径分为 152 批全部判完。该固定指令配置的探索为 `finished`，执行错误、执行超时、SMT 超时、模型查询超时及未完成路径均为 0，有 3 条 Sail 模型异常终态。
+
+样例 0 接纳 0 次，样例 1 唯一接纳，守卫与后态均唯一。样例 1 的 14 个顶层输出字段与本配方既有签收相等，包括 148 项前态寄存器、147 项后态寄存器及前后内存。路径签名相同，95 位守卫向量与已签收的 95 位参照一致。本配方另一历史参照的守卫向量为 99 位，既有逐项归一化证据对应同样字段范围。切换配方前的 4,415 位参照还会导出 `mip`、`mtime`，两项与冻结前态相同。本次签收以两份固定输入为限。 [短轮收尾](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-savepoint-deferred/measure.txt) · [完整判定日志](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-savepoint-deferred-825/raw.log) · [同配方及守卫对照](../../../../../.worktree/isla-load-inflight-20261119/artifacts/judge-savepoint-deferred-825/prior-comparisons.json) · [早期守卫归一化](raw/candidates-local-20261119/prune-guard-comparison.json)
+
+### 剩余阻塞与交付
+
+全符号 LOAD 两小时完整 DAG 仍待验。十分钟档已有实质进展，但翻译区域结束数始终为 0，下一处有直接证据的 CPU 热点是有限域判定反复扫描前缀并代入断言。可先让同一个分叉的两侧共享有限域前缀，再用原红绿回归核对嵌套提交、回滚、改绑和守卫；后续需要时再验证增量索引。根据短探针的进展边界，本轮止于 600 秒档，未启动候选两小时验收。源码提交留在 `perf/load-inflight-20261119`，未合并、未推送。关联的本轮探针和 judge 均已结束。用户要求保留的 `nosmt-long2` 长跑独立进行。
+
+## 全符号 LOAD 的有限域前缀复用
+
+原 IR 的全符号 LOAD 在本机 T32 的 120 秒和 300 秒基线探针中，`translateAddr@13` 均完成 0 次。两个窗口各有 15 个仍在执行的翻译实例，实际 SMT 查询均为 0。85 秒的同配置单独采样中，15 个执行线程有 11 个停在有限域的定义表重建。这个比例是一次线程栈的分布。 [120 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/baseline-120/summary.json) · [300 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/baseline-300/summary.json) · [线程栈](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/profile-baseline/gdb.log)
+
+基于 Isla `isarch@ed6d8063` 建立 `perf/fd-prefix-20261119`。基线复用上轮的 `9582d6c9` 二进制，两提交的源码树相同。沿用 `rv64d.ir`（已记录 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）、全符号前态、无 SMT 和延后调用效应检查配置，以及官方 Z3 5.4.0（`d6c9b4fbb`）。本机直接运行。逐路径限时 1200 秒，程序／外限分别为 120／130 秒、300／310 秒。两轮均以 124 结束。 [运行命令及动态链接](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/)
+
+红灯回归先构造检查点和 257 项缓冲定义，再顺次判同一分叉的两侧。两次查询访问前缀事件共 518 次，搜索候选集合 2 次，目标分别为 0 次和 1 次。 [红灯](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/test-red-retry.log)
+
+### 实现与专项回归
+
+候选 `138b8650` 在事件入缓冲、发布或检查点重放时登记定义、声明和断言的位置。回滚和事件搬移只更新受影响的后缀。定义及断言表达式仍由原执行迹持有，索引不复制它们。重绑时仍沿用原规则，有限域判定返回 Unknown，外层回滚后恢复原绑定。SMT 和无 SMT 走同一实现。同一分叉两侧复用已枚举的候选及已经算出的排除结果，各自照原规则化简谓词。新谓词仍按原顺序检查断言及活动守卫。探索沿用原预算。
+
+回归覆盖嵌套带守卫提交、回滚、改绑、检查点重放、逻辑臂事件压缩和多汇合组发布。共享回归转绿，两侧查询期间访问旧前缀事件 0 次，候选搜索 1 次。官方 Z3 5.4 下以 `isla_lib… finite_domain region --test-threads=1` 串行运行 282 项通过，20 项原有忽略。测试二进制以 `LD_PRELOAD` 加载官方库。release 构建、`cargo fmt --all --check` 和 `git diff --check` 通过。 [串行测试](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/verified-serial.log) · [Z3 动态链接](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/test-verified-linked.txt) · [release 构建](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/build-verified-release.log)
+
+### 栈采样
+
+255 秒基线的 15 个执行线程有 7 个停在重建定义表、6 个停在候选代入断言。85 秒的初版索引快照中，15 个执行线程有 7 个停在表达式大小统计、7 个停在 Z3 化简、1 个停在保存点提交。大小统计可见于回边的 `region_definition_footprint` 和内存采样，化简可见于 `DefineConst`。这些是瞬时线程快照。初版 120／300 秒完成的内层及根成功尝试分别为 47,692／67,259，基线为 40,672／63,576。两版同两档的 `translateAddr@13` 完成都为 0。初版随后补齐失效保存点的缓存失效、索引内存统计及汇合组回归。 [255 秒基线栈](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/profile-baseline-300/gdb.log) · [85 秒索引栈](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/profile-index/gdb.log) · [初版 120 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/index-120/summary.json) · [初版 300 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/index-300/summary.json)
+
+### 同配置复测
+
+| 版本 | 程序／外限（秒） | `translateAddr@13` 结束／成功 | 区域在途 | 峰值 RSS（GiB） | 所有成功区域尝试 | 翻译在途实例的步数范围 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 基线 `ed6d8063` | 120／130 | 0／0 | 167 | 3.08 | 40,672 | 78,242–82,898 |
+| 候选 `138b8650` | 120／130 | 0／0 | 153 | 2.42 | 31,951 | 60,764–65,955 |
+| 基线 `ed6d8063` | 300／310 | 0／0 | 209 | 4.31 | 63,576 | 124,182–130,993 |
+| 候选 `138b8650` | 300／310 | 0／0 | 140 | 3.33 | 44,223 | 84,910–88,254 |
+| 同源码历史基线 `9582d6c9` | 600／610 | 0／0 | 245 | 5.40 | 77,852 | 150,801–162,450 |
+| 候选 `138b8650` | 600／610 | 0／0 | 187 | 4.55 | 66,545 | 129,542–133,814 |
+
+全表各有 15 个在途翻译实例、24 个成功根和 0 次实际 SMT 查询，均在限时收尾退出 124。候选三档与本轮 judge 分时段并行，120 秒档也与串行测试重叠。初版前缀索引和最终候选都证实了定义表无需在查询时重建。机器负载与推进深度均不同，表中墙钟进展和 RSS 不能单独归因于候选。目标区域在十分钟仍未结束，当前数据不足以启动两小时验收。 [最终 120 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/candidate-120/summary.json) · [最终 300 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/candidate-300/summary.json) · [最终 600 秒](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/candidate-600/summary.json) · [历史 600 秒](../../../../../.worktree/isla-load-inflight-20261119/artifacts/savepoint-600/summary.json)
+
+### PMP=2 judge
+
+沿用上轮冻结的 PMP=2 配置、固定 LOAD 编码 `0x00008103`、两份 JSONL 输入和延后出口检查，显式启用有限域以覆盖本轮代码。逐路径限时为 600 秒，留出最多 1,000 秒程序时间和额外 10 秒外限。候选 815.08 秒退出 0，探索 520.93 秒、保存并判完 2,174 条路径（68 批），峰值 RSS 4.49 GiB。两份输入的接纳次数为 0／1，样例 1 的守卫和后态均唯一，148 项前态和 147 项后态寄存器、前后内存、ISA 状态、终态、结果及返回值与历史记录相同。历史记录关闭有限域，两次运行的路径签名不同，守卫向量分别为 101 位和 95 位。为核对这处差异，追加与候选完全同配置的基线 judge。 [候选命令](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/judge-candidate/argv.txt) · [运行日志](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/judge-candidate/raw.log) · [历史配方差异](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/judge-candidate/frozen-comparison.json)
+
+同配置基线 811.34 秒退出 0，两侧均判完 68 批、2,174 条路径，恢复路径的签名及其出现次数完全相同。样例 0 均不接纳，样例 1 均唯一接纳，接纳路径签名为 `9762391054347082860`，101 位守卫向量和全部样例字段一致。原始 `guard_order` 与 `guard_assignment` 使用各自局部编号，按各自顺序归一化后逐位相同。PMP=2 语义签收通过，适用范围为这两份固定输入。 [同配置基线日志](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/judge-baseline/raw.log) · [逐项签收](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/judge-candidate/same-config-comparison.json)
+
+### 剩余阻塞与交付
+
+有限域定义表的查询重扫已经去除，十分钟内翻译区域结束的目标仍未达到。在途位置仍见 PMP 与物理地址范围检查。下一轮可先用同一二进制做 120 秒对照，暂时关闭进度和内存诊断以量化统计开销。如果执行仍停在相同位置，可继续分账 `DefineConst` 的 Z3 化简。当前十分钟数据未显示足以启动两小时验收的收敛。
+
+提交 `138b8650` 保留在独立工作树的 `perf/fd-prefix-20261119`。本轮探针、GDB 及两个 judge 均已退出，独立的 `nosmt-long2` 由原会话继续管理。 [证据目录](../../../../../.worktree/isla-fd-prefix-20261119/artifacts/)
+
+
+## 区域分组保留寄存器读事件
+
+四个叶子各读取同一个寄存器时，旧版递归和平铺各有三组丢失 `ReadReg`。修复后两种策略的四组均与普通分叉一致，每组一次读取。回归也核对了一组未读取时仅该组保留零次，以及严格顺序模式下每组两次读取。有 SMT 和无 SMT 使用同一个事件投影，测试在独立子进程关闭执行中的 SMT，再用离线求解比较路径覆盖和返回值。 [红灯](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/red.log) · [最终串行区域日志](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/final-region_.log)
+
+旧版在执行兄弟臂时用先前已发布的读取抑制新事件，结果把同一次读取的可见性留给了首个臂。半成品按实际读取所在的逻辑臂登记事件的方向成立。修复将最外层去重从回滚移到提交，并在发布时按组内实际读取的寄存器、字段、值与读取序号合并，合并守卫来自实际读取所归属的臂。可复用较早的事件位置时保留首次读取与依赖其值的 SMT 定义的先后关系，同时遵守该组的非 SMT 事件顺序。死臂提供的位置只供其它实际读取的臂复用，回滚仍按保存点截断事件缓冲。无序模式沿用前态足迹去重。现有重复读取测试显式选择严格顺序模式，以验证该模式的契约。
+
+### Rust 回归
+
+在基线 `ed6d8063` 的保留二进制上先登记失败，再用同样的测试过滤与单线程参数检查最终版本。Rust 1.93.1，官方 Z3 5.4（`d6c9b4fbb`）。测试二进制链接系统 Z3，通过 `timeout … env LD_PRELOAD="$Z3_LIB" <测试二进制> <过滤词> --test-threads=1` 让测试二进制及其子用例使用官方库。`cargo` 构建不带预加载。最终串行 `region_` 230 项通过、19 项忽略，基线为 229 项通过、19 项忽略。相对基线新增失败为 0。重复读取等 review23 测试 6 项通过，配置／SMT 去重／样本测试分别 63／23／13 项通过，构造子解包 3 项通过。格式、Git 差异检查和 release 构建通过。 [基线失败清单](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/baseline-failures.txt) · [基线与最终测试日志](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/) · [release 构建日志](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/release-final-build.log)
+
+### PMP=2 LOAD judge
+
+**两份冻结输入通过有限语义签收。** 输入 0 接纳 0 次，输入 1 接纳 1 次，守卫和后态均唯一，与既有签收一致。输入 1 的 148 项前态寄存器、147 项后态寄存器、前后内存、ISA 状态、终态、结果及返回值逐字段一致。路径签名和 95 位守卫向量也一致。 [逐字段对照](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/judge-pmp2-1800/comparison.json)
+
+沿用既有签收的冻结 RV64D IR、`pmp2.toml`、两份完整 r4 输入与固定 LOAD 编码 `0x00008103`。IR SHA-256 为 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`，只记录来源。启用路径合并、出口检查延后、延迟 Z3 作用域和见证求值，release 直接链接官方 Z3 5.4。本机 T32，逐路径限时 450 秒。 [冻结配置](raw/lazy-pmp2-judge-20261117/inputs/pmp2.toml) · [既有成功签收](#全符号-load-的在途区域与循环守卫)
+
+首轮程序／外限为 1200／1210 秒，1203.35 秒退出 124，峰值 RSS 约 5.61 GiB。最后一次统计已保留 4,697 条路径，探索尚在推进，判定输出 0 行。为给剩余探索与常驻判定留时间，同一二进制和配置再跑一次，程序／外限放宽到 1800／1810 秒。 [首轮限时与退出记录](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/judge-pmp2/measure.txt) · [复跑命令](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/judge-pmp2-1800/argv.txt)
+
+复跑共耗时 1654.73 秒，退出 0，峰值 RSS 约 6.24 GiB。探索 1270.52 秒，状态为 `finished`，执行错误、执行超时、SMT 超时、模型查询超时和未完成路径均为 0。常驻 judge 判完 152 批、4,859 条保留路径，对两份输入各完成 4,859 次绑定。这次签收覆盖该固定 LOAD 编码与两份输入。两轮本机进程组均已退出。 [复跑耗时与退出记录](../../../../../.worktree/isla-readevent-20261119/target/readevent-evidence/judge-pmp2-1800/measure.txt)
+
+源码提交 `24ab6001` 留在 Isla 工作树的 `fix/region-read-event-20261119` 分支。提交差异与受测差异逐字节一致。
+
+## 具体值合并缺省开启
+
+Isla `perf/concrete-default-on-20261119@203da29d` 缺省开启具体值合并。区域 269 项、B64／B129 property 54 项、场景 42 项通过。PMP=2 两输入有限签收通过。原 IR 本机 T32 两分钟，`satp_mode_width_forwards` 状态不兼容 45→0，切片枚举拒绝改由有限域重试。完整 LOAD DAG 待验。 [实现与验证](raw/concrete-default-on-20261119/result.md)
+
+## 最新 isarch 的按需求解重测
+
+**建议继续以 `incremental` 为缺省，`on_demand` 留在实验分支。** 按需侧在两个短 LOAD 窗口和 120 秒 STORE 中省内存，但在 10 分钟 LOAD 中峰值 RSS 从 10.38 升至 11.13 GiB，根区域成功数从 299 降至 281。两种模式均通过 269 项区域串行库测试，PMP=2 的两份输入判定一致。按需侧延长整进程窗口后完成签收。
+
+### 实现与相容性
+
+增量模式在每条活动路径恢复时创建 Z3 solver。保存点外的断言立即登记，保存点内的断言先缓冲。一般臂条件使用原生 push/pop，启用 defer 和 lazy scope 的臂用 AST 保存条件。实际求解可复用已有模型、主 solver 或区域查询前缀。冻结路径沿用共享 Checkpoint。
+
+按需模式在路径恢复时仍创建 Z3 Context 和定义 AST，活动路径只保存已发布的断言 AST。共享查询入口先处理恒假过滤、有效见证及延后查询。需要调用 Z3 时，按需侧创建临时 solver，装入全部已发布断言、事务缓冲、活动臂条件及目标。一次查询结束释放临时 solver，模型单独持有引用。同一 solver 缓存最近 16 个完整约束集的 Sat（带模型）或 Unsat，Unknown 与超时沿用当前策略。缓存按同 Context 的 AST 标识做键，且持有 AST 引用。排序只用于缓存键，装配沿原断言顺序。回滚后的每项命中需要完整约束集一致。
+
+两种模式共用增量撤销、区域事务和合并、位向量改写、有限域枚举、义务认证、超时和 judge 路径。守卫在设立时绑定 AST。提交仍发布守卫蕴含的断言，回滚恢复符号绑定和见证。新的模式保留见证求值，检查点重放重新建立断言；显式增量枚举范围内用相同完整约束逐次按需查询。按需侧的活动臂均采用 AST，因此 lazy scope 不再进一步减少原生作用域，原生快照和前缀固化也没有持久前缀可优化。主 solver 转储在按需模式下从完整活动约束临时装配，检查点转储继续走专用原生构造。
+
+入口为 `[execution_limits].solver_mode = "on_demand"` 或 `--solver-mode on_demand`。CLI 覆盖 TOML，缺省 `incremental`。发布到实验分支。
+
+### 红绿验证
+
+修改前用 `adfd96bc` 的测试二进制记录区域串行基线，269 项库测试和 1 项集成测试通过，20 项既有忽略。新增定向测试先因按需接口尚未实现编译失败。初次按需运行暴露六个夹具假设：五项直接要求原生栈或查询前缀，另有一项用会随回滚恢复的路径统计判断真实 check。修正后，检查原生查询前缀生命周期的测试显式使用增量后端。两个条件作用域用例按模式检查原生作用域数，并仍在两种模式下检查同一语义。最后一个夹具改查不随回滚恢复的真实调用计数。
+
+| 验证 | 结果 |
+| --- | --- |
+| 增量区域串行 | 269 项库测试及 1 项集成测试通过，20 项忽略 |
+| 按需区域串行 | 269 项库测试通过，20 项忽略。测试 feature 也传到既有子进程夹具 |
+| 按需定向测试 | 6 项通过，覆盖完整前提、回滚／重绑、缓存、检查点重放、义务入口域、延后及 Unknown |
+| TOML 默认、两种值与错误输入 | 1 项通过 |
+| release、格式和空白 | 通过 |
+
+[命令和版本](raw/on-demand-retest-20261119/provenance.txt) · [红灯](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/tdd-red.log) · [基线](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/baseline-region.log) · [增量](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/region-incremental-final.log) · [按需](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/region-on-demand-final.log) · [定向](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/core-final.log)
+
+### 本机配对配置
+
+基线为开始时的 `isarch@adfd96bc`，移植原型为 `b4c7fc3d`，候选为 `exp/on-demand-retest-20261119@9971520e`。所有模型运行使用同一个 release 二进制、T32、默认 Z3 tactic 及官方 Z3 5.4.0（`d6c9b4fbb`）。二进制正常链接官方库。编译后到提交间，生产代码唯一变化是给测试夹具读取模式所需的 crate 内可见性，另外更新库单测。IR 复用 `agents/fuzz_strategy_20261112/exp/cache/inputs/rv64d.ir`（SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）。实验期间主线推进至 `57557286`，增加有限域前缀复用、默认具体值合并和分组读事件修复等。配对始终使用冻结的 `adfd96bc` 基线，后续改动与按需模式的叠加收益待测。
+
+性能探针沿用全符号香山前态与 PMP 64／平台可写 32。两侧都开启 SMT、路径合并、延后出口查询、延后作用域、见证求值、有限域枚举及缺省位向量改写，调用传递效应延后检查维持缺省关闭。单次 SMT 使用 CLI 缺省设置。逐路径 1200 秒，整进程分别在 120、300、600 秒结束，独立外限各多 10 秒。直接串行运行，每对只切换 `--solver-mode`，交替先后顺序。进程 RSS 保护为性能 64 GiB、judge 96 GiB，节点可用内存低于 16 GiB 时停止本进程，避免挤压共享工作负载。按需和增量都在其他任务与模拟器并行的同一主机运行。
+
+RSS 优先取进程 `VmHWM`。区域计数取末次完整快照，根成功统计最外层区域，`translateAddr@13` 结束数包含成功和拒绝。Z3 次数和时间只统计已返回的原生 check，累计线程墙钟可能超过整进程墙钟。PMA／PMP 中位数按 Sail 源文件或区域函数归类，表中同时列样本数。样本数为 0 时中位数留空。 [计划](raw/on-demand-retest-20261119/plan.md) · [实际配置和各轮命令](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/)
+
+### 性能对照
+
+| 窗口 | 模式 | 墙钟（秒） | 峰值 RSS（GiB） | 根成功 | translateAddr@13 结束 | 在途 | Z3 check 次数／累计秒 | PMA 中位秒（样本） | PMP 中位毫秒（样本） |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD 120s | `incremental` | 121.45 | 3.00 | 174 | 0 | 121 | 791／439.97 | —（0） | 29.97（192） |
+| LOAD 120s | `on_demand` | 122.85 | 2.77 | 174 | 0 | 75 | 548／571.91 | —（0） | 222.57（64） |
+| LOAD 300s | `incremental` | 301.95 | 6.18 | 205 | 0 | 10 | 795／509.55 | —（0） | 29.72（192） |
+| LOAD 300s | `on_demand` | 302.07 | 5.02 | 192 | 0 | 39 | 548／525.89 | —（0） | 160.76（64） |
+| LOAD 600s | `incremental` | 603.29 | 10.38 | 299 | 0 | 3 | 1586／11538.79 | 39.67（44） | 21.64（206） |
+| LOAD 600s | `on_demand` | 604.09 | 11.13 | 281 | 0 | 0 | 863／12557.66 | 47.01（42） | 136.01（64） |
+| STORE 120s | `incremental` | 121.35 | 2.58 | 171 | 3 | 94 | 819／255.71 | —（0） | 28.19（192） |
+| STORE 120s | `on_demand` | 121.35 | 2.49 | 174 | 3 | 89 | 589／291.02 | —（0） | 152.28（64） |
+
+八轮均到观察窗口后收到 SIGTERM，输出了完整结束快照。逐查询采集未触发条数上限。STORE 两边各有 3 个 `translateAddr@13` 结束，均为 `state_effect` 拒绝。LOAD 各档均为 0。10 分钟按需侧在途区域为 0 时仍有探索任务，本轮的探索由观察窗口结束。
+
+两种模式各窗口只跑一次。机器允许使用 128 个逻辑 CPU，同期有其他 Isla 探针、无 SMT 长跑或模拟器。下表汇总每 5 秒采样的 1 分钟负载和 CPU PSI `some avg10`。各窗口竞争程度和实际查询组合不同，比例用于比较本次跑法。
+
+| 窗口 | 增量 load1 | 按需 load1 | 增量 CPU PSI（%） | 按需 CPU PSI（%） |
+| --- | ---: | ---: | ---: | ---: |
+| LOAD 120s | 149.1–157.2 | 155.3–177.9 | 12.2–16.9 | 12.9–22.8 |
+| LOAD 300s | 172.8–192.2 | 159.7–195.0 | 13.7–24.4 | 14.9–25.4 |
+| LOAD 600s | 139.8–178.6 | 146.0–194.0 | 1.9–26.0 | 5.6–27.5 |
+| STORE 120s | 147.5–160.9 | 149.4–181.3 | 8.0–30.4 | 8.3–20.4 |
+
+按需在两个短 LOAD 窗口与 STORE 窗口峰值 RSS 更低，5 分钟 LOAD 降幅 18.8%。10 分钟 LOAD 峰值 RSS 高 7.2%，根成功少 18 次。该档按需侧原生 check 从 1,586 减至 863，累计耗时却从 11,538.79 增至 12,557.66 秒。按需缓存命中 274／1,169 次（23.4%）。PMP 查询中位耗时在四组配对中均较高。10 分钟档中可归类的 PMA 样本也从 39.67 升到 47.01 秒。中位数涉及不同查询集合。
+
+按需机制可以和现有合并、延后查询、见证求值、位向量改写及有限域枚举一起运行。本轮量到的是它在该组合上的边际变化。按需保留全部约束，省去了长期持有原生 solver 的成本，但每次未命中仍要重新装配及内部化，无法同时复用增量前缀的学习结果。本轮深层翻译区域的结束数与根成功数没有显示合并能力增强。建议按需继续留在实验分支。
+
+[逐窗口数据](raw/on-demand-retest-20261119/comparison.json) · [监督与分析脚本](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/)
+
+### PMP=2 judge
+
+使用同一原 IR、`0x00008103`、同一冻结的 PMP=2 配置和两份输入。两侧逐路径限时 450 秒。本机 T32，使用同一 release 二进制。首轮整进程窗口／外限 1500／1510 秒。
+
+| 模式 | 整进程窗口（秒） | 实际墙钟（秒） | 保留路径 | judge 报告 |
+| --- | ---: | ---: | ---: | --- |
+| `incremental` | 1500 | 1268.88 | 4859 | 152 批全部判定，退出 0 |
+| `on_demand` | 1500 | 1502.67 | 3783 | 窗口结束时仍在探索，未进入 judge |
+| `on_demand` | 2700 | 2139.31 | 4859 | 152 批全部判定，退出 0 |
+
+按需首轮到时仍持续推进，只把补跑的整进程窗口／外限增至 2700／2710 秒，沿用逐路径 450 秒和相同输入。完成的两轮均判完各自全部 4,859 条保留路径。两侧输入 0 未接纳，输入 1 唯一接纳且具有唯一后态。前后寄存器、前后内存、返回值、结果、终止形态和路径签名一致。守卫符号编号不同，按记录顺序对齐的 95 项守卫值全部一致。签收覆盖这两份具体输入。
+
+两轮探索阶段分别为 1047.14 秒、1920.70 秒，判定阶段分别为 180.90 秒、160.71 秒。增量与按需补跑的峰值 RSS 为 7.83 和 6.50 GiB。两轮共用机器，采样 CPU PSI 范围分别为 0.8%–22.5% 和 2.0%–26.9%。 [首轮增量](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/judge-1500-incremental/) · [首轮按需](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/judge-1500-on_demand/) · [补跑](../../../../../.worktree/isla-on-demand-retest-20261119/artifacts/judge-2700-on_demand/)
+
+### 收尾
+
+八次性能探针在指定窗口结束。PMP=2 的两次签收运行正常退出，另有一次按需首轮在窗口结束。确认本轮所有监督器、测试和模型进程均已退出。代码提交留在 `exp/on-demand-retest-20261119@9971520e`。 [逐字段对照](raw/on-demand-retest-20261119/comparison.json) · [退出审计](raw/on-demand-retest-20261119/exit-audit.json)
+
+
+## 第二批路径合并缺省开启（2026-11-19）
+
+Isla `perf/defaults-batch2-20261119@17fb3953` 基于 `isarch@80624e91`，四项缺省均已开启并分别提交。串行区域和 Sail property 通过，场景相对基线新增失败 0。本机 PMP=2 两输入有限签收通过。两档全符号 LOAD 为记录性探针。 [简报](brief-defaults-on-batch.md) · [缺省依据](merge-principle-audit.md#4-哪些缺省值该改)
+
+| 提交 | 开关及行为 |
+| --- | --- |
+| `6aea8871` | `prune_constant_branches` 在 Jump 的执行限制决策前判定恒真、恒假。未知条件沿用原规则。 |
+| `440c6121` | `defer_call_effect_checks` 只延后普通被调函数传递的 `StateEffect`。直接原语先检查，`CalleeStateWrite` 和实际到达的未实现 extern 仍拒绝。 |
+| `8c054e6f` | `finite_domain_enumeration` 直接复用 `Known`。对 `Bounded`，候选集包含所有可能值，各候选仍受完整前缀约束。`Unknown` 沿用原出口。仅在具体值消费者需要时枚举，无隐式候选数量上限。 |
+| `17fb3953` | `merge_poison_slots` 对 CFG 证明旧内容不可读、且默认初始化结果确为 Poison 的局部槽，保留槽和类型并跳过旧内容的合并。局部联合载荷另需证明在本臂不活动，后续读取受标签检查保护。 |
+
+四项均可通过 `[execution_limits.path_merge]` 或对应 CLI 显式设为 `false`。库的 `ExecutionLimits::default()` 关闭区域合并，显式启用时采用同一套区域缺省。`for_symbolic_dag` 缺省启用区域、全局状态和循环分析。运行时分支折叠和求解器有限域选项各自沿用配置缺省，即使没有提供外部 TOML。产品缺省仍保留异常结果、match 失败及未限制的区域深度、片段和步数。`arm_error_leaf` 和 `ordered_events` 缺省为 `false`。 [CLI 规范](../../../../../.worktree/isla-defaults-batch2-20261119/specs/isarch-cli.md)
+
+候选首轮串行测试发现初版会把本可按守卫合并的布尔基态槽改回未初始化，令执行完成后无法取回该槽的值。最终版先用现有初始化入口判断实际是否为 Poison，因此布尔等可表示值仍走原合并。诊断夹具改为实际读取槽，用活跃槽验证初始化形状拒绝。复验覆盖局部覆盖、活跃读取拒绝、联合标签内外层及无标签检查的拒绝。已有 CFG 证明的范围限于当前帧。取地址的槽、全局槽、返回值以及初始化后只有局部字段含 Poison 的普通复合槽沿用原合并规则。 [首轮区域](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/final/region.log) · [修复后的定向回归](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/verified/green.log)
+
+### 回归与工具版本
+
+先用未改源码的 `80624e91` 构建并冻结测试二进制，再加断言。五项缺省断言在旧实现均退出 101，最终通过。使用 Rust 1.93.1、Sail 0.20.1（`446fb477`）、官方 Z3 5.4.0（`d6c9b4fbb`）。Rust 测试、property 和 isarch 均直接链接 `libz3.so.5.4`，由官方库目录解析。 [改动前运行](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/baseline/) · [红灯](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/red/) · [最终运行](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/verified/)
+
+- `cargo test --locked --features smt-thread-interrupt -p isla-lib --lib --no-run` 构建后直接串行运行。区域 269 项通过、20 项忽略，新增失败 0。配置 64 项、执行限制 33 项、符号有限域 12 项、前缀索引 3 项通过。isarch 库 CLI 配置 9 项通过。
+- 用 `cargo build --locked --features smt-thread-interrupt --bin isla-property --bin isla-property129` 构建两个位宽的程序。`ruby test/run_tests.rb --property-filter '^nested_merge_'` 通过 54 项。`python3 test/path-merge/run_scenarios.py --bitvector both` 的结果为 242 PASS、36 XFAIL、48 TODO。两个版本的场景判定逐项一致，均因已有断言失败或 XPASS 退出 1。两条命令都使用独立的 `--property-bin-dir`。 [逐项基线比较](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/verified/comparison.json)
+- `cargo fmt --all --check`、`git diff --check 80624e91..HEAD`、`cargo build --locked --release --features smt-thread-interrupt --bin isarch` 通过。
+
+### PMP=2 两输入有限签收
+
+本机 T32，使用原 `rv64d.ir`（来源 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）、固定 LOAD 编码 `0x00008103` 和原调用效应签收的两份完整前态。沿用原签收配置的异常与 match 过滤，省略四个受测开关。逐路径限时 450 秒、程序限时 720 秒、外限 735 秒。 [配置](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/inputs/judge.toml) · [命令](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/judge-verified/argv.txt)
+
+最终 479.75 秒，峰值 RSS 1.563 GiB。探索 460.81 秒，9 条路径到达逐路径限时，探索摘要为 `partial`，进程退出 1。judge 判完全部 28 条保留路径，样例 0 接纳 0 次，样例 1 接纳 1 次，活动守卫和后态唯一。与前一批签收比较，93 位活动守卫向量、148 项前态寄存器、147 项后态寄存器、前后内存、ISA 状态、终态与具体返回 `Retire_Success` 一致。签收范围为两份输入在保留路径上的结果。 [逐项比较](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/judge-verified/comparison.json) · [探索摘要](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/judge-verified/output/rv64_zLOAD.json)
+
+### 原 IR 全符号 LOAD 短窗
+
+沿用既有 PMP=64 无 SMT 诊断配方，省略四个受测开关，保持全部前态符号化。本机 T32，逐路径 1200 秒，两个窗口串行。每档各测一次，计数用于记录缺省配置的表现。根成功按最外层计，`translateAddr@13` 的结束数含嵌套实例。进程峰值 RSS 来自 `/usr/bin/time`，在途和拒绝采用最后完整的诊断快照。 [120 秒命令及数据](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/probe-120/) · [300 秒命令及数据](../../../../../.worktree/isla-defaults-batch2-20261119/output/defaults-batch2/probe-300/)
+
+| 程序／外限（秒） | 实际墙钟（秒） | 峰值 RSS（GiB） | 区域根成功 | `translateAddr@13` 结束／成功（根结束／根成功） | 在途区域（其中 `translateAddr@13`） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 120／135 | 121.28 | 2.759 | 325 | 52／12（19／6） | 154（0） |
+| 300／315 | 301.78 | 3.543 | 333 | 57／18（18／6） | 184（0） |
+
+- 120 秒累计拒绝或重试（含嵌套／仅根）为 `incompatible_state` 52／0、`retry_operand` 94／40、`union_payload` 61／9。
+- 300 秒累计拒绝或重试（含嵌套／仅根）为 `incompatible_state` 57／0、`retry_operand` 129／48、`union_payload` 63／9。
+
+两档均到时退出 124，实际 SMT 查询均为 0，完整 LOAD DAG 待验。本机串行运行，全部进程已退出。四个提交保留在简报指定分支。
+
+
+## 无 SMT 长跑（合入后）
+
+**LOAD 和 STORE 均运行到了两小时程序限时，均未生成 DAG。** LOAD 保留 363 个未认证正常终态，STORE 保留 361 个。两项均无已发布的缓存 manifest 或执行结束摘要。 [LOAD 摘要](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/store/summary.json)
+
+| 指令 | 实际墙钟（秒） | 退出 | 未认证正常终态 | 峰值 RSS | 根区域成功 | 在途区域 | 排队任务 | 活动执行作用域 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 7207.04 | 程序限时，SIGTERM | 363 | 25.02 GiB | 4,018 | 86 | 867 | 32 |
+| STORE | 7213.02 | 程序限时，SIGTERM | 361 | 61.73 GiB | 1,557 | 0 | 49 | 32 |
+
+终态数按退出前实际保留的候选计数，认证状态均为 `uncertified`。两项的实际 SMT 查询数和已记录 panic 均为 0。终止信号触发末次快照，其中 LOAD／STORE 的队列样本年龄分别为 15.04／4.77 秒。STORE 的在途区域已经归零，执行作用域与队列仍有工作。精确的未完成路径总数未写出。运行期间两项均未触发连续 30 分钟无进展的停止条件。 [30 分钟进度](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/progress.tsv)
+
+| 区域拒绝结果 | LOAD 根 | LOAD 含嵌套 | STORE 根 | STORE 含嵌套 |
+| --- | ---: | ---: | ---: | ---: |
+| `state_effect` | 434 | 434 | 354 | 354 |
+| `incompatible_state` | 249 | 305 | 9 | 27 |
+| `retry_operand` | 225 | 564 | 0 | 0 |
+| `union_payload` | 188 | 1,770 | 32 | 312 |
+| `smt_error` | 36 | 54 | 0 | 0 |
+| 合计 | 1,132 | 3,127 | 395 | 693 |
+
+上述为末次累计区域诊断。执行日志另外记录到 LOAD 的 7 次 `vector_update` 越界和 1 次无 SMT 符号值枚举错误，后者位于 `read_write_v1.sail:182:20`。STORE 的 53 条执行错误均为 `sys/vmem_utils.sail:224:30` 的无 SMT 符号值枚举。 [LOAD 日志](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/load/raw.log) · [STORE 日志](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/store/raw.log)
+
+受测版本为 Isla `isarch@4bb6a77b9b34b0499ff3dd925c60321ddf11979f`，独立分支 `perf/nosmt-long2-20261119`。release 链接官方 Z3 5.4.0，运行关闭 SMT，沿用原 `rv64d.ir` 与同口径全符号香山平台配置。PMP 为 64 条，其中 32 条平台可写，有限域枚举及两类模型过滤开启。调用传递效应延后检查沿用缺省关闭，位向量改写沿用该提交的缺省开启。两项使用本机 T32，逐路径与程序墙钟限时均为 7200 秒，外限 7800 秒。 [命令与配置来源](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/commands.md) · [配置](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/scenario.toml) · [构建日志](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/build.log)
+
+LOAD 在 12:52:00 取得原简报要求的本机锁后启动。原启动前检查在 LOAD 退出后发现有其他重实验，未创建 STORE 子进程。按用户在本轮更新的并行规则，核对 LOAD 进程退出后于 14:53:26 无锁启动 STORE，沿用同一 release、输入、配置和限时。两项实测串行且均已收尾，无遗留进程。实验未走 scheduler，源码无改动，无 Git 提交。 [首次 STORE 启动检查](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/preflight-store-first.txt) · [退出核对](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/exit-audit.txt)
+
+
+## Sail 符号写法还原分支复验
+
+**建议合入 Sail `2edce019`。** 原先由泛型写法暴露的 LOAD／STORE 位宽错误在受测窗口内已越过，9 份定向样本通过，合法 PMP 配置下的定向 judge 复现历史两份输入的结果。全符号翻译仍未收尾，旧 PMP=2 配方也需更新。本轮建议依据限于已核对的语义和执行表现。Sail 分支的合入决定保留给用户。
+
+### 受测版本和执行方式
+
+Isla 取启动时本地 `isarch@dc9e5396`。原模型沿用上次还原实验的 `d877550e`，还原模型为 `2edce019`。两份 IR 用同一 Isla 插件、Sail 0.20.1 和 RV64D／VLEN128／ELEN64 配置从空缓存生成。编译求解和执行动态链接均使用官方 Z3 5.4.0。两份 IR 内容各自同上次生成结果。配置、完整生成命令、SHA-256 和数据目录结构见工作树记录。 [版本和命令](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/verification.md)
+
+本机 T32 串行执行八次，最近 LOAD 探针的全符号前态、64 条 PMP／32 条可用、无 SMT、有限域枚举和延后调用效应检查原样复用。逐路径限时 1200 秒，程序／外限为 120／130 或 300／310 秒。短档先原版，五分钟档先还原版。共享机仍有其它负载，每侧每档一次。测试期间本地 `isarch` 新合并了具体值合并缺省开启等改动，本轮配对继续使用冻结二进制。
+
+### 全符号 LOAD／STORE
+
+PBMT 改动已在两份 Sail 模型的共同基线上。历史 `translateAddr@13` 的 Bare／分页分叉在此处位于 `translateAddrWithPBMT@13`（`sys/vmem.sail:388`）。字面 `translateAddr@13` 八次均为零结束、零在途。下表给出实际翻译分叉，计数取 TERM 时最后一次完整快照，RSS 取 `/usr/bin/time`。八次均退出 124，实际 SMT check 为 0，完整 DAG 均未产出。
+
+| Clause | 限时（秒） | IR | 墙钟（秒） | 成功根 | 翻译结束／在途 | 所有在途区域 | 峰值 RSS（GiB） | `incompatible_state` | `concrete_required` | 所有成功区域 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 120 | 原版 | 121.15 | 24 | 0／15 | 152 | 3.251 | 45 | 180 | 44,059 |
+| LOAD | 120 | 还原 | 120.67 | 110 | 0／7 | 71 | 1.294 | 21 | 84 | 26,527 |
+| LOAD | 300 | 原版 | 301.47 | 24 | 0／15 | 177 | 4.508 | 45 | 180 | 67,661 |
+| LOAD | 300 | 还原 | 300.76 | 110 | 0／7 | 91 | 1.806 | 21 | 84 | 41,880 |
+| STORE | 120 | 原版 | 120.63 | 4 | 0／4 | 53 | 1.098 | 12 | 48 | 15,337 |
+| STORE | 120 | 还原 | 120.54 | 28 | 0／4 | 41 | 0.677 | 12 | 48 | 16,212 |
+| STORE | 300 | 原版 | 301.12 | 4 | 0／4 | 60 | 1.604 | 12 | 48 | 22,336 |
+| STORE | 300 | 还原 | 300.53 | 28 | 0／4 | 51 | 0.847 | 12 | 48 | 23,594 |
+
+还原版四组的峰值 RSS 降低 38%–60%。两侧 `execute` 的成功根计数为 LOAD 各 24、STORE 各 4。增加的成功根发生在 `get_X`、`split_misaligned`、`effectivePrivilege`、`translationMode`。LOAD 的更少翻译实例在限时内各推进更多步骤，STORE 的内外层成功区域总数小幅增加。各档运行都用满窗口，翻译区域仍在 PMP／PMA 或访存读取内推进，整条指令的完成耗时尚未测得。 [计数和位置](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/probes.json)
+
+- **原先由写法还原暴露的缺具体值**。还原版 LOAD 的 `prelude/prelude.sail:93`（`zeros`）在两档各用有限域取得 7 次具体值，STORE 的 `extensions/I/base_insts.sail:322`（动态切片）各取得 4 次。两者继续到翻译推演，已执行前缀未再出现相应的长度错误。LOAD 枚举入口有 17 次调用，未产生多值分叉或 SMT 查询。
+- **两版共有的合并限制**。全部已记拒绝为 `satp_mode_width_forwards@1/6/11` 的内层 `incompatible_state`。`concrete_required` 细项均为汇合处 `return : I64` 的具体数值不同，SATP 模式映射的候选宽度为 32／39／48／57。八次快照的根拒绝、`union_payload` 和 `state_effect` 均为 0。还原后的 LOAD 少了 8 个在途翻译实例，每个实例上的 3 次局部拒绝仍可见。之后合入主线的具体值合并另有原 IR 消除上述拒绝的证据，本轮还原 IR 数据仍适用 `dc9e5396`。 [主线候选证据](raw/concrete-default-on-20261119/result.md)
+- **可归因范围**。在这四组短窗已执行的 LOAD／STORE 部分，未观察到仅还原 IR 出现的拒绝原因。长路径、LR／SC、浮点访存及向量加密的全符号性能本轮未覆盖。
+
+### 定向样本
+
+原版和还原版共 10 次 `--check-samples` 均退出 0，检查报告逐组一致。LOAD 2、STORE 2、AMO 2、VVTYPE 1、VLSEGTYPE 2 共 9 份历史样本，在每份 IR 都唯一接纳，返回结果、样本后态寄存器和访存字节一致。逐路径 30 秒，程序／外限 60／70 秒。 [检查报告](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/sample-checks.json)
+
+### PMP judge
+
+固定 LOAD 编码 `0x00008103`、历史 r4 两份输入、T32，逐路径 600 秒、程序／外限 1500／1510 秒。历史签收用较早的冻结 IR，在同样输入上接纳为 0／1。用其 `sys_pmp_count=2` 配置在两份本轮 IR 上均完成 4 条路径的全部判定，接纳均为 0／0。还原版 10.15 秒、原版 9.68 秒，均退出 0。历史配置签收未通过。 [原版控制](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/judge-original-control.json) · [历史签收比较](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/judge-historical-config.json)
+
+`pmp_regs.sail:12` 将总条目数声明为 `{0,16,64}`，两份新 IR 均在 `pmpCheck` 使用总条目数前发出类型 `assume`，旧冻结 IR 没有这条约束。将总数设成 2 会使所有经过 PMP 的路径不可满足，留下的页故障路径到不了历史样本的访存。关闭区域合并后还原版判完 12 条路径，接纳仍是 0／0。开启抛出处诊断时，留下的模型异常来自 `translationMode` 的非法 SATP 模式。为尊重 Sail 模型类型，补跑选择合法的总数 16、可用数 2，保留原输入和其余配置。 [配置与诊断](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/verification.md)
+
+合法配置全符号补跑到 1502.68 秒退出 124，峰值 RSS 13.37 GiB。最后快照保存 1056 条路径、27 项仍排队，未进入常驻 judge。随后仅固定两份输入共有的 Bare、User、`x1=0x80000040`，保持两份原始 JSONL 和其余前态，做定向补跑。逐路径仍为 600 秒，程序／外限改为 900／910 秒。还原版 9.87 秒、原版 9.06 秒退出 0，各判完 4 条路径。两侧均为样本 0 未接纳、样本 1 唯一接纳，守卫与后态唯一。全部前后寄存器、内存、ISA 状态、终态、结果和返回值逐字段同历史签收。两版之间路径签名与 2503 位守卫一致，历史冻结 IR 的守卫为 101 位。这个 PASS 只覆盖两份指定输入，合法 PMP 配置下的全符号 judge 和 LOAD／STORE 完整 DAG 仍待验。 [历次签收对照](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/judge-legal-directed.json) · [同配置原版控制](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/judge-legal-directed-control.json)
+
+八次探针、十次样本检查和九次 judge／诊断调用均已收尾，含一次 CLI 互斥参数拒绝。数据盘保存 IR、原始日志和完整执行参数。脚本与处理后的记录在 Isla 独立分支，Sail 分支与生产代码未修改。 [交付记录](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/verification.md)
+
+## 具体消费者的指令内候选汇合
+
+缺省开启具体值合并时，E1、E2、E3、E5、E6 均合到 1 条完成路径，E4 由 4 条降为 2 条。递归、平铺和两种位向量实现的结果一致。PMP=2 的两份冻结输入通过有限语义签收，唯一接纳的守卫向量和前后态与历史签收逐字段相同。任务基线为 Isla `963cf729`，生产提交 `45bd4732`，场景元数据提交 `53f44eb5`，交付分支 `perf/consumer-no-split-20261119`。 [E 组结果](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/E-final.md) · [判定对比](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/judge/comparison.json)
+
+### 实现取舍
+
+- 带守卫的具体值和穷尽有限域的候选走同一个指令级区域。原指令的参数快照在入口保留，选择守卫与补集复用臂事务，继续帧用 `finish_arrivals` 汇合。范围谓词可在有限域内复用同一入口。没有足够结构证明的单点模型枚举仍按原执行策略调度。默认未维护全路径有限域索引时，在具体消费者重试期间按需从前缀建立索引。配置仍使用 `merge_concrete_values`，这次也用现有区域准入检查保留宿主效应屏障。
+- 失败候选冻结自己的守卫与执行迹，并随祖先事务提交为独立错误叶。不同位宽的位向量在生产指令出口保留各自的继续帧。对于同一动态调用内的直线计算，静态证明临时槽最后一次使用后，可用同一汇合器再尝试一次。例如 E6 在符号扩展后统一为 64 位，四个输入继续执行同一条路径。字符串、机器整数、同 sort 的混合位向量分别使用已有带守卫值或 ITE 表示。
+- E4 的高、低切片端点都来自同一符号选择。B64 跟踪在 `prop@50` 进入模型枚举时没有端点安全界，9 位与 10 位各留一条。保留 XFAIL。后续可选择补两端点联合范围证明，或在阶段 3 让带守卫位宽跨过更多指令。本轮数据只定位到枚举入口，未证明 E4 必须新增阶段 3 表示。
+- 本轮按简报在指定工作树提交。验证期间 `isarch` 经 `48a4e12e`、`57557286` 更新了有限域等缺省配置与独立场景期望。后续整合以新主线上的重验为准。A18、D5、D7 的期望采用主线已有的同样一条路径口径，A4 和已达标的五个 E 场景转为 ready。 [E4 重试定位](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/E4-retry.log)
+
+### 验证
+
+官方 Z3 5.4.0（`d6c9b4fbb`），Sail 0.20.1。改动前先冻结 `963cf729` 的测试二进制，系统链接的基线二进制仅在运行时预载官方 Z3。最终 property、isarch 使用官方库。Rust 串行区域基线 270 通过、20 忽略，最终 274 通过、20 忽略，新增失败 0。有限域 12 项、`nested_merge_` 在 B64／B129 合计 54 项通过。红测的四个定向用例均复现，最终四项通过，其中已覆盖无 SMT 有限域的零查询、严格次序模式下的操作数读取、失败候选和不同宽度拒绝。中间版本的差分测试一度把候选约束当成符号定义，逐输入直接检查确认结果为 false/true/true/true，随后校正差分测试的导入。 [基线](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/baseline/) · [红测](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/red.log) · [区域串行](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/region-final.log) · [嵌套 property](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/nested-final.log)
+
+| E 场景 | 关闭路径合并 | 路径合并开启，具体值关闭 | 缺省，具体值开启 |
+| --- | ---: | ---: | ---: |
+| E1 match 宽度 | 4 | 4 | 1 |
+| E2 mapping 宽度 | 4 | 4 | 1 |
+| E3 扩展宽度 | 4 | 4 | 1 |
+| E4 VPN 索引 | 4 | 4 | 2 |
+| E5 翻译结果 | 5 | 2 | 1 |
+| E6 两次消费 | 4 | 4 | 1 |
+
+每格在两个位向量实现上相同，开启路径合并时递归和平铺相同。运行 `python3 test/path-merge/run_scenarios.py --bitvector both --path-merge-filter '^E'` 的缺省与显式关闭矩阵均结束。A–E 全量以 `--bitvector both` 执行，290 PASS、40 XFAIL、48 TODO，退出 0。运行器逐输入验证返回和规定观测，并比较两种组织方式的守卫分组。S1–S6 的性质、路径数与形状通过。 [关闭侧 E 组](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/E-strict-final.md) · [全量 A–E](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/A-E-final.md)
+
+### PMP=2 签收
+
+本机 T32，原 `rv64d.ir`，固定 LOAD `0x00008103`，沿用调用效应与位宽签收的配置和两份冻结输入。逐路径 450 秒，程序／外限 600／615 秒。进程 478.68 秒，峰值 RSS 1,424,256 KiB。探索保存 26 条路径并完成两份输入的常驻 judge，样例 0 接纳 0 次、样例 1 唯一接纳，93 位活动守卫、前后寄存器、内存、ISA 状态、终态、结果和返回与具体值合并缺省开启版一致。探索含逐路径超时，进程退出 1，有限签收覆盖已保存路径中的两份输入。 [命令](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/judge/argv.txt) · [输入来源](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/real-inputs.sha256) · [执行日志](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/judge/raw.log)
+
+### 原 IR 全符号 LOAD 观察
+
+同一发布二进制在本机串行运行两档，T32、PMP=64、无 SMT、原 IR，逐路径限时 1200 秒。程序／外限分别 120／135 秒和 300／315 秒，两档均到限退出 124。根总数与拒绝来自各自最后一次信号快照。 [两档指标](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/probe-metrics.json) · [120 秒命令](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/probe-120/argv.txt) · [300 秒命令](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/probe-300/argv.txt)
+
+| 计数或资源 | 120 秒 | 300 秒 |
+| --- | ---: | ---: |
+| 墙钟（秒） | 121.21 | 302.33 |
+| 区域根成功（全局） | 1,066 | 1,345 |
+| `translateAddr@13` 根结束／成功 | 25／0 | 29／0 |
+| 全部在途区域 | 103 | 120 |
+| 峰值 RSS（GiB） | 3.24 | 3.20 |
+| `retry_operand`（含嵌套） | 0 | 0 |
+| `incompatible_state`（含嵌套） | 118 | 131 |
+| `union_payload`（含嵌套） | 63 | 63 |
+| `smt_error`（含嵌套） | 226 | 262 |
+| 具体消费者区域 | 10,857 | 14,097 |
+
+`translateAddr@13` 已结束的根均为 `smt_error`，两档各有 12 次嵌套成功，实际候选枚举 SMT 查询为零。完整 LOAD DAG 在这两个预算内仍未完成。本节只作观察，合入判断以局部语义回归和有限签收为依据。judge 和两档探针进程均已结束，工作树干净。 [120 秒日志](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/probe-120/raw.log) · [300 秒日志](../../../../../.worktree/isla-consumer-no-split-20261119/output/consumer-no-split/probe-300/raw.log)
+
+### 待决取舍
+
+保守交付采用 11 月 19 日启动时的 `isarch` 基线和简报指定分支。整合时需在更新后的缺省配置上核对测试和两输入签收。E4 可先验证高低端点的联合范围，再决定是否需要阶段 3 的值表示。两档 LOAD 观测均把下一处根拒绝定位到 `smt_error`，全符号收敛另行判断。
+
+## 无 SMT 长跑（旧头中止）
+
+`isarch@eb34aa2a` 的 LOAD 和 STORE 都运行了 **1986.08 秒（33 分 6 秒）**。收到切换至 `4e0ad168` 的指令后，于 17:43:24 向本轮两个进程组发送 SIGTERM，17:43:28 两项均以 SIGTERM 退出，状态为 `aborted-old-head`。两项均未发布缓存 manifest。退出检查点保存在新旧版本共用的进度表中。 [统一进度](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/progress.tsv) · [旧头退出核对](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts-old-eb34aa2a/exit-audit.txt)
+
+| 指令 | 未认证终态 | 排队 | 根区域成功 | 在途区域 | 末次 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 58 | 239 | 901 | 118 | 10.88 GiB |
+| STORE | 45 | 19 | 333 | 79 | 11.65 GiB |
+
+旧头最后的含嵌套拒绝，LOAD 为 `retry_operand` 476、`union_payload` 423、`incompatible_state` 141、`smt_error` 22。STORE 为 `union_payload` 360、`retry_operand` 50、`smt_error` 45、`state_effect` 27、`incompatible_state` 26。旧头因版本切换停止，结果适用到该检查点。 [占比与各标签前 10 站点](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts-old-eb34aa2a/comparison.md) · [原则审计](merge-principle-audit.md#6-优先修复的十项及验收例) · [LOAD 摘要](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts-old-eb34aa2a/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts-old-eb34aa2a/store/summary.json)
+
+## PMP 检查区域开销分账与优化
+
+**两项通用优化把同形状的 64 项 PMP 检查 CPU 中位数从 13.02／14.68 秒降至 8.34／6.08 秒，约省 36%／59%。** 两组分别执行 41,104／42,705 步，双侧分支数和 64 次回边均一致。Isla 分支 `perf/pmpcheck-cost-20261119` 从 `eb34aa2a` 开出，`e4a7ecc9` 复用相同寄存器读守卫，`508ee68e` 在只读帧间共享寄存器表。 [分账和逐调用数据](pmpcheck-cost.md)
+
+基线最大的三项为 Z3 表达式化简 29%–36%、写时复制 17%–20%、状态汇合 16%–19%。解释执行余量约 17%，历史维护约 7%–8%。实际 SMT 查询为零，`DefineConst` 仍进行 Z3 AST 化简。42,705 步组的最后一折叠在累计侧看到 39,458 条记录，其 CPU 中位数从第一折叠的 4.75 毫秒增至 61.36 毫秒。它仍在扫描历史后缀。原版二进制的三次 120 秒探针累计成功 64→49→75 次，峰值 RSS 3.89→2.79→3.04 GiB。并发负载不同，逐调用同形状的线程 CPU 用于判断提速。完整 LOAD DAG 仍待验。 [实验口径和剩余热点](pmpcheck-cost.md#同一负载的逐提交复测)
+
+串行区域与有限域 285 项、嵌套 property 54 项通过。两种位宽的场景判定逐项与基线相同。PMP=2 的两输入签收通过，本机 T32、逐路径 600 秒，两侧均判完 2,174 条路径。样例 0 接纳 0 次，样例 1 唯一接纳且守卫、后态唯一，归一化后的 101 位守卫与基线一致。实验进程已退出。 [验收与签收](pmpcheck-cost.md#验收)
+
+## 不同位宽的位向量与联合载荷合并
+
+Isla `perf/union-width-20261119@ba5c8309` 基于 `isarch@5c84a41c`。[简报](brief-union-width.md)。
+
+### 实现
+
+- 复用 `Val::Guarded`。共同守卫下保留每种备选的原生位宽。嵌套候选展平，相同值的守卫取析取，编码为沿用缓存布局的守卫链，最后一个备选对应前面守卫的补集。联合值仍独立保存标签与各标签的负载，同一个标签的异宽负载也能汇合。结构体和向量沿用递归的值合并。
+- `Kind` 直接读标签，`length` 和位向量相等用守卫直接计算整数或布尔 ITE。切片、拼接、扩展等需要位宽的操作复用现有指令级事务，结果同宽时使用 ITE。E4 先经过联合端点范围检查，再按有限域中的 `high - low + 1` 重试，保留端点与同一输入的关联。活动 Poison 继续保留在原路径或原载荷内，越界和既有断言失败通过候选事务保留独立错误叶。
+- 先提交缓存和样本读者 `1c1035d9`，再启用写者 `ba5c8309`。缓存 schema 5 复用 JSON、bincode 的守卫值布局。schema 4 双格式和 schema 3 JSON 继续可读。样本从同一求解模型选取活动备选，继续写原生位宽的具体值，重放按守卫比对。写者沿用默认启用的 `merge_concrete_values`，Sail 位向量标记区分 SMT 中同样用位向量编码的整数。
+- 早期版本把旧机器整数的比较一并改成直接 ITE，串行基线对照发现原有的断言失败叶丢失。已恢复机器整数的候选拆分并复验该用例。停止的早期 judge 仅作为回归定位记录。 [失败记录](../../../../../.worktree/isla-union-width-20261119/artifacts/candidate-region.log) · [修复验证](../../../../../.worktree/isla-union-width-20261119/artifacts/assert-fix.log)
+
+### 局部验证
+
+官方 Z3 5.4.0（`d6c9b4fbb`）和 Sail 0.20.1（`446fb477`）。基线先冻结测试二进制并执行，候选在修复比较回归后重跑。原基线 235 项区域串行通过、19 项忽略。最终 239 项通过、19 项忽略，新增失败 0。有限域 12 项、缓存适配 9 项、JSON 与 bincode 样本往返 1 项和场景运行器 5 项通过。确定候选的无 SMT 用例仍断言实际 SMT 查询为零。 [命令](../../../../../.worktree/isla-union-width-20261119/artifacts/verification-commands.md) · [基线区域](../../../../../.worktree/isla-union-width-20261119/artifacts/baseline-region.log) · [红测](../../../../../.worktree/isla-union-width-20261119/artifacts/red.log) · [最终区域](../../../../../.worktree/isla-union-width-20261119/artifacts/verified-region.log) · [有限域](../../../../../.worktree/isla-union-width-20261119/artifacts/verified-finite.log) · [缓存适配](../../../../../.worktree/isla-union-width-20261119/artifacts/candidate-cache.log) · [样本](../../../../../.worktree/isla-union-width-20261119/artifacts/verified-samples.log)
+
+`nested_merge_` 的 S1–S6 和控制用例共 54 项通过。A–F 串测使用 `--bitvector both`，最终 338 PASS、28 XFAIL、24 TODO。相对 A–E 基线，只有 A9、A17、E4 的路径数和预期失败标记发生变化，每场景的 4 个合并变体均由 2 条变为 1 条。F1 的 3 条和 F2 的 2 条未合并路径，均在 B64／B129 的递归和平铺下分别合为 1 条。逐输入返回值、守卫覆盖和场景指明的寄存器及访存观测由运行器复核。 [嵌套 property](../../../../../.worktree/isla-union-width-20261119/artifacts/verified-nested.log) · [场景基线](../../../../../.worktree/isla-union-width-20261119/artifacts/baseline-scenes.md) · [最终场景](../../../../../.worktree/isla-union-width-20261119/artifacts/verified-scenes.md)
+
+## PMP 检查开销第二轮
+
+相邻的本机 T32 无 SMT 只计时对照中，64 项 PMP 检查同为 42,705 步，线程 CPU 中位数从 **11.05 秒降至 8.38 秒（−24.2%）**。入口和定义数相同的共同组从 9.36 秒降至 6.87 秒。首轮不同并发负载的只计时结果为 4.68 → 9.17 秒，细分复测也跨过了同机 judge 的退出。24.2% 对应相邻只计时窗口。 [分账和负载记录](pmpcheck-cost.md#第二轮常量化简折叠历史与读取汇合)
+
+细分中，历史维护占比从 6.04% 降至 3.63%，第 63 次折叠的 CPU 中位数从 62.76 降至 44.61 毫秒。Z3 化简仍是最大可归因项，占 24.58%，状态汇合与写时复制各约 16%。Isla 分支 `perf/pmpcheck-cost2-20261119@8f275f81` 包含三项独立提交，分别为首次取值化简并缓存、增量登记折叠历史，以及一次汇总读取守卫和臂归属。 [逐提交与折叠数据](pmpcheck-cost.md#细分独占-cpu)
+
+区域与有限域 289 项、B64／B129 的嵌套 property 54 项通过，两种位宽的全量场景回归无新增失败。PMP=2 judge 本机 T32、逐路径 600 秒，基线和候选各判完 2,174 条路径。样例 0 接纳 0 次，样例 1 唯一接纳，101 位守卫与后态唯一并和既有签收一致。全符号 LOAD 的完整 DAG 待验，实验进程已退出。 [验证与语义签收](pmpcheck-cost.md#回归与语义签收)
+
+### 原 IR 全符号 LOAD 观察
+
+原 `rv64d.ir`（已记录来源 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）、全符号香山前态、64 条 PMP、无 SMT，本机 T32。逐路径限时 1200 秒，程序／外限为 120／135 秒及 300／315 秒。两轮退出 124，下表使用最后一次 SIGTERM 快照。 [指标](../../../../../.worktree/isla-union-width-20261119/artifacts/probe-metrics.json) · [120 秒命令](../../../../../.worktree/isla-union-width-20261119/artifacts/probe-120/argv.txt) · [300 秒命令](../../../../../.worktree/isla-union-width-20261119/artifacts/probe-300/argv.txt)
+
+| 项目 | 120 秒档 | 300 秒档 |
+| --- | ---: | ---: |
+| 墙钟（秒） | 121.04 | 301.09 |
+| 全局区域根成功 | 930 | 1,129 |
+| `translateAddr@13` 根结束／成功 | 39／6 | 39／6 |
+| `union_payload`（含嵌套） | 13 | 13 |
+| `incompatible_state`（含嵌套） | 112 | 141 |
+| `smt_error`（含嵌套） | 271 | 338 |
+| 峰值 RSS（GiB） | 3.13 | 3.76 |
+
+两档的 `translateAddr@13` 各有 33 个根以 `smt_error` 结束。候选枚举的实际 SMT 查询均为零。完整 LOAD DAG 待验。300 秒进程退出码由 `time` 记录确认，运行脚本在刷新判定配置时影响了该轮尾部的独立退出码文件，已从 `time` 记录补齐。 [120 秒日志](../../../../../.worktree/isla-union-width-20261119/artifacts/probe-120/raw.log) · [300 秒日志](../../../../../.worktree/isla-union-width-20261119/artifacts/probe-300/raw.log) · [300 秒计量](../../../../../.worktree/isla-union-width-20261119/artifacts/probe-300/measure.txt)
+
+### PMP=2 语义签收
+
+最初沿用旧消费者实验的 450 秒配方，程序／外限 600／615 秒。探索 487.77 秒后保存 0 条路径，常驻 judge 在入口退出 134。这份记录未产生判定。复跑改用与相同代码基线 `5c84a41c` 已签收的配置和构建选项一致的配方，以便直接比较两份输入和保存路径。 [450 秒命令](../../../../../.worktree/isla-union-width-20261119/artifacts/judge-450/argv.txt) · [450 秒日志](../../../../../.worktree/isla-union-width-20261119/artifacts/judge-450/raw.log) · [精确基线命令](../../../../../.worktree/isla-pmpcheck-cost2-20261119/artifacts/judge-baseline/argv.txt)
+
+最终候选 `ba5c8309` 使用官方 Z3 5.4.0、release 的 `smt-thread-interrupt` 特性、原 IR、冻结 `pmp2.toml` 和 LOAD `0x00008103`。启用延后出口检查、延后 Z3 作用域、见证求值与有限域枚举。沿用两份完整 r4 输入，本机 T32，逐路径 600 秒，程序／外限 1450／1465 秒。墙钟 380.21 秒退出 0，峰值 RSS 6,588,668 KiB。判完 68 批、2,174 条保存路径，路径签名和出现次数逐项与基线相同。 [命令](../../../../../.worktree/isla-union-width-20261119/artifacts/judge/argv.txt) · [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [日志](../../../../../.worktree/isla-union-width-20261119/artifacts/judge/raw.log)
+
+样例 0 接纳 0 次，样例 1 唯一接纳。样例 1 的守卫和后态均唯一，按记录次序归一化的 101 位守卫向量与参照逐位相等。原始符号编号有变化。前后寄存器、内存、ISA 状态、终态和返回值逐字段一致。 [对照](../../../../../.worktree/isla-union-width-20261119/artifacts/judge/comparison.json)
+
+本轮使用指定分支交付，兼容旧缓存的读者先于执行器写者提交。构建、测试、judge 和两档观察进程均已退出。 [退出核对](../../../../../.worktree/isla-union-width-20261119/artifacts/exit-audit.txt)
+
+## 无 SMT 长跑（最新缺省）
+
+**`isarch@4e0ad168` 的 LOAD 和 STORE 都未生成完整 DAG。** LOAD 运行到两小时限时，保留 518 个未认证正常终态，比第二轮同刻的 363 个多 155 个。STORE 在 105.42 秒退出，部分缓存保存了 140 个未认证正常终态，摘要记录 332 条执行错误。两项的 `retry_operand` 均为 0，含嵌套拒绝中，LOAD 以 `union_payload` 为主，STORE 以 `smt_error` 为主。抽样 judge 未触发。 [LOAD 摘要](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/store/summary.json) · [STORE manifest](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/store/cache/STORE/manifest.json)
+
+| 指令 | 墙钟（秒） | 退出 | 未认证正常终态 | 末次 RSS | 根区域成功 | 在途区域 | 排队／活动 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 7203.01 | 7200 秒到限，SIGTERM | 518 | 10.63 GiB | 5,288 | 99 | 765／32 |
+| STORE | 105.42 | 退出码 1，`partial` | 140 | 1.97 GiB | 1,072 | 0 | 0／0 |
+
+RSS 为进程退出前的末次 `VmRSS`，STORE 的 `wait4` 峰值为 3.24 GiB。排队读数来自末次内存诊断的队列采样，读数年龄为 LOAD 35.23 秒、STORE 38.14 秒。STORE 的 manifest 另外确认未完成路径为 0。两项累计实际 SMT 查询均为 0，均无 panic。两批监控器和四个实验进程组均已退出。 [15 分钟进度及退出行](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/progress.tsv) · [退出核对](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/exit-audit.txt)
+
+### 与第二轮的同刻对照
+
+| LOAD 已用时间 | 第二轮终态／队列 | 最新缺省终态／队列 |
+| ---: | ---: | ---: |
+| 30 分钟 | 176／436 | 396／396 |
+| 60 分钟 | 258／646 | 424／520 |
+| 90 分钟 | 319／784 | 462／670 |
+| 120 分钟 | 363／867 | 518／765 |
+
+LOAD 在四个共同检查点都保留了更多未认证终态，30 至 120 分钟的队列仍由 396 增至 765。两小时末次采样 RSS 由第二轮的 24.97 GiB 降至 10.63 GiB。STORE 本轮在首个检查点之前退出，第二轮没有 105.42 秒的对应检查点。第二轮 STORE 从 30 分钟的 108 个终态、43 项排队，走到两小时限时前的 361 个终态、53 项排队，退出采样为 49 项。第三轮 STORE 退出时队列清空，同时报告 332 条执行错误。第二轮为串行，第三轮为同批启动且共享主机上还有其他任务，数据用于比较两次实测。 [第二轮进度](../../../../../.worktree/isla-nosmt-long2-20261119/artifacts/progress.tsv) · [两版及旧头对照](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/comparison.md)
+
+### 区域拒绝与执行错误
+
+括号内分别为该标签占根拒绝或占含嵌套拒绝的比例。末次快照中，LOAD 的根／含嵌套拒绝合计 1,324／6,595，STORE 为 180／264。 [分账与站点明细](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/comparison.md)
+
+| 结束标签 | LOAD 根 | LOAD 含嵌套 | STORE 根 | STORE 含嵌套 |
+| --- | ---: | ---: | ---: | ---: |
+| `retry_operand` | 0 | 0 | 0 | 0 |
+| `union_payload` | 170（12.84%） | 3,830（58.07%） | 0 | 0 |
+| `state_effect` | 0 | 0 | 8（4.44%） | 12（4.55%） |
+| `smt_error` | 1,021（77.11%） | 2,063（31.28%） | 124（68.89%） | 176（66.67%） |
+| `incompatible_state` | 133（10.05%） | 702（10.64%） | 48（26.67%） | 76（28.79%） |
+
+以下按末次快照的含嵌套次数排名，每类最多列 10 个站点。第 1 项对应指令内候选重试，第 2、4 项对应异宽和初始化状态不同的负载，第 7、8 项对应效应预检和内存状态，第 10 项对应错误及未决前沿的交付。区域结束标签与下表执行错误按不同事件计数。`smt_error` 是区域结束标签，两项都记录了零实际 SMT 查询。 [原则审计十项](merge-principle-audit.md#6-优先修复的十项及验收例) · [逐站占比与根计数](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/comparison.md)
+
+| 指令与标签 | 站点（次数） | 审计对应项 |
+| --- | --- | --- |
+| LOAD `union_payload` | `mmio_read@2`、`clint_load@38/56/74/92/110/128` 各 535，`checked_mem_read@6/13` 各 36，`vmem_read_addr@137` 13 | 第 2、4 项 |
+| LOAD `smt_error` | `translateAddr@102` 679、`@13` 511，`checked_mem_read@13` 342、`@6` 171，`vmem_read_addr@137/235` 各 153，`execute@882` 27、`@843` 18、`@804` 9 | 第 1、10 项 |
+| STORE `smt_error` | `translateAddr@102` 124、`@13` 28，`execute@1066` 12、`@1021` 8、`@976` 4 | 第 1、10 项 |
+| STORE `state_effect` | `checked_mem_write@13` 8、`@6` 4 | 第 7、8 项 |
+| LOAD `incompatible_state` | `get_satp@31` 613，`translateAddr@102` 77，`vmem_read_addr@137` 12 | 第 3、4 项 |
+| STORE `incompatible_state` | `get_satp@31` 44，`translateAddr@102` 32 | 第 3、4 项 |
+
+| 执行错误及 Sail 位置 | LOAD 日志 | STORE 退出摘要 |
+| --- | ---: | ---: |
+| 无 SMT 时无法枚举符号量，`sys/vmem.sail:88:14` | 474 | 288 |
+| `subrange_internal` 的位宽仍是符号值，`sys/vmem.sail:404:24` | 75 | 32 |
+| 无 SMT 时无法枚举符号量，`read_write_v1.sail:182:20` | 26 | 0 |
+| 无 SMT 时无法枚举符号量，`sys/vmem_utils.sail:224:30` | 0 | 12 |
+| `vector_update` 越界 | 12 | 0 |
+| 合计 | 587 | 332 |
+
+受测源为 Isla `4e0ad16855d499cda63279a6b42f8e2e8a1daa95`，父仓 `68be465a` 的 gitlink 与之相同。按更新指令将实验分支 `perf/nosmt-long3-20261119` 快进到该提交，旧头的中止证据另存，未创建源码提交。release 链接官方 Z3 5.4.0。两项自 17:48:05 在本机无锁并行，各 T32，逐路径与程序限时 7200 秒，外限 7800 秒。复用第二轮原 IR、全符号前态、无 SMT、PMP 64／可写 32、两类模型异常及 match failure 过滤。配置省略最新已开启的缺省开关，包括有限域枚举，事件次序沿缺省值。 [旧头中止](#无-smt-长跑旧头中止) · [执行命令](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/commands.md) · [实际配置](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/scenario.toml) · [release 日志](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/build.log) · [官方 Z3 链接](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/linked.txt)
+
+## 切片端点的有限域组合枚举
+
+Isla `perf/slice-endpoints-20261119@a0f5d447` 基于 `isarch@e426746b`。八组层号和每级位数对应八组高低端点。关闭合并时逐组执行，开启递归或平铺合并时，切片经统一位宽后只留 1 条路径。两种 SMT 模式逐组得到相同的返回值，无 SMT 试验实际查询为零。E4 在已包含异宽值合并的任务基线上已经 ready，本轮继续按 1 条验收。 [简报](brief-slice-endpoints.md) · [执行器用例](../../../../../.worktree/isla-slice-endpoints-20261119/isla-lib/src/executor/tests/slice_endpoint_tests.rs)
+
+### 实现与取舍
+
+原 IR 的 `pt_walk` 先将层号和每级位数转为 `%i` 运算，再经 `%i64` 把端点传给 `subrange_bits`。运行时这些操作形成 `DefineConst` 链。原投影每轮只代入一个有限锚点，单独代入层号或每级位数都无法算出两个端点。 [冻结 IR](../../cache/inputs/rv64d.ir) · [红灯用例](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/red.log)
+
+- 单锚点入口及增量前缀索引继续处理已有形式。尚未识别的表达式沿原定义建立共享图，覆盖位向量加、减、乘、比较、ITE 和位宽转换。Z3 AST 化简按原位宽计算，实际 SMT 查询为零。
+- 深度优先逐组选择输入。同一符号在高低端点的多个位置复用同一次赋值。只访问当前 ITE 的值臂，保留活动输入、共享定义和去重结果，枚举数量取决于可达候选域。缺少有限依据的自由位向量仍按 Unknown 处理。
+- 每组赋值受前缀断言与活动臂守卫约束。派生锚点保留其等式。结构上可判假的赋值被排除，剩余未认证结果记作 Bounded。当原语已建立切片联合边界，可以用边界缩小 Bounded 上界，再沿用相等／不等的互补守卫及原指令级事务。未建立边界时沿用原语的安全检查。
+- 当 Z3 已化简掉锚点，求值仍可沿原始定义组合。排除候选时也可向原始断言代入有限锚点。每次执行仍受原前缀中的模式选择约束。
+
+- 后续短测中的补零操作为 2 或 3 位。该位宽的原定义已经保证自然数范围，因而允许 Bounded 在原前缀下重试。仅由断言列出的自由位宽沿用原判定。这个规则同样适用于 `ones`。 [补零红灯](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width-red.log) · [通用重试](../../../../../.worktree/isla-slice-endpoints-20261119/isla-lib/src/executor/symbolic_length.rs)
+
+### 验证
+
+基线 `e426746b` 先运行区域与有限域串行测试，分别通过 239、16 项，新增失败的对照清单为空。最终版通过区域 240 项（19 项忽略）、有限域 19 项、两种位向量的嵌套 property 54 项。官方 Z3 5.4.0（`d6c9b4fbb`）在构建时直接链接，运行使用该动态库。Sail 0.20.1（`446fb477`）。 [命令](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/verification-commands.md) · [基线区域](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/baseline-region.log) · [区域](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width-region.log) · [有限域](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width-green.log) · [嵌套 property](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width-nested.log)
+
+`--bitvector both` 全量场景 356 PASS、28 XFAIL、24 TODO。共有场景的路径数和判定逐项一致。G1 的乘加切片、G2 的两个独立有限输入，以及 G3 的递减层号字符串向量下标，在无合并时分别为 4、8、4 条，递归和平铺均汇合为 1 条。两位宽的 E4 均为 4→1。定向测试逐组证明八个输入各由一条守卫覆盖，仍能排除前缀明确拒绝的输入。另一个组合用例保留全部 81 个不同结果。 [场景基线](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/baseline-scenes.md) · [最终场景](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width-scenes.md)
+
+
+### 原 IR 全符号 LOAD
+
+沿用已归档的 `rv64d.ir`（来源 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）和原全符号香山配置。PMP 为 64 条，本机 T32，关闭 SMT，逐路径限时 1200 秒。两个程序窗口／外限分别为 120／135 秒、300／315 秒，两轮退出 124。计数取最后一次信号快照，RSS 取进程峰值。旧观察取 `ba5c8309` 的同配方记录，仅用于说明阻塞迁移。 [120 秒命令](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/probe-120/argv.txt) · [300 秒命令](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/probe-300/argv.txt) · [最终指标](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/probe-metrics.json) · [旧观察指标](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/reference-probe-metrics.json)
+
+| 项目 | 旧版 120 秒 | 候选 120 秒 | 旧版 300 秒 | 候选 300 秒 |
+| --- | ---: | ---: | ---: | ---: |
+| 墙钟（秒） | 121.04 | 121.31 | 301.09 | 301.65 |
+| `symbolic_value_enumeration` 终止路径 | 54 | 6 | 84 | 27 |
+| 其中 `pt_walk` 切片第 88 行 | 54 | 0 | 64 | 0 |
+| `smt_error`，含嵌套区域 | 271 | 294 | 338 | 507 |
+| `smt_error`，仅根区域 | 136 | 72 | 184 | 148 |
+| `translateAddr@13` 根结束／成功 | 39／6 | 27／6 | 39／6 | 36／6 |
+| 全局区域根成功 | 930 | 683 | 1,129 | 1,023 |
+| 枚举实际 SMT 查询 | 0 | 0 | 0 | 0 |
+| 峰值 RSS（GiB） | 3.13 | 2.99 | 3.76 | 4.44 |
+
+原端点错误已消失。`translateAddr@13` 报 `smt_error` 的根从 699 步推进至 44,156 步，两档分别还有 21 和 30 个。这两档唯一的无 SMT 终止位置是冻结 IR 的 `lib/concurrency_interface/read_write_v1.sail:182`。这一调用把 `request.size` 传给 `read_mem` 第四个参数，长度重试仍走 `symbolic_value_enumeration` 的未认证出口。完整翻译要求仍待解决。后续可复现该请求长度的定义与活动守卫，再核对有限候选对应的访问区间及读事件。 [120 秒日志](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/probe-120/raw.log) · [300 秒日志](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/probe-300/raw.log)
+
+中间短测还定位到冻结 IR `sys/vmem.sail:404` 的 VPN 切片和 `zeros` 的 2／3 位宽。诊断时第 404 行的高端点上界包含 31、38、47、56，已建立的切片边界可排除实际位宽之外的选项。最终两档均无这两处的枚举终止。 [诊断记录](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/probe-90/raw.log) · [首次候选观测](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/first-candidate-metrics.json)
+
+### PMP=2 语义签收
+
+本机 T32，原 IR、冻结 `pmp2.toml`、固定 LOAD 编码 `0x00008103` 及两份原始 r4 前态。选用既有成功签收的 600 秒逐路径限时与 `smt-thread-interrupt` release 配方。程序／外限 1450／1465 秒。最终候选 272.75 秒退出 0，峰值 RSS 6,953,944 KiB。探索 222.52 秒并完成全部 68 批、2,174 条路径的判定。恢复路径的签名及出现次数与 `ba5c8309` 签收相同。 [实参](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/judge/argv.txt) · [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [日志](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/judge/raw.log)
+
+样例 0 接纳 0 次，样例 1 唯一接纳。样例 1 的 101 位守卫按记录顺序归一化后逐位一致，后态唯一。前后寄存器、前后内存、ISA 状态、模式、终态、结果及返回值与既有签收一致。签收范围是这两份固定输入。 [逐项对照](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/width/judge/comparison.json)
+
+切片端点、场景及补零修复共三个提交，交付分支为 `perf/slice-endpoints-20261119@a0f5d447`。本轮实验和构建进程均已退出。 [退出核对](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/exit-audit.txt)
+

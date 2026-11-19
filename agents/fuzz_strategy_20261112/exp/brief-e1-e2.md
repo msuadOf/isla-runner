@@ -9,7 +9,7 @@
 ## 共同资源与规则
 
 - **修复版 emu**（用 clang 构建，已修好 R-XS-001，不会再被它刷屏）：`/data1/baiyifan/workplace/isla-runner/difftest-xiangshan/xiangshan/build/emu`，NEMU 动态库 `.../xiangshan/ready-to-run/riscv64-nemu-interpreter-so`，源码提交 3f20ac89e（基于 511ca530d）。运行：`emu -i program.elf --diff <so> -C 100000`。emu 会在退出时向 stderr 打印 22,593 个 `[PERF ]` 计数器（约 2.5MB 文本）；`-W <N>` 在第 N 条指令处把计数器清零，`--force-dump-result` 强制打印。**先确认这些选项的实际行为**（`emu --help`、`difftest/src/test/csrc/emu/emu.cpp`），不要照搬 carbon 的说法。
-- 备份样本（只读）：`/data1/baiyifan/snapshots/isla-runner-cow-backup-20261109_112028/.worktree/isla-fuzz/output/`，其中 `fuzz-step7|8/` 有 corpus（`corpus-judged.jsonl`）、`mutants.jsonl`、已构建的 `difftest/input-*/program.elf`、`result.json` 和类标识（守卫类编号、叶页级别 `leaf_level`）。旧 emu 备份：`difftest-xiangshan/emu-baseline-a13efc877-20261112/`（不要用来做主要数据）。
+- 备份样本（只读）：`/data1/baiyifan/fuzz-baseline-samples/isla-fuzz/output/`，其中 `fuzz-step7|8/` 有 corpus（`corpus-judged.jsonl`）、`mutants.jsonl`、已构建的 `difftest/input-*/program.elf`、`result.json` 和类标识（守卫类编号、叶页级别 `leaf_level`）。旧 emu 备份：`difftest-xiangshan/emu-baseline-a13efc877-20261112/`（不要用来做主要数据）。
 - 你有完整权限和网络。本机是共享机器、负载很高：**emu 并发 ≤ 4（两个实验合计 ≤ 8），求解线程 ≤ 8，不杀别人的进程，不碰 `.worktree/` 里 T1 的运行目录和 `scheduler/`**。输出放你的实验目录，不写 `/home`，磁盘（/data1）紧张，新增占用 ≤ 20GB。
 - 不要做 git 写操作。停止条件：同一步 30 分钟无进展，或总用时超过 3 小时，停下写报告。
 - `[PERF ]` 文本很大：用脚本解析后只保存非零项（键值对），原始日志可按需压缩或只保留抽样。
