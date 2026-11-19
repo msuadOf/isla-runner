@@ -1544,3 +1544,6 @@ Isla 基线 `5c84a41c`、候选 `ba5c8309`，官方 Z3 5.4.0。区域串行 239 
 ## 2026-11-19 切片端点的有限域组合枚举
 
 Isla 基线 `e426746b`、最终候选 `a0f5d447`。官方 Z3 5.4.0。串行区域 240 项、有限域 19 项、B64／B129 嵌套 property 54 项通过，全量场景 356 PASS，无新增失败。PMP=2 本机 T32 逐路径 600 秒，两份输入接纳为 0／1，2,174 条恢复路径的签名及 101 位唯一守卫和后态与既有签收一致。全符号 LOAD 两档零实际 SMT 查询，第 88 行原阻塞已越过，读取请求长度仍使路径终止。 [逐项验证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#切片端点的有限域组合枚举)
+## 2026-11-18 workaround 目录删除
+
+受测 Sail-RISC-V `8b454ed1`、Isla `bebb68fd`。删除前 `tomllib` 解析对账 78/78 份，核实 284 项执行限制及 156 个来源字段。候选的 5 个 `make -n` 目标展开、Make 回归 2 项、`isla-lib` 配置 57 项、isarch 入口 25 项、配置与摘要 6 项、调度器输入 11 项、格式及旧路径扫描均通过。未执行真实求解或差分测试。 [命令与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#workaround-目录删除)
