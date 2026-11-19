@@ -7,29 +7,43 @@ description: 调用 Codex（gpt-6.2-sol）做实现、验证或只读调查时�
 
 完整做法、依据、踩坑和监控见仓库根的 [USE_CODEX.md](../../../USE_CODEX.md)；下面是每次调用必须照做的硬规矩（2026-11-13 用户确认）。
 
-## 命令形态（不得自行改写）
+## 登记 Codex 任务（2026-11-19）
 
+先进入任务的工作目录。写入任务使用独立的 `.worktree/`，只读任务加 `--read-only`，并在简报中写清只读范围。简报用绝对路径。
+
+```bash
+repo=/data1/baiyifan/workplace/isla-runner
+entry="$repo/scripts/codex_supervisor.py"
+if [ ! -f "$entry" ]; then
+  entry="$repo/.worktree/codex-supervisor-20261119/scripts/codex_supervisor.py"
+fi
+python3 "$entry" start --name demo --brief /path/to/brief.md
+python3 "$entry" status
+python3 "$entry" wait demo
 ```
-python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.2-sol --effort high "读 <简报绝对路径> 并完整执行。"
-python3 /data1/baiyifan/workplace/isla-runner/scripts/codex_guard.py --log <日志> -- --resume-thread <Codex 会话 id> --write "<指令>"
+
+- 默认模型 `gpt-6.2-sol`，推理强度 `high`。已有会话用 `start --resume-thread ID` 登记，使用明确的 Codex 线程 ID。
+- Bash 的 `run_in_background` 只挂 `wait`。Claude 断开后服务接着运行，重连可用同一名称再次 `wait`。监督服务退出时用 `start --name demo` 接管原登记。
+- `steer demo "追加指令"` 会转发给首次回合。对于已续过的任务，监督器取消当前回合，并在原线程带上追加指令续跑。`stop demo` 停监督和 Codex 回合。
+- 将 `python3 -u "$entry" watch` 交给 Monitor，可收到完成、失败和无进展事件。持久记录在 `~/.codex-supervisor/events.log`。需要启动补报时，由 Claude 将同目录的 `codex_supervisor_hook.sh` 注册为 `SessionStart` 的 command hook。脚本会打印自上次运行以来的终态和无进展事件。
+- `wait` 成功返回 0，失败或停止返回 1。根据 `done/<name>.json` 里的摘要和日志路径核对简报要求的交付结果。监督器会续跑断流和问句结尾。已登记的任务默认 20 分钟无进展时通知并尝试恢复。
+
+## 本机实验
+
+2026-11-19 起 Codex 实验在本机直接运行。需要在断连后继续的实验，用与监督器同目录的 `run_detached.py` 登记。简报应给出输出目录、程序限时和 systemd 外限。
+
+```bash
+runner="$(dirname "$entry")/run_detached.py"
+python3 "$runner" start --outdir /path/to/output/demo --timeout 35s \
+  -- /usr/bin/timeout 30s ./experiment -T 32
+python3 "$runner" wait /path/to/output/demo
 ```
 
-`codex_guard.py` 只是包住 companion 的 `task`：内容过滤误报或回合以问句结尾时自动续跑，其他情况原样返回；`--` 后面就是 companion 的参数。
+在当前回合等到 `exit.json`，读退出状态和 `stdout.log`、`stderr.log` 后再汇报。续跑回合可用原目录再次 `wait`。可选资源上限为 `--memory-max`、`--cpu-quota`、`--tasks-max`。终端或 Claude 会话断开后，本机 systemd 用户服务会继续运行已登记的命令。简报禁止自行用 `nohup`、`setsid` 或 `&` 留后台任务。
 
-- 续接必须用明确会话 id（`status` 的 “Codex Session ID”），不用 `--resume-last`；续仍在运行的会话会被拒绝，先等它结束或 `cancel <job-id>`。
-- 写代码用 `--write`，必须在独立 `.worktree/`；只读咨询不加 `--write`，并在简报里写明不改文件、不跑 cargo/isarch。
+## 直接运行 companion 的历史任务（2026-11-16）
 
-## 后台与通知
-
-1. 每次调用都用 Bash 的 `run_in_background`，命令末尾**不加 `&`**（加了会立刻报完成，通知失真）。
-2. 完成通知只说明 Codex 回合结束；用 `status` 和日志、`result.md` 核对是否真做完。
-3. Codex 不许留下脱离会话的进程（`nohup`、`setsid`、`&`、自写排队/等待脚本）。长任务交给 scheduler 提交，Codex 在本回合内轮询 scheduler 状态直到出结果、写入报告后才结束回合；确实等不了，要在最终消息里写明还有哪些进程在跑、结果写到哪。
-4. 节点是否空闲、往哪台派，全交给 scheduler（本机、preston、4090 都可调度）；Codex 不自己写调度逻辑。
-5. 每份简报都要写上第 3、4 条。若 Codex 回合结束但仍有 pending 作业，resume 它让它等到结果。
-
-## 运行中任务的控制：查看、追加指令、中断/取消（2026-11-16）
-
-Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`。
+以下命令仅用于收尾仍直接运行 companion 的历史任务。Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`。
 
 | 要做什么 | 命令 | 说明 |
 | --- | --- | --- |
@@ -43,17 +57,18 @@ Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `nod
 - 取消后紧接着续接，偶尔报 `already has an active writer`（线程还挂在 app-server 里）：不要重启守护进程，对该会话做 `thread/fork`，用新 thread id 续接。
 - 想改方向用 `steer`；想停手或换方案才 `cancel`，取消后在续接指令里把新要求写清。
 
+## 模型分工（2026-11-19 用户确认）
+
+- 主要的改代码、写测试、找证据一律用 `gpt-6.2-sol`（high）。被网络安全误报打断时仍用 sol：续跑、换措辞或开新会话，不改由别的模型接手实现。
+- `gpt-5.6-terra`（high 或 xhigh）只用来**监控程序和任务的运行**：盯进程、取回数据、发现问题；有问题可小改代码，大改不做，写进状态文件交给 sol 或 Claude。sol 被误报反复打断期间，由 terra 继续盯运行。
+
 ## 避免 Codex 中途提问
 
-companion 已在每个线程的启动/续接参数里设好：审批策略 never、关掉会弹交互的特性、写入“无人值守”约定，所以任务不会卡在提问上。要允许人工交互时设环境变量 `CODEX_ALLOW_ASK=1`。简报里有选项就写清推荐；真正阻塞时期望 Codex 写进报告后直接结束回合。回合仍以问句结尾时，`codex_guard.py` 会自动续跑让它自行决定（最多 3 次）。依据与细节见 USE_CODEX.md。
+companion 已在每个线程的启动/续接参数里设好：审批策略 never、关掉会弹交互的特性、写入“无人值守”约定，所以任务不会卡在提问上。要允许人工交互时设环境变量 `CODEX_ALLOW_ASK=1`。简报里有选项就写清推荐；真正阻塞时期望 Codex 写进报告后直接结束回合。回合仍以问句结尾时，监督器会自动续跑让它自行决定（最多 3 次）。依据与细节见 USE_CODEX.md。
 
 ## app-server 与会话
 
 companion 连本机常驻的托管 app-server（与 Codex 桌面应用同一个），任务状态在 `~/.codex-companion/state`；`CODEX_COMPANION_SOCK` 可指定别的套接字。续接已结束的会话报 `already has an active writer` 时，处理办法见上节“注意”。历史与取舍见 USE_CODEX.md。
-
-## 断流死锁
-
-任务日志出现 `Reconnecting... N/N`（重连用尽）后，任务会一直卡在 `running` 且不退出。长任务用 Monitor 挂 `scripts/codex_task_watch.py --thread <会话id> --msg-file <续跑指令> --log <日志>`：它每 30 秒查一次日志，判定已死就通知、取消、冷却 10 分钟后原样 resume（模型、强度不变）。细节见 USE_CODEX.md “断流死锁看门狗”。手动处理同理：先 `cancel <job-id>` 再 `--resume-thread`。
 
 ## 简报必备
 

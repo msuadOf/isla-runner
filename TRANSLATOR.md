@@ -12,6 +12,8 @@
 | materialize a symbolic value | 将符号值具体化 | 在本项目的符号执行语境中，与根据求解模型取得具体值相对应，不译为“物化符号值”。 |
 | solver model / SMT model | 求解模型 / SMT 模型 | 满足当前约束的一组变量解释；与 Sail 的指令集模型区分。 |
 | concretize the return value using the final solver model | 使用最终求解模型具体化返回值 | 例如在最终见证使用的同一个 `Model` 上调用 `model.get_val(ret_val)`，再格式化输出。 |
+| internalization | 内部化 | Z3 将已登记的表达式转换为求解器内部的布尔变量、子句与理论约束；可以发生在 push 等非 check 操作中。 |
+| bit-blasting | 位爆破 | 将位向量运算及约束展开为布尔层表示；不等同于一次 SAT check。 |
 
 代码命名约定：
 
