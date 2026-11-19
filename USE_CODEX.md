@@ -43,15 +43,13 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 3. 咨询指令要自成一体：背景、待决问题、需要读的文件、期望的回答格式都写进去，因为新会话没有主线的上下文。
 4. 用于设计取舍时，让新会话独立评估，并在指令里写“不要迎合已有倾向”，再与 advisor 的意见并排比较。
 5. 并行会话的 CPU 与磁盘占用要计入总预算（单个测试 `-T 64`，批量每个 `-T 32`、同时最多 4 个）。
-6. 用 `&` 放到后台的命令不受会话管理：要核对进程是否还活着、输出是否在增长；需要被通知完成时，改用 Bash 的 `run_in_background`。
+6. 用 `&` 放到后台的命令不受会话管理：要核对进程是否还活着、输出是否在增长；需要完成通知时，按下文通过监督器登记任务。
 
-### 2.2 调用与后台的硬规矩（2026-11-13 用户确认）
+### 2.2 调用与后台的规矩（2026-11-19 更新）
 
-1. 调用 Codex 严格照本文档的命令形态，不自作主张改写。
-2. 每次调用（`task --fresh`、`--resume-thread` 都一样）都用 Bash 的 `run_in_background` 挂在后台，命令末尾不加 `&`，这样任务结束时才会有通知。
-3. 任务期间 Codex 自己不许留下脱离会话的进程（`nohup`、`setsid`、`&`、自写的排队/等待脚本）。长任务交给 scheduler 提交，Codex 在本回合里轮询 scheduler 的状态入口直到出结果，写进报告后才结束回合；这样“任务完成通知”才等于“事情做完”。确实等不了时，Codex 要在最终消息里明说“还有哪些进程在跑、结果会写到哪”，由 Claude 另行核对。
-4. 每份给 Codex 的简报都要带上第 3 条（可写“不要留后台进程，用 scheduler 提交并等结果”）。
-5. 节点是否空闲、满不满、往哪台派，一律交给 scheduler，Codex 不自己写调度或等待逻辑。
+1. Claude 用 [Codex 任务监督器](#codex-任务监督器与本机实验2026-11-19) 登记任务。Bash 的 `run_in_background` 只挂 `wait`，重连后可用同一任务名重新等待。
+2. Codex 实验在本机直接运行。需要在断连后继续的实验用 `run_detached.py` 登记，在本回合里等待 `exit.json`，取回日志和结果后再汇报。
+3. 监督器和 `run_detached.py` 是两条可查询、可停止的脱离会话入口。简报里写清使用入口、程序限时和外限，并禁止自行用 `nohup`、`setsid` 或 `&` 留后台任务。确实等不了时，在最终消息写明仍在运行的命令和输出目录。
 
 ## 3. 一条好指令要写什么
 
@@ -109,6 +107,8 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 
 ## 断流死锁看门狗（2026-11-15 用户要求，已实现）
 
+以下记录适用于直接运行 companion 的历史任务。监督器已接管新任务的监控与恢复。
+
 现象：用 `codex-companion.mjs task` 时，重连用尽（日志最后一行是 `Codex error: Reconnecting... 15/15`）后，任务不退出，状态一直是 `running`（`status --json` 里 `phase` 为 `failed`），外层“退出后重试”的脚本永远等不到，2026-11-15 的消融续跑因此白等了 1 小时多。
 
 `scripts/codex_task_watch.py`：脚本每 30 秒读一次该会话任务的日志（不调用模型，不耗 token）。判定已死：最后一行是重连用尽（M/M），或最后一行是重连且 20 分钟无更新。动作：打印一行事件 → `cancel` 该任务 → **冷却 10 分钟** → 用同一会话 id、同一指令 `resume`（模型、强度不变），最多 30 次；任务 `completed` 则打印并退出 0。
@@ -159,3 +159,50 @@ python3 scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.2
 
 `python3 scripts/sched_probes.py` 一行一个任务，列出运行中／排队任务的状态、节点、`-T` 线程数、程序 `--timeout` 限时、scheduler 外限和子句；`--all` 连已结束的一起列，`--filter 子串` 只看某个议题的任务。核对 Codex 提交的命令有没有按约定（`-T 32`、短时限）时用它，不用逐个翻任务 JSON。
 
+
+## Codex 任务监督器与本机实验（2026-11-19）
+
+### 启动、重连和控制
+
+从任务工作目录执行。写入任务使用独立工作树，查询任务加 `--read-only`。监督器默认用 `gpt-6.2-sol` 和 `high`，已有会话用 `--resume-thread` 指定线程 ID。
+
+```bash
+python3 scripts/codex_supervisor.py start --name demo --brief /path/to/brief.md --read-only
+python3 scripts/codex_supervisor.py status
+python3 scripts/codex_supervisor.py wait demo
+python3 scripts/codex_supervisor.py steer demo "只核对日志里的退出码。"
+python3 scripts/codex_supervisor.py stop demo
+```
+
+`start` 登记任务并启动 `codex-sup-demo.service`。日志在 `~/.codex-supervisor/logs/`，登记在 `jobs/demo.json`。任务名在本机用户服务内唯一。重连后可直接 `wait demo`。监督器自己异常退出时 systemd 会重启它。如果状态显示服务已退出，可运行 `start --name demo` 接管原登记。同名启动沿用第一次登记的简报、目录和模型。新任务用新名称。
+
+默认每 5 秒检查任务日志，20 分钟无更新会通知并尝试恢复。也会识别线程消失、断流重连耗尽和 guard 意外退出。恢复前取消旧回合，默认冷却 10 分钟，然后按原模型、推理强度和线程 ID 续跑。可通过 `--poll-seconds`、`--stale-min`、`--cooldown-min` 和 `--max-resume` 调整。断连续跑默认不限次数，问句结尾最多自动追加三次无人值守指令。内容过滤和明确的任务失败会写入终态。监督任务通过独立连接访问本机托管 app-server，使用 `thread/read` 检查线程是否仍加载。[OpenAI App Server 文档](https://developers.openai.com/codex/app-server)
+
+`wait` 可以用 Bash 的 `run_in_background` 挂起。Claude 会话断开后，systemd 仍监督任务。终态写入 `done/demo.json`，包含摘要、提交号线索和日志路径。正常完成时 `wait` 返回 0，失败或停止时返回 1。业务验收仍以简报要求的结果和证据为准。首次回合中的 `steer` 转发给当前回合，续过的任务会取消当前回合并在原线程带着追加指令启动。用 `watch` 查看追加处理结果。停止 Codex 时，独立登记的本机实验仍由自己的服务管理。
+
+### 实时通知和重连补报
+
+`~/.codex-supervisor/events.log` 每行一条 JSON，记录完成、失败、无进展、恢复和停止。Claude 可将下列命令交给 Monitor。加 `--all` 会先重放已有事件。
+
+```bash
+python3 -u scripts/codex_supervisor.py watch
+```
+
+Claude 可选用 [SessionStart 脚本](scripts/codex_supervisor_hook.sh)。在 Claude Code 的 `SessionStart` hook 中添加类型为 `command` 的条目，命令填脚本的绝对路径。脚本首次报告已有事件，以后仅打印上次运行之后的完成、失败、无进展和停止事件。hook 注册由 Claude 管理。
+
+### 断连后继续本机实验
+
+从实验工作目录启动，输出使用数据盘的新目录。把需要的环境变量放在命令前的 `env` 中。短探针按简报给定的程序限时和 systemd 外限执行，以下命令以 30 秒程序限时、35 秒外限为例。
+
+```bash
+python3 scripts/run_detached.py start --outdir /path/to/output/demo \
+  --timeout 35s --memory-max 8G --cpu-quota 3200% --tasks-max 128 \
+  -- /usr/bin/timeout 30s ./experiment -T 32
+python3 scripts/run_detached.py wait /path/to/output/demo
+```
+
+资源上限可按实验需要选用。命令的输出在 `stdout.log` 和 `stderr.log`，结束后 systemd 收尾写入 `exit.json`，记录退出码、信号、起止时间和服务结果。`wait` 返回实验退出码。续跑 Codex 时用原输出目录再次 `wait` 或读取 `exit.json`。如需停止，执行 `python3 scripts/run_detached.py stop /path/to/output/demo`。
+
+这些入口依赖本机 systemd 用户服务和 `Linger=yes`。断开终端或 Claude 会话保留服务，整机重启后 Codex 可用同名 `start` 接管登记，已经中断的实验进程须按实验自身的恢复方式处理。
+
+Claude 合入时可在 `AGENTS.md` 的实验规矩中补充一句。2026-11-19 起 Codex 实验在本机直接运行，经监督器或 `run_detached.py` 登记的任务可脱离会话，Codex 在当前回合等待并核对退出记录。

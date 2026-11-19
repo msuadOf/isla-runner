@@ -17,6 +17,7 @@
 import argparse, os, re, subprocess, sys, time
 
 COMPANION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "codex-companion", "scripts", "codex-companion.mjs")
+SUPERVISED_COMPANION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_supervisor_control.mjs")
 FLAG = re.compile(r"cybersecurity risk", re.I)
 ASSISTANT = re.compile(r"Assistant message captured: (.*)")
 QUESTION_END = re.compile(r"[？?]\s*(\.\.\.)?$")
@@ -36,19 +37,28 @@ def tail(path, size=6000):
         return ""
 
 
-def run(args, log):
+def run(args, log, command=None):
+    command = command or ["node", COMPANION]
     with open(log, "ab") as lg:
-        return subprocess.run(["node", COMPANION, "task", *args], stdout=lg, stderr=subprocess.STDOUT).returncode
+        return subprocess.run([*command, "task", *args], stdout=lg, stderr=subprocess.STDOUT).returncode
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--log", required=True)
+    p.add_argument("--single-turn", action="store_true", help="只执行一回合，由监督器处理结果")
+    p.add_argument("--companion", help="替换 companion 命令，供单回合测试使用")
     p.add_argument("--max-retry", type=int, default=8)
     p.add_argument("--wait", type=int, default=20)
     p.add_argument("args", nargs=argparse.REMAINDER)
     a = p.parse_args()
     args = a.args[1:] if a.args and a.args[0] == "--" else a.args
+    if a.single_turn:
+        command = [a.companion] if a.companion else ["node", SUPERVISED_COMPANION]
+        result = run(args, a.log, command)
+        return result if result >= 0 else 128 - result
+    if a.companion:
+        p.error("--companion 需与 --single-turn 同用")
     thread = args[args.index("--resume-thread") + 1] if "--resume-thread" in args else None
     start = os.path.getsize(a.log) if os.path.exists(a.log) else 0
     code = run(args, a.log)
