@@ -1,0 +1,38 @@
+# 求解器超时/Unknown：对应那条路径直接 dead 杀掉，不要让区域因此拒绝
+
+## 背景与用户决定（2026-11-18）
+Z3 单次操作有缺省时限（约 60 秒：`isla/isla-lib/src/smt/z3_timeout.rs:219` 的回落值、`isla/scripts/run.mk:204`/`run.py:51` 的缺省、`isla/src/isarch/exec.rs:924` 终值具体化查询的独立期限；`--smt-timeout` 选项）。**时间限制属外层硬限制，保留。** 但超时返回 `SmtResult::Unknown` 后，现状是区域把它当成 `SolverUnknown`/`Timeout` 拒绝，整块区域回退普通分叉，对探索有实质影响（见审计 `raw/no-limits-audit-20261118/area-04-smt-layer.md`、`area-07-repo-scripts-make.md`）。用户的决定：**如果发生超时/Unknown，那条 path 直接 dead 杀掉**（该路径丢弃，其它路径照常；不让区域因此拒绝，也不当成致命错误）。
+
+## 工作树
+`.worktree/isla-solver-timeout-dead-20261118`，分支 `perf/solver-timeout-dead-20261118`（基于 isla isarch@bebb68fd）。只改此树；git 提交在本分支内完成，不 push，不合入。另外有并行任务 A1/A2（`fix/no-limits-enum-20261118`、`fix/no-limits-core-20261118`）在改枚举、执行核心（含 `smt/z3_timeout.rs` 的时限显示对齐）——**你不要改它们已负责的内容**：A2 负责"SMT 时间限制显示与实际值对齐"（帮助文本、直接构建/线程中断报告的 deadline 一致性），你只做"超时后怎么办"的策略；改同一文件时保持改动局部，冲突由我合并时处理。
+
+## 要做（详细）
+1. **只读盘点（先写一页）**：列出代码里**所有消费求解器 `Unknown`/超时的地方**，每处给文件:行号、场景、现在的处理、本任务的处理。至少覆盖：①普通分支可行性（`executor.rs` 里 `branch_decision`/`check_sat_with_for_branch`/`feasible`，`isla-lib/src/smt/dedup.rs` `check_sat_with_for_branch`、`check_sat_for_arm`）；②区域臂/出口的可行性与义务检查（`region_merge.rs` 里 `solver_unknown` 拒绝来源，`SpeculativeRejectReason::SolverUnknown`/`Timeout`/`SmtError`，`deferred_assertions.rs` 的出口义务）；③符号断言/`assume`（`SymbolicAssertion`、`Assume`、`Assert`）；④符号值具体化与枚举（`symbolic_length.rs` 的 `fork_symbolic_value` 里 `check_sat_with(...).is_sat()?`、`Model::get_var`）；⑤终值具体化查询（`src/isarch/exec.rs:917–940`）；⑥judge/`--check-samples` 绑定与恢复路径（`src/isarch/resident*.rs`、`executor/samples.rs`）——**这类是判定/验收用的求解，超时必须如实报告，不能 dead 掉后当成未接纳**，明确排除；⑦其它（`primop.rs`、`smt.rs` 里直接 `.is_sat()?`/`unwrap` 的点）。`SmtResult::Unknown` 与超时是否同一枚举值、`is_sat()?` 如何把 Unknown 变成 `ExecError::Timeout`/`SmtError`（`smt.rs`、`error.rs`）要查清。
+2. **统一策略（设计一页，再实现）**：在**探索路径上**（上面①②③④⑤，不含 ⑥ 的验收求解）求解器超时/Unknown ⇒ **当前被决定的那条路径立即死亡**（`Run::Dead`，与 `ExecError::AssertionFailure` 乐观丢弃、throw 处丢弃被过滤异常、`commit_dead_transaction` 同一入口：撤销事件/定义/周期/义务影响，保留到达守卫的否定给存活路径）；区域里表现为一条**已死亡的臂**（沿用现有臂死亡逻辑），**不得**产生 `SolverUnknown`/`Timeout` 区域拒绝。两个要小心的情形，设计里单独回答并选方案：(a) **区域出口/整体义务**（`check_deferred_assertions`）Unknown：它不是某一条臂的问题，不能"杀整个区域"——沿用现有"拒绝区域、退回普通分叉"，这样每条路径各自面对自己的查询、各自超时各自死亡（说明为什么这是该情形下与用户意图一致的最小做法）；(b) **分支两侧都 Unknown**（两臂都判不了）：两臂都死亡＝该路径整体死亡，记录计数。
+3. **审计与不完整标记（必须）**：每次因求解器超时/Unknown 杀死路径，要记录：IR 位置→Sail 行号、查询用途（分支可行性/臂/断言/具体化/终值）、耗时、本次超时限额、path 计数，进入统计与 `--merge-diagnostics`，并在运行摘要/路径缓存摘要里写入**"本次探索因求解器超时丢弃了 N 条路径"**的不完整标记（沿用现有 `certification`/`uncertified` 标记机制或摘要字段，先检索已有的摘要结构 `solve_summary.rs`、`path_cache.rs`，复用，不新造平行字段）。判定/验收求解（⑥）超时仍如实报告为错误/未判定，不能因本策略变成"通过"。
+4. **有/无 Z3 共用逻辑**（isla/agents/guides.md）：无 SMT 模式不存在求解超时，不得写 `if no_smt` 分叉；判定层返回 `Option<SmtResult>`（`None`＝未查询）与真实 `Unknown` 要区分：只有**真实的 `Some(Unknown)`/超时**触发本策略，`None` 不触发。
+5. **配置**：开关 `[execution_limits.solver] on_unknown = "dead" | "error"`（CLI `--solver-on-unknown`），**缺省 `dead`**（用户决定）；`error` 保留现状行为作对照；不用环境变量；旧位置不兼容。**时间限制本身不动**（缺省限额、`--smt-timeout` 语义保持）。
+6. **TDD（先写失败测试）**：用可注入的假求解结果（先检索 `smt/` 里已有的测试注入点、`test_query_count`、`z3_timeout` 测试，复用；做不到就写一个最小的测试替身，放在测试模块）：(a) 普通分支一侧 Unknown：该侧路径 dead、另一侧继续、计数出现；(b) 两侧都 Unknown：路径整体 dead；(c) 区域内臂的可行性 Unknown：该臂 dead、区域仍成功合并存活臂（与 `nested_merge_failure_tests` 同口径，用 `strategies()` 跑递归与平铺）；(d) 区域出口义务 Unknown：区域拒绝并退回普通分叉（按上面 (a) 的方案），之后每条路径各自的查询 Unknown 各自死亡；(e) 符号断言 Unknown：该路径 dead；(f) `fork_symbolic_value` 的候选检查 Unknown：该候选路径 dead，其余候选继续；(g) 判定/验收求解 Unknown：仍报告错误（不被吞掉）；(h) `on_unknown="error"` 保持现状；(i) 摘要里出现"因求解器超时丢弃 N 条路径"。先红后绿；`cargo fmt`；`RUST_MIN_STACK=67108864 cargo test -p isla-lib --lib region_merge -- --test-threads=1`、`nested_merge_failure`（13 项应继续通过）、去重/共享历史/配置测试通过；release 构建。
+7. **真实对照（先小后大）**：整合口径探针（本机无 SMT 不会触发，所以**用有 SMT 的 defer＋lazy、4090、逐路径超时 ≥120 秒，LOAD/STORE，程序 120 秒、外限 150 秒，32 GiB scope**；用 `--smt-timeout 5`（或类似较小时限）人为放大超时频率）：`on_unknown` 关/开：区域结果分布（`solver_unknown` 拒绝次数应降到 ~0）、被杀路径数及其位置分布（预期集中在 `range_subset`/PMA 范围查询）、根成功率、终态数、RSS；用摘要核对"丢弃 N 条"计数与统计一致。预算由小到大，不超过 5 分钟；走 scheduler；不得 nohup/setsid/&。
+8. **语义门**：PMP=2 两输入 judge（沿用 raw/owed-verify-20261118 写法，缺省 `dead`，缺省时限）与已签收结果逐字段一致（缺省时限下 judge 里应没有超时，若出现 dead 计数要解释）。
+
+## 规则
+Isla 保持模型通用；防御性编程不写 fallback；中文；不用环境变量；先检索复用已有抽象。**报告用绝对路径**追加到 `/data1/baiyifan/workplace/isla-runner/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md` 新章节「求解器超时：路径直接 dead」（写前重读、局部编辑），原始数据放 `.../iter/raw/solver-timeout-dead-20261118/`；不要写进 isla 工作树里 `agents/` 下的 result.md。单步 30 分钟无进展停下汇报。
+
+## 补充（用户 2026-11-18）：路径 dead 只是为了让其余部分跑完，**最终进程必须以非 0 返回码报错，结果不算数**
+用户的判断：**SMT 超时本身就说明有问题**（理想是直接 panic，让负责的 AI 知道结果作废并去检查、修复）；这里把那条路径判 dead，**只是为了让其余部分能跑完、得到相对完整的数据**；但**最后的进程返回码必须不为 0**，以此提示 AI"运行有问题、结果不算数"。因此在上文策略之上增加（覆盖其中"摘要里写不完整标记"一条的强度）：
+1. **只要本次运行里发生过任何一次"因求解器超时/Unknown 而杀死路径"（`on_unknown="dead"` 下），进程结束时必须以非 0 退出码退出**，即使其余全部正常、写出了完整输出。选一个**不与现有退出码冲突**的专用码（现有：`1`＝探索 partial/样本 0 未接纳等，`124`＝限时，`125`＝基础设施错误，`126/127/128+n`＝shell/信号；先 `rg` 现有 `process::exit`/`ExitCode` 与 scheduler 对退出码的约定，选如 `66` 之类并写进文档），并在代码里集中定义一个常量，不要散落魔数。该退出码优先级：高于"正常退出 0"，与其它错误并存时按"更严重者"规则写清（例如 panic/资源错误优先）。
+2. **进程结束时在 stderr 打印醒目的单行结论**（中文），例如：`结果作废：求解器超时导致 N 条路径被丢弃（首个位置：<Sail 文件:行号>，用途：<…>）；请检查并修复后重跑。`，并把同样内容写入运行摘要 JSON 的明确字段（如 `valid=false`、`invalid_reasons=["solver_timeout_dropped_paths"]`、丢弃计数、前几个位置），**路径缓存的 manifest/摘要也带同一标记**，使下游（judge、`--check-samples`、fuzz 流水线、scheduler 结果收集）能识别"这份结果不算数"：先检索它们读取摘要/退出码的位置（`src/isarch/solve_summary.rs`、`path_cache.rs`、`scheduler/native/worker.py` 对退出码的分类、`isla/scripts/run.mk`），**只做最小的识别接入**：scheduler 把该专用退出码记为 error 类结果（`results.jsonl` 里 outcome 不是 finished）；judge/cache 读回时若看到 `valid=false` 就明确报错拒绝（不静默使用）。
+3. `on_unknown="error"`（对照模式）仍是"遇到即报错终止"；`dead` 模式＝杀路径继续＋最终非 0 退出。两种模式都不会以 0 退出。
+4. **审计清单里排除的验收类求解（judge/`--check-samples`）超时**：仍如实报错（本来就是错误），退出码沿用现有错误码，不要与上面的专用码混淆，但同样非 0。
+5. 测试补充：(j) 注入一次超时 → 进程退出码为专用码，stderr 含上述结论，摘要 `valid=false`；(k) 无任何超时 → 退出码按原规则（0/1），摘要无该标记；(l) 与其它错误并存时的优先级；(m) scheduler 把专用码分类为 error（`python3 -m pytest scheduler/tests -q` 相关用例；改 scheduler 属父仓库，**只写测试与最小分类，放在独立的父仓库工作树** `git worktree add .worktree/parent-solver-timeout-20261118 -b fix/solver-timeout-exit-code-20261118 master`，不要动正在进行的 `parent-nolim-20261118`）。
+6. 真实对照里（第 7 条）要核对：人为放大超时后，进程退出码为专用码、stderr 结论出现、摘要标记存在；以及 PMP=2 judge 缺省时限下**没有**触发（退出码仍按原规则）。
+
+## 下一步（2026-11-19）：并入最新 isarch 使其可合入
+你的 `fb0fa098` 基于 `bebb68fd`；isarch 现为 `80e794c8`（含 A1/A2、poison 槽、bv_rewrite、过滤异常与 match 失败过滤、Sail 嵌套测试）。直接 `git merge isarch` 在你的 Isla 工作树里，冲突已知在 config/path_merge.rs、executor.rs、executor/stats.rs、isarch/path_cache.rs、isarch/region_options.rs 等。解决原则：两边功能都保留；`on_unknown` 放在 `[execution_limits.solver]`；缓存 schema 版本与 A2 的 schema 4 对齐（需要的话升 5 并更新 golden）；无 SMT/有 SMT 共用逻辑；不加环境变量。合并后跑区域测试、配置测试、`solver_timeout` 相关测试、PMP=2 judge；父仓库分支 `fix/solver-timeout-exit-code-20261118` 的 scheduler 提交若与 master 有冲突一并并入最新 master。完成后报告提交号，不要合到 isarch/master（由 Claude 做）。中文、cargo fmt、单步 30 分钟无进展停下。
+
+## 补充（2026-11-19）：live `--judge-resident` 缺口必须先解决才能合入
+你报告"live `--judge-resident` 仍有验收缺口，210 次终值重解触发作废，进程返回 66"。这不能留着：judge/终值重解/validation 类求解的超时按既定决议仍是**真错误**（不是 dead 丢路径），不得被 `on_unknown=dead` 吞掉；并且它之前（合入 dead 之前的 isarch）是通过的，不能回归。请：1. 查清这 210 次重解为何 Unknown（是 judge 路径误用了探索期的 dead 策略，还是 resident 下 Z3 时限/上下文复用引起）；2. 修正使 judge/终值重解走 error 语义（真超时才报错），探索期仍 dead；3. 用同样的 PMP=2 live `--judge-resident` 重跑验收，对比未合入 dead 的 isarch 基线应一致通过；加回归测试。完成后报告提交号。
+
+## 补充 2（2026-11-19）：再并入最新 isarch（fe38bdc8，含"汇合点分组合并"）并修编译
+isarch 现为 `fe38bdc8`（共享汇合点按兼容性分组合并）。`git merge isarch` 无文本冲突，但合并结果 `cargo test -p isla-lib region` 编译失败：`Arc<HashSet<Sym>>` 无法由 `Sym` 迭代器构建（E0277）、`vec!` 类型不匹配（E0308，多处，应是分组合并新增的测试/代码与你的求解器失败计数/类型改动不兼容）。请在你的工作树里合并并修好，跑区域测试串行、nested_merge_ property、judge 回归，报告提交号。不要合入 isarch。
