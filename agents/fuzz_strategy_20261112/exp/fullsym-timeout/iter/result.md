@@ -13227,3 +13227,1320 @@ Isla `perf/slice-endpoints-20261119@a0f5d447` 基于 `isarch@e426746b`。八组�
 
 切片端点、场景及补零修复共三个提交，交付分支为 `perf/slice-endpoints-20261119@a0f5d447`。本轮实验和构建进程均已退出。 [退出核对](../../../../../.worktree/isla-slice-endpoints-20261119/artifacts/exit-audit.txt)
 
+
+## 访存请求长度的有限域枚举
+
+Isla `perf/read-size-20261119@3a0837a7` 基于 `isarch@d316e5ae`。真实页表项读的请求长度已经能推出 4、8 字节。旧执行器因其余前缀仍需认证，拒绝把这组穷尽上界交给读原语。STORE 的写数据切片另漏了表达式中的位向量左移。两处均按原约束重试，读事件保留各自的守卫、长度、起始地址和数据。 [简报](brief-read-size.md) · [验证命令](../../../../../.worktree/isla-read-size-20261119/artifacts/verification-commands.md)
+
+### 基线与来源
+
+使用原 `rv64d.ir`（来源 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）、原全符号香山配置、64 条 PMP／32 条可写、本机 T32、关闭 SMT。LOAD 和 STORE 各用 120／135 秒程序／外限，逐路径 1,200 秒，均结束于时间窗口（124）。日志只有下列四个位置。每行缓存终态计一条，`paths=` 是序号。区域内重试记录与终止路径分别统计。 [冻结 IR](../../cache/inputs/rv64d.ir) · [基线实参与日志](../../../../../.worktree/isla-read-size-20261119/artifacts/baseline/) · [按位置分组的基线数据](../../../../../.worktree/isla-read-size-20261119/artifacts/baseline/metrics.json)
+
+| 冻结 Sail 位置 | 日志类型 | LOAD | STORE | 分类 |
+| --- | --- | ---: | ---: | --- |
+| `sys/vmem.sail:404:24` | `execution_error`，`subrange_internal` | 8 | 19 | (b) VPN 切片的错误叶 |
+| `sys/vmem_utils.sail:224:30` | `no_smt_terminated_path`，`symbolic_value_enumeration` | 0 | 12 | (a) 派生访问长度的左移缺口 |
+| `sys/vmem.sail:88:14` | `execution_error`，`vector_subrange out of bounds` | 3 | 9 | (b) 页表遍历切片越界错误叶 |
+| `lib/concurrency_interface/read_write_v1.sail:182:20` | `no_smt_terminated_path`，`symbolic_value_enumeration` | 6 | 8 | (a) 读原语对穷尽上界的处理 |
+
+- **读请求**。普通 LOAD 的 `width_enc` 从指令字段给出访问宽度，`vmem_read_addr` 可通过 `split_misaligned` 把宽度拆成 `bytes`。页表遍历的 `read_pte` 取 `2 ^ log_pte_size_bytes`，其中 Sv32 取 2，其它模式取 3。该表达式在运行时是 ITE 产生 2／3，再用 128 位 `Bvshl` 计算 `1 << n`，取低 64 位。在两条调用链中，`checked_mem_read` 的 RAM 臂将 `width` 交给 `read_ram`。冻结 IR 的 `zread_ram` 设置 `zsizze`，`zsail_mem_read` 取 `zrequest.zsizze` 到 `zz430`，作为 `read_mem` 的第四个参数。CLINT 的 4／8 字节分支属于 `checked_mem_read` 的 MMIO 臂，自己生成或扩展读值。抓到的第 182 行重试来自页表项的 RAM 读，候选为 `Bounded([4, 8])`。 [页表项读](../../../../../sail-riscv/model/sys/vmem.sail) · [请求构造](../../../../../sail-riscv/model/core/phys_mem_interface.sail) · [MMIO 宽度](../../../../../sail-riscv/model/sys/platform.sail) · [定义抓点](../../../../../.worktree/isla-read-size-20261119/artifacts/baseline-diagnostic/store-120/raw.log)
+- **写数据切片**。冻结 IR 的 `zvmem_write_addr` 取 `split_misaligned` 的第二个字段 `zz411`。非对齐臂从 `2 ^ count_trailing_zeros(vaddr_bits)` 得到每次访问的字节数。高、低端点为 `(offset + 1) * bytes * 8 - 1`、`offset * bytes * 8`，经多次 `%i`、`%i64` 转换后交给 `zsubrange_bits`。12 个抓点均为 `Unknown`，定义链均含 `Bvshl`。CTZ 的叶子由 ITE、常量和加法给出，小夹具复现了同一个缺口。冻结 IR 的行号与当前模型源码略有偏移。 [写数据及非对齐拆分](../../../../../sail-riscv/model/sys/vmem_utils.sail) · [切片红灯](../../../../../.worktree/isla-read-size-20261119/artifacts/shift-red.log)
+- **VPN 及页表遍历错误叶**。第 404 行的 `zz468 = sv_width - 1` 和 `zz469 = pagesize_bits` 进入 `zsubrange_bits`。第 88 行对 VPN 用 `(level + 1) * vpn_bits - 1` 与 `level * vpn_bits`。两个位置记录的是切片指令的缓存错误叶。要确认能否删除这些叶子，需要重放错误守卫，联立 SATP 模式、层号和实际 VPN 位宽。当前计数只说明生成了这些叶子。 [冻结 IR](../../cache/inputs/rv64d.ir)
+
+### 实现与语义
+
+- 要求具体长度的原语可把符号值与可执行区间一起交给通用重试。只要穷尽上界的每个值都在区间内，就用原符号的相等／不等守卫逐个执行。候选仍与原前缀、活动臂守卫合取。读长度的区间来自结果位向量的表示能力。指令级事务沿用 `concrete_values` 和区域汇合，SMT 开关共用该入口。自由长度继续进入原有的 `Unknown` 出口。
+- 算术组合支持原位宽的 `Bvshl`，复用共享输入、ITE 和前缀排除。切片沿用原语已经建立的联合边界。这个改动来自第 224 行的运行时定义链。
+- 最小 IR 的前缀从 1、2、4、8 字节中排除 2。关闭合并时为 3 条，递归和平铺各为 1 条。逐输入的读守卫恰好激活对应长度的事件，返回值等于该读值扩展到 64 位。边界用例证明 4 字节在排除区间起点之前结束，8 字节跨入排除区间并返回 `BadRead`，没有发出读事件。无 SMT 执行查询为 0。 [读长度红灯](../../../../../.worktree/isla-read-size-20261119/artifacts/red.log) · [夹具](../../../../../.worktree/isla-read-size-20261119/isla-lib/src/executor/tests/read_size_tests.rs) · [左移绿灯](../../../../../.worktree/isla-read-size-20261119/artifacts/shift-green.log)
+
+### 回归验证
+
+官方 Z3 5.4.0（`d6c9b4fbb`）直接链接，运行及场景重放使用同版本。Sail 0.20.1（`446fb477`）。基线失败清单为空，新增失败 0。候选串行区域 243 项通过、19 项忽略，有限域 23 项通过，`nested_merge_` 在 B64／B129 共 54 项通过。 [基线与候选对照](../../../../../.worktree/isla-read-size-20261119/artifacts/final/validation.json)
+
+B64／B129 全量场景为 364 PASS、32 XFAIL、24 TODO，退出 0。已有场景的判定与路径数逐项一致。H1 的异长读由两条合为一条。H2 的异长直接内存写仍留两条，合并期望标为 XFAIL，两种策略的逐输入写事件和关闭合并时一致。保留该期望，便于以后接入可回滚直接内存写时复验。 [场景表](../../../../../.worktree/isla-read-size-20261119/artifacts/final/scenes.md) · [H 组索引](../../../../../.worktree/isla-read-size-20261119/test/path-merge/README.md#h-组-带符号长度的访存)
+
+### 原 IR 全符号探针
+
+候选的 STORE／LOAD 120 秒和 LOAD 300 秒均到限，退出码为 124。每项本机 T32，程序／外限分别为 120／135、300／315 秒，逐路径限时均为 1,200 秒。区域计数取最后信号快照，RSS 为进程峰值。 [基线指标](../../../../../.worktree/isla-read-size-20261119/artifacts/baseline/metrics.json) · [候选指标与在途采样](../../../../../.worktree/isla-read-size-20261119/artifacts/final/metrics.json)
+
+| 指令与窗口 | 版本 | 枚举终止 | 执行错误叶 | `smt_error` 含嵌套／根 | `translateAddr@13` 根结束／成功／在途采样 | 区域根成功 | 峰值 RSS（GiB） |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| STORE 120 秒 | 基线 | 20 | 28 | 301／93 | 16／0／0 | 573 | 3.31 |
+| STORE 120 秒 | 候选 | 0 | 0 | 0／0 | 0／0／4 | 4 | 1.50 |
+| LOAD 120 秒 | 基线 | 6 | 11 | 294／72 | 27／6／9 | 680 | 2.86 |
+| LOAD 120 秒 | 候选 | 0 | 0 | 0／0 | 6／6／18 | 141 | 5.20 |
+| LOAD 300 秒 | 候选 | 0 | 0 | 0／0 | 6／6／12 | 141 | 8.23 |
+
+三项实际枚举 SMT 查询均为 0。STORE 观察到第 182 行 8 次带上界的读长度重试，时间窗口内没有缓存终态或完整 DAG。LOAD 120 秒已有 12 个未认证正常终态，300 秒仍为 12 个。STORE 候选窗口内未记录到第 224 行的实际重试，左移缺口的修复由定向夹具确认。两处历史切片错误叶在候选窗口内未重现，仍需对已到达该指令的路径覆盖复验。 [STORE 120 秒日志](../../../../../.worktree/isla-read-size-20261119/artifacts/final/store-120/raw.log) · [LOAD 120 秒日志](../../../../../.worktree/isla-read-size-20261119/artifacts/final/probe-120/raw.log) · [LOAD 300 秒日志](../../../../../.worktree/isla-read-size-20261119/artifacts/final/probe-300/raw.log)
+
+下一处可见阻塞是页表遍历的到达片段汇合。STORE 最后 4 条在途采样都为 `pt_walk@61` 的 `finish_arrivals`，LOAD 300 秒还有 9 条停在该点、3 条在 `PPN_of_PTE@21` 的相同阶段。相同窗口内区域根完成数下降，LOAD 120 秒峰值从 2.86 增至 5.20 GiB。两指令的完整 DAG 均待验。可先分账 `finish_arrivals` 中的同侧片段折叠、状态汇合和条件读记录成本，再决定是否延长全符号窗口。 [汇合入口](../../../../../.worktree/isla-read-size-20261119/isla-lib/src/executor/region_engine.rs) · [末次采样](../../../../../.worktree/isla-read-size-20261119/artifacts/final/metrics.json)
+
+### PMP=2 语义签收
+
+本机 T32，原 IR、冻结 `pmp2.toml`、固定 LOAD `0x00008103` 及两份原始 r4 前态。逐路径限时 600 秒，程序／外限 1450／1465 秒。候选 285.88 秒退出 0，峰值 RSS 为 6,985,756 KiB。参照 `a0f5d447` 和候选各判完 68 批、2,174 条路径，路径签名及出现次数相同。样例 0 接纳 0 次，样例 1 唯一接纳，守卫和后态唯一。守卫记录编号有变化，按各自记录顺序重建的 101 位守卫向量逐位相同。前后寄存器、前后内存、ISA 状态、模式、终态、结果及返回值一致。 [实参](../../../../../.worktree/isla-read-size-20261119/artifacts/final/judge/argv.txt) · [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [签收对照](../../../../../.worktree/isla-read-size-20261119/artifacts/final/judge/comparison.json)
+
+本轮按简报提交到独立分支。实验和构建进程均已退出。 [退出核对](../../../../../.worktree/isla-read-size-20261119/artifacts/exit-audit.txt)
+
+## 带 SMT 长跑（最新 isarch，还原版 IR）
+
+**LOAD 和 STORE 均用满两小时预算，未生成完整 DAG。** LOAD 记录 326 个已检查正常终态，STORE 记录 394 个。两项均由监控器在 7,200 秒发 SIGTERM，约 14 秒后退出。逐路径 1,200 秒到限已发生，原生 Z3 check 超时、求解失败丢路径、退出码 66、panic 和 OOM 均未观察到。两项均无缓存 manifest，监控摘要的 `complete` 均为 `false`，缓存 judge 未触发。 [LOAD 摘要](../../../../../.worktree/isla-smt-long-20261119/artifacts/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-smt-long-20261119/artifacts/store/summary.json) · [退出核对](../../../../../.worktree/isla-smt-long-20261119/artifacts/exit-audit.txt)
+
+| 指令 | 墙钟（秒） | 退出 | 正常终态（已检查／未认证） | 末次排队／活跃任务 | 根区域成功／在途 | 路径执行错误日志 | 末次 RSS（GiB） |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 7,213.99 | SIGTERM（−15） | 326／0 | 15／32 | 818／0 | 157 条，均为逐路径到限 | 18.89 |
+| STORE | 7,214.31 | SIGTERM（−15） | 394／0 | 13／32 | 1,011／0 | 162 条，均为逐路径到限 | 17.86 |
+
+终态来自 `PATH_CACHE_TERMINAL` 日志，执行错误按日志逐行计数。队列与活跃任务取末次内存快照，队列读数已有 13.38／21.53 秒。退出信号打断了探索，精确未完成路径数没有随最终摘要发布。范围更宽的“路径超时”诊断共 198／204 行，包含区域推演内的检查点，不与路径执行错误数相加。 [15 分钟进度及退出行](../../../../../.worktree/isla-smt-long-20261119/artifacts/progress.tsv) · [路径超时及错误分组](../../../../../.worktree/isla-smt-long-20261119/artifacts/log-evidence.json)
+
+### 受测版本和运行条件
+
+Isla `92945c96698e504c86737e53bd7ca03b2b696e9b` 为启动时的本地 `isarch` 头。工作树为 `perf/smt-long-20261119`，release 以 `smt-thread-interrupt` 构建。`ldd` 确认直接解析到官方 `libz3.so.5.4`，版本 5.4.0（`d6c9b4fbb`）。受测 IR 为指定的还原版 `reverted/rv64d.ir`，SHA-256 为 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`。该 IR 由 Sail 0.20.1（`446fb477`）与 Sail-RISC-V `2edce019` 的 RV64D／VLEN128／ELEN64 配置生成，还原提交已进入 `6dc62eaf`。与当前主线 Sail 源码有偏差时，以本轮冻结 IR 为准。 [IR 生成记录](../../../../../.worktree/isla-sail-revert-recheck-20261119/experiments/sail-revert-recheck-20261119/verification.md) · [动态链接](../../../../../.worktree/isla-smt-long-20261119/artifacts/linked.txt) · [命令与配置](../../../../../.worktree/isla-smt-long-20261119/artifacts/commands.md)
+
+两项于本地时间 21:17:07 同批启动，各 T32，无 flock 或 scheduler。PMP 64／可写 32、全符号前态、两类模型异常及 match failure 过滤沿用无 SMT 第三轮配置。移除无 SMT 选项，启用路径合并、延后出口检查、延后 Z3 作用域、见证求值及缺省有限域枚举。逐路径限时 1,200 秒，程序／外限为 7,200／7,800 秒。单次 `--smt-timeout` 沿既有 SMT 探针配方留空，isarch 缺省不设单次软中断限时。求解失败沿现有 dead 与退出码 66 语义。为收集指标，启用内置逐查询诊断及 `ISLA_STATS=1`。保留首次长跑证据，两项均未提前崩溃，未补跑。 [LOAD 实参](../../../../../.worktree/isla-smt-long-20261119/artifacts/load/argv.txt) · [STORE 实参](../../../../../.worktree/isla-smt-long-20261119/artifacts/store/argv.txt)
+
+### 与无 SMT 第三轮同刻对照
+
+各栏依次为正常终态数／排队任务数／RSS（GiB）。无 SMT 的正常终态均未认证。历史 STORE 在 105.42 秒退出码 1，发布 `partial` 缓存，140 个未认证正常终态、332 条执行错误、队列 0、末次 RSS 1.97 GiB。它没有 15 分钟及以后的对应样本。 [历史结果](#无-smt-长跑最新缺省) · [全部采样对照](../../../../../.worktree/isla-smt-long-20261119/artifacts/comparison.md)
+
+| 分钟 | LOAD 带 SMT | LOAD 无 SMT | STORE 带 SMT | 本机 load1 |
+| ---: | ---: | ---: | ---: | ---: |
+| 15 | 112／49／11.61 | 350／234／7.77 | 134／36／10.02 | 123.00 |
+| 30 | 193／23／12.57 | 396／396／8.72 | 225／26／11.31 | 181.20 |
+| 45 | 245／22／13.08 | 424／468／9.20 | 262／19／11.96 | 201.16 |
+| 60 | 287／50／14.44 | 424／520／9.34 | 319／30／13.76 | 157.26 |
+| 75 | 304／30／15.33 | 452／586／9.81 | 348／16／15.38 | 238.77 |
+| 90 | 315／17／16.48 | 462／670／10.19 | 376／42／16.11 | 233.20 |
+| 105 | 321／16／17.70 | 500／745／10.61 | 386／20／17.05 | 276.19 |
+| 120 | 326／15／18.88 | 518／765／10.63 | 394／13／17.86 | 231.10 |
+
+LOAD 同刻终态较少，RSS 较高，队列从 49 项波动降至 15 项。同期无 SMT LOAD 从 234 项增至 765 项。STORE 队列在 13–42 项间波动，结束时仍有 32 个活跃任务。两轮同时变更了 Isla 版本、IR、求解模式和诊断，且共享负载不同，这些读数描述两轮实际表现。 [旧轮进度](../../../../../.worktree/isla-nosmt-long3-20261119/artifacts/progress.tsv) · [本轮进度](../../../../../.worktree/isla-smt-long-20261119/artifacts/progress.tsv)
+
+### SMT 指标
+
+Z3 耗时是各线程已返回 check 的累计墙钟，p95 用最近秩。逐 check 事件均未达到上限。STORE 在末次区域计数快照后又返回一次约 201.66 秒的 check，这次计入退出行。原生模型求值独立计数，取末次累计快照。 [查询来源与慢查询日志位置](../../../../../.worktree/isla-smt-long-20261119/artifacts/log-evidence.json)
+
+| 指标 | LOAD | STORE |
+| --- | ---: | ---: |
+| Z3 check 次数 | 6,088 | 7,224 |
+| 累计 Z3 check 秒 | 150,410.84 | 150,034.03 |
+| p50／p95／最大（秒） | 0.442／145.51／1,143.76 | 0.322／123.49／909.43 |
+| 不少于 300／600 秒的 check | 114／14 | 90／8 |
+| 原生 check／模型求值超时 | 0／0 | 0／0 |
+| 原生模型求值调用 | 4,980 | 6,109 |
+| 具体值枚举启动／完成 | 31／31 | 46／46 |
+| 枚举的结构候选／模型候选 | 30／1 | 39／3 |
+| 指令内候选区域计数／错误返回计数 | 1,022／2 | 1,336／7 |
+| 枚举专属 Z3 check 次数／耗时 | 计数回绕／无归因 | 计数回绕／无归因 |
+| 根区域拒绝 `solver_unknown`／`timeout`／`smt_error` | 499／41／0 | 573／42／0 |
+| 含嵌套拒绝 `solver_unknown`／`timeout`／`smt_error` | 1,015／51／0 | 1,187／47／0 |
+| 末次诊断中已采样活跃任务／Rust 求解器容器 | 32／12.65 MiB | 32／52.31 MiB |
+| Z3 原生增量 context 数／内存 | 未测 | 未测 |
+
+每 15 分钟的拒绝标签与各标签前十站点在进度表。原生 Z3 诊断不报告 context 生命周期或分 context 内存，Rust 容器统计明确排除了原生对象，本机 perf／BPF 权限也不支持外部采集。内存最低检查点仍有 123.05 GiB `MemAvailable`。两项 RSS 在采样点持续增长，均未触发内存保护或 30 分钟停滞规则。LOAD 的 `wait4` 峰值读数为 18.83 GiB，最后一次 `/proc` 读数为 18.89 GiB。两种读数分别保留。 [内存采样与计数](../../../../../.worktree/isla-smt-long-20261119/artifacts/progress.tsv) · [诊断范围](../../../../../.worktree/isla-smt-long-20261119/artifacts/commands.md)
+
+### 问题清单
+
+1. **两项都有长时间 Z3 check，逐路径到限中断了部分探索。** 冻结 IR 的 `sys/mem.sail:181–182` 位于 `phys_access_check` 对 PMP／PMA 结果的分派，合计占 LOAD 的 79,071.64 秒（996 次，52.57%）及 STORE 的 75,638.26 秒（1,183 次，50.41%）。最慢 LOAD 在第 182 行 1,143.76 秒，最慢 STORE 在第 181 行 909.43 秒。该位置是 check 的源坐标。已核对的各层路径超时主要停在 `phys_access_check:9`，分别 40／48 次。首条路径超时均停在 `range_subset`，其中 LOAD 的活跃墙钟为 1,204.2 秒，已记录 SMT 调用共 391.1 秒，执行器也占用了大量预算。延迟结果与未决前沿的交付对应审计第 10 项。 [LOAD 最慢 check](../../../../../.worktree/isla-smt-long-20261119/artifacts/load/raw.log#L328681) · [STORE 最慢 check](../../../../../.worktree/isla-smt-long-20261119/artifacts/store/raw.log#L310201) · [LOAD 首次到限](../../../../../.worktree/isla-smt-long-20261119/artifacts/load/raw.log#L150830) · [STORE 首次到限](../../../../../.worktree/isla-smt-long-20261119/artifacts/store/raw.log#L183774) · [原则审计第 10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+2. **延后范围证明会造成区域拒绝和普通路径重放。** 两项 `solver_unknown` 最高频站点均为 `phys_access_check@15／9／5`，次数为 LOAD 219／169／126，STORE 253／198／150。首批 `get_X@16` 拒绝的例子记录了 `core/regs.sail:280:24` 的 `range_proof` 被延后，区域内原生 check 为零，后续普通执行查询同一源位置。此标签也可以由其他区域出口产生。末次 `smt_error` 为 0，底层 `REGION_SMT_REJECT` 与 `SOLVER_PATH_DROP` 各为 0，逐返回日志没有支持把全部 `solver_unknown` 归为原生 Unknown。这个例子涉及审计第 1 项的候选重试和第 10 项的未决出口。 [LOAD 延后证明](../../../../../.worktree/isla-smt-long-20261119/artifacts/load/raw.log#L398) · [STORE 延后证明](../../../../../.worktree/isla-smt-long-20261119/artifacts/store/raw.log#L340) · [末次拒绝站点](../../../../../.worktree/isla-smt-long-20261119/artifacts/progress.tsv) · [原则审计第 1、10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+3. **具体值枚举的查询增量回绕，无法分摊实际求解开销。** 首次无效字段在 LOAD 8 次已完成时为 `18446744073709551600`，STORE 3 次已完成时为 `18446744073709551613`。枚举诊断用离开时的路径查询计数减去进入值，保存点回滚和路径恢复可以让路径计数回退。release 的无符号运算显示为极大值。该计数缺口对应审计第 1 项。 [LOAD 首次回绕](../../../../../.worktree/isla-smt-long-20261119/artifacts/load/raw.log#L7138) · [STORE 首次回绕](../../../../../.worktree/isla-smt-long-20261119/artifacts/store/raw.log#L136903) · [枚举计数实现](../../../../../.worktree/isla-smt-long-20261119/isla-lib/src/executor/symbolic_length.rs#L30) · [保存点恢复](../../../../../.worktree/isla-smt-long-20261119/isla-lib/src/smt/transaction.rs#L302) · [原则审计第 1 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+**有限域枚举／候选汇合的额外查询费用仍无法定量。** 无 SMT 第三轮的末次枚举调用为 LOAD 7,348 次、STORE 1,192 次，均为零原生 check 和零模型候选。本轮捕捉到 LOAD 1 个、STORE 3 个实际由求解模型取得的候选。当前源码也确认，结构上界候选在区域外可经 `feasible` 检查两侧，普通路径还能进入取模型分支。逐 check 日志没有每次候选重试的归属标识，枚举专属计数又已回绕，因此全进程 check 总量和耗时不能直接归给枚举或候选汇合。 [运行计数](../../../../../.worktree/isla-smt-long-20261119/artifacts/log-evidence.json) · [候选与模型入口](../../../../../.worktree/isla-smt-long-20261119/isla-lib/src/executor/symbolic_length.rs#L682)
+
+## 可回滚的直接内存写与逐事件守卫
+
+C6、C7、C11、H2 在 B64／B129 和递归／平铺中从两条合成一条。逐输入的写地址、宽度、数据、访问类型及顺序和关闭合并一致。C2 的一次写与两次写也保留在一条路径。A12、A20、B11、C8–C10、D8 通过。全量场景 402 PASS、12 XFAIL、6 TODO，较基线零新增失败。PMP=2 两输入签收通过，全部 2,174 条路径完成判定。 [场景对照](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/scene-comparison.json)
+
+### 实现与取舍
+
+- 复用顺序内存的字节数组。每个臂持有自己的数组版本，汇合后由原守卫选择版本。逐字节 Store／Select 保留最近一次写，覆盖符号别名、部分重叠和单臂写后读。现有逻辑臂跟踪写事件归属，提交使用原守卫，拒绝时丢弃待提交后缀和版本。
+- 普通 RAM 写需要回调明确声明回滚能力。设备及不透明生成器的跨度在调用前检查，重叠或无法证明安全的写保留执行前屏障。标签、独占原语以及紧凑循环的多轮写前缀保留现有边界。通用顺序 RAM 支持独占失败时保留旧数组，isarch 接口沿用模型已在提交请求前判定成功的契约。
+- 先扩展读者再开放普通写。样本、judge 和执行见证逐事件应用守卫，写后读优先绑定最近一次已提交写，未覆盖字节才绑定前态。已有缓存字段承载读写守卫，格式版本为 6，读取兼容 4／5 的双格式和 3 的单 JSON。
+- A12 等长列表逐元素合并，异长列表使用带守卫值。A20 单独保留寄存器初始化条件。B11 使用 property 的显式观测模式保存失败叶，其前缀与正常后继分开。D8 比较同一份 IR 下同时就绪片段的正序和逆序，覆盖两种组织方式。 [受测实现与测试](../../../../../.worktree/isla-memory-writes-20261119/test/path-merge/README.md)
+
+### 回归
+
+基线 `92945c96` 的全量矩阵为 364 PASS、32 XFAIL、24 TODO。候选 `b294ea0e` 的 property 与 release 受测源码分别为 `37b9df42` 与 `d69c20d0`，后续提交只修改测试。区域串行 285 项通过、20 项忽略。有限域 23 项通过。样本 31 项通过、1 项忽略。缓存 10 项及数组内存 34 项通过。两种位宽的 `nested_merge_` 共 54 项通过，场景运行器 5 项通过。 [基线场景](../../../../../.worktree/isla-memory-writes-20261119/artifacts/baseline/scenes.md) · [候选场景](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/scenes.md) · [串行报告](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/lib-region.log) · [缓存往返](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/cache-verified.log)
+
+构建使用 `cargo build --locked --features smt-thread-interrupt --bin isla-property --bin isla-property129` 和 release 的 `--bin isarch`。执行 `cargo test --locked -p isla-lib --features smt-thread-interrupt --lib <region|finite_domain|samples> -- --test-threads=1`、`cargo test --locked -p isla --features smt-thread-interrupt --lib <path_cache|memory_model> -- --test-threads=1`、`ruby test/run_tests.rb --property-filter '^nested_merge_' --property-bin-dir <目录>` 和 `python3 test/path-merge/run_scenarios.py --bitvector both`。基线、候选、测试与 judge 均由 `ldd` 核对到官方 `libz3.so.5.4`。首次运行 Ruby 回归时，Make 通过插件符号链接重写主工作区的本地构建产物。该文件与主工作区原构建产物逐字节一致，候选随后用独立插件复验。 [测试链接](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/test-linked.txt) · [嵌套 property](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/nested.log)
+
+### PMP=2 语义签收
+
+沿用原 `rv64d.ir`、固定 LOAD `0x00008103`、冻结 `pmp2.toml` 和两份历史 r4 输入，本机 T32、逐路径 600 秒。首轮程序／外限 1450／1465 秒，探索 1221.17 秒后保存 2,174 条路径，常驻判定完成 25 批后触发整进程限时。1454.85 秒退出 137，尚无完整接纳报告。扩大程序／外限至 2100／2115 秒复跑，原模型、输入、路径和求解配置相同。同机其他任务并发，首轮墙钟和历史结果不可直接用于性能归因。 [首轮命令](../../../../../.worktree/isla-memory-writes-20261119/artifacts/judge/argv.txt) · [首轮日志](../../../../../.worktree/isla-memory-writes-20261119/artifacts/judge/raw.log) · [复跑命令](../../../../../.worktree/isla-memory-writes-20261119/artifacts/judge-rerun/argv.txt) · [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/)
+
+复跑 641.65 秒退出 0，峰值 RSS 6,752,564 KiB。探索 554.54 秒后正常结束，执行错误、执行超时、SMT 超时、模型查询超时和未完成路径均为 0。常驻 judge 判完 68 批、2,174 条路径，路径签名及出现次数与 `3a0837a7` 的既有签收相同。样例 0 接纳 0 次，样例 1 唯一接纳。按记录顺序的 101 位守卫逐位一致，守卫及后态唯一，前后寄存器、内存、ISA 状态、终态和返回值逐字段一致。签收范围为固定 LOAD 编码和这两份输入。 [逐项对照](../../../../../.worktree/isla-memory-writes-20261119/artifacts/judge-rerun/comparison.json) · [探索摘要](../../../../../.worktree/isla-memory-writes-20261119/artifacts/judge-rerun/output/rv64_zLOAD.json) · [退出核对](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/exit-audit.txt)
+
+### 交付
+
+源代码与测试提交留在简报指定的 `perf/memory-writes-20261119@b294ea0e`，基线为 `92945c96`。本轮采用独立分支交付，待集成时仍需保留设备、独占、标签以及紧凑循环写前缀的边界。B8／B10／B12 与 D2 的剩余观测见场景矩阵。 [工作树与验收](../../../../../.worktree/isla-memory-writes-20261119/artifacts/signoff/scenes.md)
+
+## Z3 直接链接与全量测试清理
+
+基线为 Isla `92945c96`，交付分支为 `fix/z3-link-tests-20261119`。本轮使用本机 Rust 1.93.1、官方 Z3 `d6c9b4fbb`（5.4.0.0）、Sail 0.20.1 和 Ruby 3.3.8。
+
+### 选库与构建
+
+`z3-sys 0.5.0` 的 `#[link(name = "z3")]` 产生 `-lz3`。该版本没有 build script，未调用 pkg-config。改动前，用 `cargo rustc -p isla --test smt_contract -- --print link-args` 和链接器 `-t` 选项强制重链。默认的 `-L .`、`-L ..` 之后选中系统 `libz3.so.4`，测试触发 4.13.3.0 低于 5.4.0.0 的运行时检查。加入 `-L native=<官方库目录>` 后，它排在旧的相对目录之前，实际选中 `libz3.so.5.4`。两次都可用 ELF 的 NEEDED 项核实。干净基线也验证了 `LIBRARY_PATH` 可影响实际重链，但取消它再运行同一 Cargo 命令时，Cargo 仍报告产物 `Fresh`。该变量变化没有触发重链。选到 5.4 后，旧二进制还需要运行时搜索路径。 [默认和显式目录对照](../../../../../.worktree/isla-z3-tests-20261119/artifacts/link-before/selected.txt) · [系统库运行失败](../../../../../.worktree/isla-z3-tests-20261119/artifacts/link-before/system-run.log) · [Cargo Fresh 证据](../../../../../.worktree/isla-z3-tests-20261119/artifacts/link-before/fresh.log)
+
+原生 x86-64 GNU/Linux 的修复由 `isla-lib/build.rs` 统一选择共享库。默认前缀沿用 Make 的官方安装位置，构建脚本通过共享库的 `Z3_get_version` 检查最低版本，并把同一目录用于链接和 RUNPATH。Cargo 的依赖元数据将目录传给需要生成可执行文件的包。可用本机 Cargo 配置或 Make 的 `Z3_PREFIX` 指定安装位置。这里使用构建期参数，是为了让同一份仓库在不同安装位置生成正确的绝对 RUNPATH。构建脚本对 4.13.3.0 和缺失共享库都明确报错。 [构建说明](../../../../../.worktree/isla-z3-tests-20261119/README.md#z3) · [链接与加载证据](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/linked.txt) · [旧版本拒绝](../../../../../.worktree/isla-z3-tests-20261119/artifacts/link-negative/old.log) · [缺库拒绝](../../../../../.worktree/isla-z3-tests-20261119/artifacts/link-negative/missing.log)
+
+### 基线和修复
+
+改动前编译并冻结工作区测试二进制，再用官方 Z3 执行。缺 `rv64d.ir` 的七项 RISC-V 编解码集成测试在链接到冻结 IR 后已在基线通过。记录到的其余失败为 52 项断言、1 次栈溢出和 2 项求解超时。基线全量在栈溢出后中断，增大测试栈的补跑有耗时用例达到外限，后段 SMT 用例另外跑完。 [逐项清单](../../../../../.worktree/isla-z3-tests-20261119/artifacts/baseline/failures.tsv) · [编解码补跑](../../../../../.worktree/isla-z3-tests-20261119/artifacts/baseline/encoding-with-ir.log)
+
+- **符号位计数**。已有 256 位用例使线性加法链的递归处理溢出。改用平衡加法树，保留计数位宽和结果，原用例通过。
+- **PMA 与异常夹具**。此次基线实际复现一项九段 PMA 快照失败。六个设备区跟随 `56bae3f2` 的有意配置变更编码为 `AccessFault`（成员 1）。编码 Poison 用例改用 Sail 的保留异常槽，仍检查异常消息和源码位置。
+- **执行器夹具**。用符号条件代替被 CFG 裁掉一臂的恒真占位符。要求具体候选逐条退出的用例显式选择该模式，要求顺序或寄存器过滤的用例显式设置对应配置。向量更新继续逐索引核对选中与未选中元素，包括不同构造子标签的情况。
+- **SMT 夹具**。只读臂测试核对调用者见证的恢复。资源耗尽测试核对真实查询返回的结构化 Unknown 错误。改写测试使用与其余进程内测试相同的 tactic，等价证明仍用原生独立求解器。
+- **原语证明**。将宽向量拼接按合法左半段计数分解，逐项覆盖全域。前缀计数先证明窄加法和原 128 位累加等价，再逐位置核对实际前缀及掩码。有限域乘法按输出位进行等价证明，避开并行负载下全值比较的查询超时。
+- **警告**。删除无用绑定、可变标记和不可达匹配，补齐显式生命周期。中文测试名加局部允许，`order_transaction_register_reads` 仅编入测试。既有 `#[ignore]` 保留。
+
+### PMP=2 语义签收
+
+本机 T32、逐路径 600 秒，沿用原 `rv64d.ir`、冻结 `pmp2.toml`、两份 r4 输入与 LOAD `0x00008103`。合在同一进程的两轮程序／外限为 1450／1465 秒、1700／1715 秒，两轮均保存 2,174 条路径，但分别在判到第 52／24 批后退出 124。共享机器上还有其他任务，墙钟用来判断是否触及各自外限。 [第一轮对照](../../../../../.worktree/isla-z3-tests-20261119/artifacts/judge/comparison.json) · [第二轮对照](../../../../../.worktree/isla-z3-tests-20261119/artifacts/judge-retry/comparison.json)
+
+最终用同一份 release 二进制、同一输入和配置，将探索与普通常驻 judge 分两段执行。探索通过 `--path-cache-only` 写出 bin，程序／外限 1700／1715 秒，565.43 秒退出 0。判定读回该缓存，程序／外限 1100／1115 秒，130.82 秒退出 0。68 批共判完 2,174 条路径，路径签名和出现次数与最近签收完全一致。样例 0 接纳 0 次，样例 1 唯一接纳，归一化的 101 位守卫逐位一致，前后寄存器、内存、ISA 状态、模式、终态、结果及返回值一致，守卫与后态均唯一。 [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [实参与限时](../../../../../.worktree/isla-z3-tests-20261119/artifacts/judge-split/) · [签收对照](../../../../../.worktree/isla-z3-tests-20261119/artifacts/judge-split/comparison.json)
+
+### 最终验证与交付
+
+Isla `49c1c05e` 的干净候选构建和最终 `cargo test --workspace --no-fail-fast -- --test-threads=4` 均成功，含 doc-tests 共 1,645 项通过、0 失败、20 项原有忽略。候选测试、正常 `isarch` 和 B64／B129 两个 property 程序由 `ldd` 确认为官方 `libz3.so.5.4`。未设置 `LD_PRELOAD` 或运行库路径。RISC-V 编解码测试使用链接到实验工作树根的冻结 IR。构建日志已无简报指定的五类警告。 `cargo fmt --all --check` 通过。 [构建与测试命令](../../../../../.worktree/isla-z3-tests-20261119/artifacts/verification-commands.md) · [工作区全量日志](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/workspace-complete.log)
+
+区域与有限域并集串行通过 261 项，19 项原有忽略。B64／B129 的 `nested_merge_` property 通过 54 项。场景矩阵全量 420 格为 364 PASS、32 XFAIL、24 TODO，逐项与同版基线一致。候选首轮 A1 B64 的 Sail 编译非零退出且日志为空，G3 B64 recursive 到 30 秒。保留首轮记录并用 90 秒逐命令外限定向复验 A1 和 G3 的两种位宽，12 格全部通过。 [串行回归](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/region-finite-serial.log) · [嵌套 property](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/nested.log) · [场景全量](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/scenes.log) · [场景复验](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/scenes-retry.log) · [基线对照](../../../../../.worktree/isla-z3-tests-20261119/artifacts/candidate/scenes-comparison.txt)
+
+按简报只在指定工作树分支写 Git。交付分支有独立提交，验收基线为 `92945c96`。最后核对时 `isarch` 已推进到 `127b8426`，包含汇合计划和内存写合并，集成后的测试需在新主线复验。目前的签收范围为本分支。无需额外拍板。本任务的实验进程均已退出。 [收尾检查](../../../../../.worktree/isla-z3-tests-20261119/artifacts/exit-audit.txt)
+
+## 确定性汇合计划与页表汇合分账
+
+Isla `perf/joinplan-20261119@9e848aff` 基于 `isarch@92945c96`，按稳定来源规划到达片段，批准后逐组发布。最终回归无新增失败，PMP=2 两输入语义签收通过。原 IR 相邻对照中，LOAD 120 秒的汇合线程 CPU 为 47.79 → 30.42 秒，两版均完成 81 个区域根。300 秒的汇合线程 CPU 为 122.78 → 123.60 秒，两版均完成 141 个区域根，候选峰值 RSS 高 0.15 GiB。独立计时确认，末次位置采样挂在页表汇合的区域在途项可能已经退出该汇合。 [简报](brief-joinplan.md) · [实验命令](../../../../../.worktree/isla-joinplan-20261119/artifacts/verification.md)
+
+### 汇合规则与实现
+
+- 到达片段先按原分支臂及该臂的逻辑片段序排序。普通二路出口保留原条件与 then／else 记录。三个以上成员按固定顺序规划兼容组。显式关闭具体值合并时，先处理已有符号机器整数的成员，避免同一 `3、x、7` 集合因具体值先到而被拆开。联合类型按同标签载荷的规则规划，P(a) 与 P(c) 可在缺省的带守卫模式下一起继续，严格模式保留稳定分区。
+- 值合并、惰性初值、寄存器偏序和状态复制共用原规则。计划只读现有符号类型，保存待登记的定义、初值和状态。求解器只在批准后预留符号号段，并在原区域事务下各登记一次。规划拒绝带槽位和载荷诊断，不为探测兼容执行保存点回滚。真实超时继续由区域事务处理。
+- 实际构造检查 `已构造二元节点数 + 继续组数 = 到达成员数`，每个节点只能消费一次。片段预算在发布前扣除。内层通过 `region_arrivals` 交付每组一帧，根使用既有分组提交，每组一个守卫并发布 k−1 个任务。本次范围为收齐到达片段的汇合，专用循环迭代折叠沿用其提交协议。
+- 同一动态调用上的两个 `End` 共享虚拟函数出口。动态调用栈不同的帧分开。回归中找到并修复虚拟出口和计划态槽位诊断两处回归。
+- 性能改动集中在状态扫描、写时复制和条件读足迹。相同槽在原处比较，等于入口的槽无需写回。不同槽借用原值，只有 Poison 清理及惰性初始化才复制或替换。前态读取按原有寄存器和字段键合并，准备结果时避免克隆随后被清空的读取数组。保持条件守卫与记录顺序。
+
+### 线程 CPU 分账
+
+使用原 `rv64d.ir`（既有来源 SHA-256 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`）、原全符号香山配置、PMP 64／可写 32、无 SMT、本机 T32。逐路径 1200 秒。基线 STORE 探针为 120／135 秒，LOAD 分账为 300／315 秒，均在时间窗口结束并退出 124。临时探针记录当前实际处于 `finish_arrivals` 的工作线程，在范围内用线程 CPU 作互斥分账。 [复现命令](../../../../../.worktree/isla-joinplan-20261119/artifacts/verification.md) · [原始汇总](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/initial-metrics.json)
+
+| 基线探针 | 站点 | 完成／实际在途 | 线程 CPU | 状态准备 | 写时复制 | 条件寄存器读 | 历史后缀 | 同侧折叠自身 | 化简 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| STORE 120 秒 | `pt_walk@61` | 4／0 | 0.0058 秒 | 53.2% | 19.1% | 4.5% | 0.9% | 0 | 0 |
+| LOAD 300 秒 | `pt_walk@61` | 24／0 | 0.0595 秒 | 44.7% | 22.1% | 10.7% | 0.5% | 0 | 0 |
+| LOAD 300 秒 | `PPN_of_PTE@21` | 108／0 | 0.4193 秒 | 39.7% | 23.3% | 7.5% | 0.4% | 0 | 8.4% |
+
+表中余量包括汇合准备与收尾、定义登记和事件缓冲。条件内存读随原区域事务缓冲，其编号与最终记录在提交后发布。原日志的 `finish_arrivals` 是区域内最后一次位置采样。LOAD 最后仍有 12 个叶的这条旧采样落在 `pt_walk@61`，独立计时显示该站点已没有汇合在途。基线 LOAD 的全站点汇合为 191.08 线程 CPU 秒，唯一实际在途汇合在 `phys_access_check@16`。全 LOAD 尚有 144 个区域在途。现有证据把两处页表汇合的成本定位到状态扫描与复制，完整执行仍有其他耗时来源。 [LOAD 快照](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/profiled/probe-300/raw.log)
+
+### 相邻性能对照
+
+以下使用同一配置、同一诊断及同一 T32。在本机先跑基线再跑候选。两个窗口各为 120／135 秒，均退出 124。启动一分钟负载为 245.82／269.18，同机还有 PMP=2 judge、其他长跑、构建及模拟器。对照可描述实际窗口与相同站点的平均工作量，单次窗口的差值仍含并行竞争。 [对照数据](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/metrics.json) · [基线窗口](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/adjacent-base/) · [候选窗口](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/adjacent-candidate/)
+
+| LOAD 120 秒 | 汇合线程 CPU | 完成汇合调用 | 区域根成功 | 区域在途／实际汇合在途 | 峰值 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 基线 `92945c96` | 47.79 秒 | 15,440 | 81 | 99／0 | 930.34 MiB |
+| 候选 `9e848aff` | 30.42 秒 | 15,980 | 81 | 92／1 | 926.81 MiB |
+
+- `pt_walk@61` 均完成 12 次，线程 CPU 0.0274 → 0.0175 秒。状态准备 0.0120 → 0.0053 秒，写时复制 0.0068 → 0.0039 秒。该窗未覆盖 `PPN_of_PTE@21`。
+- 以名字以 `pmp` 开头的已采站点计算，汇合线程 CPU 为 42.73 → 28.58 秒，完成调用 12,497 → 13,103。两组仍使用上一轮惰性化简、增量历史和读守卫汇总。此前报告的 42,705 步整区中位数需要同口径采样才能比较。
+
+在 120 秒记录未覆盖第二个页表站点后，再按相同方法完成相邻的 300／315 秒对照。两轮均退出 124，启动一分钟负载 275.69／282.36。候选窗口后半段的同机负载下降，结束负载为 246.53。 [数据](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/metrics-300.json) · [基线窗口](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/adjacent-300-base/) · [候选窗口](../../../../../.worktree/isla-joinplan-20261119/artifacts/profile/adjacent-300-candidate/)
+
+| LOAD 300 秒 | 汇合线程 CPU | 完成汇合调用 | 区域根成功 | 区域在途／实际汇合在途 | 峰值 RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 基线 `92945c96` | 122.78 秒 | 41,325 | 141 | 121／0 | 1.48 GiB |
+| 候选 `9e848aff` | 123.60 秒 | 41,380 | 141 | 116／0 | 1.62 GiB |
+
+两窗各保留 12 个未认证正常终态。候选完成了 `PPN_of_PTE@21` 的 18 次汇合，累计 0.0826 秒。相邻基线未到达该点，较早的 300 秒分账虽有 108 次，采样集合和主机负载均不同。`pt_walk@61` 为 12／14 次，累计 0.0112／0.0187 秒。PMP 相关站点累计为 111.19／110.64 秒。五分钟对照尚未显示整体加速，候选 RSS 上升，完整 DAG 仍待验。
+
+### 回归
+
+官方 Z3 5.4.0（`d6c9b4fbb`）直接链接，场景编译使用 Sail 0.20.1（`446fb477`）。基线串行区域 243 项、有限域 23 项、嵌套 property 54 项通过。最终版串行区域 246 项通过、19 项忽略，有限域 23 项、嵌套 property 54 项通过。相对基线新增失败 0。 [验证明细](../../../../../.worktree/isla-joinplan-20261119/artifacts/final/validation.json) · [串行日志](../../../../../.worktree/isla-joinplan-20261119/artifacts/final/region_.log)
+
+D3、D4、D5、D7、D8、D9 在 B64／B129 的递归和平铺两种模式均合为 1 条。S1–S6 通过两种位宽的现有语义判据。全量场景为 370 PASS、32 XFAIL、18 TODO，基线为 364 PASS、32 XFAIL、24 TODO。六格变化均为 D8 从 TODO 转为 PASS，其余场景的判定及路径数逐项相同。 [全量场景](../../../../../.worktree/isla-joinplan-20261119/artifacts/final/scenes.md) · [嵌套 property](../../../../../.worktree/isla-joinplan-20261119/artifacts/final/nested.log)
+
+旧版红灯在固定三叶树的到达排列 `[0, 2, 1]` 得到两组，要求一组。最终的 I64 和严格联合载荷用例各覆盖 3!＋4!＋5! 种排列。D8 的固定五叶树在栈和 FIFO 下分别覆盖 5! 种排列。测试核对每组成员、计划阶段真实符号编号不变，以及实际构造中成员与合并节点恰好消费一次。 [红灯](../../../../../.worktree/isla-joinplan-20261119/artifacts/red.log) · [Rust 用例](../../../../../.worktree/isla-joinplan-20261119/isla-lib/src/executor/tests/region_join_plan_tests.rs)
+
+### PMP=2 语义签收
+
+本机 T32，使用原 `rv64d.ir`、冻结 `pmp2.toml`、固定 LOAD `0x00008103` 及原始 r4 两份前态。逐路径限时 600 秒。首轮受测提交 `983b02c1` 在程序／外限 1450／1465 秒结束，保存 2,174 条，恢复 1,248 条。已见样例为 0／1，101 位守卫与后态同参照，后续路径尚未判完。最终提交第一次沿用相同窗口，探索耗时 1297.20 秒，保存 2,174 条，完成 10 批后退出 124。共享机的一分钟负载超过 230，保留两个到限窗口作记录。最终复跑只将程序／外限改为 2100／2115 秒。 [固定输入](raw/lazy-pmp2-judge-20261117/inputs/) · [首轮对照](../../../../../.worktree/isla-joinplan-20261119/artifacts/candidate/judge/comparison.json) · [最终版原窗口](../../../../../.worktree/isla-joinplan-20261119/artifacts/final/judge/comparison.json) · [复跑实参](../../../../../.worktree/isla-joinplan-20261119/artifacts/signoff/judge/argv.txt)
+
+复跑墙钟 818.46 秒、峰值 RSS 6,332,128 KiB，退出 0。完成 68 批、2,174 条路径的两个输入判定。样例 0 接纳 0 次，样例 1 唯一接纳。101 位活动守卫向量、前后寄存器、前后内存、ISA 状态、模式、终态和返回与基线签收逐项一致。守卫和后态唯一。路径签名及出现次数逐项一致。 [逐字段对照](../../../../../.worktree/isla-joinplan-20261119/artifacts/signoff/judge/comparison.json) · [执行日志](../../../../../.worktree/isla-joinplan-20261119/artifacts/signoff/judge/raw.log)
+
+### 取舍与交付
+
+- 保留 Adaptive 二路根、Force、显式深度／采样限制和循环专用折叠的现有契约。严格值模式的分区采用稳定次序。兼容判定只在本地计划中进行，失败候选可能分配并丢弃部分待发布数据。复杂组的规划仍由已有可表达性和寄存器偏序限制，避免扩大到内存写和循环／调用两项并行开发。
+- 计划的符号查询、Poison 结构化判断共用既有只读 API。结构化判断可以命中求解器的惰性 AST 与有限域缓存。阶段内无真实 SMT 查询、符号登记、事件发布和事务保存点。相同构造规则直接用于保持旧协议的循环专用折叠。
+- 120 秒窗口显示状态扫描的收益，五分钟窗的 RSS 和汇合 CPU 差值仍受共享负载、阶段推进与工作量影响。提交留在指定独立分支，便于后续与内存写和循环／调用统一审查。全符号 LOAD／STORE 的完整 DAG 待验。本轮进程都已退出。 [收尾审计](../../../../../.worktree/isla-joinplan-20261119/artifacts/exit-audit.txt)
+
+
+## 循环、调用与独立错误叶
+
+本轮在 Isla `perf/loops-calls-20261119` 实施，基线为 `92945c96`。代码只在简报指定工作树提交。并行的内存写入和汇合计划候选继续各自保留，父仓 gitlink 未调整。 [任务简报](brief-loops-calls.md) · [验证命令](../../../../../.worktree/isla-loops-calls-20261119/artifacts/verification-commands.md)
+
+### 实施边界
+
+- B8 普通被调函数的寄存器写入纳入原区域访问记录。最终寄存器根据实际守卫选择，各组从各自的写入记录发布后态。原语直接效应、间接写边界和未实现 extern 的拒绝仍由现有检查处理。 [调用效应摘要](../../../../../.worktree/isla-loops-calls-20261119/isla-lib/src/executor/region_summary.rs)
+- B10 property 合并入口启用与完整 DAG 一致的有环区域分析。不同轮数的正常出口用同一守卫关系汇合。循环的下一轮保留逻辑臂及写入状态，显式小步数预算在完成新退出域后续配。预算分段把已完成组和继续帧交给同一个根事务发布。局部继续一帧，其余组各入队一次。继续帧保留已经计算的分支条件和控制流计数。显式路径深度和回跳限制仍保留独立计数的原契约。 [循环实现](../../../../../.worktree/isla-loops-calls-20261119/isla-lib/src/executor/region_merge.rs)
+- B12 对到达同一调用者捕获区域的普通返回与异常返回分别恢复原调用栈、返回目的槽和异常处理状态。两臂都清除异常后在捕获后的共同指令汇合。捕获区域内仍执行真实调用及效应检查。已知边界是可识别的调用者捕获区域，未捕获传播和活动父区域内跨越既有边界仍沿原入口处理。 [调用者延续](../../../../../.worktree/isla-loops-calls-20261119/isla-lib/src/executor/region_merge/exception_continuation.rs)
+- 错误叶在出错点冻结自己的守卫、寄存器写入及其它可见事件，正常前沿带各自条件继续。即时检查、延后检查及无 SMT 共用该出口。独立前缀已证不可达才丢弃，未知或无查询保留为未认证。悲观与乐观符号断言沿用各自的执行策略。property 的失败断言观测逐输入重放单独导出的守卫。 [CLI 语义](../../../../../.worktree/isla-loops-calls-20261119/specs/isarch-cli.md#臂内执行错误叶子) · [场景说明](../../../../../.worktree/isla-loops-calls-20261119/test/path-merge/README.md#路径-json)
+
+### 语义与回归
+
+基线 `92945c96` 的区域串行 243 项通过、19 项忽略。B8、B10、B12 在递归和平铺各保留两条完成路径，B11 当时尚无失败叶观测。候选启用相关能力后，B8、B10、B12 各合成一条。B11 的守卫重放证明 `x=0` 只到达独立断言错误，`x=1` 只到达一个正常出口。两种位宽和两种组织者结果一致。新夹具分别验证了小预算下八轮寄存器写入、继续守卫互斥、同一函数在两个调用点的返回目的槽，以及即时、延后和无 SMT 的错误发布。 [基线场景](../../../../../.worktree/isla-loops-calls-20261119/artifacts/baseline/scenes-focused.md) · [库测试](../../../../../.worktree/isla-loops-calls-20261119/artifacts/delivery/region_.log) · [场景对照](../../../../../.worktree/isla-loops-calls-20261119/artifacts/delivery/scenario-comparison.json)
+
+最终工作树头为 `8b948e3a`。使用官方 Z3 5.4.0（`d6c9b4fbb`）和 Sail 0.20.1（`446fb477`）。库测试、两种 property 与 release 执行文件均经 `ldd` 确认链接 `libz3.so.5.4`。串行区域 247 项通过、20 项忽略，有限域 23 项、失败叶 judge 定向 1 项及 B64／B129 的 `nested_merge_` 共 54 项通过。全量场景为 382 PASS、20 XFAIL、18 TODO，除 B8、B10、B11、B12 外，路径数和判定逐项一致。 [动态链接与回归](../../../../../.worktree/isla-loops-calls-20261119/artifacts/delivery/)
+
+### 原 IR 全符号 LOAD
+
+原 `rv64d.ir` 的来源 SHA-256 为 `97199a835168371fec2e4d0cae4145e186c4b1f74232e3d5d3dc4017c4b41b91`。沿用读长度报告的全符号前态、PMP 64／可写 32。本机 T32、无 SMT。120／300 秒运行外限为 135／315 秒，逐路径限时 1,200 秒。各档均退出 124。使用信号后的最终累计快照统计区域根，采样在途数量只计采到的尝试。基线是同源码树 `92945c96`。开启档二进制来自 `731b5616`，关闭档来自随后只增加 judge 报告逻辑的 `0ed5e97b`，显式传 `--arm-error-leaf=false`。同时段有其他本机任务，两侧的 CPU 并发程度未固定。 [基线](../../../../../.worktree/isla-loops-calls-20261119/artifacts/baseline/metrics.json) · [错误叶开启](../../../../../.worktree/isla-loops-calls-20261119/artifacts/acceptance/metrics.json) · [错误叶关闭](../../../../../.worktree/isla-loops-calls-20261119/artifacts/errors-off/metrics.json)
+
+| 版本及错误叶选项 | 程序限时 | 区域根成功 | `translateAddr@13` 根结束／根成功／在途采样 | 根拒绝 `union_payload` | 含嵌套 `incompatible_state` | 正常／错误终态 | 峰值 RSS（GiB） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 基线 | 120 秒 | 141 | 6／6／15 | 6 | 30 | 12／0 | 1.48 |
+| 基线 | 300 秒 | 141 | 6／6／12 | 6 | 30 | 12／0 | 2.65 |
+| 候选，关闭 | 120 秒 | 141 | 6／6／18 | 6 | 42 | 12／0 | 5.15 |
+| 候选，关闭 | 300 秒 | 141 | 6／6／15 | 6 | 48 | 12／0 | 6.94 |
+| 候选，开启 | 120 秒 | 141 | 6／6／12 | 6 | 30 | 12／408 | 11.23 |
+| 候选，开启 | 300 秒 | 141 | 6／6／14 | 6 | 38 | 12／408 | 32.50 |
+
+两档开启运行各保存 384 条 `pmp_control.sail:77` 错误叶和 24 条 `base_insts.sail:289` 错误叶，全部标为未认证。所有窗口均未生成完整 DAG。开启档和关闭档的正常终态及根成功相同，开启档增加了错误域并明显增加峰值 RSS。因此最终让 `arm_error_leaf` 继续默认关闭。场景 B11 与错误叶语义签收显式开启。 [开启档 300 秒](../../../../../.worktree/isla-loops-calls-20261119/artifacts/acceptance/probe-300/) · [关闭档 300 秒](../../../../../.worktree/isla-loops-calls-20261119/artifacts/errors-off/probe-300/)
+
+### PMP=2 judge
+
+本机 T32、原 IR、固定 LOAD `0x00008103`、冻结 PMP=2 配置与两份完整 r4 输入。程序／外限 1450／1465 秒，逐路径限时 600 秒。第一版在恢复第 52 批后因可达错误叶中断，返回 134。修复的 judge 将可达错误单独写入报告的 `execution_errors`，继续逐路径判断其余结果。最终头 `8b948e3a` 显式开启错误叶后用时 307.48 秒，退出 0，76 批共判完 2,417 条保存路径，样例 0 的正常接纳为 0，报告单独记录一条可达 PMP 断言错误。样例 1 唯一正常接纳，守卫及后态唯一，101 位守卫向量、寄存器、内存、ISA 状态、终态、结果及返回值与冻结参照一致。路径签名和守卫记录编号随独立错误叶发布而变化。 [原中断实参及日志](../../../../../.worktree/isla-loops-calls-20261119/artifacts/acceptance/judge/) · [开启档签收对照](../../../../../.worktree/isla-loops-calls-20261119/artifacts/delivery/judge-comparison.json) · [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/)
+
+### 交付与剩余边界
+
+局部循环的有限步数和正常返回已验证。共享发布接口支持一批多个带目标守卫的帧，当前预算分段仍选择一个继续前沿及已完成出口组。同一循环头从不同父组到达的在途前沿尚未建立跨组汇收。捕获后的汇合已覆盖同一条动态调用及同一函数的两个不同调用点。活动父区域内跨调用层的异常出口仍使用原有处理。现有符号断言模式继续按原策略判断，回归已覆盖 B11 的具体失败断言及可达执行值错误。 `perf/loops-calls-20261119` 交由并行候选的集成人处理。全符号 LOAD DAG 和跨候选集成结果仍待验证。
+
+全部本轮构建、验证和实验进程已退出。 [退出核对](../../../../../.worktree/isla-loops-calls-20261119/artifacts/delivery/exit-audit.txt)
+
+## loops-calls 与 isarch 合并
+
+已将 Isla `isarch@49f6ba7b` 合入 `perf/loops-calls-20261119`，合并提交为 `f61bd2dc`，两个父提交依次为 `8b948e3a` 和 `49f6ba7b`。被调函数写寄存器、不等次循环和捕获异常共用当前的汇合计划与构造。错误叶由根事务独立发布，默认关闭。简报指定的验证全部通过，提交已具备从 `isarch@49f6ba7b` 快进的条件。 [简报](brief-loops-merge.md)
+
+### 冲突处理
+
+| 文件 | 取舍 |
+| --- | --- |
+| `isla-lib/src/executor/region_engine.rs` | 在执行臂失败处保留显式错误叶和 property 的断言观测。快照先带上该臂最终写入的寄存器，再冻结错误点守卫和事件，由根事务认证并发布。计划通过 `MergeTerms` 构造局部及循环寄存器的 I128 选择式。捕获后仍按各臂保留抛出位置，普通臂可以保留未初始化状态。 |
+| `isla-lib/src/executor/region_merge.rs` | 保留出口认证阶段和逐根诊断。分段退出继续通过同一根事务发布各组，保存已计算的继续条件和控制流计数。出口认证为 Unsat 且存在独立错误叶时，可由根事务只交付可达错误叶。还含继续前沿的分段按原事务规则回滚。 |
+| `src/property/paths.rs` | 保留逆序就绪、顺序 RAM、同一文件的错误终态标记和独立断言 JSON。开启两个断言出口时均导出失败守卫，完成路径数只计正常返回。 |
+| `src/property129.rs` | 对齐 B64 的有环区域准入。开启合并时分析循环，任务仍经 `PathOptions` 应用顺序 RAM 和观测选项。 |
+| `test/path-merge/run_scenarios.py` | 同时传递断言、顺序 RAM、逆序就绪和寄存器初始化观测。B11 核对两种 JSON 中各有一个失败叶，失败域是 `x=0`，正常域是 `x=1`。 |
+
+普通汇合和循环累积出口复用同一对前沿的规划函数。计划只读取现有符号和状态，记录待发布定义，不执行真实 SMT 查询、登记符号或发布事件。批准后只保留一个符号号段并构造一次，继续沿用循环历史编号的增量索引。捕获后的两臂先恢复同一调用者的栈和返回目的槽，再交给 `finish_arrivals`。RAM 数组版本、初始化位和带守卫的写事件随现有汇合事务处理。配置继续使用当前布局，探索限制缺省不限。 [JoinPlan](../../../../../.worktree/isla-loops-calls-20261119/isla-lib/src/executor/region_engine/join_groups.rs) · [区域事务](../../../../../.worktree/isla-loops-calls-20261119/isla-lib/src/executor/region_merge.rs)
+
+### 构建与回归
+
+本机 Rust 1.93.1、Sail 0.20.1（`446fb477`）、Ruby 3.3.8、官方 Z3 5.4.0（`d6c9b4fbb`）。库测试、两个 property 二进制和 release `isarch` 均直接链接 `libz3.so.5.4`。 [链接记录](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/release-linked.txt)
+
+| 命令 | 结果 |
+| --- | --- |
+| `cargo fmt --all` 和 `cargo fmt --all --check` | 通过。 |
+| `cargo build --locked --release --bin isarch -j 8` | 通过。 |
+| `cargo test --locked -p isla-lib --lib -j 8 -- --test-threads=2` | 全量复跑 1,222 通过、0 失败、21 忽略，390.53 秒。首轮 4 线程运行中，符号查表等价验证在 10 秒求解限时返回 Unknown。同一二进制定向复跑用 9.23 秒通过，随后降低并发复跑全量。 |
+| `cargo build --locked --bin isla-property --bin isla-property129 -j 8` | 通过，产物位于 `target/debug`。 |
+| `ruby test/run_tests.rb --property-filter '^nested_merge_' --property-bin-dir target/debug` | 54 项通过，退出 0。 |
+| `python3 test/path-merge/run_scenarios.py --bitvector both --property-bin-dir target/debug` | 全量复跑退出 0，414 PASS、6 TODO、0 FAIL、0 XPASS。首轮 A1 B64 的 Sail 编译退出且日志为空，首轮主动收尾。随后单独启动完整场景复跑，A1 两种位宽均通过。 |
+
+用 `49f6ba7b` 的 Git 快照单独构建基线 property，两种位宽及三种模式合计 420 格，基线为 402 PASS、12 XFAIL、6 TODO。仅 B8、B10、B12 的 12 个合并格从 2 条变为 1 条，其余的路径计数和判定逐格一致。B11 在 B64／B129 的 off、recursive、flat 各有一条正常路径和一个独立断言失败叶。 [库首轮](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/lib.log) · [库复跑](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/lib-rerun.log) · [嵌套 property](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/nested.log) · [场景复跑](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/candidate-scenes-rerun.md) · [逐格对照](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/scenario-comparison.json)
+
+### PMP=2 语义签收
+
+使用原 `rv64d.ir`、冻结的 `pmp2.toml`、固定 LOAD `0x00008103` 和原始 r4 两份输入，逐路径限时 600 秒。为沿用最近签收的线程数和分段口径，本机使用 T32。先用 `--path-cache-only` 生成本轮缓存，程序／外限为 1700／1715 秒。再用 `--path-cache-read` 对两份输入执行 `--judge-resident`，程序／外限为 1100／1115 秒。两阶段分别耗时 660.91 和 229.00 秒，均退出 0。 [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [探索实参](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/judge/explore/argv.txt) · [判定实参](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/judge/replay/argv.txt)
+
+探索保存 2,174 条路径，判定完成 68 批和全部 2,174 条路径。路径签名及出现次数与参照逐项一致。样例 0 接纳 0 次，样例 1 唯一接纳。归一化后的 101 位活动守卫、前后寄存器、前后内存、ISA 状态、模式、终态、结果和返回值均一致，守卫和后态均唯一。两次运行的原始守卫编号与排列有差异。 [逐字段对照](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/judge/comparison.json)
+
+### 交付范围
+
+合并提交留在任务分支，待按简报快进至 `isarch`。捕获汇合的适用边界仍为可识别的调用者捕获区，全符号 LOAD／STORE 的完整 DAG 待长跑验证。本轮构建、测试和判定进程全部退出。 [退出核对](../../../../../.worktree/isla-loops-calls-20261119/artifacts/loops-merge/exit-audit.txt)
+
+## 带 SMT 长跑复跑（49f6ba7b，还原版 IR）
+
+**LOAD 和 STORE 再次用满两小时，均未生成完整 DAG。** 两项分别记录 476／484 个已检查正常终态，比带 SMT 首轮多 150／90 个。逐路径到限中止了部分探索，两项均未发布缓存 manifest。监控摘要的 `complete` 均为 `false`，未触发缓存 judge。 [LOAD 摘要](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/store/summary.json) · [退出核对](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/exit-audit.txt)
+
+| 指令 | 墙钟（秒） | 退出 | 正常终态（已检查／未认证） | 末次排队／活跃任务 | 末次区域根成功／在途 | 逐路径超时错误日志 | 末次 RSS（GiB） |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 7,210.07 | SIGTERM（−15） | 476／0 | 21／32 | 1,152／0 | 169 | 22.35 |
+| STORE | 7,208.05 | SIGTERM（−15） | 484／0 | 21／32 | 1,279／0 | 173 | 25.31 |
+
+两项只在程序限时收到 SIGTERM。无提前崩溃、panic、OOM、原生 Z3 超时、`SOLVER_PATH_DROP` 或退出码 66。末次队列快照有 19.14／9.25 秒采样年龄，退出未发布精确未完成路径数。两项各有 31 个以上原生 check 在途，尽管末次区域快照的在途区域为零。 [进度表](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/progress.tsv) · [日志分账](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/log-evidence.json)
+
+### 版本、配置与采集
+
+受测版本为本轮启动时主线 `49f6ba7bd03deb24addbd0e1cf19f373da37009f`。准备过程中构建过 `2f71fea9`，两项正式长跑均使用随后冻结的 `49f6ba7b`，启动后未切换版本或重跑。带 SMT 首轮证据与二进制保留。release 启用 `smt-thread-interrupt`，`ldd` 确认直接链接官方 Z3 5.4.0（`d6c9b4fbb`）。使用同一冻结还原版 `reverted/rv64d.ir`（Sail-RISC-V `2edce019`，进入模型主线 `6dc62eaf`），SHA-256 为 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`，模型语义与当前 Sail 源码有偏差时以该 IR 为准。 [构建与运行命令](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/commands.md) · [动态链接](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/linked.txt) · [IR 来源](#sail-符号写法还原分支复验)
+
+11 月 20 日 00:16:41 本机同时启动，各 T32。前态全符号，PMP 64／可写 32，使用路径合并、延后出口检查、延后 Z3 作用域、见证求值、缺省有限域及原模型异常／match failure 过滤。逐路径 1,200 秒，程序 7,200 秒，外限 7,800 秒。单次 Z3 限时沿用 isarch 缺省不限，求解失败仍按 dead 和退出码 66 处理。无 flock 或 scheduler。 [实际配置](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/scenario.toml) · [LOAD 实参](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/load/argv.txt) · [STORE 实参](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/store/argv.txt)
+
+保留内置诊断，另用外部采集器观察官方动态库的 context 生命周期、进程级 Z3 分配估计、原生 check 及其调用栈，未修改 Isla 源码。小夹具以一条原生查询核对枚举／候选归属和 context 创建销毁。内置与外部返回 check 的末次差为 LOAD 1 次、STORE 0 次，外部快照早于退出 13.62／11.71 秒。未观察到过短或填满缓冲的调用栈。采样机制可能影响调度，Z3 的内存估计包含其共享对象，未按单个 context 拆分。 [采集器及字段](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/commands.md) · [采集验证](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/observer-smoke/result.txt)
+
+### 与前两次长跑的同刻对照
+
+各栏依次为正常终态／队列／RSS（GiB）。无 SMT 第三轮 LOAD 的终态为未认证。该轮 STORE 已于 105.42 秒退出，140 个未认证正常终态、队列 0、RSS 1.97 GiB，后续无同刻点。 [全部 15 分钟检查点](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/comparison.md) · [无 SMT 第三轮](#无-smt-长跑最新缺省)
+
+| 分钟 | 本轮 LOAD | 首轮 SMT LOAD | 无 SMT LOAD | 本轮 STORE | 首轮 SMT STORE | 本机 load1 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 121／46／11.12 | 112／49／11.61 | 350／234／7.77 | 124／39／10.28 | 134／36／10.02 | 109.87 |
+| 30 | 227／34／12.35 | 193／23／12.57 | 396／396／8.72 | 235／34／11.47 | 225／26／11.31 | 118.73 |
+| 45 | 284／25／13.00 | 245／22／13.08 | 424／468／9.20 | 294／36／12.68 | 262／19／11.96 | 128.58 |
+| 60 | 343／23／15.10 | 287／50／14.44 | 424／520／9.34 | 348／30／14.74 | 319／30／13.76 | 124.07 |
+| 75 | 380／15／16.52 | 304／30／15.33 | 452／586／9.81 | 399／20／17.51 | 348／16／15.38 | 111.52 |
+| 90 | 429／22／18.32 | 315／17／16.48 | 462／670／10.19 | 440／28／21.39 | 376／42／16.11 | 112.46 |
+| 105 | 451／18／20.65 | 321／16／17.70 | 500／745／10.61 | 467／24／23.02 | 386／20／17.05 | 171.51 |
+| 120 | 476／20／22.35 | 326／15／18.88 | 518／765／10.63 | 484／20／25.31 | 394／13／17.86 | 176.70 |
+
+两项的队列总体收缩，活跃任务长期保持 32，RSS 继续增长。LOAD 同刻终态低于无 SMT 第三轮，队列也显著更小。与带 SMT 首轮相比，本轮两小时终态数和 RSS 均更高，采样点的主机 load1 普遍更低。两轮源码及诊断不同，共享负载也不同。 [首轮 SMT](#带-smt-长跑最新-isarch还原版-ir) · [对照数据](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/comparison.md)
+
+### SMT 指标与枚举归因
+
+| 指标 | LOAD | STORE |
+| --- | ---: | ---: |
+| 已返回 Z3 check | 8,197 | 8,517 |
+| 累计 Z3 check 秒 | 161,126.08 | 144,439.69 |
+| p50／p95／最大（秒） | 0.458／129.55／701.40 | 0.420／109.00／776.53 |
+| 不少于 300 秒／600 秒的 check | 69／2 | 34／1 |
+| 原生 check／模型求值超时 | 0／0 | 0／0 |
+| 原生模型求值调用 | 6,671 | 7,366 |
+| 具体值枚举启动／完成 | 38／38 | 61／61 |
+| 结构候选／模型候选 | 36／2 | 44／9 |
+| 枚举调用栈内已返回 check／秒 | 56／11.51 | 91／78.85 |
+| 候选重试调用栈内已返回 check／秒 | 418／1,445.20 | 503／3,826.43 |
+| 两者重叠 check／秒 | 17／2.35 | 17／4.96 |
+| 两者合计去重 check／秒 | 457／1,454.35 | 577／3,900.32 |
+| 末次存活 Z3 context／Z3 分配估计（GiB） | 33／16.50 | 32／19.02 |
+| 末次原生在途 check | 32 | 31 |
+| 根拒绝 `solver_unknown`／`timeout`／`smt_error` | 679／31／0 | 680／35／0 |
+| 含嵌套拒绝 `solver_unknown`／`timeout`／`smt_error` | 1,326／31／0 | 1,353／38／0 |
+
+check 耗时累计各线程已返回的调用墙钟，p95 用最近秩。无 SMT 第三轮 LOAD／STORE 的末次枚举调用为 7,348／1,192，原生 check 和模型候选均为零。**本轮确认枚举和候选重试范围内存在实际 Z3 开销。** 两者去重后约占本轮累计 check 时间的 0.90%／2.70%，其中大部分在候选重试范围。调用栈统计量化了本轮已返回查询，精确的反事实增量还需要在同版本、同 IR 下做单因素对照。 [LOAD 原生快照](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/load/z3-observer.tsv) · [STORE 原生快照](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/store/z3-observer.tsv) · [原始枚举计数](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/log-evidence.json)
+
+### 问题清单
+
+1. **长时间 check 和逐路径到限共同阻断完整 DAG。** PMP／PMA 分派 `sys/mem.sail:181–182` 占 LOAD 1,252 次／72,903.53 秒（45.25%），STORE 1,302 次／64,438.73 秒（44.61%）。两项最慢 check 均在该范围。逐路径到限记录为 200／208 行，包含区域内部检查点，终结为路径执行错误的日志为 169／173 行。最常见的位置是 `phys_access_check:9`，28／48 次。路径剩余预算、区域退出及未决前沿交付对应审计第 10 项。 [LOAD 最慢 check](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/load/raw.log#L329373) · [STORE 最慢 check](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/store/raw.log#L330304) · [超时位置](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/log-evidence.json) · [原则审计第 10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+2. **Z3 分配随运行窗口增长。** 15 至 120 分钟，LOAD 从约 6.80 升至 16.50 GiB，STORE 从约 6.16 升至 19.02 GiB。同期 context 计数保持 32–33。数据表明增长发生在原生分配，单个 context 的分配及对象保留原因尚未测得。机器最低采样可用内存约 109.50 GiB，两项都未触发内存或停滞收尾。 [内存趋势与 context 数](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/progress.tsv)
+3. **延后检查继续造成区域回滚。** `solver_unknown` 最高频站点均为 `phys_access_check@15／9／5`，LOAD 278／213／156，STORE 284／217／160。首批 `get_X@16` 的示例仍在延后 `core/regs.sail:280:24` 的 `range_proof` 后退出区域。底层 `REGION_SMT_REJECT` 与路径丢弃日志均为零，`solver_unknown` 标签还可来自其它区域出口。逐标签前十站点随每个采样保存。 [LOAD 延后证明](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/load/raw.log#L411) · [STORE 延后证明](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/store/raw.log#L346) · [拒绝站点](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/progress.tsv) · [原则审计第 1、10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+4. **内置枚举查询计数仍回绕。** LOAD 首次在 10 次完成时回绕，STORE 在 2 次完成时回绕。内部路径计数会在回滚时恢复，减法不能得到实际查询增量。独立采集的分账如上。 [LOAD 计数原文](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/load/raw.log#L19467) · [STORE 计数原文](../../../../../.worktree/isla-smt-long-20261119/artifacts/retest-49f6ba7b/store/raw.log#L21391) · [原则审计第 1 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+<a id="smt-long2-f61bd2dc"></a>
+
+## 带 SMT 长跑（最新 isarch，还原版 IR）
+
+**`f61bd2dc` 的全符号 LOAD 和 STORE 均用满两小时，完整 DAG 仍未生成。** LOAD／STORE 分别交付 88／15 个已检查正常终态，低于 SMT 首轮的 326／394 个。显式开启独立错误叶后，两项另保留 5,024／7,102 个已检查错误叶，全部来自 PMP 的 NA4 粒度断言。该断言所在位置占两项已返回 Z3 check 耗时的 91.70%／98.64%。两项都无原生 Z3 超时、退出码 66、panic 或 OOM。 [LOAD 摘要](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/summary.json)
+
+| 指令 | 墙钟（秒） | 退出 | 正常终态（已检查／未认证） | 已检查错误叶 | 路径到限执行错误日志 | 末次根成功／在途 | 末次队列／活跃任务 | 末次／峰值 RSS（GiB） |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 7,207.09 | 程序限时 SIGTERM（−15） | 88／0 | 5,024 | 73 | 608／26 | 10／32 | 29.17／29.16 |
+| STORE | 7,205.06 | 程序限时 SIGTERM（−15） | 15／0 | 7,102 | 105 | 619／16 | 0／16 | 27.77／28.11 |
+
+最后的队列数据采样年龄为 16.31／10.11 秒。STORE 的队列清空时仍有 16 个活跃任务。两个进程在 7,200 秒收到 SIGTERM 后保存了诊断快照，均未写 manifest，监控摘要的 `complete=false`，精确未完成路径数未发布。未触发缓存抽样 judge，也未重跑。进程组核对为零存活成员。LOAD 的末次 RSS 取自 `/proc`，峰值取自 `wait4`，保留两种采样的差异。 [进度表](../../../../../.worktree/isla-smt-long-20261120/artifacts/progress.tsv) · [退出核对](../../../../../.worktree/isla-smt-long-20261120/artifacts/exit-audit.txt)
+
+### 版本和配置
+
+独立分支 `perf/smt-long-20261120` 冻结于启动时的 `isarch@f61bd2dc9b8fc77b2cd77cf26c420894ea08b4f2`。release 开启 `smt-thread-interrupt`，`ldd` 确认直接链接官方 Z3 5.4.0（`d6c9b4fbb`）的 `libz3.so.5.4`。简报写的两个 `20261120` 输入目录不存在，采用实际存在的 `20261119` 无 SMT 第三轮配置，并复制 SMT 首轮使用的还原版 IR。本轮 IR 的 SHA-256 为 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`，与首轮记录一致。它由 Sail 0.20.1 和 Sail-RISC-V `2edce019` 生成，还原提交已进入 `6dc62eaf`。当前 Sail 主线有偏差时，以这份冻结 IR 为准。 [构建和输入](../../../../../.worktree/isla-smt-long-20261120/artifacts/commands.md) · [动态链接](../../../../../.worktree/isla-smt-long-20261120/artifacts/linked.txt) · [IR 生成记录](#sail-符号写法还原分支复验)
+
+11 月 20 日 01:47:19 本机同批启动，各 T32。沿用全符号前态、PMP 64／可写 32、两类模型异常及 match failure 过滤。开启路径合并、延后出口检查、延后 Z3 作用域、见证求值和默认有限域枚举。JoinPlan、内存写汇合、循环与调用汇合随主线启用。按第二轮全开要求，显式启用主线缺省关闭的 `arm_error_leaf`。逐路径 1,200 秒，程序／外限 7,200／7,800 秒，单次 Z3 限时沿首轮缺省，求解 Unknown／Timeout 丢路径及退出码 66 的语义沿用现行缺省。 [配置](../../../../../.worktree/isla-smt-long-20261120/artifacts/scenario.toml) · [LOAD 实参](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/argv.txt) · [STORE 实参](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/argv.txt)
+
+### 同刻对照与拒绝站点
+
+表内顺序为正常终态／排队／RSS GiB。无 SMT 的终态均未认证。无 SMT STORE 在 105.42 秒退出码 1，保存 140 个正常终态、332 条执行错误及部分缓存，队列 0、末次 RSS 1.97 GiB，故从首个 15 分钟点起没有对应数据。 [所有 15 分钟点及同刻求解分账](../../../../../.worktree/isla-smt-long-20261120/artifacts/comparison.md) · [无 SMT 第三轮](#无-smt-长跑最新缺省)
+
+| 分钟 | 本轮 LOAD | 首轮 SMT LOAD | 无 SMT LOAD | 本轮 STORE | 首轮 SMT STORE | 本轮／首轮 load1 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 2／1295／12.19 | 112／49／11.61 | 350／234／7.77 | 1／1288／10.63 | 134／36／10.02 | 167.17／123.00 |
+| 30 | 21／919／12.33 | 193／23／12.57 | 396／396／8.72 | 1／1649／11.03 | 225／26／11.31 | 146.04／181.20 |
+| 60 | 28／250／21.20 | 287／50／14.44 | 424／520／9.34 | 7／59／20.39 | 319／30／13.76 | 108.03／157.26 |
+| 120 | 88／10／29.17 | 326／15／18.88 | 518／765／10.63 | 15／0／27.77 | 394／13／17.86 | 91.27／231.10 |
+
+两项早期排队上千，此后带波动回落。120 分钟时，LOAD／STORE 本轮根区域 `solver_unknown` 为 204／155、区域 `timeout` 为 7／5，首轮同刻为 499／573 与 41／42。含嵌套的本轮为 323／187 与 7／5，首轮为 1,015／1,187 与 51／47。两轮的原生 Z3 check 超时在全部对应采样点均为 0。简报所列首轮 41／42 对应根区域 `timeout`。所有检查点的两种区域口径与原生超时均已逐列对照。 [首轮 SMT 记录](#带-smt-长跑最新-isarch还原版-ir) · [全部同刻计数](../../../../../.worktree/isla-smt-long-20261120/artifacts/comparison.md)
+
+下表是末次快照的含嵌套 `solver_unknown`。本轮 LOAD 最高频站点移至 `translationMode@56`，STORE 的三个 `phys_access_check` 热点各剩 2 次。本轮 `sys/mem.sail:181–182` 的 PMP／PMA 分派仅占累计 check 时间的 3.05%／0.16%，首轮为 52.57%／50.41%。 [按站点比较](../../../../../.worktree/isla-smt-long-20261120/artifacts/comparison.md) · [源坐标分账](../../../../../.worktree/isla-smt-long-20261120/artifacts/log-evidence.json)
+
+| 站点 | 首轮 LOAD／STORE | 含 JoinPlan 和内存写的 `49f6ba7b` | 本轮 LOAD／STORE |
+| --- | ---: | ---: | ---: |
+| `phys_access_check@5` | 126／150 | 156／160 | 21／2 |
+| `phys_access_check@9` | 169／198 | 213／217 | 27／2 |
+| `phys_access_check@15` | 219／253 | 278／284 | 34／2 |
+| `pmaCheck@3` | 87／96 | 122／120 | 20／3 |
+| `translationMode@56` | 40／47 | 42／46 | 45／56 |
+
+`49f6ba7b` 已含 JoinPlan 和可回滚内存写汇合，两项仍以同样三个 `phys_access_check` 站点为首，120 分钟有 476／484 个正常终态，队列各 20 项，RSS 22.35／25.31 GiB。加入循环和调用汇合并开启错误叶后的本轮观察到了站点迁移。错误叶的来源和查询耗时指向 NA4 断言，JoinPlan、内存写和循环／调用汇合各自对站点频次的影响尚无单因素证据。共享负载也有变化，准备记录显示 `49f6ba7b` 的两项进程与本轮启动阶段重叠。 [中间版本报告](#带-smt-长跑复跑49f6ba7b还原版-ir) · [循环与调用合并](#loops-calls-与-isarch-合并) · [本轮启动快照](../../../../../.worktree/isla-smt-long-20261120/artifacts/preflight.txt)
+
+### SMT 指标与枚举成本
+
+check 耗时是各线程已返回原生调用的累计墙钟，p95 取最近秩。末次原生快照比进程退出早 7.80／5.82 秒，已返回 check 与内置计数完全吻合，另有 31／16 个原生 check 在途。Z3 只提供进程级分配估计，含共享对象。Rust 容器内存另采样。 [LOAD 原生快照](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/z3-observer.tsv) · [STORE 原生快照](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/z3-observer.tsv) · [采集方法](../../../../../.worktree/isla-smt-long-20261120/artifacts/commands.md)
+
+| 指标 | LOAD | STORE |
+| --- | ---: | ---: |
+| 已返回 Z3 check | 8,991 | 11,066 |
+| 累计 Z3 check 秒 | 207,498.30 | 197,567.37 |
+| p50／p95／最大（秒） | 2.398／117.72／408.66 | 2.505／82.49／234.16 |
+| 不少于 60／300 秒的 check | 1,295／10 | 1,114／0 |
+| 原生 check／模型求值超时 | 0／0 | 0／0 |
+| 原生模型求值调用 | 3,822 | 4,138 |
+| 有限域具体值枚举启动／完成 | 42／42 | 56／56 |
+| 结构候选／模型候选 | 40／2 | 56／0 |
+| 枚举调用栈内 check／秒 | 62／12.08 | 81／9.64 |
+| 候选重试调用栈内 check／秒 | 502／567.36 | 671／54.56 |
+| 两者重叠 check／秒 | 19／2.98 | 28／2.88 |
+| 两者合计去重 check／秒 | 545／576.46 | 724／61.32 |
+| 末次根区域 `solver_unknown`／`timeout`／`smt_error` | 205／7／0 | 155／5／0 |
+| 末次含嵌套 `solver_unknown`／`timeout`／`smt_error` | 324／7／0 | 187／5／0 |
+| `REGION_SMT_REJECT` 底层错误／`SOLVER_PATH_DROP` | 0／0 | 0／0 |
+| 末次存活 Z3 context／Z3 分配估计（GiB） | 33／7.56 | 17／1.99 |
+| 末次采样活跃任务／Rust 求解器容器（MiB） | 32／180.95 | 16／116.95 |
+
+**枚举和候选汇合确有额外原生查询开销。** 无 SMT 第三轮末次枚举调用为 7,348／1,192，原生 check 和模型候选均为 0。本轮从调用栈确认的联合开销占 Z3 check 累计时间的 0.28%／0.031%。主要求解时间落在 PMP 断言所在位置。调用栈分账覆盖已返回的查询，同版本同 IR 下的开关差值未测。 [分账证据](../../../../../.worktree/isla-smt-long-20261120/artifacts/log-evidence.json) · [无 SMT 基线](#无-smt-长跑最新缺省)
+
+### 问题清单
+
+1. **PMP 的 NA4 错误叶占用绝大部分已返回的查询时间。** 本轮固定 `sys_pmp_grain=10`，全符号 PMP 配置能使 A 字段选中 NA4。模型在 `pmpMatchAddr` 的 `pmp_control.sail:77:6` 要求 `sys_pmp_grain < 1`。5,024／7,102 个错误叶全部来自这条断言。该位置分别发出 5,107／7,102 次已返回 check，累计 190,275.85／194,870.91 秒，占 91.70%／98.64%。两项最慢 check 也在这里。错误叶保留与求解认证走本轮显式开启的入口，上述数字反映全符号输入域中的错误终态。对应审计第 10 项的错误叶交付，错误认证的求解开销是本轮新增证据。 [模型断言](../../../../../sail-riscv/model/pmp/pmp_control.sail#L77) · [LOAD 首个错误叶](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/raw.log#L1946) · [STORE 首个错误叶](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/raw.log#L6733) · [LOAD 最慢 check](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/raw.log#L238646) · [STORE 最慢 check](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/raw.log#L124675) · [原则审计第 10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+2. **逐路径到限的主要位置移到 PMP 循环。** 路径超时诊断有 80／110 行，其中 `pmpCheck:130` 为 53／92 行。诊断还包含区域内部到限，最终执行错误日志为 73／105 行且均为逐路径到限。原生 check 无超时，末次仍有 31／16 个 check 在途。与审计第 9、10 项的预算、循环前沿和未决交付相关。 [LOAD 到限例](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/raw.log#L125136) · [STORE 到限例](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/raw.log#L127985) · [详细计数](../../../../../.worktree/isla-smt-long-20261120/artifacts/log-evidence.json) · [原则审计第 9、10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+3. **早期队列积压，驻留终态持续增长，RSS 高于首轮。** 前 30 分钟两项在采样点各达 1,295／1,649 项排队，随后驻留终态增至 5,112／7,117。120 分钟的 RSS 较首轮高 10.29／9.91 GiB。LOAD 的采样 Z3 分配估计最高 7.56 GiB，STORE 为 5.35 GiB，STORE 到末次降到 1.99 GiB 时仍有 27.77 GiB RSS。执行器收集错误叶时保留快照、路径与区域记录，当前观测未将各类对象的持有量折算到 RSS。主机最低采样可用内存约 116.50 GiB，两项未触发内存保护或 30 分钟停滞规则。 [进度](../../../../../.worktree/isla-smt-long-20261120/artifacts/progress.tsv) · [终态收集入口](../../../../../isla/src/isarch/exec.rs#L2017)
+4. **延后证明仍留下区域回滚。** `solver_unknown` 标签合计 324／187 次（含嵌套）。首个范围证明示例在 `core/regs.sail:280:24` 转为延后，退出尝试时未执行出口验证。当前记录可区分该类回退、底层 `smt_error` 与实际求解失败丢路径。对应审计第 1、10 项。 [LOAD 延后证明](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/raw.log#L407) · [STORE 延后证明](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/raw.log#L341) · [原则审计第 1、10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+5. **内置枚举查询计数仍发生回绕。** LOAD 在 6 次枚举完成时记录 `18446744073709551604`，STORE 在 4 次完成时记录 `18446744073709551608`。路径级计数可由保存点恢复，进入与退出计数的无符号差不能代表实际增量。本轮成本表采用独立原生计数。对应审计第 1 项。 [LOAD 首次回绕](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/raw.log#L3695) · [STORE 首次回绕](../../../../../.worktree/isla-smt-long-20261120/artifacts/store/raw.log#L11356) · [原则审计第 1 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+
+## 错误叶认证开销
+
+**十分钟内，LOAD／STORE 的 NA4 错误叶认证累计 Z3 时间分别下降 78.8%／82.8%，两项均保留 88 个正常终态。** 候选 `5af7617e` 复用同一根区域的原生求解器，完整保留每个错误叶的认证公式。峰值 RSS 由 13.10／11.05 增至 15.91／15.39 GiB，两项仍未生成完整 DAG。PMP=2 两输入和场景矩阵与最近签收一致。 [原始统计](../../../../../.worktree/isla-errorleaf-20261120/artifacts/probe-summary.json)
+
+### 诊断
+
+粒度断言本身已经具体失败。认证实际在问完整路径能否走到该断言。还原版 IR 的 `pmp_control.sail:77:6` 在 `pmpMatchAddr` 内先按 `ent[A]` 派发，NA4 编码为二位值 `10₂`。配置把 `sys_pmp_grain` 固定为 10，此臂的失败条件可化为 `extract(pmpcfg[i], 4, 3) = #b10`。到达该项还要求满足本条指令的入口、访存前提以及先前 PMP 项的继续条件。执行器在排除失败臂前冻结快照。原认证重放冻结的全部 SMT 断言，另以失败臂的完整守卫做一次 `check-sat-assuming`。 [独立错误叶入口](../../../../../.worktree/isla-errorleaf-20261120/isla-lib/src/executor/region_engine.rs) · [错误快照](../../../../../.worktree/isla-errorleaf-20261120/isla-lib/src/smt/transaction.rs)
+
+本机从 `isarch@f61bd2dc` 开始，每项 T32，官方 Z3 5.4.0，release 启用 `smt-thread-interrupt`。复用 smt-long2 的还原版 IR 与 TOML，保持全符号前态、PMP 64／可写 32、路径合并、延后出口检查、延后 Z3 作用域、见证求值及有限域枚举，逐路径 1,200 秒。30 秒开关对照的外限均为 45 秒。开启时保留 4 个已检查错误叶、2 个正常终态，NA4 有 31 次返回、累计 7.55 秒，峰值 RSS 4.94 GiB。关闭时保留 3 个正常终态，NA4 check 为 0，峰值 RSS 3.12 GiB。两项均到限。120／135 秒导出档的 NA4 单次最长 19.44 秒。首轮导出上限 20 份被其他站点用完，扩大导出数后获得同线程连续 PMP 项的查询。一次把阈值写成 `1200ms` 被现有 CLI 拒绝，改回 `1s` 成功。 [冻结配置](../../../../../.worktree/isla-errorleaf-20261120/artifacts/scenario.toml) · [探针汇总](../../../../../.worktree/isla-errorleaf-20261120/artifacts/probe-summary.json)
+
+| 导出 | PMP 项（从 0 起） | 前缀断言 | 共享 AST 节点 | 展开 AST 节点 | 原生 check（秒） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `query-036` | 19 | 50 | 1,067 | 143,966 | 1.760 |
+| `query-191` | 28 | 59 | 1,472 | 298,253 | 5.140 |
+
+本例的最后一个 SMT2 断言包含本项的二位字段等式，其它节点包含前序项的 TOR／NAPOT 匹配、位向量加法与比较。前缀另有入口约束及访存地址、宽度等表达式。单独保留最后的完整守卫在两个较大的样例仍需约 0.85／1.57 秒。只给配置字段赋值足以触发局部断言失败，却不能证明其余前缀同时可满足。现有 `structural_bool` 能折叠常量或证明部分蕴含，有限域可枚举编码，两者均未为这些完整查询提供 SAT 证明。把前一次查询的原样模型用于九份相邻项查询，完整核验命中 0 次。 [第 19 项 SMT2](../../../../../.worktree/isla-errorleaf-20261120/artifacts/queries-site/query-036.smt2) · [第 28 项 SMT2](../../../../../.worktree/isla-errorleaf-20261120/artifacts/queries-site/query-191.smt2) · [守卫单独重放](../../../../../.worktree/isla-errorleaf-20261120/artifacts/replay-first-system.tsv) · [见证复用对照](../../../../../.worktree/isla-errorleaf-20261120/artifacts/batch-witness.tsv)
+
+同一线程、同一份 PMP 配置的导出连续出现从第 19 项到第 28 项的九个错误叶，前缀断言随迭代增长。全部命中同一个断言位置的历史长跑还包含不同的调用实例与普通执行路径。若在同一根区域的失败出口汇合，需要对各快照的完整到达域取析取，并按臂选择寄存器及可见事件。当前 JoinPlan 接收仍在活动事务中的正常前沿，错误叶在故障点冻结后退出臂事务。按源码位置分组不足以证明快照兼容，跨普通路径也无共同发布事务。本轮采用有独立重放证据的等价增量认证，保留进一步合并错误终态的选择。 [JoinPlan](../../../../../.worktree/isla-errorleaf-20261120/isla-lib/src/executor/region_engine/join_groups.rs) · [九份查询的重放](../../../../../.worktree/isla-errorleaf-20261120/artifacts/replay-batch.py)
+
+九份公式逐条独立重放累计墙钟 39.894 秒。共用求解器并为每份完整公式加入独立选择器，累计墙钟 0.729 秒。两者均得九个 SAT。普通逐前缀推入／弹出用时 18.999 秒。将 46 条共同前缀固定为无条件约束后再使用选择器用时 5.455 秒。上述重放用同一官方 Z3 C API，四组在本机有其它负载时运行。数据用于选构造方式，整条 LOAD／STORE 收益用下面的十分钟对照。 [独立查询](../../../../../.worktree/isla-errorleaf-20261120/artifacts/batch-fresh.tsv) · [守卫增量查询](../../../../../.worktree/isla-errorleaf-20261120/artifacts/batch-implication-no-base.tsv) · [逐前缀增量查询](../../../../../.worktree/isla-errorleaf-20261120/artifacts/batch-incremental.tsv)
+
+### 实施
+
+在同一根区域发布多个错误叶时，默认 Z3 策略使用一个临时原生求解器。第 `i` 份冻结公式 `Fᵢ` 含该叶的全部前缀和失败守卫，登记 `sᵢ ⇒ Fᵢ` 并仅假设 `sᵢ`。其它选择器可同时取假，因此本次 SAT／Unsat 与独立查询等价，求解器可保留共同表达式及学习结果。错误叶继续独立发布，缓存、事件、前后态和 property 的断言观测沿用完整冻结快照。单叶或显式非默认 tactic 走原认证，无 SMT 不启动原生 check。认证超时在缺省 `dead` 策略下使用现有丢路径诊断和退出码 66 汇总入口。 [认证构造](../../../../../.worktree/isla-errorleaf-20261120/isla-lib/src/smt/query.rs) · [发布入口](../../../../../.worktree/isla-errorleaf-20261120/isla-lib/src/executor/region_merge.rs)
+
+### 十分钟对照
+
+改前 `f61bd2dc`，改后 `perf/errorleaf-cost-20261120@5af7617e`。两版各自同批启动 LOAD 和 STORE，每项 T32。程序／外限 600／615 秒，逐路径 1,200 秒。四项均沿用原 TOML 并显式开启错误叶，单次 Z3 超时选项保持缺省。冻结 IR 来源记录为 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`，对应 smt-long2 的 Sail-RISC-V `2edce019` 还原版。基线前两分钟与诊断导出部分重叠，两批的本机背景负载也有变化。峰值 RSS 来自 `/usr/bin/time -v`。check 数和累计秒只统计已返回原生调用，逐查询日志未达记录上限。 [运行脚本](../../../../../.worktree/isla-errorleaf-20261120/artifacts/probe.sh) · [IR 来源](../../../../../.worktree/isla-errorleaf-20261120/artifacts/ir-sha256.txt) · [逐版统计](../../../../../.worktree/isla-errorleaf-20261120/artifacts/probe-summary.json)
+
+| 指令／版本 | 已保留错误叶 | NA4 check 数 | NA4 累计秒 | NA4 单次最大秒 | 正常终态 | 峰值 RSS（GiB） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD `f61bd2dc` | 233 | 1,748 | 12,716.21 | 95.26 | 22 | 13.10 |
+| LOAD `5af7617e` | 23 | 2,048 | 2,697.35 | 24.57 | 88 | 15.91 |
+| STORE `f61bd2dc` | 0 | 1,736 | 14,618.91 | 68.94 | 0 | 11.05 |
+| STORE `5af7617e` | 5 | 2,048 | 2,518.41 | 23.62 | 88 | 15.39 |
+
+NA4 占全部已返回 check 时间的比例，LOAD 为 87.3% → 20.1%，STORE 为 99.4% → 17.6%。改后耗时分散到 `sys/mem.sail:181–182` 的结果分派、`sys/pma.sail:112:6` 等位置。末次队列快照中，LOAD 从 1,541 增至 2,082，STORE 从 1,734 增至 2,096。队列未按错误叶类型分账，表中保留数只反映到限前调度并收集的终态，不能据此估计可达错误域的总量。四项均到限退出 124，无原生 Z3 超时、panic 或缓存 manifest。完整 DAG、全部边界输入的覆盖和峰值 RSS 的分项归因仍待验证。 [改前 LOAD](../../../../../.worktree/isla-errorleaf-20261120/artifacts/before-load-600/raw.log) · [改前 STORE](../../../../../.worktree/isla-errorleaf-20261120/artifacts/before-store-600/raw.log) · [改后 LOAD](../../../../../.worktree/isla-errorleaf-20261120/artifacts/after-load-600/raw.log) · [改后 STORE](../../../../../.worktree/isla-errorleaf-20261120/artifacts/after-store-600/raw.log)
+
+### 语义与回归
+
+| 验证 | 结果 |
+| --- | --- |
+| 区域错误叶红灯和绿灯 | 接线仍用独立查询时，两个互斥可达域的首个证明确实落入旧求解器，测试按预期失败。实现后测试确认两个互斥前缀分别可达，同一输入上的矛盾前缀为 Unsat，三次均使用同一原生求解器。原递归、平铺、延后、无 SMT 等错误叶夹具也通过。 |
+| `cargo fmt --all`、`cargo fmt --all --check`、`git diff --check` | 通过。 |
+| `cargo test --locked -p isla-lib --lib -j 12 -- --test-threads=2` | 1,223 通过、0 失败、22 忽略，比基线增加一项测试及其隔离子进程。 |
+| `cargo build --locked --release --bin isarch --features smt-thread-interrupt -j 16` | 通过。release、库测试和两种 debug property 均直接链接官方 Z3 5.4.0（`d6c9b4fbb`）。 |
+| `ruby test/run_tests.rb --property-filter '^nested_merge_' --property-bin-dir target/debug` | 54 项通过，退出 0。 |
+| `python3 test/path-merge/run_scenarios.py --bitvector both --property-bin-dir target/debug` | 414 PASS、6 TODO、0 FAIL、0 XPASS，420 格逐格与 `f61bd2dc` 一致。B11 的两种位宽与三种模式均保留原断言观测。 |
+
+[红灯](../../../../../.worktree/isla-errorleaf-20261120/artifacts/red.log) · [绿灯](../../../../../.worktree/isla-errorleaf-20261120/artifacts/green.log) · [库全量](../../../../../.worktree/isla-errorleaf-20261120/artifacts/lib-all.log) · [嵌套 property](../../../../../.worktree/isla-errorleaf-20261120/artifacts/nested.log) · [场景矩阵](../../../../../.worktree/isla-errorleaf-20261120/artifacts/scenarios.log) · [release 链接](../../../../../.worktree/isla-errorleaf-20261120/artifacts/candidate-linked.txt)
+
+PMP=2 按最近签收使用原 `rv64d.ir`、冻结 `pmp2.toml`、LOAD `0x00008103`、两份 r4 输入与 T32，逐路径 600 秒。先用 `--path-cache-only`，程序／外限 1,700／1,715 秒。再用 `--path-cache-read --judge-resident`，程序／外限 1,100／1,115 秒。探索和判定分别耗时 54.19／43.26 秒，均退出 0。探索生成完整缓存，判定完成 68 批和全部 2,174 条路径，签名及出现次数逐项一致。样例 0 接纳 0 次，样例 1 唯一接纳。101 位活动守卫、寄存器、内存、ISA 状态、模式、终态、结果及返回值均一致，原始守卫编号和排列存在差异。冻结配方沿用缺省关闭的错误叶设置，显式开启模式由错误叶定向回归和全符号对照覆盖。 [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [探索实参](../../../../../.worktree/isla-errorleaf-20261120/artifacts/judge/explore/argv.txt) · [判定实参](../../../../../.worktree/isla-errorleaf-20261120/artifacts/judge/replay/argv.txt) · [语义对照](../../../../../.worktree/isla-errorleaf-20261120/artifacts/judge/comparison.json)
+
+提交留在指定 Isla 分支。实验均在本机运行，没有使用 scheduler 或 flock。待继续验证全符号 DAG 的完成时间、队列驻留量及错误终态汇合的状态兼容条件。错误叶认证的超时走现有路径丢弃入口，四次十分钟运行均未触发原生 Z3 超时。任务工作树相关进程核对为 0。 [退出核对](../../../../../.worktree/isla-errorleaf-20261120/artifacts/exit-audit.txt)
+
+<a id="smt-long3-5af7617e"></a>
+
+## 带 SMT 长跑第三轮（含错误叶认证优化）
+
+**LOAD、STORE 都在两小时限时后退出，均未生成完整 DAG。** 已检查正常终态由第二轮的 88／15 增至 445／547。PMP NA4 断言的累计 Z3 查询耗时下降 82.88%／87.77%。耗时最多的一组查询转到 `phys_access_check` 的 PMP／PMA 结果分派，占累计查询时间的 32.61%／33.37%。两项仍有逐路径到限和 NA4 断言错误叶，峰值 RSS 升至 52.56／51.79 GiB。没有发现原生 Z3 超时、实际求解丢路径、退出码 66、panic 或 OOM。 [LOAD 摘要](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/summary.json) · [STORE 摘要](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/summary.json)
+
+| 指令 | 墙钟秒 | 退出 | 正常终态（已检查／未认证） | 已检查错误叶 | 逐路径到限执行错误 | 末次根成功／区域在途 | 末次队列／活跃任务 | 末次／峰值 RSS（GiB） |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LOAD | 7,212.05 | 程序限时 SIGTERM（−15） | 445／0 | 6,211 | 154 | 1,142／5 | 39／32 | 52.61／52.56 |
+| STORE | 7,215.07 | 程序限时 SIGTERM（−15） | 547／0 | 8,787 | 173 | 1,567／8 | 18／32 | 51.73／51.79 |
+
+两项在 7,200 秒收到 SIGTERM。最后的队列快照比进程退出早 15.15／15.08 秒，未完成路径总数没有发布。两项均无 manifest，监控摘要为 `complete=false`，因此未触发完整缓存的 `--check-samples`／judge。末次 RSS 来自 `/proc`，峰值来自 `wait4`，保留两种采样口径。未触发 30 分钟停滞或内存保护。原次运行日志保留，进程组已核对为零存活成员。 [进度表](../../../../../.worktree/isla-smt-long3-20261121/artifacts/progress.tsv) · [退出核对](../../../../../.worktree/isla-smt-long3-20261121/artifacts/exit-audit.txt)
+
+### 版本、输入与执行
+
+父仓为 `a3ba3310`，独立分支 `perf/smt-long3-20261121` 基于启动时的 Isla `isarch@5af7617e`。使用 `--features smt-thread-interrupt` 构建 release，`ldd` 核实直接链接官方 Z3 5.4.0（`d6c9b4fbb`）的 `libz3.so.5.4`。工作树只新增实验脚本和记录。 [命令](../../../../../.worktree/isla-smt-long3-20261121/artifacts/commands.md) · [构建日志](../../../../../.worktree/isla-smt-long3-20261121/artifacts/build.log) · [链接核对](../../../../../.worktree/isla-smt-long3-20261121/artifacts/linked.txt)
+
+简报中的两个 `20261120` 输入目录不存在。采用 SMT 第二轮留存的还原版 IR 和实际配置，无 SMT 参照使用实际存在的 `isla-nosmt-long3-20261119`。还原版 IR 的 SHA-256 为 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`，与第二轮相同。它由 Sail 0.20.1 与 Sail-RISC-V `2edce019` 生成，还原提交已进入当前主线 `6dc62eaf`。当前 Sail 源码如有偏差，以冻结 IR 为准。 [IR 来源](../../../../../.worktree/isla-smt-long3-20261121/artifacts/ir-sha256.txt) · [生成记录](#sail-符号写法还原分支复验)
+
+11 月 20 日 11:43:03 本机同批启动，两项各 T32。配置与 SMT 第二轮逐字节相同，全符号前态、PMP 64／可写 32、两类模型异常和 match failure 过滤、有限域枚举、路径合并、延后出口检查、延后 Z3 作用域和见证求值。显式启用缺省关闭的独立错误叶，以覆盖本轮优化并保持配方可比。逐路径 1,200 秒，程序／外限 7,200／7,800 秒，单次 Z3 限时沿用缺省。求解 Unknown／Timeout 沿用丢路径以及走到汇总出口时返回 66 的语义。运行期间主机的 15 分钟采样 `load1` 为 106.32–128.87，最低采样可用内存 90.32 GiB。 [实际配置](../../../../../.worktree/isla-smt-long3-20261121/artifacts/scenario.toml) · [LOAD 实参](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/argv.txt) · [STORE 实参](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/argv.txt)
+
+### 同刻对照
+
+每格为正常终态／排队任务／RSS GiB。SMT 两轮的正常终态已检查，无 SMT 第三轮的正常终态未认证。无 SMT STORE 在 105.42 秒排空队列，退出码 1，保存 140 个正常终态、332 条执行错误及部分缓存，末次 RSS 1.97 GiB。因此从首个 15 分钟点起没有可对齐的数据。完整对照含全部八个采样点、同刻 NA4 时间、区域拒绝和所有逐路径到限站点。 [同刻对照](../../../../../.worktree/isla-smt-long3-20261121/artifacts/comparison.md) · [带 SMT 第二轮](#smt-long2-f61bd2dc) · [无 SMT 第三轮](#无-smt-长跑最新缺省)
+
+| 分钟 | LOAD 本轮 | LOAD SMT 第二轮 | LOAD 无 SMT 第三轮 | STORE 本轮 | STORE SMT 第二轮 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 92／2,086／16.01 | 2／1,295／12.19 | 350／234／7.77 | 90／2,090／15.09 | 1／1,288／10.63 |
+| 30 | 215／1,460／20.30 | 21／919／12.33 | 396／396／8.72 | 186／762／21.44 | 1／1,649／11.03 |
+| 60 | 350／595／31.14 | 28／250／21.20 | 424／520／9.34 | 388／162／32.71 | 7／59／20.39 |
+| 90 | 425／250／41.50 | 29／125／23.34 | 462／670／10.19 | 505／373／42.20 | 12／172／25.59 |
+| 120 | 445／71／52.61 | 88／10／29.17 | 518／765／10.63 | 547／46／51.73 | 15／0／27.77 |
+
+两项队列在 15 分钟点均超过 2,000。STORE 从 75 分钟的 139 项回升至 105 分钟的 643 项，随后回落。无 SMT LOAD 的队列在所列对齐点持续增长。两轮 SMT 配方一致，共享主机负载有差异。无 SMT 参照的 IR、Isla 版本和认证配置也有差异，这组对照只反映各自运行轨迹。 [全部采样与负载](../../../../../.worktree/isla-smt-long3-20261121/artifacts/comparison.md)
+
+### SMT 指标
+
+累计秒为各执行线程已返回原生 check 的墙钟之和，p95 取最近秩。逐 check 日志未达到记录上限。末次外部原生快照比进程退出早 13.53／16.56 秒，当时有 32／22 个原生 check 在途，已返回计数与内置日志的末次差为 3／2。 [分账证据](../../../../../.worktree/isla-smt-long3-20261121/artifacts/log-evidence.json) · [采集方法](../../../../../.worktree/isla-smt-long3-20261121/artifacts/commands.md)
+
+| 指标 | LOAD | STORE |
+| --- | ---: | ---: |
+| 已返回 Z3 check | 14,177 | 18,893 |
+| 累计 Z3 check 秒 | 137,819.80 | 133,162.93 |
+| p50／p95／最大（秒） | 0.684／56.88／699.97 | 0.643／45.94／420.48 |
+| 不少于 60／300 秒的 check | 681／34 | 731／6 |
+| 原生 check／模型求值超时 | 0／0 | 0／0 |
+| 原生模型求值调用 | 6,457 | 8,551 |
+| 有限域枚举启动／完成 | 44／44 | 66／66 |
+| 结构候选／模型候选 | 36／8 | 48／11 |
+| 枚举调用栈内 check／秒 | 63／18.20 | 94／59.45 |
+| 候选重试调用栈内 check／秒 | 458／2,363.58 | 600／3,479.68 |
+| 两者重叠 check／秒 | 14／2.02 | 17／2.13 |
+| 两者合计去重 check／秒（占累计时间） | 507／2,379.77（1.73%） | 677／3,537.00（2.66%） |
+| 末次根区域 `solver_unknown`／`timeout`／`smt_error` | 621／25／0 | 743／29／0 |
+| 末次含嵌套 `solver_unknown`／`timeout`／`smt_error` | 1,199／33／0 | 1,442／29／0 |
+| `REGION_SMT_REJECT` 底层错误／`SOLVER_PATH_DROP` | 0／0 | 0／0 |
+| 末次存活 Z3 context／Z3 分配估计（GiB） | 33／24.60 | 33／15.30 |
+| Rust 活跃求解器容器估计（MiB） | 25.87 | 84.88 |
+
+枚举和候选汇合有额外原生查询成本。无 SMT 第三轮共启动 7,348／1,192 次枚举，原生 check 与模型候选均为 0。本轮两类调用栈去重开销为 1.73%／2.66%，高于第二轮的 0.28%／0.031%，其中大部分落在候选重试。单独枚举占约 0.013%／0.045%。这些比例来自本次已返回的查询。无 SMT 参照同时使用了另一份 IR 和执行器版本，启闭 SMT 的单因素增量待测。 [枚举及候选分账](../../../../../.worktree/isla-smt-long3-20261121/artifacts/log-evidence.json)
+
+### 问题清单
+
+1. **PMP／PMA 结果分派重新成为累计耗时最大的查询组。** `sys/mem.sail:181–182` 的已返回 check 计数由第二轮的 162／18 增至 1,062／1,281，耗时由 6,319.16／316.30 增至 44,945.37／44,436.46 秒。这里按 PMP 与 PMA 的结果是否为 `None` 分派访存后继。两个结果的守卫依赖此前构造的符号地址与 PMP／PMA 判定。本轮 STORE 的最慢 420.48 秒落在这里。含嵌套的 `phys_access_check@15` 回退从 34／2 增至 234／271，`@9` 从 27／2 增至 181／214，`translationMode@56` 从 45／56 变为 39／53。这个热点适合按审计第 6、10 项检查共同延续和未决结果的处理。查询累计秒衡量求解开销，现有证据尚未区分重建约束和求解器搜索各占多少。 [模型分派](../../../../../sail-riscv/model/sys/mem.sail#L181) · [LOAD 慢查询](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L342533) · [STORE 最慢查询](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L126026) · [原则审计](merge-principle-audit.md#6-优先修复的十项及验收例)
+2. **NA4 认证变快，断言错误域继续积累。** `pmp_control.sail:77:6` 在固定 `sys_pmp_grain=10` 时拒绝 NA4，全符号 PMP 的 A 字段可以进入该臂。本轮 6,211／8,787 个已检查错误叶全部来自该断言。LOAD 的 NA4 check 由 5,107 增至 6,426 次，累计时间由 190,275.85 降至 32,575.31 秒。STORE 由 7,102 增至 9,110 次，累计时间由 194,870.91 降至 23,835.12 秒。对应的时间占比从 91.70%／98.64% 降至 23.64%／17.90%，LOAD 的最长单个查询仍在这里，为 699.97 秒。优化复用同一根区域内的求解上下文，错误叶依旧逐个认证和保留，对应审计第 10 项。 [LOAD 首个错误叶](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L2168) · [STORE 首个错误叶](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L117753) · [优化验证](#错误叶认证开销)
+3. **逐路径到限增加，主要位置从 PMP 循环扩散到访问判定。** 到限诊断由 80／110 增至 179／202 条，其中 `pmpCheck:130` 由 53／92 降至 25／43，`phys_access_check:9` 由 6／8 增至 27／42。分别有 154／173 条进入执行错误日志，全部为路径限额所致的 `Timeout(Timeout)`。逐路径预算跨多次查询和执行步骤累积。当前日志记录的原生 Z3 超时和求解丢路径为零。对应审计第 9、10 项。 [LOAD 访问判定到限](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L266380) · [STORE 访问判定到限](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L295807) · [各站点计数](../../../../../.worktree/isla-smt-long3-20261121/artifacts/comparison.md)
+4. **RSS 增长来自匿名内存，已观测的两项增长是 Z3 进程级分配和驻留路径。** 与第二轮末次相比，RSS 增加 23.43／23.96 GiB，末次匿名 RSS 为 52.58／51.70 GiB。15 分钟到收尾，Z3 进程级分配估计从 5.83／4.81 增至 24.60／15.30 GiB，存活 context 为 32–33／27–33 个。驻留路径从 15 分钟时的 109／105 条增至末次快照的 6,656／9,334 条，收尾绝大部分为错误叶。路径缓存对这些叶保留 checkpoint、样本路径、区域记录和定义。队列同期从 2,086／2,090 降至 39／18，活跃 Rust 求解器容器末次估计为 25.87／84.88 MiB。Isla 的驻留容量估计含可重叠的逻辑结构，不能与 Z3 分配估计相加、换算成实际 RSS 或精确拆分剩余增量。新增的内存缺口是分别测量常驻路径和原生分配实际持有的字节。 [终态保留入口](../../../../../.worktree/isla-smt-long3-20261121/src/isarch/exec.rs#L2023) · [内存统计口径](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor/stats/memory_stats.rs#L170) · [逐时内存数据](../../../../../.worktree/isla-smt-long3-20261121/artifacts/progress.tsv)
+5. **延后证明仍有区域回退，枚举内置计数仍会回绕。** `core/regs.sail:280:24` 的范围证明被延后，累计记录 7／12 次，首例均带零出口义务且尚未验证便退出区域尝试。内置枚举 check 首次回绕值分别为 `18446744073709551592`／`18446744073709551587`，出现于 12／18 次枚举完成时。进入与退出间可能恢复路径计数，直接用无符号差无法测量原生 check 增量。上表采用外部采集器去重后的计数。对应审计第 1、10 项。 [LOAD 延后证明](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L408) · [STORE 延后证明](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L346) · [LOAD 首次回绕](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L20776) · [STORE 首次回绕](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L147713)
+
+<a id="smt-long3-longcause-b"></a>
+
+## smt-long3 查因 B
+
+**短窗内存的两块大头已经定位。** 错误叶在认证前各自复制执行迹，约两千份快照占近 7 GiB。认证改为同根共用求解器后，完整约束和求解状态留到整批结束。120 秒原配置复现了 `get_X` 的臂内回退和枚举计数回绕。枚举计数已在独立 Isla 分支修复。
+
+### 1. RSS 从 28–29 GiB 升到约 52 GiB
+
+**直接原因。** 长跑增加的 23.43／23.96 GiB 几乎全是匿名页。Z3 进程级分配估计增加 17.05／13.31 GiB，驻留错误叶增加 1,187／1,685 条。短窗的实测堆能进一步区分两条路径：一边是每叶独立复制的 Rust 执行迹，一边是 Z3 搜索及批内约束。原两小时进程没有留下 `smaps` 或分配器堆快照，表中 27.98／36.40 GiB 差值的实际所有者无法事后逐项认定。 [第二轮原始进度](../../../../../.worktree/isla-smt-long-20261120/artifacts/progress.tsv) · [第三轮原始进度](../../../../../.worktree/isla-smt-long3-20261121/artifacts/progress.tsv) · [增长曲线](raw/longcause-b-20261121/memory-growth.svg)
+
+| 两小时末次采样，GiB（带单位的行除外） | long2 LOAD | long3 LOAD | long2 STORE | long3 STORE |
+| --- | ---: | ---: | ---: | ---: |
+| RSS | 29.17 | 52.61 | 27.77 | 51.73 |
+| 匿名 RSS | — | 52.58 | — | 51.70 |
+| 文件／共享 RSS | — | 0.0253／0 | — | 0.0254／0 |
+| Z3 进程级分配估计 | 7.56 | 24.60 | 1.99 | 15.30 |
+| 匿名 RSS 减 Z3 分配估计，仅作差值 | — | 27.98 | — | 36.40 |
+| 存活 context（个） | 33 | 33 | 17 | 33 |
+| Z3 分配估计除以存活 context（GiB/个） | 0.229 | 0.746 | 0.117 | 0.464 |
+| 驻留路径／其中 NA4 错误叶（条） | 5,112／5,024 | 6,656／6,211 | 7,117／7,102 | 9,334／8,787 |
+| 驻留 Rust 逻辑载荷 | 37.82 | 324.03 | 34.77 | 493.28 |
+| 活跃帧／checkpoint 逻辑载荷 | — | 3.45／0.31 | — | 2.39／0.21 |
+| 队列帧／checkpoint 逻辑载荷 | — | 0.44／0.05 | — | 0.11／0.02 |
+| 活跃 Rust solver 容器容量 | 0.177 | 0.025 | 0.114 | 0.083 |
+
+末次 RSS 取历史 `/proc` 快照，前文峰值 52.56／51.79 GiB 取 `wait4`。Z3 平均值是把进程级估计平摊给存活 context，单个 context 的分布和全局分配份额未知。Rust 驻留数字中，共享 checkpoint 链按 Arc 去重，区域记录容量按逻辑出现计入，因此会重复计算共享的记录和载荷。两小时的逻辑栏不能直接叠加为 RSS。 [第二轮末次 LOAD／STORE 逻辑快照](../../../../../.worktree/isla-smt-long-20261120/artifacts/load/raw.log#L332014) · [第三轮 LOAD](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L355794) · [第三轮 STORE](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L366098) · [逻辑载荷口径](../../../../../isla/isla-lib/src/executor/stats/memory_stats.rs#L128)
+
+**短窗对账。** 本机用冻结二进制 `f61bd2dc`／`5af7617e`，同一份还原版 IR 和原场景，每项 T32。全符号前态、PMP 64／可写 32、原路径及单次 SMT 限时沿用。先对 LOAD 取 120／135 秒程序窗口／外限。随后对 STORE 用原 glibc，对 LOAD 用同一 jemalloc 做两版对照，各 300／315 秒。每批最多两个进程。选择本机是因为冻结二进制、官方 Z3 5.4.0 和 IR 均已就位，且可以从本轮自己的进程采集 `smaps` 与堆。jemalloc 只用于归属验证，两版运行错峰，绝对 RSS 仍以 glibc 和历史进程为准。六次均到窗口退出，归档中保留具体 argv、分阶段采样和退出信息。 [采集命令](raw/longcause-b-20261121/commands.md) · [采样与分组](raw/longcause-b-20261121/series.json) · [进程退出核对](raw/longcause-b-20261121/exit-audit.json)
+
+| 同窗口末次样本，GiB | long2 LOAD 120s | long3 LOAD 120s | long2 STORE 300s | long3 STORE 300s | long2 LOAD 300s | long3 LOAD 300s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 分配器 | glibc | glibc | glibc | glibc | jemalloc | jemalloc |
+| `smaps` 私有无名映射 RSS | 10.98 | 11.80 | 10.05 | 12.45 | 12.01 | 12.67 |
+| `smaps` 主 `[heap]` RSS | 0.36 | 0.34 | 0.52 | 0.35 | 0 | 0 |
+| `smaps` 文件／其余映射 RSS | 0.030 | 0.030 | 0.030 | 0.030 | 0.034 | 0.034 |
+| `/proc/status` RSS | 11.37 | 12.17 | 10.60 | 12.82 | 12.05 | 12.71 |
+| 分配器在用 arena／jemalloc allocated | 11.40 | 12.50 | 11.22 | 12.22 | 13.53 | 14.36 |
+| glibc arena 空闲块／jemalloc active 超出 allocated | 0.58 | 0.21 | 0.33 | 1.01 | 0.15 | 0.19 |
+| glibc 单独 mmap 容量／jemalloc resident 估计 | 0.52 | 0.74 | 0.21 | 1.03 | 14.19 | 14.86 |
+| Z3 进程级分配估计 | 3.11 | 4.40 | 2.66 | 4.40 | 4.20 | 5.08 |
+| Z3 返回样本中最高 `max memory` | 3.33 | 4.43 | 2.75 | 4.71 | 4.59 | 5.23 |
+| 终态 Rust 逻辑载荷 | 0.002 | 0.005 | 0.001 | 0.176 | 0.003 | 0.003 |
+
+`smaps` 取 115／295 秒，分配器末次样本与之相差最多约 5 秒。glibc 的 `malloc_info` 独立核对了 36 个 arena、arena 总量及单独 mmap。`[heap]` 只是主 brk 段，线程 arena 和大分配主要落在无名映射。分配器容量含尚未驻留的页及碎片，`Z3_solver_get_statistics` 的 `memory`／`max memory` 提供同一进程的当前／高水位交叉核对，均不能和 RSS 相加。jemalloc 的 resident 也是估计，`smaps` 是实际映射页。 [采集代码](raw/longcause-b-20261121/allocator.c) · [原始数据目录](raw/longcause-b-20261121/)
+
+**Rust 根因。** 区域发现错误后，在回滚该臂前调用 `arm_error_snapshot`。该函数克隆 `Trace.head`，将投影出的前缀事件和事务守卫逐条追加，再把新向量装入该叶的 checkpoint。历史链可共享，新 head 每叶独立。待认证任务先留在 `ArmErrorSink`，通过认证后进入队列，随后收集器仍把 checkpoint、样本路径、合并记录与纯定义索引保存在 `ResidentPath`。所以叶从待认证移到队列或已驻留时，原先的执行迹分配可以继续存活。短窗 jemalloc 按分配调用栈归属，在长窗口末端观测到两版各约 2,000 个仍存活的 head 缓冲，已保存 NA4 终态却各只有 5 个。 [错误叶冻结](../../../../../isla/isla-lib/src/executor/region_engine.rs#L65) · [复制与追加](../../../../../isla/isla-lib/src/smt/transaction.rs#L609) · [待认证队列](../../../../../isla/isla-lib/src/executor/region_merge.rs#L17) · [终态保留](../../../../../isla/src/isarch/exec.rs#L2029)
+
+| LOAD jemalloc 堆采样，约 280 秒，GiB | long2 | long3 |
+| --- | ---: | ---: |
+| Rust 错误叶快照的 `Trace.head` 缓冲 | 4.71 | 4.71 |
+| Rust 同一快照入口的其它分配 | 2.21 | 2.27 |
+| 其它 Rust 调用栈 | 2.22 | 2.25 |
+| Z3 错误叶认证与重放调用栈 | 1.75 | 2.49 |
+| 其它 Z3 调用栈 | 1.95 | 2.54 |
+| 加权堆样本总量（含未归入以上各项的少量分配） | 12.86 | 14.26 |
+
+按新版 2,006 个 head 的加权样本计算，每个 head 平均约 **2.52 MB（2.41 MiB）**。将同一快照入口的其它分配摊入后，每叶约 **3.74 MB（3.56 MiB）**。该值衡量短窗中可归属于快照入口的存活堆，未包含所有可能的帧、历史和 Z3 开销。长跑从 15 分钟起的七段 RSS 增量除以同期每段新增错误叶，LOAD 为 **2.52–29.85 MiB/条**，STORE 为 **2.22–11.01 MiB/条**。八个点拟合错误叶数的 `R²` 为 0.879／0.961，按经过时间拟合为 0.998／0.995。短窗在大量叶尚未入驻时已到十余 GiB。整体 RSS 无法用一个恒定的每叶系数解释。 [旧版分配栈](raw/longcause-b-20261121/heap-groups-long2.json) · [新版分配栈](raw/longcause-b-20261121/heap-groups-long3.json) · [分段斜率](raw/longcause-b-20261121/series.json)
+
+**为何共用求解器后十分钟峰值多 2.81／4.34 GiB。** 旧版每认证一叶，销毁该叶的临时 solver。新版还会逐叶重放，但把 `sᵢ ⇒ Fᵢ` 登记到同一个额外的 solver，上一个叶的完整公式和搜索状态可存活至根批结束。LOAD 约 210 秒的堆采样中，认证分组从 2.44 增至 2.95 GiB。新版其中约 2.59 GiB 在共用 solver 的 check 调用栈分配，直接登记选择器及约束的调用栈约 0.056 GiB。约 280 秒时，新版相应数字为 2.16／0.039 GiB。直接登记栈只占小部分，已查查询的求解状态才是观察到的主要批内成本。末次采样 LOAD／STORE 分别看到 32／32 批启动、21／20 批释放，另有 11／12 批在运行。释放记录与 `QuerySolver::drop → Z3_solver_dec_ref` 对应。批内留存已证实，证据未发现已完成批次的 solver 漏释放。 [认证与销毁](../../../../../isla/isla-lib/src/smt/query.rs#L85) · [引用计数释放](../../../../../isla/isla-lib/src/smt/query.rs#L158) · [LOAD 事件](raw/longcause-b-20261121/long3-load-300s-jemalloc/jemalloc.tsv) · [STORE 事件](raw/longcause-b-20261121/long3-store-300s/allocator.tsv)
+
+十分钟原对照中，新版正常终态和排队任务更多，LOAD／STORE 分别多 66／88 个正常终态，末次队列多 541／362 项。已保留错误叶分别是 233→23 和 0→5。原峰值时没有分配栈，新版走到更后面的分支与批内留存各贡献了多少 GiB 仍无法精确分开。短窗提供了两个已证实的量级：LOAD 在同口径 120 秒时 Z3 分配估计多 1.29 GiB，STORE 在同口径 300 秒时多 1.74 GiB，后者 glibc 空闲 arena 同期多 0.68 GiB。主因证据指向并发批的完整 Z3 公式与搜索状态，以及随推进而变化的路径载荷。 [十分钟原对照](#错误叶认证开销) · [短窗时间序列](raw/longcause-b-20261121/series.json)
+
+**建议的修法与收益估算。**
+
+- 为同一根区域的错误叶共享不可变 checkpoint 前缀和定义，叶保留自己的守卫、事件差量和必要的投影信息。短窗新版可见的 head 为 4.71 GiB。若证实有一半 head 字节可共享，当前形状约少 2.36 GiB 的活分配，另有 2.27 GiB 的同入口分配待分项确认。该估算不承诺 RSS 同量下降。 [错误叶快照构造](../../../../../isla/isla-lib/src/smt/transaction.rs#L609)
+- 对共用认证 solver 做小批换代，或把确实相同的前缀只登记一次。短窗观测到 2.16–2.59 GiB 的新版批内 check 分配。换代只可能释放其中仍由旧子批持有、且 context 可回收的部分，收益需用同批前后对账，并复验旧查询时间收益。 [认证实现](../../../../../isla/isla-lib/src/smt/query.rs#L95)
+- 将已认证叶的冻结数据增量写入支持共享前缀的缓存暂存区，及时释放 Rust 持有，完整保留错误域及可重放性。每减少同时持有的 1,000 个、且大小与短窗同类的快照，快照分配量级约为 3.5 GiB。长跑末端可释放多少需采真正的堆快照，历史 324／493 GiB 逻辑载荷不能作为收益分母。 [驻留对象](../../../../../isla/src/isarch/resident.rs#L20) · [保存调用](../../../../../isla/src/isarch/exec.rs#L2062)
+
+### 2. `core/regs.sail:280:24` 零出口义务仍回退
+
+**直接原因。** 回退发生在 `finish_region` 之前。失败分支是 `close_arm` 中的 `Err(ExecError::Z3Unknown)`，在 `region_engine.rs:184–190` 回滚当前臂并登记 `SolverUnknown`。错误从 `execute_region` 返回后，`region_merge.rs:672` 因 `output.is_ok()` 为假跳过出口义务检查，随后在同文件 775 行回滚根事务，865 行返回 `Rejected` 走普通路径。日志中的 0 表示义务集合为空，`verification_result:null` 表示该次没有调用出口验证。 [臂内错误出口](../../../../../isla/isla-lib/src/executor/region_engine.rs#L184) · [进入出口检查的条件](../../../../../isla/isla-lib/src/executor/region_merge.rs#L672) · [根回滚](../../../../../isla/isla-lib/src/executor/region_merge.rs#L775)
+
+**根因和最小触发条件。** `__isla_vector_gpr=true` 时，`get_X` 在 `r ≠ 0` 臂计算 `r - 1`。冻结 IR 在该表达式处先做 128 位减法，再用 `%i→%i64` 窄化。操作数仍为符号值时，窄化原语询问是否存在超出 i64 的反例。原配置开 `defer_exit_check`，`defer_range_proofs` 沿缺省为 false，于是 `check_sat_with_strategy` 记录一次 `range_proof` 后直接返回 `Unknown`。只有启用后一开关的分支才登记范围义务。原语在 `is_sat()?` 把 `Unknown` 转为 `ExecError::Z3Unknown`。这条链无需实际 Z3 查询、SAT 反例或求解超时。触发只需活动的延后区域、一个仍需范围判定的符号窄化和关闭的 `defer_range_proofs`。 [Sail](../../../../../sail-riscv/model/core/regs.sail#L278) · [冻结 IR](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L17774) · [窄化原语](../../../../../isla/isla-lib/src/primop.rs#L430) · [SMT 分支](../../../../../isla/isla-lib/src/smt.rs#L3246) · [原配置](../../../../../.worktree/isla-smt-long3-20261121/artifacts/scenario.toml#L227)
+
+**证据和建议。** T32 的 120 秒原 LOAD 窗口再次出现 7 次，`get_X@16` 的失败位置为 `pc=28`、阶段为 `arm_execution`。原 STORE 在两小时内及本轮 300 秒窗口均出现 12 次。在公开的现有库夹具上，关闭开关时得到 `Unknown` 且出口前零次原生查询，打开时保留越界义务并能捕获不安全输入。建议先识别从五位寄存器号得到的 `r-1` 的结构范围，或复用现有的范围义务接口，将仍需证明的反例带到出口，并覆盖真越界的回滚。两种方向均须保留窄化错误域。 [120 秒 LOAD 阻断](raw/longcause-b-20261121/long3-load-120s/raw.log#L409) · [LOAD 臂失败](raw/longcause-b-20261121/long3-load-120s/raw.log#L425) · [STORE 原日志](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L346) · [机制单测](raw/longcause-b-20261121/tests-defer.log)
+
+### 3. 枚举内置 check 计数回绕
+
+**现象。** 进入枚举时记下已经做过多少次 Z3 check，结束时用当前值减去起点，就是这次枚举期间做的 check 数。这个计数本应只增不减。LOAD 日志里的 `18446744073709551592` 等于 `2^64 − 24`，是无符号 `u64` 回绕后的 `−24`。这表明至少有一次退出时读到的值比入口起点小，相减发生了下溢。日志字段累计了多次枚举的差值，`−24` 是累计回绕值。 [原 LOAD 日志](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L20776)
+
+**直接原因和根因。** 枚举误用了会随事务回滚的路径计数。在 `5af7617e`，`symbolic_length.rs:627–631` 读取这个计数作为起点，`z3_timeout.rs:123–130` 记录已返回的 Z3 调用，`timeout.rs:67–69` 为 check 加一。保存点在 `smt/transaction.rs:208` 记下路径统计，302 行在回滚时恢复。枚举中的 `retry_partition` 可进入带保存点的重试，恢复点可能早于进入枚举。此时退出处 `symbolic_length.rs:29–31` 读到较小的值。入口和出口读取同一线程的路径计数，全局原子量只负责累加各次枚举的差值。 [旧入口](../../../../../isla/isla-lib/src/executor/symbolic_length.rs#L627) · [旧减法](../../../../../isla/isla-lib/src/executor/symbolic_length.rs#L26) · [调用计数](../../../../../isla/isla-lib/src/timeout.rs#L67) · [快照](../../../../../isla/isla-lib/src/smt/transaction.rs#L208) · [恢复](../../../../../isla/isla-lib/src/smt/transaction.rs#L302)
+
+**复现。** 原 LOAD／STORE 首次在完成第 12／18 次枚举时出现回绕，STORE 的值为 `2^64 − 29`。120 秒 LOAD 复现了 `2^64 − 20`。红测用真实 Z3 check 和保存点，在路径计数为 1 时进入枚举统计，其中再做一次 check，随后回滚让路径计数从 2 降到 0。旧代码算 `0 − 1`，debug 构建直接报下溢。实际这次枚举做了 1 次 check，回滚后的路径计数仍应为 0。 [原 STORE](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L147713) · [短窗回绕](raw/longcause-b-20261121/long3-load-120s/raw.log#L23991) · [有效红测](raw/longcause-b-20261121/tests-red.log)
+
+**已实施的最小修法。** `fix/enum-counter-20261121@da2fbccc` 在原 Z3 调用记录点维护单调的线程级已完成 check 计数，枚举退出只取该线程的增量，原路径统计仍按原规则回滚。改动只涉及诊断口径。相关库测试 29 通过、0 失败、2 个既有忽略，另两项已有范围义务测试通过。格式和 diff 检查通过。已提交在 `.worktree/isla-enum-counter-20261121`，未合并、未推送。第一次红测缺少 tactic 初始化，补上后旧实现按预期在减法处失败。 [修复与测试](../../../../../.worktree/isla-enum-counter-20261121/isla-lib/src/executor/symbolic_length.rs#L963) · [绿测](raw/longcause-b-20261121/tests-green-enumeration.log)
+
+## smt-long3 查因 A
+
+**分派慢在 Z3 对整份符号公式做搜索。逐路径到限诊断中，大部分活动时间未计入该路径的 SMT 调用。** 五份重采的分派公式都依赖 64 项 PMP，冷重放的 check 花 13.38–55.98 秒，解析和装载合计约 0.11–0.25 秒。逐条核算 179／202 条到限诊断，受保护 SMT 调用的占时中位数为 26.5%／25.4%。原长跑中，带 `solver_unknown` 标签的 621／743 次根区域尝试内部累计原生 check 为 0，三个指定位置触发的是延迟区域内的构造子解包。以下配对数字均按 LOAD／STORE 顺序。 [原轮报告](#smt-long3-5af7617e) · [重算数据](raw/smt-longcause-a-20261121/long3-summary.json)
+
+### 1. PMP／PMA 结果分派
+
+**现象 → 直接原因。** 第二轮到第三轮，`sys/mem.sail:181–182` 的已返回 check 从 162／18 增至 1,062／1,281，累计秒从 6,319.16／316.30 增至 44,945.37／44,436.46，平均每次从 39.01／17.57 增至 42.32／34.69 秒。两项累计增长都伴随更多查询到达该处，STORE 的单次均值也约翻倍。原轮最慢五条分派分别为 LOAD 498.21、381.80、380.93、365.95、356.85 秒，STORE 420.48、388.20、354.46、333.92、316.19 秒。五个列号还区分了两侧的标签测试和 `182:10` 的载荷解包。NA4 认证变快、更多路径走到分派与同刻数据一致。共享主机负载和调度也有变化，计数增量尚无可单独分给各因素的对照。 [LOAD 排名](raw/smt-longcause-a-20261121/load-dispatch-checks.tsv) · [STORE 排名](raw/smt-longcause-a-20261121/store-dispatch-checks.tsv) · [STORE 最慢查询](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L126026)
+
+**根因 → 公式。** `phys_access_check` 先算 PMP、PMA，再匹配两个 `option(ExceptionType)` 标签，双错时选优先级。冻结 IR 把首两个 match 臂编成 PC 5、6、9、10 的四个标签跳转，Sail 列分别为 181:5、181:13、182:5、182:14，182:10 是一个载荷解包。一次普通标签跳转要问完整前缀下标签条件及其反面是否各有解，现有见证能证明其中一侧时可省一次 check。PMP 标签定义已展开为整条优先匹配链。设 `N_i` 为第 `i` 项不命中，则该项首次命中的域是“此前每项均不命中，且本项命中”。覆盖不全产生 access fault，完全覆盖再检查访问类型的 R／W／X 位或未锁且 Machine 的例外。若 64 项全不命中，结果依赖当前有效特权级。第 0 项 TOR 的前界为零，后续 TOR 的前界来自上一项地址，NAPOT 用 `pmpaddr ^ (pmpaddr+1)` 生成范围。OFF、TOR、NA4、NAPOT 对应相同两位 A 字段的四个值，固定粒度 10 的 NA4 臂另走断言错误叶。PMA 是九段区域表的首个完整区间命中，随后处理权限和对齐行为。 [冻结 IR](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L54309) · [分派与 PMA](../../../../../sail-riscv/model/sys/mem.sail#L171) · [PMP 循环](../../../../../sail-riscv/model/pmp/pmp_control.sail#L99) · [PMA 区间](../../../../../sail-riscv/model/sys/pma.sail#L108) · [分支可行性入口](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor.rs#L2327)
+
+**证据 → 实际公式和耗时。** 原两小时日志的 `SLOW_SMT` 只有源码坐标、计时和中断标记，原轮未启用 SMT2 导出，也无可恢复的完整缓存。用原二进制、IR、TOML、本机 T32，从 30 秒、120 秒升到 300 秒，逐路径仍为 1,200 秒。前两档未到分派，5 分钟首个返回在第 176 秒，共 150 个分派 check，63 个至少 2 秒。下表是同位置重采中排序最慢的五份，原轮 420.48 秒等查询的具体公式无法从现有日志恢复。五份都是运行中主 solver 的 SAT，导出使用现有有界慢查询入口，沿用 `62de535c` 隔离枚举与自由变量名字的导出方式。 [导出日志](raw/smt-longcause-a-20261121/store-300s/raw.log#L119665) · [导出代码](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/smt/dump.rs#L640) · [执行配方](raw/smt-longcause-a-20261121/commands.md)
+
+| 导出 | Sail 位置 | 在线 check／线程 CPU 秒 | 前缀断言 | 共享／展开 AST 节点 | 冷启动 check 秒 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [429](raw/smt-longcause-a-20261121/store-300s/queries/query-429.smt2) | 181:5 | 62.26／61.37 | 90 | 5,499／118,734,468 | 55.98 SAT |
+| [406](raw/smt-longcause-a-20261121/store-300s/queries/query-406.smt2) | 181:5 | 54.75／54.14 | 94 | 5,026／62,309,856 | 17.61 SAT |
+| [412](raw/smt-longcause-a-20261121/store-300s/queries/query-412.smt2) | 181:5 | 37.06／36.08 | 96 | 5,018／62,676,248 | 28.49 SAT |
+| [453](raw/smt-longcause-a-20261121/store-300s/queries/query-453.smt2) | 181:5 | 36.87／34.23 | 98 | 5,035／62,317,243 | 13.38 SAT |
+| [423](raw/smt-longcause-a-20261121/store-300s/queries/query-423.smt2) | 182:5 | 34.07／33.55 | 91 | 5,500／232,142,460 | 33.85 SAT |
+
+五份目标各引用 64 个 8 位 `pmpcfg_n[i]` 和 64 个 64 位 `pmpaddr_n[i]` 自由变量。以 429 为例，第 0、31、63 项配置分别是 `isla_s485`、`isla_s516`、`isla_s548`，分别出现在 65、34、1 条前缀断言中。对应地址出现在 64、33、1 条中。早期项出现得多来自继续条件累积，单个断言可以同时依赖多项，无法将每项出现次数直接换成各自的秒数。各目标的编译来源都包括 `pmpRangeMatch` 的区间比较、`pmpReadAddrReg` 的粒度掩码、TOR／NAPOT、部分覆盖和权限。429 的地址一直追到 STORE 的 12 位立即数 `isla_s130`、基址寄存器索引 `isla_s132`、寄存器初态 `isla_s1…31`，及宽度 `isla_s133` 的拆分选择。PMP 标签还依赖 `cur_privilege`、`mstatus`。406 的目标中除 PMP 外只剩立即数、特权级与状态寄存器。对照样本 352（182:14，12.52 秒）的目标中有同一类地址表达式和 PMA 区间比较，PMP 仍出现在前缀。 [每项引用和断言编号](raw/smt-longcause-a-20261121/formula-entries.tsv) · [公式来源与统计](raw/smt-longcause-a-20261121/formula-summary.json) · [PMA 标签对照](raw/smt-longcause-a-20261121/store-300s/queries/query-352.json) · [STORE 操作数](../../../../../sail-riscv/model/extensions/I/base_insts.sail#L309)
+
+两次前缀拆分保留原公式作对照，只在离线分析中移除含任意 PMP 自由变量的断言。429／406 的原前缀单独求解花 10.43／9.86 秒，移除各 65 条相关断言后为 0.188／0.030 秒。保留原目标时，即便移除这些前缀，两个 check 仍到离线 30 秒限额。406 的目标单独求解是 20.60 秒，完整重放为 17.61 秒。PMP 目标本身足够重，完整前缀也可能通过限制搜索空间帮求解。429 的原生统计在这一次 check 中新增 6,932 万次传播、143 万次决策、4,397 次冲突，线程 CPU 占该 check 墙钟 98.6%。冷启动 5 ms CPU 采样中，77.8%–81.2% 的地址明确落在传播、选择分支、布尔赋值等搜索函数，1.3%–2.0% 明确落在内部化、位爆破或化简函数，其余样本保留未分类。这是冷重放的分账。长跑在线日志能证明慢秒数落在 native check 计时窗口内，未记录线上每一条的内部化／搜索比例。 [拆分脚本](raw/smt-longcause-a-20261121/run-ablation.py) · [429 前缀拆分](raw/smt-longcause-a-20261121/offline/429-non-pmp-prefix-only.txt) · [406 目标重放](raw/smt-longcause-a-20261121/offline/406-goal.txt) · [CPU 采样](raw/smt-longcause-a-20261121/offline/profile.json)
+
+**可结构性证明的情形。** 同一项的 A 字段取值互斥。第 `i` 项命中和任一较晚项首次命中也互斥，因为较晚项守卫显式包含 `N_i`。同一个二构造子 option 的 None／Some 测试互为补集。在五份实际公式上，`Q ∧ ¬Q` 均 UNSAT，送进新 Z3 仍花 0.58–2.46 秒，可在表达式层由同一条件的两极直接排除。单独问某一臂是否可行仍须考虑前缀。例如完整前缀下 453 的反面有 SAT（23.85 秒），423 的反面 UNSAT（3.88 秒）。嵌套区域 PC 9 有多个来边，只有来自已固定 PMP 标签的那部分到达域可以直接复用该事实。 [互补重放](raw/smt-longcause-a-20261121/offline/429-exclusive.txt) · [453 反面](raw/smt-longcause-a-20261121/offline/453-flip.txt) · [423 反面](raw/smt-longcause-a-20261121/offline/423-flip.txt)
+
+**建议的修法。** 让同一动态调用的标签分派携带已经证明的守卫，在共同延续重合。识别同一标签的互斥和蕴含，并保留其有效到达域。剩余确需 SMT 的查询可比较共同前缀复用与守卫简化，使用完整前态和原有错误优先级验证。对应审计第 6、10 项。 [原则审计](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+### 2. 逐路径到限
+
+**现象 → 直接原因 → 根因。** 179／202 条是到限诊断，其中 154／173 条最终打印执行错误 `Timeout(Timeout)`。其余 25／29 条对应根区域 `timeout` 的数量。区域可因超时回退，嵌套计数会沿父区域重复登记。1,200 秒限制的是活动路径墙钟，公共前缀的用时随 fork 继承，排队暂停，普通任务恢复的 `from_checkpoint` 在活动计时开始前。时间达到限值后，在下一处 IR 安全点停下，因此可超过 1,200 秒。两个最常见的停点是 `pmpCheck:130` 与 `phys_access_check:9`，PC 只表示计时检查时执行到的位置。 [计时启停](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor/path_timing.rs#L41) · [恢复与开始执行](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor.rs#L1374) · [安全点](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor.rs#L2170) · [STORE 区域到限例](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L135448)
+
+**证据。** 按每条诊断的 worker 配对统计。日志的路径级 SMT 调用包括 check 和模型求值，未输出逐路径纯 check 数。以下保留原始调用次数，所有代表路径的最慢调用均为 `CheckSatAssuming`。对全量，以原代码的 70% 门槛判 SMT 主导，两组均为零。采用更低的门槛，SMT 占时超过一半的只有 9／5 条。各条诊断所记录的最大单次查询均未超过活动墙钟的三分之一。PMP 循环的两组中位调用数分别为 119、133，仍只占活动墙钟的 28.1%、26.4%。 [LOAD 逐条](raw/smt-longcause-a-20261121/load-timeouts.tsv) · [STORE 逐条](raw/smt-longcause-a-20261121/store-timeouts.tsv) · [统计定义](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/timeout.rs#L117)
+
+| 指令／停点 | 条数 | SMT 占时中位数 | SMT 调用数中位数 | 最慢单次的中位数（秒） |
+| --- | ---: | ---: | ---: | ---: |
+| LOAD 全部 | 179 | 26.5% | 61 | 131.6 |
+| STORE 全部 | 202 | 25.4% | 75 | 121.4 |
+| LOAD／STORE `pmpCheck:130` | 25／43 | 28.1%／26.4% | 119／133 | 115.1／106.4 |
+| LOAD／STORE `phys_access_check:9` | 27／42 | 18.0%／17.45% | 60／71 | 104.3／118.7 |
+
+- **路径日志中 SMT 占比较低的例子。** STORE 在 `phys_access_check:9` 停下的一个例子有 1,205.6 秒活动墙钟、1,075.5 秒线程 CPU，69 次 SMT 调用合计 120.7 秒，最慢 70.3 秒。线程 CPU 减去此口径的 SMT 墙钟仍有 954.8 秒，里面可能含已回滚的查询。 [日志](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L295807)
+- **单次大查询的边界例。** STORE 有一条在 `phys_access_check:16` 停下，活动 1,281.6 秒，41 次调用共 708.0 秒，最慢 420.5 秒，占活动时间 32.8%。LOAD 最高 SMT 占比为 64.8%，其中最大一条占 28.3%。大查询确实会抬高个别路径的时间，仍需其余前缀和执行时间累积才到限。 [STORE 日志](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L135044) · [LOAD 日志](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L175629)
+- **多查询累计的边界例。** STORE `pmpCheck:130` 的 161 次调用共 315.4 秒，最大 69.3 秒，活动 1,724.7 秒。另一个 STORE 到限例有 47 次、累计 732.5 秒、最大 267.6 秒，达到该轮 SMT 占比最高的 59.0%。日志没有逐路径第二大及后续查询的排序，无法再细分这 732.5 秒由多少个大查询贡献。 [PMP 循环例](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L354846) · [SMT 占比最高例](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L134646)
+
+**建议的修法。** 预算收口优先保留可恢复的继续前沿，并分账重复执行、合并／复制、区内作用域及日志等成本。到限日志的 `executor_cpu` 含求解。保存点回滚恢复旧 SMT 统计，活动墙钟继续累计。因此这张表能判定的是保留路径上的 SMT 占比，剩余时间还可能包含被回滚的查询。独立的区域计时确认 25／29 次根区域到限尝试本身均有零 check，但整条历史路径缺少用于补回已回滚 check 的身份链，无法把剩余时间逐条归给非求解执行。优先补不随回滚倒退的分账，再衡量避免重复执行的收益。对应审计第 9、10 项。 [统计保存点](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/smt/transaction.rs#L208) · [回滚](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/smt/transaction.rs#L302) · [独立计时的机制验证](#smt-long3-查因-b) · [原则审计](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+### 3. 嵌套 `solver_unknown`
+
+**现象 → 直接原因 → 根因。** `phys_access_check@15`／`@9` 分别记录 234／271、181／214 次含嵌套拒绝，均指向 PC 22 解包 PMP 的 `Some(e0)`（`sys/mem.sail:184:10`）。`translationMode@56` 记录 39／53 次含嵌套拒绝，其中根区域 17／26，均指向 PC 58 解包 `satpMode_of_bits` 的 `Some(m)`（`sys/vmem.sail:212:11`）。原配置 `defer_exit_check=true`、`defer_ctor_checks=false`。延迟区域可以沿带守卫的分支继续走，但符号构造子解包仍调用普通 `check_sat_with` 验证标签；在这一阶段，求解策略直接返回内部 `Unknown`，没有进入 Z3。`is_unsat()` 把它映成 `ExecError::Z3Unknown`，区域最终记为 `solver_unknown` 并回退。指定两个位置都在匹配结果需要读载荷时触发，常量标签或仅测试标签的指令没有这一解包义务。祖先区域收到相同拒绝，含嵌套计数包含沿祖先的传播。 [PMP 例](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L117253) · [SATP 例](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L983) · [解包入口](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor.rs#L786) · [延迟返回](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/smt.rs#L3279) · [错误映射](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/executor/region_engine.rs#L185)
+
+**底层原因分布。** 最终计时快照中，所有 `solver_unknown` 根／含嵌套记录合计 621／1,199 与 743／1,442，原生查询计数均为 0。三个指定站点各自也均为 0。因此这批区域拒绝的原生 `reason_unknown` 样本数为 0，timeout、resource limit、incomplete 的记录均为 0，内部延迟拒绝覆盖这批计数。区域步数预算为 `-1`，可选布尔证明的 `rlimit` 缺省为 0。原实参省略 `--smt-timeout`，isarch 将单次调用限额配置为 `None`。所定位的是解包所需的普通标签义务，分支可行性在延迟模式有单独的保留守卫路径。离线重放主动设置 30 秒后观察到的 `reason_unknown=canceled` 单列，适用于有上限的冷 solver。 [LOAD 最终快照](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L355792) · [STORE 最终快照](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L366093) · [原场景配置](../../../../../.worktree/isla-smt-long3-20261121/artifacts/scenario.toml#L219) · [分歧处用途](../../../../../.worktree/isla-smt-long3-20261121/isla-lib/src/smt/dedup.rs#L41)
+
+**建议的修法。** 在臂内使用已蕴含且可验证的标签取载荷，其余标签证明随完整到达守卫和前序前提提交到共同出口。可复用现有 `defer_ctor_checks` 的义务机制，验证时保留标签不符的错误域和父延续。以两条原始 match、同一开关的 T32 吞吐及后态为验收。此前缺失载荷的候选处理另一种失败，五分钟正常终态曾下降。对应审计第 10 项。 [缺失载荷候选](#构造子解包回退) · [原则审计](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+### 耗时去向
+
+| 范围 | 构造／重放 | 求解或受保护 SMT 调用 | 其它 |
+| --- | --- | --- | --- |
+| 原长跑 181–182 行 LOAD／STORE | check 前构造未逐条计时 | 44,945.37／44,436.46 已返回 check 线程秒，含 check 内部化和搜索 | 未计入本组 |
+| 五份完整冷重放 | 解析含新 context 0.108–0.244 秒，建 solver 和装载 0.002–0.008 秒 | check 13.38–55.98 秒。CPU 地址采样中明确归为搜索／传播 77.8%–81.2%，内部化／位爆破／化简 1.3%–2.0% | 剩余采样未细分 |
+| 179／202 条逐路径到限诊断 | 路径内构造未单列，普通任务恢复在此计时外 | 64,155.8／67,612.0 活动线程秒，含模型求值，约占 28.1%／25.3% | 活动墙钟减路径 SMT 统计为 164,331.5／199,152.7 秒，含构造、其它执行以及可能被回滚的查询 |
+| 根区域 `solver_unknown` LOAD／STORE | 与其它执行合计 | 0 次原生 check | 根区域累计 776.75／975.57 秒，含回退前工作 |
+
+路径表按每条诊断加总，继承的公共前缀可能被几个路径同时计入。两小时查询总表每次原生调用只计一次。冷重放每次创建新 context 和默认 solver，通过 C API 加载前缀并把末条断言作为假设调用；相同 Z3 5.4.0 `d6c9b4fbb`。离线先用 30 秒 Z3／34 秒外限，三个完整公式到限后各补一次 120 秒 Z3／125 秒外限。453 在 30 秒档被取消，补测为 13.38 秒 SAT，保留两次结果。离线时间用于成本归因，线上保存的学习状态、查询顺序和共享主机负载均有差异。 [冷重放实现](raw/smt-longcause-a-20261121/cold-replay.c) · [全部冷重放输出](raw/smt-longcause-a-20261121/offline/)
+
+### 按预期收益排序
+
+1. **审计第 10 项。先处理已定位的标签解包义务。** 让 PMP/PMA 和 SATP 匹配在其有效域内交付载荷和父延续，避免零 check 的区域回退后重走；用分派 check 数、正常终态与 guard 覆盖验收。
+2. **审计第 6 项。复用同一调用中已知的标签守卫和共同延续。** 先消除重复问互补或由到达域已蕴含的标签查询，再比较其余查询的共同前缀复用。用原配置的分派查询总数、线程秒和原样本语义验收。
+3. **审计第 9、10 项。让逐路径到限保留可恢复的继续位置。** 先采一份带逐路径分段和 CPU 分账的证据，再把可恢复的多个出口交到各自目标。验收重点是减少普通分叉后的重复工作、准确继承路径预算，以及每一臂只交付一次。
+
+本轮只做诊断。沿用冻结输入和默认策略，生产源码、默认配置和 Sail 行为保持原样。探针窗口／外限为 30／35、120／125、300／305 秒。冻结二进制和官方 Z3 已在本机，使用原节点顺序跑，各 T32，前两档到限 124，五分钟档在 SIGTERM 收尾后达到硬外限，返回 137。一次把布尔诊断选项写成裸开关，CLI 拒绝后加了 `true` 重跑。取到五份同站点重采后停止升档。原始日志、实际实参、公式和分账均在本节链接目录，工作树只用于隔离诊断。 [退出记录](raw/smt-longcause-a-20261121/exit-audit.txt)
+
+## smt-long3 查因 A2
+
+**重新采到的 14 条 LOAD、10 条 STORE 逐路径到限，活动墙钟的中位数有 79.40%／83.29% 花在受保护的 SMT 调用上。保存点撤销了 0 次原生 check。** 同一批路径的旧账单将 SMT 占时中位数都记成 51.55%。逐条相减，旧账少计的中位数为 28.50／31.37 个百分点。查因 A 所说的约 74% 来自原两小时日志的旧口径。新样本证实其中有一类重要漏项：进入同一活动路径的嵌套执行时，旧计数从帧快照恢复，更早发生的查询会从账单上消失。原 154／173 条最终到限路径缺少这份活动路径账单，无法逐条补回相同精度的耗时。 [新 LOAD 逐条](raw/longcause-a2-20261121/original1200/load/timeout-final.tsv) · [新 STORE 逐条](raw/longcause-a2-20261121/original1200/store/timeout-final.tsv) · [历史 LOAD](raw/longcause-a2-20261121/historical-load-timeout-sites.tsv) · [历史 STORE](raw/longcause-a2-20261121/historical-store-timeout-sites.tsv)
+
+### 1. 到限时间分账
+
+旧的 `run_loop` 在入口无条件把线程局部的 SMT 计数恢复成 `frame.path_smt_stats`。普通任务恢复需要公共前缀，但区域执行的 `advance_arm` 也调用该入口。臂内进入前帧保存的是较早前缀时，恢复动作会覆盖上一次调用以来的计数，无需发生 SMT 保存点回滚。STORE 段 378 两次完整扫描共执行 128 次 PMP 回边，在第二次 `pmpCheck:130` 处到限。旧账记 261.8 秒，新账为 862.8 秒，差 601.0 秒。这条路径有 9.24 秒非求解工作落在回滚区间，撤销的 SMT 用时为零。 [旧恢复入口](../../../../../.worktree/isla-timeout-account-20261121/isla-lib/src/executor.rs#L2084) · [嵌套调用](../../../../../.worktree/isla-timeout-account-20261121/isla-lib/src/executor/region_engine.rs#L59) · [同帧新旧日志](../../../../../.worktree/isla-timeout-account-20261121/runs/original1200/store/raw.log#L131704)
+
+| 最终到限路径 | LOAD | STORE |
+| --- | ---: | ---: |
+| 路径数 | 14 | 10 |
+| 活动墙钟中位数，秒 | 1,262.11 | 1,274.26 |
+| 保留 SMT／回滚 SMT／非求解占比中位数 | 79.40%／0%／20.60% | 83.29%／0%／16.71% |
+| 非求解中位数占活动墙钟，合并／日志／SMT 准备 | 8.06%／7.11%／3.83% | 5.04%／6.71%／3.23% |
+| 非求解中位数占活动墙钟，解释器及其它／帧／事件 | 1.95%／0.38%／0.02% | 0.82%／0.37%／0.02% |
+| 回滚区间非求解墙钟中位数／IR 步数中位数 | 7.61 秒／847 步 | 7.62 秒／889.5 步 |
+| 全路径最大单 check | 536.66 秒 | 400.24 秒 |
+
+逐行以纳秒核对 `活动墙钟 = 保留 SMT + 已回滚 SMT + 非求解`，各类独立中位数会有加总差异。SMT 包括受保护的 check 与模型求值。STORE 有一次模型求值被撤销，计 0.000341 秒。回滚区间包括创建保存点以后到撤销为止的工作，已完结的内层回滚只计一次。档案另存 LOAD／STORE 的 16／11 个安全点，包含稍后回到外层的区域尝试。线程 CPU 和墙钟的差额中位数为 264.26／213.34 秒，说明分类墙钟含有线程未运行的时间。日志实测含原配置的详细诊断、格式化和写出等待。普通任务排队、恢复求解器和收集终态发生在活动钟之外。 [字段和验证](raw/longcause-a2-20261121/commands.md) · [LOAD 安全点](raw/longcause-a2-20261121/original1200/load/timeout-safe-points.tsv) · [STORE 安全点](raw/longcause-a2-20261121/original1200/store/timeout-safe-points.tsv)
+
+### 2. 停点与前面的实际工作
+
+| 停点 | 可核对的因果链 |
+| --- | --- |
+| `pmpCheck:130` | 冻结 IR 的 PC 130 是共同的 `end`。STORE 段 378 在两次调用各走满 64 条回边后进入它。第二次扫描前已有 64 条回边、PMA 匹配和地址翻译。第二次调用前的一条 PMA 查询是 96 条已装入断言加 1 条假设，花 190.10 秒。此后至到限新增约 153 秒 SMT 准备和 86 秒受保护调用，其间经过特权级检查、地址重算和第二次区域展开。第二批错误叶认证使用辅助求解器，超过一秒的认证采到 1 条已装入断言，属于该辅助求解器。最后一次 check 仅 0.40 秒，安全点截在共同出口。 |
+| `phys_access_check:9` | 在 PMP 和 PMA 结果已算出后，第一对标签测试选择进哪个匹配臂，PC 9 接着测试 PMP 的 Some 标签。历史两组有 27／42 次诊断停在这里，最慢查询均来自前面 `sys/mem.sail:181:5` 或 `181:13`。新 LOAD 段 386 有 64 条 PMP 回边，前面的 PMA 标签检查携带 98 条断言加 1 条假设，连续两次花 536.66／1.06 秒，下一地标就在 PC 9，活动 1,135.82 秒。其后同段到 PC 16 才越限。 |
+| `phys_access_check:15、16` | PC 15 测试 PMP None，PC 16 接着测试 PMA Some。LOAD 段 386 经 PC 9 的 PMP Some 判定后，PC 15 的查询携带 100 条断言加 1 条假设，花 187.58 秒，回到下一安全点的活动墙钟达 1,326.43 秒。STORE 段 400 同样由 PC 15 的 160.13 秒查询推到 PC 16，前面的 181:5 已花 400.24 秒。这个现场能区分跨预算的查询与随后报出的 PC。 |
+| `matching_pma_bits_range:23、25` 和 `misaligned_pma_check:51、53` | 前态仍符号化，PMA 要按完整前缀判地址是否落在九段中的匹配区间并计算对齐策略。两个 LOAD 区间样本共享一次 PMP 64 回边和较早分支前缀，PMA 区间查询最多 196.38 秒，随后在相邻表达式位置到限。对齐样本在 `sys/mem.sail:204:4` 的最后一条查询之后进入边界。 |
+| `checked_mem_read/write`、`within_clint`、`clint_load/store` | 放行后继续查 MMIO／RAM 和 CLINT 的地址区间或寄存器分派，完整前缀仍含 PMP、PMA 和先前地址决策。例如 STORE 段 373 最大一次是 `sys/mem.sail:289:6` 的 247.26 秒，随后 CLINT 分派继续消耗预算，最后停在 `clint_store:17`。 |
+| `pt_walk:363`、PTE 检查与剩余尾段 | LOAD 段 458 页表遍历三次重新进入物理访问检查，共 192 条 PMP 回边。PTE 有效性、后续访存和超页 PPN 对齐查询依次使用 113、114、115 条已装入断言，最后一次 check 花 196.92 秒。其它尾段如 `extend_value` 和 `vmem_write_addr` 的停点也可在逐条表查到源位置及此前最大查询。 |
+
+上表中的断言数是实际发起查询的原生求解器规模，后端切换时会变化。旧同位置的五份 SMT2 另证实 PMP 分派公式依赖 64 项配置和 64 项地址，共享 AST 约 5,000–5,500 个节点。单次最慢 check 和累计工作分开看，例如同一段路径在 536.66 秒的查询返回后仍继续，下一次 187.58 秒才跨过本路径预算。其它历史站点可查冻结 IR PC 和旧日志最大查询。原日志不足以逐一还原各次动态循环与分支前缀。 [冻结 IR 停点](raw/longcause-a2-20261121/ir-stop-operations.tsv) · [LOAD 轨迹](raw/longcause-a2-20261121/original1200/load/timeout-trajectories.tsv) · [STORE 轨迹](raw/longcause-a2-20261121/original1200/store/timeout-trajectories.tsv) · [五份公式](#smt-long3-查因-a)
+
+### 3. 放宽逐路径预算
+
+用同一运行中的短年龄地标做倍数对照。每条记录从地标所在的安全点开始，跟到活跃年龄的两倍或三倍。统计同一调度段且路径签名相同的正常 IR 返回，并单列 fork 后可追溯到地标的返回。后者只证明同前缀产生了可完成的后继。以 240 秒为起点，倍增至 480 秒已有返回的地标组为 LOAD 8/31、STORE 18/32，全是分叉后的返回。放宽到 720 秒为 28/32、32/32。以 360 秒为起点，到 720 秒为 28/32、34/34，其中严格同段同签名完成仅 1、2 个。到 1,080 秒，地标组为 32/32、34/34，严格匹配仍为 1、2 个。各档分母随安全点超越地标的情况变化。 [LOAD 地标与逐条结局](raw/longcause-a2-20261121/original1200/load/budget-cohorts.tsv) · [STORE 地标与逐条结局](raw/longcause-a2-20261121/original1200/store/budget-cohorts.tsv)
+
+原 1,200 秒到限时，局部进展和未来完整路径剩余代价不能互相换算。实测的 `pmpCheck:130` 已到该次 PMP 调用尾部，但同一指令可能需要再访存和再走 64 项扫描。相近规模的分派 check 也可从 1 秒变到 536 秒。短年龄后继有大量分叉，且主要始于首轮 PMP/PMA，无法当作历史到限样本的完成率。2400 秒和 3600 秒对原 154／173 条的可支持范围都是 LOAD 0–154、STORE 0–173。这个范围只给出分母约束，未得到有区分度的完成数估计。 [逐路径到限前进展](raw/longcause-a2-20261121/original1200/load/timeout-trajectories.tsv) · [STORE 对应轨迹](raw/longcause-a2-20261121/original1200/store/timeout-trajectories.tsv)
+
+五分钟实参对照使用相同二进制、IR、场景、T32 和采样口径。1,200 秒一档取主轮的 300 秒快照。两档放宽值均为程序／外限 300／315 秒。三档均早于可触发最小逐路径预算的时间，正常终态相同，RSS 差异只描述本机单轮波动。 [1,200 秒](raw/longcause-a2-20261121/original1200/summary.json) · [2,400 秒](raw/longcause-a2-20261121/relaxed2400/summary.json) · [3,600 秒](raw/longcause-a2-20261121/relaxed3600/summary.json)
+
+| 逐路径预算 | 到限路径 LOAD／STORE | 已检查正常终态 LOAD／STORE | 五分钟峰值 RSS LOAD／STORE |
+| ---: | ---: | ---: | ---: |
+| 1,200 秒 | 0／0 | 2／0 | 12.67／12.74 GiB |
+| 2,400 秒 | 0／0 | 2／0 | 12.37／12.10 GiB |
+| 3,600 秒 | 0／0 | 2／0 | 12.59／12.09 GiB |
+
+建议先修正旧统计的任务恢复边界，并复用同一动态调用中 PMP／PMA 分派标签的已知守卫，减少同前缀和互补标签的重复查询，再用原场景核对终态与覆盖。样本的合并、日志和 SMT 准备开销可以继续优化。当前已观察到的回滚工作较小，优先级低于重查询和重复扫描。放宽值留给用户决定，原预算沿用。八个进程均按窗口收到 SIGTERM 并退出，未观察到原生求解超时、solver 丢路径或 panic。 [退出核查](raw/longcause-a2-20261121/exit-audit.tsv)
+
+### 4. 实施与验证
+
+分账放在独立 Isla 分支 `perf/timeout-account-20261121@f3f349ec`，由 `ISLA_PATH_ACCOUNT=1` 显式启用。从任务起始时的 `isarch@5af7617e` 分支，沿用还原版 IR、原场景、官方 Z3 5.4.0 和本机 T32。每个活动路径段用相同墙钟基准分账，fork 继承前缀，事务只用当前净值标记随后撤销的成本。实现时保留原预算安全点、原前态和求解决策。默认配置与原运行参数沿用，源提交留在指定分支，未推送。 [分账实现](../../../../../.worktree/isla-timeout-account-20261121/isla-lib/src/executor/stats/path_account.rs) · [配方与版本](raw/longcause-a2-20261121/commands.md)
+
+TDD 的红测先覆盖嵌套保存点与墙钟继承。三项新测试和八项相关回归均通过，包含真实 Z3 查询在事务回滚后仍保留实际计数。release 构建、格式和差异检查通过。先做 120／130 秒采集探针，路径预算 90 秒，分别获得 12／8 个路径地标。主轮原预算 1,200 秒，900 秒时 LOAD／STORE 已检查正常终态 68／73，峰值 RSS 15.14／15.47 GiB，到限诊断均为 0。为获取超过 20 分钟才可能出现的逐路径到限，同一轮保留到 1,500 秒，外限 1,515 秒。退出前已检查正常终态 124／155，峰值 RSS 17.22／16.70 GiB，最终期限错误 14／10。报告按 1,500 秒轮的实际路径归因。原轮是两小时，现场负载及等待时间也有变化。 [红测](raw/longcause-a2-20261121/tests-red.log) · [绿测](raw/longcause-a2-20261121/tests-green.log) · [回归](raw/longcause-a2-20261121/tests-regression.log) · [主轮运行结果](raw/longcause-a2-20261121/original1200/summary.json)
+
+## 范围义务的延后证明
+
+**五位符号值减一后的 i64 窄化不再触发臂内回退。** 120 秒全符号 LOAD 中，`get_X@16` 的第 28 条指令（`core/regs.sail:280:24`）回退 7 → 0，原位置也没有登记范围义务。这个区域的总回退仍为 7 次，每次都到达后续第 31 条指令的寄存器向量索引检查（`core/regs.sail:280:9`），由该处的普通求解入口返回内部 `Unknown`。PMP=2 两份冻结输入的 judge 签收通过。Isla 候选 `perf/range-narrow-20261121@d8deb5c3` 基于 `isarch@da2fbccc`，提交留在独立分支。 [候选 LOAD 日志](../../../../../.worktree/isla-range-narrow-20261121/artifacts/load-120s/raw.log) · [参照 LOAD 日志](raw/longcause-b-20261121/long3-load-120s/raw.log)
+
+### 实现与缺省值
+
+五位无符号输入取 0 至 31，零扩展到 128 位后减一得到 `[-1, 30]`，可直接取低 64 位。窄化入口复用已有的位向量结构上界遍历，保守推导常量、零扩展、符号扩展、截取和同宽加减的区间。对 Z3 将符号扩展化简成重复符号位拼接的情况，复用既有等价改写的识别逻辑。算术区间跨过位向量的有符号边界时，放弃该数学区间；仍需证明的窄化保留原来的安全条件。 [窄化入口](../../../../../.worktree/isla-range-narrow-20261121/isla-lib/src/primop.rs) · [结构范围](../../../../../.worktree/isla-range-narrow-20261121/isla-lib/src/smt/no_smt.rs)
+
+`git log -S` 查到 `0c985a9f` 把范围和构造子标签延后作为缺省关闭的候选，主线历史中没有翻转记录。原则审计第 130 行把完整守卫、错误出口和根义务可恢复列为开启条件。本轮把 `defer_range_proofs`、`defer_ctor_checks` 缺省设为 `true`，两者进入延后推演后共用既有出口义务登记。义务冻结检查点、臂守卫和当时的前序约束，有 SMT 时根区域检查反例。发现真越界或标签不匹配后回滚，普通执行仍报告 `Overflow` 或类型错误。无 SMT 走同一登记入口并交付未认证候选。CLI 和 TOML 均保留显式关闭入口。 [原则审计](merge-principle-audit.md#6-优先修复的十项及验收例) · [出口义务](../../../../../.worktree/isla-range-narrow-20261121/isla-lib/src/smt/deferred_assertions.rs) · [配置说明](../../../../../.worktree/isla-range-narrow-20261121/specs/isarch-cli.md)
+
+### 回归与 PMP=2 签收
+
+| 验证 | 结果 |
+| --- | --- |
+| 窄化红测 | 旧实现返回内部 `Unknown`，记录一次 `range_proof`，零原生查询、零义务。 |
+| 定向语义验证 | 结构可证的窄化零查询、零义务。范围和构造子义务的反例可在出口检出，后续正常域无法掩盖。递归、平铺均合并安全臂并在普通执行重现真溢出。 |
+| `cargo fmt --all --check`、`git diff --check` | 通过。 |
+| `cargo test --locked -p isla-lib --lib -j 8 -- --test-threads=2` | 1,226 通过、0 失败、22 已有忽略。 |
+| `python3 test/path-merge/run_scenarios.py --bitvector both` | 414 PASS、6 TODO、0 FAIL、0 XPASS，420 格与前次逐格一致。 |
+| isarch CLI | 两个开关的缺省和覆盖测试通过，release 帮助文字核对通过。 |
+
+PMP=2 使用错误叶认证开销章节中的原 IR、`pmp2.toml`、LOAD `0x00008103`、两份 r4 输入和 T32，逐路径 600 秒。按程序窗口／外限 120／135 秒起步，首次探索到限时仍在推进。探索升到 300／315 秒，回放使用 120／135 秒，实际分别为 101.35／15.59 秒，均退出 0。候选完整缓存含 91 个正常终态和 1 个模型异常，回放 3 批共 92 条；参照回放 68 批共 2,174 条。样例 0／1 接纳次数均为 0／1。唯一接纳记录的前后寄存器、前后内存、ISA 状态、模式、终态、结果和返回值一致，守卫与后态各有唯一解。接受路径的活动守卫由 101 位变为 118 位，守卫向量、编号和路径签名随汇合形状变化。这一签收覆盖两份固定输入。 [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [PMP=2 对比](../../../../../.worktree/isla-range-narrow-20261121/artifacts/judge/comparison.json) · [完整缓存](../../../../../.worktree/isla-range-narrow-20261121/artifacts/judge/path-cache/manifest.json)
+
+[红测](../../../../../.worktree/isla-range-narrow-20261121/artifacts/red-range.log) · [库回归](../../../../../.worktree/isla-range-narrow-20261121/artifacts/lib-all.log) · [场景矩阵](../../../../../.worktree/isla-range-narrow-20261121/artifacts/scenarios.log) · [CLI 回归](../../../../../.worktree/isla-range-narrow-20261121/artifacts/cli-test.log)
+
+### 同配方全符号 LOAD 窗口
+
+使用第三轮冻结的还原版 `rv64d.ir`、`scenario.toml`、官方 Z3 5.4.0（`d6c9b4fbb`）、全符号前态、PMP 64／可写 32、本机 T32 和原单次查询限制。逐路径 1,200 秒，程序窗口／外限 120／135 秒。复用同机既有短窗作参照，保持同一采集器。候选和 PMP=2 依次运行，选择本机是为了使用已有冻结输入、官方 Z3 和原 RSS 采集链。两次实验所用 release 与最终构建的源码差异只涉及 CLI 帮助文字和相应测试断言。 [IR 来源](../../../../../.worktree/isla-smt-long3-20261121/artifacts/ir-sha256.txt) · [LOAD 实参](../../../../../.worktree/isla-range-narrow-20261121/artifacts/load-120s/argv.txt) · [采集结果](../../../../../.worktree/isla-range-narrow-20261121/artifacts/load-120s/comparison.json)
+
+| 120 秒窗口 | 参照 `5af7617e` | 候选 |
+| --- | ---: | ---: |
+| `get_X@16` 窄化处臂内回退（PC 28） | 7 | 0 |
+| `get_X@16` 读寄存器处臂内回退（PC 31） | 0 | 7 |
+| `get_X@16` 全部臂内回退 | 7 | 7 |
+| 已检查正常终态 | 3 | 2 |
+| 已检查执行错误叶 | 9 | 222 |
+| 115 秒 RSS（GiB，同取 `/proc`） | 12.17 | 6.80 |
+
+候选到限退出 124，实耗 122.04 秒，`time -v` 峰值 RSS 为 7.60 GiB。首个候选 LOAD 启动时误把采集库也注入了限时包装进程，采集器在执行 isarch 前报缺少符号。改为只向 isarch 进程注入后完成上述窗口。历史与本次仍有背景负载差异，且候选同时启用两类延后义务并继承枚举计数修复。终态数和 RSS 是两次运行的观察值。全符号 LOAD 两次均无完整 DAG。本轮进程均已退出。 [候选测量](../../../../../.worktree/isla-range-narrow-20261121/artifacts/load-120s/measure.txt) · [退出核对](../../../../../.worktree/isla-range-narrow-20261121/artifacts/exit-audit.txt)
+
+## 错误叶内存
+
+**共享前缀使 LOAD／STORE 的错误叶 head 缓冲下降 32.2%／29.6%。缺省 64 叶时，两项峰值 RSS 下降 2.7%／7.8%，均低于 10% 门槛。** 逐字节回归和 PMP=2 judge 签收通过。实现与缺省值提交留在 `perf/errorleaf-memory-20261121@6eeb54ea`，基线为 `isarch@da2fbccc`。
+
+### 实施
+
+根保存点第一次冻结错误叶时，复制一份已发布的 `Trace.head` 及事件条件，之后同根的叶共用这一份不可变前缀。每叶保留该臂投影的事件、事务守卫和访存条件。回滚或提交会释放保存点的引用。以测试中的两条叶为例，它们的前缀访存引用同一事件，自己的守卫分别要求同一输入为真和假。按原逻辑段重放后，两叶各自得到相应见证。 [红测](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/red-fixture.log) · [逐字节预期](../../../../../.worktree/isla-errorleaf-memory-20261121/isla-lib/src/smt/testdata/arm-error-snapshots.json)
+
+`[execution_limits.path_merge.solver]` 的 `arm_error_batch_size` 缺省为 64，接受正整数。批内第 `i` 叶仍登记 `sᵢ ⇒ Fᵢ`，只假设 `sᵢ`。其余选择器可全取假，所以每叶的可满足性与单独检查其完整公式相同。批满即释放求解器，部分批随根认证结束释放。收集到错误终态后，isarch 保留共享检查点、样本路径和重放元数据，并立即释放收集器原先的工作求解器。重放按需遍历共享前缀和差量。缓存导出维持旧的段号、顺序、JSON 和二进制编码，schema 保持原版本。 [批边界测试](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/green-targeted.log) · [错误终态缓存测试](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/cache-error-lib-test.log)
+
+### 批大小
+
+九份已冻结的真实 NA4 查询在 4、8、16 叶时累计原生 check 为 27.72、13.34、7.40 秒。另一组同线程的十一份查询在 8、16 叶时为 16.54、6.41 秒。所有结果均为 SAT。较小批次在这两组中的额外成本来自换代后的冷查询。120 秒的本机 T32 LOAD 探针尚未走到共用认证批。 [九份重放](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/no-base-k16.tsv) · [十一份重放](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/no-base-group2-k8.tsv)
+
+两组 300 秒本机 LOAD 对照在各组内同时启动，用同一候选二进制和两份仅批大小不同的 TOML。累计秒按同组先完成的较小 check 数截取。两个配置各自的第 N 次返回可能对应不同的线程和路径。
+
+| 同批 LOAD | 对齐 check 数 | 累计 Z3 秒 | 认证相关 Z3 堆（GiB） | 峰值 RSS（GiB） |
+| --- | ---: | ---: | ---: | ---: |
+| 16 叶 | 1,542 | 3,867.85 | 3.00 | 12.15 |
+| 4,096 叶 | 1,542 | 2,492.24 | 3.02 | 12.02 |
+| 32 叶 | 1,646 | 3,003.91 | 3.02 | 12.07 |
+| 64 叶 | 1,646 | 2,663.31 | 2.97 | 12.04 |
+
+4,096 叶在这批样本中没有触发换代。16 叶和 32 叶的累计耗时分别高 55.2% 和 12.8%，认证堆和 RSS 均未明显改善。缺省选 64，保留典型批次的求解复用，并约束更长批次的活求解器持有量。较小批次仍可通过 TOML 显式设置。本轮未证明分批换代本身能降低固定窗口的总 RSS。 [16／4,096 对照](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/matched-equal-count.txt) · [32／64 对照](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/matched-k32-k64-equal-count.txt)
+
+### 缺省 64 叶的 300 秒对照
+
+本机每项 T32，程序观测窗口 300 秒、外限 315 秒、逐路径限时 1,200 秒。所有窗口使用带 SMT 长跑第三轮的还原版 IR、全符号前态、PMP 64／可写 32 和官方 Z3 5.4.0。候选测量在实现提交 `85eee49c` 上以 TOML 显式设置 64，最终提交 `6eeb54ea` 将同一值设为缺省。LOAD 两版错峰，候选与 32 叶对照同批。STORE 基线与候选同时启动。 [命令与采集口径](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/commands.md) · [IR 来源](../../../../../.worktree/isla-smt-long3-20261121/artifacts/ir-sha256.txt)
+
+| 指标 | LOAD 基线 | LOAD 64 叶 | STORE 基线 | STORE 64 叶 |
+| --- | ---: | ---: | ---: | ---: |
+| 峰值 RSS（GiB） | 12.38 | 12.04 | 13.33 | 12.29 |
+| 错误叶 head 缓冲（GiB） | 4.69 | 3.18 | 4.50 | 3.17 |
+| 错误叶快照其它 Rust 堆（GiB） | 2.13 | 2.08 | 2.23 | 2.01 |
+| 错误叶认证相关 Z3 堆（GiB） | 3.01 | 2.97 | 1.63 | 1.64 |
+| 共用认证批启动／释放（末次分配器采样） | 32／7 | 32／0 | 32／27 | 32／29 |
+| 正常终态 | 2 | 2 | 0 | 5 |
+| 已收集错误叶 | 7 | 3 | 1 | 15 |
+| 已返回 NA4 check | 1,828 | 1,667 | 2,022 | 2,036 |
+| NA4 累计 Z3 秒 | 3,495.58 | 2,727.01 | 3,576.70 | 3,212.59 |
+
+RSS 取约 295 秒前可见的 `VmHWM`，堆按约 280 秒时的 jemalloc 存活抽样及分配栈归属。四项均到观测窗口后退出，原生 Z3 超时为零，未生成完整 DAG。STORE 同批都取前 2,022 次 NA4 返回，累计 Z3 秒为 3,576.70 → 3,089.91。LOAD 两版进度和机器背景负载有差异，短窗数据不足以确认完整探索的耗时。 [LOAD 基线](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/baseline-metrics.jsonl) · [LOAD 64 叶](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/matched-k32-k64-metrics.jsonl) · [STORE 同批指标](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/final-store-metrics.jsonl) · [STORE 同量查询](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/final-store-equal-count.txt)
+
+最初缺省 16 的错峰对照曾测得约 16% 的峰值 RSS 下降。候选在那轮只返回 525／554 次 NA4 check，基线为 1,828／1,869 次。对齐工作量后，16 叶耗时回退且认证堆接近，因此最后的收益判断使用 64 叶数据。 [首轮 16 叶指标](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/candidate-metrics.jsonl)
+
+### 语义与回归
+
+| 验证 | 结果 |
+| --- | --- |
+| 执行迹、缓存和见证 | 同根前缀共享的指针测试在基线失败、候选通过。两条互斥错误叶的固定执行迹顺序、事件守卫、记录周期、JSON 与 bincode 编码和重放见证均与基线预期一致。 |
+| 认证语义 | 两个批次覆盖可达、互斥和矛盾的冻结快照。每叶与原独立查询结果一致，批满立即释放原生求解器。错误终态缓存类型和计数测试通过。 |
+| 格式、库与构建 | 最终提交 `cargo fmt --all --check`、`git diff --check` 通过。库全量 1,227 通过、0 失败、22 忽略。release 与两种位宽的 property 构建通过。 |
+| 场景矩阵 | 实现提交默认 16 时，B64／B129 共 414 PASS、6 TODO、0 FAIL、0 XPASS，420 格与 `5af7617e` 逐格一致。最后一提交只调整缺省批大小并更新用法，其 B11 错误叶定向矩阵 6 格全部通过。 |
+| PMP=2 judge | 用原验收的还原输入、`pmp2.toml`、LOAD `0x00008103`、两份 r4 输入和 T32。探索／读回继续沿用冻结配置，错误叶显式开启由其它回归覆盖。两步程序／外限均为 300／315 秒，耗时 169.70／155.96 秒，两步退出 0。68 批共重放 2,174 条路径，签名及出现次数与参照一致。样例 0 签收 0 次、样例 1 唯一签收。101 位活动守卫向量、寄存器、内存、ISA 状态、模式、终态、结果和返回值均一致。 |
+
+[最终库测试](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/lib-all-k64.log) · [全量场景](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/scenarios.log) · [最终 B11](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/scenarios-k64-b11.log) · [judge 比较](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/judge/comparison.json)
+
+13 项观测窗口均退出，工作树内在途进程为零。代码已提交到指定分支，未 push、未合入。 [退出核对](../../../../../.worktree/isla-errorleaf-memory-20261121/artifacts/exit-audit.json)
+
+
+<a id="smt-long3-satp"></a>
+
+## smt-long3 查因 C：SATP 解包、地址翻译与页表遍历
+
+**SATP 多值原先卡在位宽返回值的汇合，这个拒绝已消失。** 历史第三轮和当前基线都成功汇合了位宽映射。普通 LOAD／STORE 路径已有翻译返回后继续访存的记录。当前全符号 LOAD 的无 SMT 五分钟窗口里，7 个 Bare／分页翻译区域全在途，先花时间推导 VPN 切片端点，再推进到 PTE 读取里的 PMP 检查。带 SMT 则在更早一步回退，仍需在区域内验证切片边界。 [历史记录](#smt-long3-5af7617e) · [当前无 SMT 五分钟](raw/satp-20261121/baseline-nosmt-300s/summary.json) · [当前带 SMT 两分钟](raw/satp-20261121/baseline-smt-120s/summary.json)
+
+**历史 `translationMode@56` 的 39／53 次 `solver_unknown` 全是 Isla 内部推迟查询时的返回值。** 原生 Z3 调用数为 0，因而没有 `reason_unknown`。当前缺省把 `Some(m)` 的标签检查留到区域出口。带 SMT 120 秒内，该站点 14 次成功，原标签解包拒绝为 0。 [历史 LOAD](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L355779) · [历史 STORE](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L366074) · [当前 LOAD](raw/satp-20261121/baseline-smt-120s/raw.log#L106740)
+
+### 配方与计数
+
+原轮 Isla 为 `5af7617e`，父仓 `a3ba3310`。本轮基线固定任务开始时的 `isarch@78278ac6`。沿用第三轮由 Sail 0.20.1、还原模型 `2edce019` 生成的 `rv64d.ir`，沿用归档的 IR 来源记录。两种模式均用原场景的全符号前态、PMP 64／可写 32、原 misaligned 行为、原模型异常过滤及官方 Z3 5.4.0 `d6c9b4fbb`。无 SMT 仅在场景副本增加 `solver.no_smt=true`。旧场景省略的当前缺省保持生效，包括带守卫的具体值合并、范围及构造子义务延后、64 叶认证批量。按简报使用本机 T32，复用冻结 IR，无需重编 Sail。所有窗口逐路径限时 1,200 秒。 [原命令与版本](../../../../../.worktree/isla-smt-long3-20261121/artifacts/commands.md) · [IR 来源](../../../../../.worktree/isla-smt-long3-20261121/artifacts/ir-sha256.txt) · [当前构建与链接](raw/satp-20261121/baseline-build.log) · [场景副本](raw/satp-20261121/scenario-nosmt.toml) · [限时和实参脚本](raw/satp-20261121/probe-load.sh)
+
+从末份完整 `merge_timing_summary` 计各区域的成功、拒绝和在途，纳入嵌套实例。不同 PC 上的站点记录可属于同一调用。根事件用于定位最先回退的指令，区域拒绝之后普通路径仍可继续。末次在途只覆盖登记中的汇合尝试。原日志没有每个普通调用的进入、返回和 SATP 值，无法统计完整的裸函数调用数，也无法从成功返回中拆出 Bare／Sv39／Sv48／Sv57 的占比。 [计数脚本](raw/satp-20261121/summarize.py) · [当前计数定义](../../../../../isla/isla-lib/src/executor/stats/merge_timing.rs#L171)
+
+### 原两小时日志
+
+每格为 **成功／拒绝／末次在途**，成功与拒绝相加为结束数。
+
+| 区域站点 | LOAD | STORE |
+| --- | ---: | ---: |
+| `translateAddr` 全部 PC | 0／0／0 | 0／0／0 |
+| `translateAddrWithPBMT@13`，Bare 对分页 | 0／15／0 | 0／25／0 |
+| `translateAddrWithPBMT@104`，虚拟地址规范检查 | 0／8／0 | 0／8／0 |
+| `satp_mode_width_forwards@6` | 29／0／0 | 41／0／0 |
+| `satp_mode_width_forwards@11` | 29／0／0 | 41／0／0 |
+| `satp_mode_width_forwards@16` | 29／0／0 | 41／0／0 |
+| `translationMode@2` | 0／22／0 | 0／27／0 |
+| `translationMode@56` | 0／39／0 | 0／53／0 |
+| `pt_walk@213` | 31／0／0 | 39／0／0 |
+| `pt_walk@220` | 0／31／0 | 0／39／0 |
+| `pt_walk@236` | 0／58／0 | 0／75／0 |
+| `pt_walk@363` | 0／24／0 | 0／38／0 |
+| `pt_walk@386` | 0／45／0 | 0／66／0 |
+| `pt_walk@535` | 0／20／0 | 0／29／0 |
+
+末次全局在途为 LOAD 5、STORE 8，均登记在 `pmpCheck@80`。原轮的 `merge_value_summary` 中 `concrete_required=0`。`translationMode@56` 的根拒绝为 17／26，其余 22／27 发生在 `translationMode@2` 内。页表区域计入了 2／3 次超时，其中 LOAD 两次在 `@236`，STORE 在 `@220`、`@236`、`@363` 各一次。页表其余拒绝可由根事件追到内层两处。`pt_walk@404` 解包 `PTE_Check_Success`，`pt_walk@555` 窄化递归的 `level-1`。同一内层失败可传到多级父区域。 [LOAD 末次快照与根事件](raw/satp-20261121/long3-load.json) · [STORE 末次快照与根事件](raw/satp-20261121/long3-store.json) · [IR 指令表](raw/satp-20261121/ir-stops.tsv)
+
+**现象 → 直接原因 → 根因。** 原先的位宽汇合拒绝是 `I64` 返回值槽碰到不同具体数值。当前 `Val::Guarded` 保留共同守卫和不同值，再由具体消费者处理。冻结映射的四个返回值是 32／39／48／57。该配置固定 SXL=RV64，架构上合法的分页值为 39／48／57，32 是相同通用映射里的 Sv32 候选。原两小时 `@13` 的 15／25 次拒绝都越过位宽映射，停在 `get_satp@9`（IR 行 57725）。这是 Sail 将宽度从 i64 扩到 i128 后为 `'v` 取值再窄化时发出的范围检查。`@104` 的 8／8 次则停在 `@150`，即切片上端点 `sv_width - 1` 的窄化。两者均受旧区内延后策略影响。当前 `d8deb5c3` 已提供结构范围证明及出口义务。 [旧位宽拒绝](#sail-符号写法还原分支复验) · [冻结映射](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L57629) · [LOAD `get_satp` 失败](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L1665) · [STORE 端点窄化失败](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L141144) · [当前范围入口](../../../../../isla/isla-lib/src/primop.rs#L390)
+
+**函数是否结束。** 冻结 LOAD／STORE 的普通数据地址入口是 `translateDataAddr`，由它在 PC 1 调 `translateAddrWithPBMT`。字面 `translateAddr` 包装接口仅在这里的保留访问分支等路径使用。原轮 LOAD 行 916、STORE 行 1487 的调用栈已在翻译后的实际数据读／写 PMP 检查，按冻结 IR 只有取得翻译返回的 `Ok(paddr, …)` 才能到达。所以原轮普通路径已有翻译返回，而上表的 Bare／分页区域零次合成成功。建议继续保留带守卫的位宽，分别检查动态切片和页表访存的继续位置。 [冻结调用](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L58359) · [LOAD 读调用栈](../../../../../.worktree/isla-smt-long3-20261121/artifacts/load/raw.log#L916) · [STORE 写调用栈](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L1487)
+
+### `translationMode@56` 的确切公式和 Unknown 来源
+
+**现象 → 直接原因 → 根因。** `translationMode` 的 PC 56 分辨 `Some/None`，PC 58 读取 `Some(m)` 的载荷。在旧延后区域，`defer_exit_check=true`、`defer_ctor_checks=false`。解包会先问「已有到达条件下，标签能否与 `Some` 不同」。策略在交给原生 Z3 前直接返回内部 `Unknown`，`is_unsat()` 将其转换为执行器的 `ExecError::Z3Unknown`，最终回滚臂。旧日志该站点全部尝试的累计原生 check 为 0。历史输出没有保存逐实例的完整 SMT-LIB2 前缀。 [PC 56、58 对应 IR](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L57318) · [旧 STORE 例](../../../../../.worktree/isla-smt-long3-20261121/artifacts/store/raw.log#L983) · [当前解包代码](../../../../../isla/isla-lib/src/executor.rs#L786) · [内部 Unknown](../../../../../isla/isla-lib/src/smt.rs#L3337)
+
+**证据和建议。** 对数据访存，`effPriv = if mstatus[17] (MPRV) then decode(mstatus[12:11] (MPP)) else cur_privilege`。MPP 和当前特权级均限 U／S／M。有效特权级为 M 时直接返回 Bare。其余路径用固定 SXL=RV64 和 `satp[63:60]` 决定标签，`isSome = MODE ∈ {0,8,9,10}`，对应 Bare／Sv39／Sv48／Sv57。PC 58 需要验证的反例，在去掉无关前缀后的核心是 `effPriv ≠ M ∧ isSome ∧ ¬isSome`。相同前缀下的标签匹配式为 `effPriv ≠ M ∧ isSome`。用同版 Z3 重放，结果分别 UNSAT、SAT。撤去 `isSome` 的到达守卫后，`None` 可以出现，例如 RV64 的 MODE=1。单模式的定向离线反例检查仍得 UNSAT，说明 32／39／48／57 的枚举和历史 Unknown 没有因果关系。建议沿用当前的 `defer_ctor_checks` 和原到达守卫下的出口验证，同时保留非法 MODE 的原模型行为。 [有效特权级](../../../../../sail-riscv/model/sys/sys_control.sail#L11) · [模式解码](../../../../../sail-riscv/model/core/types.sail#L372) · [简化公式](raw/satp-20261121/translation-mode.smt2) · [Z3 重放结果](raw/satp-20261121/translation-mode.log) · [当前缺省](../../../../../isla/isla-lib/src/config/path_merge.rs#L118)
+
+### 当前实际阻点
+
+**无 SMT 的现象 → 直接原因 → 根因。** 30 秒、120 秒时，7 个 `translateAddrWithPBMT@13` 和 7 个嵌套 `@104` 都在途。末次记录指向 `pt_walk@14 finish_arrivals`，这是之前打点的 PC。单独的 T32 30／45 秒采样探针在第 20、26 秒各采到 7 个执行线程。14 份栈都在 `subrange_internal → proven_symbolic_i128 → project_finite_values`，9 份落在 `Z3_substitute`，5 份落在 `Z3_simplify`。此处原生 Z3 被用作表达式处理库，原生求解 check 数为 0。切片是冻结 IR `pt_walk@73`，即 Sail 第 88 行按 `(level+1)×vpn_i_size−1` 和 `level×vpn_i_size` 取 VPN。进入递归层后，端点推导反复把候选代入长前缀的每条断言并化简。同一前缀里还包含上层 PTE 读累积的 PMP/PMA 条件。 [第一份栈](raw/satp-20261121/profile-nosmt-30s/stack-20s.txt#L47) · [第二份栈](raw/satp-20261121/profile-nosmt-30s/stack-26s.txt#L47) · [冻结切片](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L56682) · [基线末次快照](raw/satp-20261121/baseline-nosmt-300s/summary.json)
+
+**无 SMT 的后续证据和建议。** 300 秒时，7 个翻译根已走过 118,940–128,054 步，末次 `pmpRangeMatch@11` 打点年龄约 0.4–1.3 秒。页表递归要读取下一级 PTE，每次读都进入 PMP/PMA 检查，所以切片推进后仍有下游工作。较早的 `pt_walk@14` 旧打点曾达 154.6 秒。建议继续用同站点的真实栈或区段计时衡量有限域处理，再对齐 PMP 工作量比较后续成本。五分钟观测不能把所有时间归给同一条命令。 [300 秒原日志](raw/satp-20261121/baseline-nosmt-300s/raw.log#L68859) · [Sail 页表项读取和递归](../../../../../sail-riscv/model/sys/vmem.sail#L102)
+
+**带 SMT 的现象 → 直接原因 → 根因。** 当前 120 秒对照中，14 个 `@13` 根全部结束于拒绝，首发为 `@155`，即 `svAddr[sv_width-1 .. pagesize_bits]`。该窗口 `translationMode@56` 成功 14 次，并登记 14 项 `ctor_obligation`。切片原语不能从活动的有限域充分证明上下端点配对后都在界内，于是请求一般越界反例查询。延后策略在线程内返回内部 Unknown，未发出该越界 check。此前窄化问题已推进到消费者，当前的拒绝发生在 `subrange_internal`，有独立的最小复现。建议维持边界错误域，将当前仍需认证的边界义务带到拥有原守卫和切片数据的区域出口。 [当前失败](raw/satp-20261121/baseline-smt-120s/raw.log#L1080) · [查询分类](raw/satp-20261121/baseline-smt-120s/raw.log#L106638) · [冻结 `@155`](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L57924) · [最小红测](raw/satp-20261121/slice-red.log)
+
+用冻结 IR 的位宽关系建立了第 416 行的简化公式。`svAddr` 在第 402 行切成 `sv_width` 位，随后上端点仍为 `sv_width−1`，页偏移为 12。保持二者由同一模式决定时，越界反例为 UNSAT。故意解除关联后，Z3 可返回 39 位源值配上端点 56 的反例。这验证了源模型中的边界关系。实际运行在何种符号表示下丢失这层静态推导能力，仍需完整的路径公式才能逐例确认。 [冻结 IR](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L57841) · [边界公式](raw/satp-20261121/slice-bounds.smt2) · [重放结果](raw/satp-20261121/slice-bounds.log)
+
+### 候选一：复用与候选值无关的断言化简
+
+选择 `exp/satp-20261121@f4bd2b42` 来消除已采到的重复工作。按 Z3 的共享表达式节点判断断言是否包含代入目标，凡无关的断言只化简一次，之后复用规范化结果。相关断言、派生目标的额外绑定、残余约束、候选排除和 `Known`／`Bounded` 的判定仍走原规则。相关夹具里旧实现代入断言 19 次，超过 4 次上限。候选在仍排除同一候选、仍返回同一单值上界的前提下通过计数断言。有限域相关库测试共 25 项通过。 [候选代码](../../../../../.worktree/isla-satp-20261121/isla-lib/src/smt/finite_domain.rs#L434) · [红测](raw/satp-20261121/candidate-red.log) · [绿测](raw/satp-20261121/candidate-green.log)
+
+| 程序／外限（秒） | 基线末次 `@13` 打点与步数 | 候选末次 `@13` 打点与步数 | 峰值 RSS（基线 → 候选，GiB） |
+| --- | --- | --- | ---: |
+| 30／45 | 7 个在 `pt_walk@14`，各 46,463 步 | 7 个在同一位置，各 46,463 步 | 2.42 → 2.44 |
+| 120／135 | 7 个在 `pt_walk@14`，各 92,265 步 | 7 个均已到 PMP，113,081–118,289 步 | 8.28 → 14.27 |
+| 300／315 | 7 个在 `pmpRangeMatch@11`，118,940–128,054 步 | 7 个已到下一层 `pt_walk@15`，各 138,082 步 | 16.16 → 19.53 |
+
+上述六项均退出 124，原生 check、已收集正常终态、完整 manifest 均为 0。`@13` 和 `@104` 每项均为成功 0、拒绝 0、在途 7。候选在五分钟时多完成 7 次 `pt_walk@213` 和 7 次 `pt_walk@223`，七条翻译路径的最后打点仍停留了 120–130 秒。这个位置接近下一层输入准备，实际调用栈尚未再采样。五分钟峰值 RSS 增 20.8%，无法确认有全局耗时收益。保留分支供比较，下一步应直接测同一切片的前缀扫描和相同页表层数的内存。 [基线 30 秒](raw/satp-20261121/baseline-nosmt-30s/summary.json) · [基线 120 秒](raw/satp-20261121/baseline-nosmt-120s/summary.json) · [基线五分钟](raw/satp-20261121/baseline-nosmt-300s/summary.json) · [候选 30 秒](raw/satp-20261121/candidate-nosmt-30s/summary.json) · [候选 120 秒](raw/satp-20261121/candidate-nosmt-120s/summary.json) · [候选五分钟](raw/satp-20261121/candidate-nosmt-300s/summary.json)
+
+### 候选二：在区域出口验证符号切片边界
+
+`exp/satp-slice-bounds-20261121@eeec6c6d` 独立基于相同基线。候选共用已有的范围证明入口，推演中保留 `in_bounds` 义务。对原到达域找到越界反例时仍走既有拒绝和回滚。夹具在旧版得到 `Z3Unknown` 和零义务，候选在出口检出实际可达的越界反例，并证实安全输入的反例不可满足。9 项切片相关库测试通过。 [候选代码](../../../../../.worktree/isla-satp-slice-bounds-20261121/isla-lib/src/primop.rs#L1735) · [红测](raw/satp-20261121/slice-red.log) · [绿测](raw/satp-20261121/slice-green.log)
+
+| 程序／外限（秒） | 基线 `@13` 拒绝／在途 | 候选 `@13` 拒绝／在途 | 第 416 行一般越界查询 → 边界义务 | 正常终态（基线 → 候选） | 峰值 RSS（基线 → 候选，GiB） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 30／45 | 12／0 | 0／12 | 16 → 22 | 4 → 0 | 9.97 → 4.28 |
+| 120／135 | 14／0 | 0／14 | 21 → 28 | 9 → 0 | 16.78 → 14.26 |
+| 300／315 | 14／0 | 0／14（截尾） | 21 → 28（截尾） | 29 → 0 | 28.32 → 39.98 |
+
+两侧 `@13` 的合成成功均为 0。基线拒绝均始于 `@155`。候选在第 416 行的 `general` 越界请求均为 0，同一行仍有取唯一值的 `model_or_general` 探测。五分钟末次完整快照中的另 7 个 `@104` 也在途，翻译根的最后位置主要在后续递归的 `pt_walk@14/17/50`，并观察到 `pmpRangeMatch@11`。候选推进了原回退点，但 300 秒内还没有把这些翻译区域交付给外层处理。普通路径在基线回退后可以提前继续，因此不能用候选较少的原生 check 数或零拒绝计作总体提速。 [基线 30 秒](raw/satp-20261121/baseline-smt-30s/summary.json) · [基线 120 秒](raw/satp-20261121/baseline-smt-120s/summary.json) · [基线五分钟](raw/satp-20261121/baseline-smt-300s/summary.json) · [候选 30 秒](raw/satp-20261121/candidate-smt-30s/summary.json) · [候选 120 秒](raw/satp-20261121/candidate-smt-120s/summary.json) · [候选五分钟](raw/satp-20261121/candidate-smt-300s/summary.json)
+
+候选五分钟退出 137，实测墙钟 319.10 秒，超过设定外限 4.10 秒。末次完整记录是周期快照，末尾日志被截断。退出时序符合超时包装在退出宽限后强制结束，日志没有记录所发信号，也无法归因额外 4.10 秒。该时段的内核日志未报 OOM，其余带 SMT 窗口均退出 124。六项均未产出完整 manifest。 [五分钟计量](raw/satp-20261121/candidate-smt-300s/time.txt) · [末次完整快照](raw/satp-20261121/candidate-smt-300s/raw.log#L144706) · [内核时窗](raw/satp-20261121/kernel-oom-window.log)
+
+### 决策与交付边界
+
+两个候选独立验证。有限域候选让相同窗口内的翻译多走了一层，但五分钟峰值多 3.37 GiB。切片义务候选消除了确定的臂内回退，但翻译根集中滞留于后续页表遍历，并减少短窗内可交付的终态。以完整翻译和完整 DAG 为准，两项均仍待达成，候选各留在独立分支。后续应在同一 PTE 层和同一切片上比较有限域前缀扫描，同时量化保留外层翻译区域比及早交付继续片段多积累的工作和内存。本轮保留原 IR 和架构行为，主线配置继续采用原缺省。候选未合并、未推送，所有本任务执行进程已退出。 [实验选择与命令](raw/satp-20261121/plan.md) · [退出核对](raw/satp-20261121/exit-audit.txt)
+
+<a id="smt-long3-satp-recheck"></a>
+
+### 同版本复核：单开关对照与实际函数返回
+
+两项单开关对照使用 `78278ac6`、同一还原版 IR 和全符号前态，本机 T32，程序／外限 30／45 秒。开关只用于各自的诊断运行。保持现有默认值的原对照来自同一可执行文件。
+
+| 探针 | 原默认 | 关闭一个开关 |
+| --- | --- | --- |
+| 无 SMT，切换 `merge_concrete_values` | 宽度映射 `@6`、`@11` 各成功 7 次，`concrete_required` 为 0 | 两处各拒绝 7 个区域尝试，合并器共记录 28 条字段级 `concrete_required` |
+| 带 SMT，切换 `defer_ctor_checks` | `translationMode@56` 成功 13 次，拒绝 0 | 同站点拒绝 22 次，其中根 11 次，均在 PC 58 解包 `Some(m)` 时遇到内部 Unknown，原生 check 为 0 |
+
+关闭具体值合并时，同一返回槽 `return:I64` 的 39、48、57 分别形成不兼容的比较。失败明细例如 PC 11 的 57 对 48。区域可保留分开的继续片段，所以字段级失败数高于拒绝的区域尝试数。保持默认开启时，函数探针打印了同一返回值表达式中的 39／48／57 三个分支。这两次对照将位宽汇合拒绝和构造子回退分别复现。 [位宽返回槽](raw/satp-20261121/recheck-concrete-off-30s/raw.log#L1953) · [关闭位宽合并后的计数](raw/satp-20261121/recheck-concrete-off-30s/summary.json) · [PC 58 复现](raw/satp-20261121/recheck-ctor-off-30s/raw.log#L741) · [默认开启时的位宽返回式](raw/satp-20261121/recheck-call-probes-30s/raw.log#L900)
+
+另一项带 SMT 30／45 秒探针直接记录 `translateAddrWithPBMT` 的 11 次 `Ok` 和 2 次 `Err(E_Load_Page_Fault)`。这些是函数返回事件，包含分支与重试产生的重复返回。字面 `translateAddr` 没有返回事件，普通 LOAD 使用的是 PBMT 入口。此证据确认当前版本能返回地址或页故障，也保留了全符号 Bare／分页区域仍无完整汇合的结论。 [地址返回](raw/satp-20261121/recheck-call-probes-30s/raw.log#L1130) · [页故障返回](raw/satp-20261121/recheck-call-probes-30s/raw.log#L2586) · [探针实参](raw/satp-20261121/recheck-call-probes-30s/argv.txt)
+
+<a id="smt-long3-satp-late-slices"></a>
+
+### 同版本复核：五分钟末段再遇到切片
+
+**现象 → 直接原因 → 根因。** 无 SMT 基线和有限域候选在五分钟复跑中都推进了多层页表遍历，7 个翻译根仍在途。基线第 140 秒的 7 个执行线程中有 4 个在 `finite_domain_bool` 对分支条件的候选代入，另有线程在折叠前沿、复制错误叶或统计诊断数据。第 240 秒全 7 个已进入 `subrange_internal → project_finite_values`，第 285 秒还有 3 个在这个入口，另外 4 个在同一切片内走 `finite_domain_predicate → combined_values`，按相同输入组合检查端点范围。后者也会逐个组合扫描路径断言、代入并化简。候选在第 230 秒有 4 个执行线程仍在单锚点投影、2 个在端点组合检查，第 270 秒仍有 6 个在端点投影。未受候选影响的组合检查和候选相关断言上的代入仍有成本。原生求解 check 仍为 0。 [基线 240 秒栈](raw/satp-20261121/recheck-profile-baseline-300s/stack-240s.txt#L54) · [基线 285 秒组合检查栈](raw/satp-20261121/recheck-profile-baseline-300s/stack-285s.txt#L57) · [候选跨样点统计](raw/satp-20261121/recheck-stack-samples.tsv) · [组合检查循环](../../../../../isla/isla-lib/src/smt/finite_domain/arithmetic.rs#L210)
+
+**证据与取舍。** 复查基线到达首轮候选的 `pt_walk@15` 打点和 138,082 步。复查候选末次位于后续 PMP 的 `pmpRangeMatch@11`，139,367–145,226 步。两边完成的 `pt_walk@213/@223` 均为 21／14，完整翻译根汇合均为 0。采样版基线和候选峰值分别为 19.52／21.47 GiB，运行分时且有调试器短暂停顿，单次末端进度无法证明稳定加速。首轮多完成一层的差异保留为当次观察。建议优先测同一页表层、同一切片上两个有限域入口的断言访问次数，并保留共享端点关系。 [复查基线末次快照](raw/satp-20261121/recheck-profile-baseline-300s/summary.json) · [复查候选末次快照](raw/satp-20261121/recheck-profile-finite-retry-300s/summary.json)
+
+采样复跑采用本机 T32、程序／外限 300／315 秒。第一次候选采样因调试器输出超时提前结束，保留 51.486 秒的阶段证据。修正采样脚本后，两份五分钟样本都在第 300 秒收到 SIGTERM 并退出。调用探针第一次因重复传入 `-D` 在参数解析时退出，修正后完成 30 秒窗口。两轮均以各自开始时的 `isarch@78278ac6` 为基线。复查运行期间主线新增 `fc908dfb`，代码差异为删除缓存读写两处断言，采样流程未读入或产出完整缓存。该提交仅做差异核查，计量数据继续署名 `78278ac6`。 [退出记录](raw/satp-20261121/recheck-exit-audit.txt) · [主线差异](raw/satp-20261121/recheck-head-diff.patch)
+
+## LOAD 两小时长跑：带 SMT 与不带 SMT（新头）
+
+**两条 LOAD 均提前退出，均未生成完整 DAG。** A 带 SMT，在 51 分 42 秒时触发缓存发布断言，记录了 60 个已检查正常终态、2,432 个已检查错误叶和 35 条最终到限路径。B 不带 SMT，在 20 分 38 秒时因 14 条最终到限路径退出，正常终态为 0，发布了含 48 个未认证错误叶的部分缓存。A／B 的峰值 RSS 为 60.63／37.01 GiB，均未观测到原生 Z3 超时、求解丢路径、退出码 66 或 OOM。两条进程均已回收。 [退出核查](../../../../../.worktree/isla-long4-20261121/artifacts/exit-audit.txt) · [内存事件](../../../../../.worktree/isla-long4-20261121/artifacts/memory-events-end.txt)
+
+### 版本、实参与退出
+
+本机 `public-Super-Server`，Isla `isarch@69aace80fd187b1bcc9d7b6b9a539dd07a4da8c5`，工作树 `perf/long4-20261121`。Release 构建启用 `smt-thread-interrupt`，`ldd` 解析到官方 `libz3.so.5.4`，版本 5.4.0、构建号 `d6c9b4fbb`。还原版 IR 从 smt-long3 复制，SHA-256 为 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`。2026-11-20 16:51:22 同批启动，B 晚 14 毫秒。本机两条各 T32，逐路径 1,200 秒、程序 7,200 秒、外限 7,800 秒，保留全符号前态、PMP 64／可写 32、异常过滤和有限域枚举。B 沿用旧无 SMT 的表和键，在 A 场景上仅追加 `no_smt=true`，因为旧 B 场景还改变了独立错误叶及逐查询计时。范围证明、构造子检查和批大小 64 均取源码缺省。两条启用 `ISLA_PATH_ACCOUNT=1`。 [生效配置、实参及构建证据](../../../../../.worktree/isla-long4-20261121/artifacts/effective-config.md) · [IR 来源](../../../../../.worktree/isla-smt-long3-20261121/artifacts/commands.md)
+
+| 最终结果 | A 带 SMT | B 不带 SMT |
+| --- | --- | --- |
+| 墙钟、退出 | 3,102.31 秒，SIGABRT（`wait4` 为 -6） | 1,237.76 秒，退出 1 |
+| 正常终态，已检查／未认证 | 60／0 | 0／0 |
+| 错误叶，已检查／未认证 | 2,432／0 | 0／48 |
+| 路径到限诊断／最终到限 | 46／35 | 21／14 |
+| panic／原生 SMT 超时／求解丢路径 | 1／0／0 | 0／0／0 |
+| 峰值 RSS（GiB） | 60.63 | 37.01 |
+| 完整 DAG／manifest | 无／无。已写两个段文件 | 无／`partial`、`uncertified` |
+| 根成功／在途区域／最后队列 | 391／0／0 | 110／0／0 |
+
+峰值取 `/proc` 的 `VmHWM` 和 `wait4` 报值的较大者。A 的两个来源分别为 60.63 和 60.60 GiB。两条均未达到 16 GiB 停止条件。A 写缓存时探索计数和 RSS 固定，文件持续增长。17:42:40 起由同回合的前台监控器把文件增长纳入停滞判断，原执行进程继续运行，退出时原监控器恢复并回收进程。接管期间未发送限时或内存压力信号。原监控器启动前的一次脚本错误来自 IR 源路径本身是相对路径，当时 isarch 尚未启动。接管脚本的 PID 校验和本机 Python 接口问题也在接管前修正。两条正式运行各启动一次。两份现场日志与退出信息已保留。缓存未满足完整条件，`--check-samples`／judge 未触发。 [A 摘要](../../../../../.worktree/isla-long4-20261121/artifacts/A/summary.json) · [B 摘要](../../../../../.worktree/isla-long4-20261121/artifacts/B/summary.json) · [B manifest](../../../../../.worktree/isla-long4-20261121/artifacts/B/cache/LOAD/manifest.json) · [接管记录](../../../../../.worktree/isla-long4-20261121/artifacts/publication-watch.log)
+
+### 同时刻对照
+
+终态栏为正常终态／排队任务／进程 RSS GiB。B 的正常终态属于未认证口径。A 与 B 的第一档是两项均存活时的同刻样本。smt-long3 是同机 T32、同一还原 IR 的 `5af7617e` LOAD，当时同批任务是 STORE，主机负载也有差异。累计 Z3 秒按各线程已返回 check 的墙钟相加。
+
+| 分钟 | A | B | smt-long3 LOAD | 本轮 load1／可用 GiB | 旧轮 load1 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 32／0／34.84 | 0／0／19.59 | 92／2,086／16.01 | 64.15／139.2 | 108.87 |
+| 30 | 60／0／60.63 | 已退出 | 215／1,460／20.30 | 75.66／95.4 | 106.59 |
+| 45 | 60／0／60.63 | 已退出 | 277／596／26.95 | 41.66／136.3 | 106.32 |
+
+| 分钟 | NA4 Z3 秒 A／旧轮 | PMP／PMA 分派 Z3 秒 A／旧轮 | 路径到限诊断 A／B／旧轮 | 最终到限 A／B |
+| ---: | ---: | ---: | ---: | ---: |
+| 15 | 7,625.25／4,258.57 | 326.81／9,001.25 | 0／0／0 | 0／0 |
+| 30 | 8,123.68／5,448.93 | 339.09／15,563.99 | 46／—／30 | 35／— |
+| 45 | 8,123.68／10,577.66 | 339.09／22,038.56 | 46／—／71 | 35／— |
+
+PMP／PMA 分派取 `sys/mem.sail:181–182`。A 在这一组仅返回 64 次 check，旧轮 30 分钟时已返回 484 次。A 在第 23 分钟结束探索并转入缓存发布，15 分钟时的正常终态也少于旧轮，分派累计秒的下降不能单独归因于单次 check 变快。30 分钟时，A 的到限诊断最常见站点包括 `checked_mem_read:11` 7 次、`pt_walk:73` 6 次，旧轮同期主要有 `phys_access_check:9` 5 次、`pmpCheck:130` 4 次和 `phys_access_check:15` 4 次。A／B 按 15 分钟保存 RSS 的匿名／文件分量、区域、队列、终态、按标签的前十拒绝站点和全部到限站点。 [逐站点同刻对照](../../../../../.worktree/isla-long4-20261121/artifacts/comparison.md) · [A 进度](../../../../../.worktree/isla-long4-20261121/artifacts/A/progress.tsv) · [B 进度](../../../../../.worktree/isla-long4-20261121/artifacts/B/progress.tsv)
+
+### 问题与原因
+
+1. **P0，带 SMT 的已检查错误叶会让缓存发布 panic。** A 的 2,432 个错误叶均来自 `pmp/pmp_control.sail:77:6` 的 NA4 断言，日志标记 `checked`。收集器只在叶未经检查时置运行摘要的 `uncertified`，但保存端只要有任一执行错误叶就要求整份摘要为未认证。两处契约在本轮实际组合下冲突，落到 `path_cache.rs:1121`。现有缓存用例手工设了 `uncertified: true`，覆盖的是 B 这一侧。读回也要求有错误叶的缓存带未认证标记。这个缺口同时涉及写入、读回与错误叶认证标记，对应原则审计第 10 项。断言及两处状态来源已定位，原预算下的发布发生在 120 秒之后，本轮保留现场。 [首个已检查错误叶](../../../../../.worktree/isla-long4-20261121/artifacts/A/raw.log#L2126) · [panic](../../../../../.worktree/isla-long4-20261121/artifacts/A/raw.log#L295375) · [收集器](../../../../../.worktree/isla-long4-20261121/src/isarch/exec.rs#L2017) · [写入断言](../../../../../.worktree/isla-long4-20261121/src/isarch/path_cache.rs#L1121) · [读回断言](../../../../../.worktree/isla-long4-20261121/src/isarch/path_cache.rs#L946) · [测试夹具](../../../../../.worktree/isla-long4-20261121/src/isarch/path_cache.rs#L120) · [原则审计第 10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+2. **P1，两条运行都因逐路径到限丢失探索覆盖。** A 的 35 条最终到限中，`pt_walk` 各处合计 19 条，`checked_mem_read` 各处合计 13 条，`pte_is_invalid:8` 3 条。A 的活动路径 SMT 占比最小／中位／最大为 20.43%／51.64%／87.88%，非求解中位 48.36%。B 的 14 条全部出自 `translateAddrWithPBMT:14` 和 `:16`，各 7 条，对应冻结 IR 中 Bare 分支两侧的后继。B 的 SMT 为 0%，解释器、汇合、求解准备的活动时间占比分项中位数分别为 38.45%、37.67%、21.20%。B 首例累计走了 255 次 PMP 回边。B 的 48 个未认证断言叶在 LOAD 宽度断言与非对齐拆分断言各 24 个，可满足性留待 judge。两个运行均观测到区域内到限和最终到限，不能从诊断行数推导最终路径数。两条原程序窗口均远长于 120 秒，短窗无法重现原逐路径到限。 [A 到限账单](../../../../../.worktree/isla-long4-20261121/artifacts/A/timeout-final.tsv) · [B 到限账单](../../../../../.worktree/isla-long4-20261121/artifacts/B/timeout-final.tsv) · [B 首条最终到限](../../../../../.worktree/isla-long4-20261121/artifacts/B/raw.log#L108662) · [B 退出错误](../../../../../.worktree/isla-long4-20261121/artifacts/B/raw.log#L109076) · [原则审计第 9、10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+3. **P1，缓存发布本身占用约 28 分钟和大量匿名内存。** A 的探索耗时 1,409.73 秒，结束时有 2,492 个驻留终态，缓存捕获耗时 152.05 秒。5,041 段写为 38.05 GB JSON 和 0.94 GB 二进制，分别耗时 1,482.75 和 40.54 秒。30 分钟点 RSS 60.63 GiB，几乎全部为匿名内存，此时已从 15 分钟点的 28 个 Z3 context／8.81 GiB 估计降到 1 个／0.13 GiB。驻留路径含共享检查点、定义及区域记录，逻辑容量估计 18.56 GiB，无法直接分摊整个 RSS。缓存写入规模及其内存分配归属是独立缺口。 [缓存阶段](../../../../../.worktree/isla-long4-20261121/artifacts/A/output/path-cache-stages.jsonl) · [内存快照](../../../../../.worktree/isla-long4-20261121/artifacts/A/progress.tsv)
+4. **P2，`solver_unknown` 区域回退仍集中在页表遍历。** A 有 63 次根回退、281 次含嵌套回退，含嵌套前两站为 `pt_walk@220` 57 次、`pt_walk@236` 57 次。区域 `smt_error`、底层 `REGION_SMT_REJECT` 和实际 solver 丢路径均为 0。B 的区域拒绝全部是 `timeout`，根 7 次、含嵌套 117 次。标签来源和最多十个站点已随各采样点记录。 [A 日志取证](../../../../../.worktree/isla-long4-20261121/artifacts/A/log-evidence.json) · [B 日志取证](../../../../../.worktree/isla-long4-20261121/artifacts/B/log-evidence.json) · [原则审计第 1、10 项](merge-principle-audit.md#6-优先修复的十项及验收例)
+
+### 新头改动的实测结果
+
+- **范围义务。** A、B 在 `core/regs.sail:280:24` 的窄化回退和阻塞范围证明均为 0，旧 smt-long3 LOAD 记录 7 次。A 的 `get_X@16` 仍有 7 次臂内回退，均落在后续 PC 31 的寄存器向量索引检查 `280:9`。构造子标签延后开启，整轮数据同时包含数项改动，缺少对构造子开关的独立耗时归因。 [A 首次索引回退](../../../../../.worktree/isla-long4-20261121/artifacts/A/raw.log#L695) · [旧轮](#smt-long3-5af7617e)
+- **错误叶 head 共享与分批。** 源码按同根共享不可变前缀，认证批缺省 64。保留 smt-long3 的分配器和运行实参，因此本轮能复核 RSS、驻留逻辑容量及 Z3 分配估计，未取得按分配栈归属的错误叶 head 堆字节。单独的 300 秒 jemalloc 窗口测得 LOAD 该项 4.69 → 3.18 GiB（降 32.2%），该数只适用于该窗口。A 本轮的高 RSS 和大段文件表明仍有未分账的缓存发布成本。 [缺省和计量口径](../../../../../.worktree/isla-long4-20261121/artifacts/effective-config.md) · [300 秒堆分账](#错误叶内存)
+- **枚举计数与路径分账。** A 的 165 份枚举快照中，累计 check 计数无倒退或回绕。96 次枚举全部完成，内置和外部调用栈均记 38 次原生 check，外部累计 5.82 秒。候选重试 312 次、51.22 秒，与枚举重叠 14 次、2.16 秒，去重合计 336 次、54.88 秒。B 的 80 次枚举全部完成，0 次 check。35／14 条最终到限均有新账单，两个运行累加的被回滚原生 check 均为 0。 [A 外部观测](../../../../../.worktree/isla-long4-20261121/artifacts/A/z3-observer.tsv) · [A 账单](../../../../../.worktree/isla-long4-20261121/artifacts/A/timeout-final.tsv) · [B 账单](../../../../../.worktree/isla-long4-20261121/artifacts/B/timeout-final.tsv)
+
+A 共返回 4,292 次原生 check，累计 19,519.96 秒，p50／p95／最大为 0.552／16.21／311.83 秒。末次采样内置与外部返回计数相同，Z3 context 1 个。A 和 B 的原始日志保留在隔离工作树。 [A 完整指标](../../../../../.worktree/isla-long4-20261121/artifacts/A/summary.json) · [B 完整指标](../../../../../.worktree/isla-long4-20261121/artifacts/B/summary.json)
+
+## long5
+
+**复跑在 16 分 37 秒因 Z3 位宽错误退出，尚未进入缓存发布。** Z3 收到一个 27 位操作数，但该 `bvand` 调用要求两个 36 位操作数。Isla 退出码为 1，留下 76 个已检查正常终态和 2,560 个已检查错误叶的日志。没有 manifest，因此未触发抽样 judge。long4 A 的缓存发布 panic 修复仍待实际发布验证。 [Z3 原始报错](../../../../../.worktree/isla-long5-20261121/artifacts/A/raw.log#L281792) · [运行摘要](../../../../../.worktree/isla-long5-20261121/artifacts/A/summary.json)
+
+### 版本与实参
+
+父仓 `5078e03c` 固定 Isla `fc908dfb84486d3c671b72fc0f19d4ee2393e173`。该版本删除了保存和读回时要求含错误叶的缓存摘要标为未认证的两处断言。本轮用 `git archive` 只读导出该提交到 `.worktree/isla-long5-20261121`，构建 release 并启用 `smt-thread-interrupt`。`ldd` 确认链接到官方 `libz3.so.5.4`，版本 5.4.0，构建号 `d6c9b4fbb`。IR 沿用 long4 A 的还原版，来源哈希 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`。场景文件与 long4 A 逐字节相同。 [版本、构建与生效配置](../../../../../.worktree/isla-long5-20261121/artifacts/effective-config.md)
+
+scheduler 队列 `long5-load-smt-20261121` 在 `public-Super-Server` 于 2026-11-20 18:06:57 启动，只跑带 SMT 的全符号 LOAD。本机延续 long4 A 的节点及磁盘口径。逐路径／程序／外限为 1,200／7,200／7,800 秒，T32，保留 PMP 64／可写 32、合并与内存诊断、逐查询计时、外部 Z3 观测、`ISLA_PATH_ACCOUNT=1`、JSON／二进制双格式。共享 scheduler 默认 32 GiB 会早于 long4 A 的 60.63 GiB 峰值触发，本轮给该队列项设 96 GiB 上限，主机可用内存仍按 16 GiB 停止。连续 30 分钟无探索、RSS 或缓存写出进展的停止条件未触发。B 未重跑。 [完整实参](../../../../../.worktree/isla-long5-20261121/artifacts/A/argv.txt) · [队列项](../../../../../.worktree/isla-long5-20261121/artifacts/batch.json)
+
+### 路径探索与退出
+
+| 指标 | long5 |
+| --- | ---: |
+| 墙钟／Isla 退出码 | 996.532 秒／1 |
+| 已检查／未认证正常终态 | 76／0 |
+| 已检查／未认证错误叶 | 2,560／0 |
+| 根成功／末次在途区域／队列 | 464／92／0 |
+| 最终到限／原生 SMT 超时／求解丢路径 | 0／0／0 |
+| Rust panic／Z3 位宽错误 | 0／1 |
+| 进程峰值 RSS／末次匿名 RSS | 40.44／40.41 GiB |
+| 缓存发布阶段／manifest／抽样 judge | 未到达／无／未触发 |
+
+日志中的 2,560 个错误叶均为 `pmp/pmp_control.sail:77:6` 的 NA4 断言，认证标记为 `checked`。退出前返回了 4,838 次原生 check，累计 13,106.18 个线程秒，单次 p50／p95／最大为 0.246／7.55／381.37 秒。末次原生观测记录了 30 个存活 Z3 context 和 15 个在途 check。末次区域快照的回退主要为 `solver_unknown`，根 80 次、含嵌套 403 次，后者集中在 `pt_walk@236`、`@535`、`@220`、`@167`。范围窄化位置 `core/regs.sail:280:24` 的回退仍为 0，随后向量索引位置 `280:9` 有 7 次。64 份枚举快照的累计 check 数无回绕或倒退。 [区间快照、拒绝与查询指标](../../../../../.worktree/isla-long5-20261121/artifacts/A/progress.tsv) · [逐类日志证据](../../../../../.worktree/isla-long5-20261121/artifacts/A/log-evidence.json)
+
+错误出现在原生 Z3 的位向量按位与表达式构造处。已有日志缺少该调用的线程、Sail 站点和两个原始操作数。并行线程的最后一条 `CheckSat` 记录只能确定它自己的来源，无法定位报错的 `bvand`。计数器未将这条英文 Z3 错误归入 `REGION_SMT_REJECT` 或 `SOLVER_PATH_DROP`，从原始 stderr 单独核实了一次。首次错误发生在约 997 秒，当前没有可在 120 秒内定向重放的输入，因此保留这次退出作为唯一运行。现有证据足以确认探索阶段的阻塞，定位调用方还需要记录发生位宽不匹配时的调用栈和操作数。 [报错提取](../../../../../.worktree/isla-long5-20261121/artifacts/A/z3-sort-errors.json) · [末次在途快照](../../../../../.worktree/isla-long5-20261121/artifacts/A/raw.log#L281785)
+
+### 缓存发布观测
+
+long5 未写出缓存阶段记录或段文件。40.44 GiB 峰值全部来自路径探索窗口，不能估算本轮的发布耗时或发布内存。long4 A 从探索结束到最后一个段文件写完历时 1,676.85 秒，约 28 分钟。其中 JSON 段为 38.05 GB，写入耗时 1,482.75 秒。其发布窗口的峰值 RSS 为 60.63 GiB，随后才触发保存断言。本轮在更早阶段退出，实际发布仍待复验。 [两轮阶段对照](../../../../../.worktree/isla-long5-20261121/artifacts/publication-summary.json) · [RSS 与文件增长采样](../../../../../.worktree/isla-long5-20261121/artifacts/A/publication.tsv)
+
+15 分钟时，long5／long4 A 的已检查正常终态为 68／32，RSS 为 39.89／34.84 GiB，NA4 累计 Z3 时间为 4,116.20／7,625.25 秒，PMP／PMA 分派为 326.97／326.81 秒，两轮均无最终到限。long4 同批还有 B，节点负载也有差异。该快照只描述各自已完成的工作量。 [同刻对照表](../../../../../.worktree/isla-long5-20261121/artifacts/comparison.md)
+
+scheduler 已确认执行和回收，Isla、外限和监督器进程均已退出。scheduler 的 0 表示采集器成功写回结果并完成回收，Isla 的原始退出码 1 由 `wait4` 单独留存。本轮观察到的最低主机可用内存为 147.94 GiB，未观测到 OOM 或监督器发信号。队列项的临时资源覆盖已撤回。Git 写操作留给 Claude。 [调度结果](../../../../../.worktree/isla-long5-20261121/artifacts/scheduler-result.json) · [退出核查](../../../../../.worktree/isla-long5-20261121/artifacts/exit-audit.json)
+
+## Sail P2 还原
+
+**Sail P2 候选已提交，六组固定输入在两版 IR 上均通过语义签收。建议先合入 Isla 的映射值域修复，再合入 Sail P2。** Sail-RISC-V 分支 `fix/sail-revert-p2-20261121` 基于 `6dc62eaf`，已有 `101fb7a3`（去除重复值域分派）和 `569a6306`（去除段字段分派）。收尾时分支、干净工作树和候选 IR 的生成记录均指向已有提交，直接沿用。两个候选分支均保留待审。 [候选 IR 来源](raw/sail-revert-p2-20261121/candidate/provenance.txt) · [逐字段对照](raw/sail-revert-p2-20261121/fixed-comparison.json)
+
+### 改动与内外层重复
+
+既有简报、报告和旧日志对“内外层重复”的独立定义无记录。本轮按调用关系核对同一个值在哪些位置被重复限制。逐点审计共删除 3 个辅助函数定义及 45 处调用，并将 3 处 `assert_lmul_pow` 移入额外原语分支。下表源坐标取 `6dc62eaf`，完整调用点和保留理由见审计表。 [基线逐点审计](raw/sail-revert-p2-20261121/site-audit.tsv) · [候选剩余检查](raw/sail-revert-p2-20261121/candidate-sites.tsv)
+
+| 位置 | 重复限制与处理 |
+| --- | --- |
+| `vext_arith_insts.sail:51、955–956、1015、1382、1419` 和 `vext_vm_insts.sail:558、618、677、744` | 去掉算术、搬移及立即数入口的 `assert_sew`，同时去掉 `MOVETYPEX` 入口的 `assert_lmul_pow`。这些入口调用的 `get_num_elem` 检查同一个元素位宽 `SEW` 和寄存器组倍率指数 `LMUL_pow`。 |
+| `vext_arith_insts.sail:1742–1743` 的 `WVVTYPE` 等 12 处，以及 `zvbb_insts.sail:596–597、650–651、703–704` | 删除 `assert_widened_sew`、`assert_widened_lmul_pow` 两个定义及其调用。`get_num_elem` 已把原值限定到 `SEW ∈ {8,16,32,64}` 及 `LMUL_pow ∈ [-3,3]`，加倍或加一后，原有的 `SEW_widen <= 64` 和 `LMUL_pow_widen <= 3` 即可推出原断言的宽化取值集合。 |
+| `vext_arith_insts.sail:1357`、`:1384` | 删除 `masktypei_result` 的 `assert_vector_num_elem`。唯一调用者 `MASKTYPEI` 已检查同一个 `num_elem`。 |
+| `vext_utils_insts.sail:246、263、606` | 删除 `get_scalar`、`write_velem_quad`、`get_shift_amount` 的 `assert_sew`。位宽分别由调用侧的 `get_num_elem` 或 RV32／RV64 的 `XLEN`、向量加密的 32／64 位守卫、普通位宽检查或宽化上界确定。 |
+| `vext_utils_insts.sail:388、499、565` | `init_masked_result`、`init_masked_result_carry`、`init_masked_result_cmp` 的通用分支会调用各自的 `_default`，在其中检查同一个 `LMUL_pow`。包装器只在额外原语分支执行入口检查。 |
+| `vext_control.sail:72`、`vext_utils_insts.sail:587` | 删除 `assert_nfields` 定义及 `read_vreg_seg` 中的调用。重生成的 IR 在编码映射入口检查同一个字段数 `nf`。 |
+
+共享消费者入口的 `assert_sew` 和 `assert_lmul_pow` 仍用于检查派生位宽或组倍率。`assert_vector_num_elem` 及其按 VLEN 分派的辅助函数仍约束分配前的元素数，`assert_vector_num_elem_value` 仍返回具体元素数并维持 1024 的上界。`assert_vstart` 参与非法指令判断。 [保留位置与依据](raw/sail-revert-p2-20261121/candidate-sites.tsv)
+
+### 段字段值域缺失的根因
+
+Sail 的 `nfields` 类型规定 `1 <= nf <= 8`。旧 Isla IR 把载荷表示成 `%i64`，没有保留这个类型的上下界。`zencdec_nfields_backwards` 按穷尽映射生成代码，逐个比较 1 到 7，剩余分支直接返回 `0b111`。Sail 依赖类型保证剩余值只有 8，旧 IR 却让 `nf=0` 等域外值也满足这个编码分支。历史试验移除 `assert_nfields` 后，段访问继续使用域外符号值，`vector_init` 在具体化出的分配长度为负时触发断言。`read_vreg_seg` 中用 `nf` 作为外层向量长度的调用在候选 IR 第 68225 行。 [旧映射尾部](../../../../../.worktree/isla-smt-long3-20261121/artifacts/rv64d.ir#L37154) · [历史断言日志](raw/sail-revert-20261118/cases/sailrevert_trial_symbolic_vlsegtype/raw.log#L27) · [分配 IR](raw/sail-revert-p2-20261121/candidate/rv64d.ir#L68225)
+
+独立 Isla 分支 `fix/isla-sail-numeric-domain-20261121@c7b97415` 在普通和 `_infallible` 映射入口生成 `assume(nf > 0)`、`assume(nf <= 8)`。编码后的检查点把约束带入后续执行。定向编译夹具覆盖两个入口，旧插件未生成所需上下界，修复后通过。`VLSEGTYPE` 运行探针在两版 IR 上都取得 32 个编码检查点。旧版有 4 个检查点允许多个 `nf`，候选 32 个全部唯一，1 到 8 各见证 4 次。两次探针随后到限，已取得的证据覆盖编码值域。 [夹具旧版结果](raw/sail-revert-p2-20261121/mapping-red.log) · [普通入口 IR](raw/sail-revert-p2-20261121/candidate/rv64d.ir#L37064) · [infallible 入口 IR](raw/sail-revert-p2-20261121/candidate/rv64d.ir#L37167) · [旧版探针](raw/sail-revert-p2-20261121/domain-runtime/baseline.log) · [候选探针](raw/sail-revert-p2-20261121/domain-runtime/candidate.log)
+
+### 验证与合入建议
+
+- 固定输入对照复用 `smt-long3` 的冻结基线 IR（Sail-RISC-V `2edce019`）。候选 IR 来自 Sail-RISC-V `569a6306` 与 Isla 插件 `c7b97415`，用 Sail 0.20.1、RV64D／VLEN128／ELEN64 生成，调度退出 0。两版都用 `isarch@5af7617e`、同一默认 ISA 配置、本机 T32，程序限时 30 秒、外限 45 秒。候选 IR SHA-256 为 `ec7258146f7d65c29c297307957741dcd665979c525b554d92f9341ef2d01328`，供来源查验。 [基线来源](#smt-long3-5af7617e) · [候选来源与生成命令](raw/sail-revert-p2-20261121/candidate/provenance.txt) · [调度结果](raw/sail-revert-p2-20261121/candidate/scheduler-result.json) · [配置](raw/sail-revert-p2-20261121/default.toml)
+- `VVTYPE`、`VLE`（`VLSEGTYPE` 的 `nf=1`）、`VLSEGTYPE` 的 `nf=2` 和 `nf=8`、`WVVTYPE`、`MASKTYPEI` 各取一个基线样本。两侧的 `solve-state --check-samples` 共 12 次退出 0，每次接受一条一致路径。寄存器和内存前后态、返回值、终态、结果及 ISA 状态逐字段一致。 [运行实参](raw/sail-revert-p2-20261121/vector-runs/check-candidate/vlseg8/argv.txt) · [语义签收明细](raw/sail-revert-p2-20261121/fixed-comparison.json)
+- 全符号短跑的四对运行均到 30 秒限时并退出 124。最后一份分叉快照中，`VVTYPE` 为 359 → 302，`VLE` 为 91 → 71，`WVVTYPE` 为 332 → 334，`MASKTYPEI` 为 52 → 43。完整路径数和运行时间收益仍未确定。 [基线短跑](raw/sail-revert-p2-20261121/vector-runs/symbolic-baseline/) · [候选短跑](raw/sail-revert-p2-20261121/vector-runs/symbolic-candidate/)
+
+建议按 `c7b97415` → `101fb7a3` → `569a6306` 的依赖顺序安排合入，并用含修复的插件生成配套 IR。固定输入和编码检查点支持这项语义改写。当前主线组合、其他 VLEN 配置和完整符号探索仍需按各自配置确认。本次收尾沿用已有证据。
+
+## bvand-sort：位宽一致性检查（long5 的 bvand 36 位对 27 位）
+
+**结论：根因尚未确认。** 已能确定报错形态和对应的 Sail 站点，并在 Isla 的表达式构造处加了位宽检查；下一次长跑若再触发，会直接报出算子、位宽、表达式和 Sail 站点。检查提交为 Isla 分支 `fix/bvand-sort-20261121@fe5cb74c`（基于 `isarch@2e525549`，未合入、未推送）。该提交只加诊断性 panic，不改变合并或重试语义。
+
+### 已确认的事实
+
+- 报错出现在 `.worktree/isla-long5-20261121/artifacts/A/raw.log` 第 281792 行：`bvand` 声明为两个 36 位操作数，第二个实参是 27 位全零常量。这是 Z3 API 的排序检查，不是 SMT-LIB 文本解析。
+- 第二个操作数是裸常量，说明走的是 `and_bits` 中“符号值 与 具体 Bits”的分支（`binary_primop_copy!`）。`set_slice` 等处的第二个操作数是 `bvnot(...)` 项，`rewrite.rs`、`mk_bvsrem` 的操作数都来自同宽节点，因此排除。
+- 报错前的快照里有任务停在 `translate_TLB_miss` → `add_to_TLB`。对应 Sail 站点最可能是 `vmem_tlb.sail` 的 `let vpn = vpn & ~(zero_extend(levelMask))`，其中 `levelMask = ones(level * 9)`。
+- 27 位全零常量等于 `~zero_extend(ones(27))`，即 `level * 9 = 27`，`level = 3`，只有 Sv48 才有；而 `zero_extend` 的目标位宽取成了 Sv39 的 27，`vpn` 却是 Sv48 的 36 位。两个位宽来自不同的 SATP 模式。
+
+### 尚未确认
+
+没有复现，也没有判断该路径本身可满足还是不可满足。两种可能需要不同修法：路径不可满足（`concrete_values::retry` 里 `check_sat_with_for_branch` 被跳过时按可行处理，导致不一致的候选组合被执行），或路径可满足（合并后的 `Guarded` 位宽与长度按不相关的守卫分别选取，或 `proven_symbolic_i128` 的证明不成立）。下一步在新增的检查里临时打印两个操作数、`concrete_choices` 和当前路径的完整 `check_sat` 结果，用 long5 同选项在 120 秒内复现，或按 Sv39/Sv48 分支加合并的最小场景。
+
+### 改动
+
+- `primop.rs`：`binary_primop_copy!` 在构造 SMT 表达式前比较两个操作数位宽，不一致则 panic，带算子名、两个位宽、表达式和 `SourceLoc`。
+- `smt.rs`：`translate_exp` 对全部位向量二元算子、比较和移位做位宽核对，兜底覆盖绕过原语的构造；`Ast::bv_width` 新增；`Solver::length` 改为 `&self`。
+
+### 验证
+
+- `cargo test -p isla-lib --lib` 定向：`and_bits_panics_on_symbolic_and_constant_width_mismatch`（36 位符号值对 27 位零常量）、`translation_panics_on_bvand_width_mismatch`、`and_bits_accepts_matching_widths`，另有 `extension_accepts_*` 均通过。`cargo fmt` 已执行。
+- 扩大一圈（`primop::`、`region_union_width`、`slice_endpoint`、`smt::`）仅两项失败：`effect_writes_state_is_not_pure` 与 `region_concrete_values_model_and_frozen_guard`，原因是测试未调用 `configure_tastic`。未改动代码的基线上同样失败，与本次无关。
+- 未做长跑、未用冻结 IR 复现。
+
+## long6
+
+**带 SMT 的全符号 LOAD 在 16 分 50 秒触发位宽检查，提前以 SIGABRT 退出。** 这次日志把 36／27 位不匹配定位到 `sys/vmem_tlb.sail:144:12` 的 `and_bits`。退出发生在路径探索阶段。缓存发布耗时和内存仍待复验，当轮无 manifest，未触发抽样 judge。 [原始日志](../../../../../.worktree/isla-long6-20261121/artifacts/A/raw.log#L282140) · [退出核查](../../../../../.worktree/isla-long6-20261121/artifacts/exit-audit.json)
+
+### 位宽检查站点
+
+冻结模型 `2edce019` 的 `add_to_TLB` 第 144 行计算 `vpn & ~(zero_extend(levelMask))`。panic 记录左操作数是 36 位符号值 `Sym { id: 444 }`，右操作数是 27 位的具体零值。冻结 IR 将该调用记为 `zand_vec(zvpn, zz418)`，站点范围为第 144 行第 12–43 列。调用栈经过 `concrete_values::retry_region` 和 `region_merge::concrete_consumer`，随后在逻辑臂内执行 `and_bits`。该证据定位了收到两种位宽的调用，当前记录未给出产生这个组合的守卫或路径可满足性。 [站点提取](../../../../../.worktree/isla-long6-20261121/artifacts/A/failure-sites.json) · [冻结 IR](../../../../../.worktree/isla-long6-20261121/artifacts/rv64d.ir#L56414)
+
+### 实跑结果
+
+| 指标 | long6 |
+| --- | --- |
+| 墙钟／Isla 原始退出 | 1,010.218 秒／SIGABRT（`wait4` 为 −6） |
+| 正常终态，已检查／未认证 | 77／0 |
+| 错误叶，已检查／未认证 | 2,558／0，均为 `pmp/pmp_control.sail:77:6` 的 NA4 断言 |
+| 根区域成功／末次在途区域／排队任务 | 470／80／1 |
+| panic／原生 Z3 超时／求解丢路径／最终到限 | 1／0／0／0 |
+| 峰值 RSS／末次匿名 RSS | 42.60／42.51 GiB |
+| 缓存发布／manifest／抽样 judge | 未到达／无／未触发 |
+
+返回 4,905 次原生 check，累计 12,883.51 个线程秒，p50／p95／最大为 0.241／7.864／318.810 秒。退出前最后一份外部采样记录了 33 个存活 Z3 context、17 个在途 check 和 10.59 GiB 的 Z3 分配估计。64 份枚举快照的累计 check 数无回绕或倒退。末次区域回退以 `solver_unknown` 为主，根 85 次，含嵌套 421 次。 [探索摘要](../../../../../.worktree/isla-long6-20261121/artifacts/A/summary.json) · [15 分钟与退出采样](../../../../../.worktree/isla-long6-20261121/artifacts/A/progress.tsv) · [日志统计](../../../../../.worktree/isla-long6-20261121/artifacts/A/log-evidence.json)
+
+15 分钟时，long6／long4 A 的已检查正常终态为 66／32，RSS 为 41.29／34.84 GiB，NA4 累计 Z3 时间为 4,045.77／7,625.25 秒，PMP／PMA 分派为 143.69／326.81 秒，两轮最终到限均为 0。long4 同批还有 B，主机负载不同。 [同刻对照](../../../../../.worktree/isla-long6-20261121/artifacts/comparison.md)
+
+### 缓存发布和运行口径
+
+long6 退出时没有缓存阶段记录或缓存文件，42.60 GiB 峰值来自路径探索。long4 A 的已知发布数据为从探索结束到最后一份段文件写完约 27 分 57 秒，JSON 段 38.05 GB、写入耗时 1,482.75 秒，发布窗口峰值 RSS 60.63 GiB。long6 未到 long4 A 的缓存发布断言，父仓 `5078e03c` 中该修复的实跑验证仍待完整发布。 [发布阶段对照](../../../../../.worktree/isla-long6-20261121/artifacts/publication-summary.json) · [RSS 与文件大小采样](../../../../../.worktree/isla-long6-20261121/artifacts/A/publication.tsv)
+
+父仓 `846ea9a8` 固定 Isla `fe5cb74c270a7d13c64fc99020a356672e6933f5`。以 `git archive` 只读导出到 `.worktree/isla-long6-20261121`，release 构建启用 `smt-thread-interrupt`，`ldd` 核对官方 `libz3.so.5.4`，版本 5.4.0，构建号 `d6c9b4fbb`。复用 long4 A 的冻结还原版 IR（SHA-256 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`）和逐字节相同的场景。命令实参除目录外逐项相同，T32，逐路径／程序／外限为 1,200／7,200／7,800 秒，保留路径分账和原生 Z3 采样。B 未重跑。 [版本与生效配置](../../../../../.worktree/isla-long6-20261121/artifacts/effective-config.md) · [逐项实参核对](../../../../../.worktree/isla-long6-20261121/artifacts/argv-comparison.txt)
+
+scheduler 只派发 `long6-load-smt-20261121`，于 2026-11-20 19:05:29 在与 long4 A 相同的 `public-Super-Server` 启动。选本机是为保留同机对照和已知发布内存的余量，4090 节点当时的 32 GiB 限制低于 long4 A 的 60.63 GiB。该队列项的 96 GiB RSS 覆盖已撤回，运行期间可用内存最低 153.20 GiB，主机 OOM kill 计数保持为 6，30 分钟无进展条件和限时均未触发。scheduler 返回 0，表示采集器保存了结果并完成回收，Isla 的退出信号单独记录。Isla、监督器和外限进程均已退出。Git 写操作留给 Claude。 [调度结果](../../../../../.worktree/isla-long6-20261121/artifacts/scheduler-result.json) · [退出核查](../../../../../.worktree/isla-long6-20261121/artifacts/exit-audit.json)
+
+## long7
+
+**带 SMT 的全符号 LOAD 跑满 2 小时程序限时，没有位宽 panic，但仍没有完整 DAG。** 父仓 `1eb35b9c`（区域内不可行臂位宽不一致改为 `ExecError::Type`）这一版在 long5／long6 约 16–17 分钟退出的位置之后继续探索，到 7,206 秒被程序限时终止（返回 −15，`stop=program_limit`）。探索没结束，没有 manifest，缓存发布没到，所以缓存发布断言删除的实跑验证仍待完整发布。 [探索摘要](../../../../../.worktree/isla-long7-20261121/artifacts/A/summary.json) · [原始日志](../../../../../.worktree/isla-long7-20261121/artifacts/A/raw.log)
+
+| 指标 | long7 |
+| --- | --- |
+| 墙钟／退出 | 7,206 秒／程序限时（−15） |
+| 正常终态，已检查 | 121 |
+| 错误叶，已检查 | 3,692，均为 `pmp/pmp_control.sail:77:6` 的 NA4 断言 |
+| 根区域成功／原生 Z3 超时／`solver_unknown` | 663／12／128 |
+| 最终逐路径到限 | 66，集中在 `pt_walk` 站点和 `vmem_read_addr:277` 等 |
+| 峰值 RSS | 62.8 GiB |
+| 原生 Z3 | 7,041 次 check，累计约 20,323 秒；NA4 占 3,712 次、5,176 秒 |
+| 缓存发布／manifest／抽样 judge | 未到达／无／未触发 |
+
+### 结论与下一步
+
+- 位宽修复有效：2 小时内无 Z3 sort 错误，也无 `translate_exp` panic。位宽不一致的根因（不可行的具体值拆分臂被执行）仍是推断，未单独验证。
+- 瓶颈是长尾：`pt_walk` 的 Bare／分页翻译区域一直卡着，PMP／PMA 分派重复查询，NA4 错误叶单项就占 Z3 时间约四分之一；`core/regs.sail:280:9` 有 7 次回退。
+- 峰值 RSS 62.8 GiB 中有一部分没有归因。
+- 下一步：`pt_walk` 切片端点有限域前缀扫描、PMP／PMA 分派用已证守卫去重、NA4 错误叶开销、缓存发布体积与内存归因。
+
+## long7 长尾归因
+
+**首项选择 PMP／PMA 分派后的标签解包去重。** 其中 `checked_mem_read` 解包 `Some(e)` 的 18 次 check 耗时 1,802.15 个线程秒，超过同一分派 96 次标签测试的 1,011.35 秒。同一动态路径已经选择 `Some` 时，可以直接复用标签守卫。NA4 错误叶认证虽占 25.5%，每条叶的完整守卫仍需有可满足性证据。该轮已启用同根分批认证，现有数据没有确认相同的叶公式。切片端点组合枚举已合入本轮基线，最终到限热点落在页表读取和叶／非叶分派等位置。 [冻结摘要](../../../../../.worktree/isla-long7-20261121/artifacts/A/summary.json) · [冻结 IR](../../../../../.worktree/isla-long7-20261121/artifacts/rv64d.ir) · [场景](../../../../../.worktree/isla-long7-20261121/artifacts/scenario-A.toml)
+
+原始采集目录的 `isla-version.txt` 和 `progress.tsv` 标记为 `f35e0bda`。简报写 `bc325753`，后者在 `f35e0bda` 上只增加缓存测试。本轮独立基线和候选均从 `bc325753` 构建。模型源码按冻结 IR 对应的 Sail-RISC-V `2edce019` 查阅，文件号按冻结 IR `files` 表从 0 起计。7,041 次返回的原生 check 共 20,322.99 个线程秒。站点来自 `SourceLoc`，同一处可记多种查询。 [采集版本](../../../../../.worktree/isla-long7-20261121/artifacts/isla-version.txt) · [进度](../../../../../.worktree/isla-long7-20261121/artifacts/A/progress.tsv)
+
+| 排名 | IR 站点 | Sail 源码与查询用途 | 次数 | 线程秒 |
+| --- | --- | --- | ---: | ---: |
+| 1 | `46:77:6` | `pmp/pmp_control.sail:77` 的 NA4 粒度断言。验证独立错误叶的完整失败守卫 | 3,712 | 5,176.43 |
+| 2 | `-1:0:0` | 未提供源码位置。101 次无假设 check、24 次带假设 check。仅凭记录无法区分出口、路径和见证查询 | 125 | 2,307.14 |
+| 3 | `67:222:9` | `sys/mem.sail:222` 的 `Some(e)` 提取 `e`。检查构造子标签相符及不匹配是否可达 | 18 | 1,802.15 |
+| 4 | `72:123:31` | `sys/vmem.sail:123` 的 `pte_flags[G] == 0b1`。判定布尔结果，随后与累计的 `global` 合并 | 28 | 1,219.42 |
+| 5 | `67:222:4` | `sys/mem.sail:222` 的 `Some(e)` 标签跳转。判断拒绝访存及继续读内存两侧可行性 | 96 | 1,011.35 |
+| 6 | `14:93:21` | `prelude/prelude.sail:93` 的 `sail_zeros(n)`。符号位宽证明／枚举入口，48 次无假设、32 次带假设 check | 80 | 985.09 |
+| 7 | `64:12:38` | `sys/sys_control.sail:12` 的 `m[MPRV] == 0b1`。有效特权级布尔判定 | 46 | 709.84 |
+| 8 | `-1:1067:0` | 合成位置 `1067`，IR 第 7791 行。`bool_bit_backwards` 比较输入和 `0b1`，源自 `prelude/prelude.sail:103–105` | 69 | 587.24 |
+| 9 | `66:112:6` | `sys/pma.sail:112` 的 `if range_subset(...)`。判断访问区间是否落在该 PMA 区域 | 44 | 550.61 |
+| 10 | `68:83:4` | `sys/vmem_pte.sail:83` 的 `pte_flags[V] == 0b0`／无效 PTE 短路跳转。此列同时覆盖位判定和跳转 | 16 | 544.87 |
+| 11 | `72:148:30` | `sys/vmem.sail:148` 解包 `PTE_Check_Failure` 的 `ext_ptw`。与第 3 项同一机制 | 26 | 540.95 |
+| 12 | `72:136:33` | `sys/vmem.sail:136` 的 `'v == 32`。冻结 IR 在此插入分页位宽类型域及整数窄化，再选择 PPN 位数，27 次带假设、9 次无假设 check | 36 | 528.35 |
+| 13 | `67:181:5` | `sys/mem.sail:181` 的 `(None(), None())` 第一项标签跳转，分派 PMP／PMA 结果 | 89 | 450.84 |
+| 14 | `67:83:4` | `sys/mem.sail:83` 的 `None()` 分派。检查 PMA 查找结果是否缺失 | 65 | 390.83 |
+| 15 | `25:22:2` | `core/range_util.sail:22` 的 `a_begin <=_u b_end` 及其短路。判断区间边界和地址加法是否回绕 | 37 | 385.17 |
+
+最终逐路径到限的 PC 是计时安全点。按次数排前十，第十名的六个并列位置全部列出。66 条中，包含继承前缀和回滚查询的路径级 SMT 占活动墙钟中位数为 37.25%。第 288014、288040 行的两个停点继承同一个最慢查询，均已计入各自路径账单。 [原始日志](../../../../../.worktree/isla-long7-20261121/artifacts/A/raw.log#L288014)
+
+| 最终停点 | 条数 | 冻结 IR 行 | Sail 源码及含义 |
+| --- | ---: | ---: | --- |
+| `translateDataAddr:67` | 8 | 58427 | `sys/vmem_utils.sail:125–144` 的 `match translateAddrWithPBMT` 返回。八条的最后源码位置均在 NA4 断言 |
+| `zeros:0` | 6 | 7708 | `prelude/prelude.sail:93` 调用 `sail_zeros` |
+| `pt_walk:237` | 4 | 56846 | `sys/vmem.sail:136–167`，进入叶 PTE 分支，开始算 PPN 宽度 |
+| `pt_walk:529` | 4 | 57138 | `sys/vmem.sail:126–133`，非叶 PTE 的 `level > 0` 判断，决定是否继续走页表 |
+| `checked_mem_read:14` | 3 | 54431 | `sys/mem.sail:227–228`，准备 RAM 读取的 `read_kind` |
+| `checked_mem_read:26` | 3 | 54443 | `sys/mem.sail:225`，MMIO 读取和结果包装 |
+| `checked_mem_read:9` | 3 | 54426 | `sys/mem.sail:222`，把刚解包的异常标签载荷包装为 `Err(e)` |
+| `pt_walk:168` | 3 | 56777 | `sys/vmem.sail:105`，PTE 读取失败回调 |
+| `pt_walk:180` | 3 | 56789 | `sys/vmem.sail:108`，进入 `Ok(pte)` 并准备解包 |
+| `bool_bit_backwards:9` | 2 | 7792 | 合成位置 `1068`，对应 `prelude/prelude.sail:103–105` 的布尔映射 |
+| `pmpCheck:130` | 2 | 29308 | `pmp/pmp_control.sail:132` 的默认特权结果之后，IR `end` 无独立行号 |
+| `pt_walk:221` | 2 | 56830 | `sys/vmem.sail:123`，准备更新 PTE 的 `global` 位 |
+| `pt_walk:389` | 2 | 56998 | `sys/vmem.sail:148`，准备取出 `pte_failure` |
+| `pt_walk:563` | 2 | 57172 | `sys/vmem.sail:118`，无效 PTE 的失败回调 |
+| `vmem_read_addr:277` | 2 | 58726 | `sys/vmem_utils.sail:205` 返回 `Ok(data)` 之后，IR `end` 无独立行号 |
+
+### 根因与可省成本排序
+
+1. **分派标签及载荷**。同一动态调用的标签跳转和载荷提取会用相反极性的匹配条件，并共享进入分派时的访存前缀。真实前缀可包括最多 64 项 PMP 检查及 PMA 范围，两次不同调用的地址、权限和页表读取可能不同。第 275610、275612 行同一线程在 `222:9` 连续返回两次查询，分别耗时 73.06、0.095 秒。日志没有查询极性或公式身份。冻结 IR 与执行器入口能确认跳转和解包会检查同一标签的两极，且只有当前已选定的到达域能复用这项蕴含。保留其他到达域的原查询。 [同线程实例](../../../../../.worktree/isla-long7-20261121/artifacts/A/raw.log#L275610) · [历史同类公式](#smt-long3-查因-a)
+2. **NA4 错误叶认证**。前缀保留前序 PMP 项未命中、当前项选 NA4 和到达该访存的约束。断言在冻配置下恒失败，`structural_bool` 已可认出恒假；失败守卫是否可达仍是另一问。按源码位置去重会混淆不同 PMP 项、访存和路径。已有前缀复用和默认 64 叶一批，需有完整公式复用的证据才适合进一步工作。 [已有批量认证](#错误叶内存)
+3. **页表位、权限和物理范围分派**。PTE 的 G/V 位、MPRV、`bool_bit` 和 PMA 比较自身较小，但继承前序 PTE 读、PMP 和页表层级的约束。相同源码在不同页表层可以读取不同的值。常量、同一已选的活动守卫和互补条件可用惰性 AST／结构判定；尚可为真的位和范围仍需原查询。PTE 权限失败标签属于第 1 类，可用同一优化。
+4. **符号位宽、端点和整数范围**。`zeros` 和 PPN 位数可利用页表模式的有限域，只有同一组输入下枚举出的端点和位宽才可组合。基线已合入 `slice-endpoints@a0f5d447`，现有 `known / bounded` 区分仍须保留。`zeros:0` 的停点不能单独证明重复端点查询。 [已有端点实现](#切片端点的有限域组合枚举)
+5. **无源站点**。`-1:0:0` 占 2,307 秒，需先区分出口认证、通用 check 和见证用途才可排定修法。`-1:1067:0` 已对应布尔映射，归第 3 类。
+
+## 首项优化
+
+在构造子解包入口复用当前路径已选定的标签。普通分叉选中的标签从路径断言恢复，递归与平铺从活动臂守卫读取。识别 `tag == K`、`!(tag != K)` 和其位于合取中的情形。利用已有有限域前缀索引定位断言和定义，检查点重放与保存点回滚由原索引维护。两种 SMT 模式调用同一证明逻辑。只有标签由当前前提蕴含，且完整路径已有可满足性证据时，立即检查模式才免去原生 check。完整路径尚未认证时，立即模式保留一次路径 check，延迟模式保留原出口认证，无 SMT 保持未认证。符号改绑、未发布的约束或单个汇合来路的标签不会作为复用依据。 [解包入口](../../../../../.worktree/isla-long7-tail-20261121/isla-lib/src/executor.rs) · [守卫证明](../../../../../.worktree/isla-long7-tail-20261121/isla-lib/src/smt/finite_domain.rs)
+
+定向红灯先确认旧实现对已认证的活动臂仍发起一次原生 check。候选断言该次数为零，并覆盖回滚后继续拆分、两个来路汇合时保留未知标签、检查点恢复、矛盾路径和无 SMT。无 SMT 试验记录的原生 check 和新增缓冲断言均为零，路径标记仍未认证。夹具在重用同一 IR 表达式时，按正常指令边界清除操作数缓存。 [红灯](../../../../../.worktree/isla-long7-tail-20261121/artifacts/red.log) · [绿灯](../../../../../.worktree/isla-long7-tail-20261121/artifacts/green.log)
+
+### 构建与库测试
+
+候选工作树为 `.worktree/isla-long7-tail-20261121`，分支 `perf/long7-tail-20261121`。`0d62d456` 实现守卫复用，`71626c6a` 保留显式关闭 `defer_ctor_checks` 时的区域回退，并用既有查询计时诊断记录复用命中。前者的全量库测试暴露了显式关闭选项的行为变化，后者恢复原行为。原义务用例继续验证错误标签即使后续出口为假仍会被查出，并验证正确标签现在省去一个义务。 [首次执行器全量](../../../../../.worktree/isla-long7-tail-20261121/artifacts/isla-lib-all.log) · [最终执行器全量](../../../../../.worktree/isla-long7-tail-20261121/artifacts/isla-lib-final.log)
+
+`cargo fmt --all`、`git diff --check`、`cargo test --locked -p isla-lib --lib -j 16` 与 `cargo test --locked -p isla --lib -j 16` 均通过。执行器库 1,236 通过、22 个既有忽略、0 失败。根库 293 通过、0 失败。根库首次运行有 7 项因独立工作树缺少 `rv64d.ir` 失败，给测试入口链接冻结 IR 后复验通过。构建使用 `cargo build --release --locked --bin isarch --features smt-thread-interrupt -j 16`，两侧动态链接到官方 Z3 5.4.0（`d6c9b4fbb`）。 [根库缺件日志](../../../../../.worktree/isla-long7-tail-20261121/artifacts/isla-lib-root.log) · [根库最终结果](../../../../../.worktree/isla-long7-tail-20261121/artifacts/isla-root-final.log) · [基线构建](../../../../../.worktree/isla-long7-tail-20261121/artifacts/baseline-build.log) · [候选构建](../../../../../.worktree/isla-long7-tail-20261121/artifacts/candidate-final-build.log) · [候选动态链接](../../../../../.worktree/isla-long7-tail-20261121/artifacts/candidate-final-linked.txt)
+
+用 Sail 0.20.1（`446fb477`）构建同版插件和 B64／B129 property 程序。`python3 test/path-merge/run_scenarios.py --bitvector both --property-bin-dir target/debug` 退出 0，414 PASS、6 个既有 TODO，FAIL 与 XPASS 均为 0。场景的路径数与首版候选的矩阵逐格一致。 [场景矩阵](../../../../../.worktree/isla-long7-tail-20261121/artifacts/scenarios-final.log) · [插件构建](../../../../../.worktree/isla-long7-tail-20261121/artifacts/plugin-build.log)
+
+### LOAD 探针
+
+在 `public-Super-Server` 串行运行基线 `bc325753`、候选 `71626c6a`，两侧均为 T32、同一冻结 IR（来源 SHA-256 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`）、同一 `scenario-A.toml` 和 Z3 配方。PMP 64 项、独立错误叶、延后出口认证保持原配置。单路径限时 1,200 秒。进程窗口／含终止宽限的外限分别为 120／135 秒、600／615 秒。短窗基线在目标解包处登记了义务，未观察到返回的原生 check，因此扩到十分钟。基线与候选均启用 TOML 的逐查询计时，不挂接历史长跑的外部 Z3 采样器。 [基线实参](../../../../../.worktree/isla-long7-tail-20261121/artifacts/baseline-600/argv.txt) · [候选实参](../../../../../.worktree/isla-long7-tail-20261121/artifacts/candidate-600/argv.txt)
+
+| 指标 | 120 秒基线 | 120 秒候选 | 600 秒基线 | 600 秒候选 |
+| --- | ---: | ---: | ---: | ---: |
+| `mem.sail:222:9`，标签解包原生 check 次数／线程秒 | 0／0 | 0／0 | 0／0 | 5／109.11 |
+| 同一站点登记的构造子出口义务 | 2 | 0 | 52 | 0 |
+| 同一站点记录的守卫复用 | — | 4 | — | ≥53 |
+| `mem.sail:222:4`，标签分派原生 check 次数／线程秒 | 8／27.76 | 12／11.47 | 61／163.58 | 66／167.80 |
+| `mem.sail:181–184`，PMP／PMA 分派原生 check 次数／线程秒 | 11／38.21 | 14／23.33 | 49／288.95 | 59／274.29 |
+| `vmem.sail:148:30`，PTE 权限失败标签解包原生 check 次数／线程秒 | 0／0 | 0／0 | 0／0 | 0／0 |
+| NA4 错误叶认证原生 check 次数／线程秒 | 1,532／1,567.04 | 1,618／1,319.13 | 2,340／4,143.05 | 2,366／3,413.39 |
+| 全部原生 check 次数／线程秒 | 2,744／2,084.49 | 2,886／1,954.06 | 4,015／8,518.68 | 4,195／8,364.24 |
+| 已检查正常终态 | 7 | 9 | 35 | 58 |
+| 已检查错误叶 | 1,523 | 1,362 | 2,324 | 2,365 |
+| 峰值 RSS（GiB） | 16.42 | 16.83 | 35.72 | 36.65 |
+
+**候选实测免去了目标位置的重复标签义务，同一预算交付了更多正常终态。** 600 秒候选在 `222:9` 返回的 5 次原生调用全部是无假设的 `CheckSat`。现行代码在标签已证、当前路径尚无可满足性证据时走这条入口。600 秒基线在此位置未返回原生 check，因此这一对窗口只能确认义务减少，无法给出长尾原生 check 的提速比。PTE `148:30` 也缺少可比较的返回样本。义务数取最后一份累计诊断快照，包含随后可能回滚的登记。候选 600 秒的非 check 诊断达到上限，守卫复用数是下界。原生 check 计数未截断，只累计限时前返回的调用。 [指标原表](../../../../../.worktree/isla-long7-tail-20261121/artifacts/probe-comparison.json) · [采集脚本](../../../../../.worktree/isla-long7-tail-20261121/artifacts/summarize-probes.py)
+
+四次有效探针均到限退出 124，无 panic、无原生 Z3 超时、无 manifest。首版的候选探针因全量回归发现开关行为变化而主动终止，原始日志单独保留。短窗的正常终态增加与 RSS 小幅上升均来自同机单次分档，完整 DAG 与长尾原生 check 的净收益仍待同口径验证。源码已提交到独立分支，合入留给 Claude。 [初版保留日志](../../../../../.worktree/isla-long7-tail-20261121/artifacts/candidate-preliminary-120/raw.log) · [最终候选日志](../../../../../.worktree/isla-long7-tail-20261121/artifacts/candidate-600/raw.log)
+
+构建、库测试、场景回归和探针均已退出，冻结证据目录仍在。 [退出核查](../../../../../.worktree/isla-long7-tail-20261121/artifacts/exit-audit.txt)

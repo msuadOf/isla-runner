@@ -2,7 +2,7 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。两项尚未生成完整 DAG，最新长跑与待办见 T1。
 
-最后更新为 2026-11-19。旧看板见[整理前的完整归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-11-21。旧看板见[整理前的完整归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
@@ -14,29 +14,58 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
+以下 Isla 改动已合入 isarch（父仓指针已更新）：`fix/enum-counter`（枚举计数回绕）、`perf/range-narrow`（`defer_range_proofs`／`defer_ctor_checks` 缺省开）、`perf/errorleaf-memory`（错误叶共享前缀，`arm_error_batch_size=64`）、`perf/timeout-account`（逐路径超时记账）、缓存发布断言修复（`5078e03c`，已检查错误叶不再要求未认证标记，测试 `6c7cfa09`）、区域臂内位宽不一致改为 `ExecError::Type` 而非 Z3 abort（`1eb35b9c`）、Sail 插件保留映射 `nf` 上下界（`a950ec4f`）。Sail 的 P2 还原已合入 sail-riscv isarch（`5c9ac9ac`，12 次 `--check-samples` 全过），须用新插件重新生成 IR。 [错误叶内存](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#错误叶内存) · [P2 还原](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-p2-还原)
+
 ### 全符号 LOAD／STORE 2 小时目标
 
-最近一次长跑（`nosmt-long3`）已收尾。受测版本为 Isla `4e0ad168`，配置为原 IR、全符号前态、PMP 64／可写 32、本机每项 T32、无 SMT。
+long7（带 SMT LOAD，父仓 `1eb35b9c` 对应 Isla，T32）已跑满 2 小时程序限时（7,206 秒，−15），**无位宽 panic，但未得完整 DAG**：121 个已检查正常终态、3,692 个已检查错误叶（均为 NA4），663 根成功、12 超时、128 `solver_unknown`，66 条最终到限（集中在 `pt_walk`），峰值 RSS 62.8 GiB，无 manifest，缓存发布仍未验证。下一步：`pt_walk` 切片端点前缀扫描、PMP／PMA 分派去重、NA4 错误叶开销、发布体积归因。 [long7](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7)
 
-| 指令 | 最近一次长跑 | 完整 DAG |
+候选 `perf/long7-tail-20261121@71626c6a` 已交付。T32 十分钟 LOAD 在 `checked_mem_read` 的目标解包处将出口义务登记从 52 次降至 0 次，记录到至少 53 次守卫复用。已检查正常终态 35 → 58，峰值 RSS 35.72 → 36.65 GiB。长尾原生 check 的净收益和完整 DAG 待验。 [归因与对照](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7-长尾归因)
+
+long4 A（`69aace80`）60 个已检查正常终态、2,432 个已检查错误叶，因缓存发布断言 panic 退出（该断言已修）；发布本身约 28 分钟、38 GB JSON、峰值 RSS 60.63 GiB，归属未查清。long5 与 long6 在探索阶段分别因 `bvand` 27／36 位、`vmem_tlb.sail:144:12` 的 `and_bits` 36／27 位不一致退出，缓存发布均未到达。该位宽不一致现为类型错误，成因（不可行臂）为推断、未证实。 [long4](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#load-两小时长跑带-smt-与不带-smt新头) · [long5](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long5) · [long6](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long6)
+
+SATP／`translateAddr` 结论：位宽返回合并拒绝已消失（具体值合并缺省开）；`translationMode@56` 的 `solver_unknown` 是 Isla 延后构造子检查的内部 Unknown（原生 Z3 调用 0），缺省 `defer_ctor_checks` 已修。当前真正阻塞是 Bare／分页翻译区域卡在 `pt_walk`：无 SMT 为切片端点有限域代入加每次 PTE 读的 PMP 检查，带 SMT 为 `svAddr` 切片的子范围义务。试验分支 `exp/satp-20261121`（`f4bd2b42`）与 `exp/satp-slice-bounds-20261121`（`eeec6c6d`）无净收益，未合入。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-satp)
+
+Isla `perf/range-narrow`（`d8deb5c3`）已合入。`defer_range_proofs`、`defer_ctor_checks` 缺省开启。120 秒 LOAD 的窄化处回退 7 → 0，`get_X@16` 总回退仍为 7 次，均在后续寄存器向量索引检查。库测试、B64／B129 场景和 PMP=2 两输入签收通过。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#范围义务的延后证明)
+
+查因 A2 已交付。原预算复跑有 14／10 条最终到限，真实 SMT 占比中位数为 79.40%／83.29%，回滚的原生 check 为零。旧账在嵌套进入执行器时会恢复更早快照。两档放宽的五分钟复测均未达到原预算，历史完成数仍缺有效估计。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-查因-a2)
+
+11 月 20 日 `isarch@5af7617e` 带 SMT 长跑第三轮收尾。LOAD／STORE 在两小时限时后退出，均无完整 DAG。已检查正常终态 445／547，PMP NA4 累计查询耗时较第二轮下降 82.88%／87.77%。PMP／PMA 结果分派成为新的主要耗时组，峰值 RSS 为 52.56／51.79 GiB。两项无原生 Z3 超时、panic，进程均已退出。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-5af7617e)
+
+长跑查因 B 已收尾。短窗实测约两千份复制的错误叶快照占近 7 GiB，错误叶认证的共享求解器在整批完成前持有查询状态。原 52 GiB 的堆归属仍缺历史快照。`get_X` 范围查询在臂内回退。枚举计数修复已合入（`fix/enum-counter`）。 [诊断与数据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-longcause-b)
+
+Isla 候选 `perf/errorleaf-cost-20261120@5af7617e` 复用同一根区域内错误叶的 Z3 上下文。本机 T32 十分钟 LOAD／STORE 的 NA4 累计 check 时间下降 78.8%／82.8%，正常终态由 22／0 增至 88／88，峰值 RSS 由 13.10／11.05 增至 15.91／15.39 GiB。四项均到限，完整 DAG 待验。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#错误叶认证开销)
+
+11 月 20 日 `isarch@f61bd2dc` 带 SMT 长跑收尾，两项均到两小时且未生成完整 DAG。LOAD／STORE 有 88／15 个已检查正常终态。显式开启独立错误叶后，两项另保留 5,024／7,102 个 PMP NA4 断言错误叶，该位置占累计 Z3 check 时间的 91.70%／98.64%。两项无原生 Z3 超时，进程均已退出。 [长跑报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long2-f61bd2dc)
+
+11 月 20 日 `49f6ba7b` 的带 SMT 复跑已收尾，LOAD／STORE 均到两小时，分别记录 476／484 个已检查正常终态、169／173 条逐路径超时错误，均无 manifest。枚举及候选重试范围的 Z3 check 去重耗时占累计时间 0.90%／2.70%。 [复跑报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#带-smt-长跑复跑49f6ba7b还原版-ir)
+
+带 SMT 的还原版 IR 长跑已收尾。`isarch@92945c96` 本机并行各 T32，LOAD／STORE 均到两小时，分别记录 326／394 个已检查正常终态，队列 15／13 项，无缓存 manifest。逐路径到限已发生，未观察到原生 Z3 超时或 panic。 `phys_access_check` 的 PMP／PMA 结果分派占两项累计 Z3 check 时间约一半。 [本轮结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#带-smt-长跑最新-isarch还原版-ir)
+
+无 SMT 第三轮（`nosmt-long3`）使用 Isla `4e0ad168`、原 IR、全符号前态、PMP 64／可写 32、本机每项 T32。
+
+| 指令 | 无 SMT 第三轮 | 完整 DAG |
 | --- | --- | --- |
 | LOAD | 两小时到限，518 个未认证正常终态，末次采样队列 765 项、RSS 10.63 GiB（约 11 GiB）。`smt_error` 占根区域拒绝的 77.11%（1,021／1,324）。 | 未生成 |
 | STORE | 105.42 秒排空队列，保存 140 个未认证正常终态和 332 条执行错误，其中 288 条是 `sys/vmem.sail:88:14` 的无 SMT 枚举终止。 | 部分缓存 |
 
 `sys/vmem.sail:88` 是该轮两项共同的主要执行错误来源。区域 `smt_error` 是汇合结果标签，两项实际 SMT 查询均为 0。Isla `d316e5ae` 已合入 `slice-endpoints`（`a0f5d447`）。原 IR 的 LOAD 120／300 秒探针中，第 88 行的枚举终止均归零，剩余 6／27 条同类终止集中在 `read_write_v1.sail:182` 的 `read_mem` 请求长度。STORE 和还原版 IR 的完整长跑仍待复验。 [长跑报告][long3] · [根拒绝对照](.worktree/isla-nosmt-long3-20261119/artifacts/comparison.md) · [切片端点报告][slice-endpoints]
 
-**当前调度**由 Claude 负责，Codex 正在 `.worktree/isla-read-size-20261119` 处理 `read-size`。以下待办按完整 DAG 的直接阻塞、语义和验收依赖、部署与清理排序。 [任务简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-read-size.md)
+Isla 主线已包含循环与调用的合并提交 `f61bd2dc`，原任务分支和检出已清理。库测试 1,222 通过、0 失败，嵌套 property 54 项通过。全量场景 414 PASS、6 TODO，仅 B8、B10、B12 的合并格从两条变为一条。B11 保留独立错误叶，PMP=2 两输入签收与参照一致。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#loops-calls-与-isarch-合并)
+
+**当前调度**由 Claude 负责。Isla `perf/read-size-20261119@3a0837a7` 已交付。读长度接受安全的穷尽上界，切片计算补齐位向量左移。区域、有限域、B64／B129 property、全量场景和 PMP=2 两输入签收通过。原 IR 本机 T32 的 STORE 120 秒、LOAD 120／300 秒均观察到零枚举终止、零执行错误叶，各窗口均到限。完整 DAG 待验，下一处采样热点为 `pt_walk@61` 的到达片段汇合。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#访存请求长度的有限域枚举)
+
+Isla `perf/joinplan-20261119@9e848aff` 已交付确定性汇合计划与分账。串行区域 246 项、有限域 23 项、嵌套 property 54 项通过，全量场景无新增失败。PMP=2 两输入语义签收通过。120 秒对照汇合 CPU 47.79 → 30.42 秒，五分钟根成功均为 141，汇合 CPU 接近，RSS 1.48 → 1.62 GiB。完整 DAG 待验。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#确定性汇合计划与页表汇合分账)
 
 | 优先级 | 待办 | 依据与验收 |
 | --- | --- | --- |
-| P0 · 进行中 | 定位 `read_mem` 请求长度的有限域 | 重放 `read_write_v1.sail:182` 的长度定义与活动守卫，核对候选的访问区间和读事件。随后核对 LOAD／STORE 是否还有无 SMT 枚举终止。 [短测][slice-endpoints] |
-| P0 | 用还原版 IR 和最新 Isla 重跑 LOAD／STORE | 以 Sail-RISC-V `6dc62eaf` 生成并记录还原版 IR，使用最新 Isla，本轮核对为 `d316e5ae`。沿全符号香山配置，先核对枚举点和错误，再按两小时目标验收完整 DAG。 [还原版复验](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-符号写法还原分支复验) · [长跑报告][long3] |
-| P1 | 实施全函数合并设计阶段 4–6 | 补惰性槽、引用和寄存器历史，以及可回滚效应。收齐同一控制延续的到达片段后生成确定性的 `JoinPlan`，按计划一次构造每组。用 D3、D8 等核对到达排列、栈／FIFO 和逐输入观测。 [总体设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/total-merge-design.md#8-分阶段合入和验收) · [分组审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/groupmerge-review.md) |
-| P1 | 落实合并原则审计第 8–10 项 | 第 8 项接入可回滚内存写（C6/C7/C11），补被调函数的条件写（B8）。第 9 项合并不同次数的循环退出（B10），支持继续臂与多出口交付。第 10 项在调用方捕获异常后合并（B12），并用 B11 及原 IR 错误域评估 `arm_error_leaf` 是否缺省开启，目前缺省为 `false`。 [审计验收例](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/merge-principle-audit.md#6-优先修复的十项及验收例) · [缺省配置](isla/isla-lib/src/config/path_merge.rs) |
-| P1 | 收尾场景 XFAIL／TODO | `a0f5d447` 的 68 场景双位宽矩阵中，XFAIL 为 A12、B8/B10/B12、C6/C7/C11（28 格），TODO 为 A20、B11、D2/D8（24 格）。补初始化位、独立错误终态、五片段场景和受控到达排列。 [最新运行表](.worktree/isla-slice-endpoints-20261119/artifacts/width-scenes.md) · [逐项规格](agents/path_merge_scenarios_20261119/review.md#收紧后的清单) · [SATP 证据](agents/path_merge_scenarios_20261119/review-satp.md) |
-| P2 | 修正测试的 Z3 链接并核对既有失败 | 部分测试二进制链到系统 Z3 4.13，临时只给测试二进制用 `LD_PRELOAD` 加载官方 5.4。恢复直接链接后单独处理既有 PMA 3 项和 `smt_savepoint_restores_model_and_check_state` 旧缓存断言 1 项。 [测试环境与失败清单](agents/findings.md#测试二进制的-z3-链接与构建目录2026-11-19) |
+| P0 | 验证物理访问分派的长尾原生 check | 守卫复用候选已通过库和场景回归。十分钟基线未返回目标解包 check，仍需同口径验证长尾收益和剩余分派查询。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-查因-a) |
+| P0 | 补齐 LOAD／STORE 完整 DAG 的剩余缺口 | 两项均无完整 DAG。待办：缓存发布约 28 分钟、38 GB JSON、60 GiB RSS 未归属；`core/regs.sail:280:9` 仍 7 次臂内回退；PMP／PMA 分派重复查询；long7 在 30 分钟已有 66 条逐路径超时；`pt_walk` 翻译区域卡住。 |
+| P1 | 继续实施全函数合并的值、效应与循环边界 | 已交付确定性 JoinPlan 和页表汇合分账。惰性槽、引用、寄存器历史、可回滚效应与循环续配仍按专题推进。 [本轮结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#确定性汇合计划与页表汇合分账) · [总体设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/total-merge-design.md#8-分阶段合入和验收) |
+| P1 | 落实合并原则审计第 8–10 项 | 第 8 项的 C6/C7/C11/H2 与 B8 已合入。第 9 项的不同轮数循环退出（B10）和第 10 项的调用方捕获异常出口（B12）已合入。B11 的 property 失败叶已验，生产缺省仍待独立评估。 [逐事件写入报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#可回滚的直接内存写与逐事件守卫) · [审计验收例](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/merge-principle-audit.md#6-优先修复的十项及验收例) |
+| P1 | 收尾场景 XFAIL／TODO | RAM 写候选的 70 场景双位宽矩阵为 402 PASS、12 XFAIL、6 TODO。剩余 XFAIL 为 B8/B10/B12，TODO 为 D2。 [候选逐项矩阵](.worktree/isla-memory-writes-20261119/artifacts/signoff/scenes.md) · [逐项规格](agents/path_merge_scenarios_20261119/review.md#收紧后的清单) |
+| P2 | 清理遗留 `.worktree`／target | 先查 scheduler 队列是否引用，只删源码和 target，保留证据目录。 |
 | P2 | scheduler 会话分配部署 | 父仓 `48906d1e` 已有会话分配。等部署窗口重启 daemon，核验按会话选节点和队首隔离。 [会话配置](scheduler/README.md#会话与节点分配) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scheduler-sessions.md) |
-| P2 | 清理 11 月 19 日遗留的 `.worktree`／target | 按父仓与 Isla 的 `git worktree list` 核对归属。先查 scheduler 队列（含仍保留的已完成项）、冻结二进制和证据引用，再清理无引用目录。 [既有清理记录][history] |
 | 后续 | 按全符号前态复验其他 clause | 仍仅允许在位字段级设置扩展启停，平台参数按香山取值。核对基础配置和 clause 覆盖，从简单 clause 起步，再复验历史 314/347 和其余目标。 [前态审计][prestate] · [历史清单][baseline] |
 
 ### 待用户决定
@@ -54,21 +83,21 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 仓库 | 分支 | 现状与处置 |
 | --- | --- | --- |
-| Isla | `exp/merge-all-candidates-20261118` | 被分项实施取代。恒值裁剪、错误叶、具体值、调用效应及有限域已分别进入主线。核对独有探针后归档。 |
-| Isla | `exp/on-demand-retest-20261119`、`exp/on-demand-solve-20261118` | 继续使用缺省 `incremental`。重测分支保留实验结论，旧原型被重测取代。 [重测结论](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#最新-isarch-的按需求解重测) |
-| Isla | `exp/pure-summary-20261117` | 纯函数摘要原型，待决定保留研究记录还是移植独有增量。 |
-| Isla | `exp/sail-revert-recheck-20261119` | 独有提交是复验记录。Sail 还原写法已并入模型主线 `6dc62eaf`。 |
+| Isla | `exp/merge-all-candidates-20261118` | 逐根诊断与掩码切片已移植到 `f98d2fb4`，其余功能已有分项实现。 [决定表][old-branches-decisions] |
+| Isla | `exp/on-demand-retest-20261119`、`exp/on-demand-solve-20261118` | 保留重测分支的 Rust 实验实现。旧原型提交可清理，旧工作树须先保全未跟踪文件。 [决定表][old-branches-decisions] [重测结论](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#最新-isarch-的按需求解重测) |
+| Isla | `exp/pure-summary-20261117` | 保留研究分支，生产帧接线和真实 64 轮收益待研究。 [决定表][old-branches-decisions] |
+| Isla | `exp/sail-revert-recheck-20261119` | 保留冻结模型的复验脚本和记录。Sail 还原写法已并入模型主线 `6dc62eaf`。 [决定表][old-branches-decisions] |
 | Isla | `exp/translate-stats-20261119` | 逐实例诊断独立保留。 [统计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/translate-stats.md) |
 | Isla | `feat/atomic-20261115` | reservation 实现 `d0ff6033` 待审。 |
-| Isla | `feat/linearize-tri-strategy-grafted`、`feat/witness-randomization` | 函数线性化和见证随机化的旧独立分支，待审移植或清理。 |
-| Isla | `fix/fullsym-defer-exit-check-20261117` | 主线已有分段线的延后出口检查实现。该分支的旧槽位裁剪与其他独有增量待核对。 [旧线记录][history] |
-| Isla | `fix/fullsym-pma-query-20261117` | 慢查询导出已有主线实现。诊断字段和限流实验的独有增量待核对。 |
-| Isla | `fix/pmp-judge-samples-20261117` | 区域步数限额已有主线实现。待核对旧 PMP judge 夹具和限额改动的独有增量。 |
+| Isla | `feat/linearize-tri-strategy-grafted`、`feat/witness-randomization` | 已移植到 `7fcbc8ad`、`4a51c5c3`。 [决定表][old-branches-decisions] |
+| Isla | `fix/fullsym-defer-exit-check-20261117` | 提交功能已被现行实现接管。工作树仍有 12 个修改文件和历史引用，现阶段保留原工作树与引用。 [决定表][old-branches-decisions] [旧线记录][history] |
+| Isla | `fix/fullsym-pma-query-20261117` | 慢查询资源字段移植到 `3a49be57`。限流实验没有整条收益。 [决定表][old-branches-decisions] |
+| Isla | `fix/pmp-judge-samples-20261117` | 提交可清理。公开的 `step_budget=0` 在探索前报配置错误。 [决定表][old-branches-decisions] |
 | Isla | `fuzz/exp/loop-feedback-20261119`、`fuzz/feat/ablation-base-20261119`、`fuzz/feat/ablation-observer-agreement-20261119` | 三个引用同指 `7cc31eb8`。待 T2 统一审定。 |
 | Isla | `fuzz/feat/common-input-domain-20261119`、`fuzz/feat/initial-observation-reuse-20261119`、`fuzz/feat/loop-witness-20261119`、`fuzz/feat/pt-construction-record-20261119`、`fuzz/main` | 五个引用同指 `1509b7a5`。区分已提交的初始观察复用与各工作树待审内容。 |
 | Isla | `master` | 独立上游分支。 |
-| Isla | `perf/merge-poison-slots-probe-20261118` | 实验探针的生产功能已并入 `fe60a503`，探针头待归档。 |
-| Isla | `perf/region-filtered-exception-20261118` | 模型异常及 match 失败出口过滤已并入 `94250843`，独有增量待审。 |
+| Isla | `perf/merge-poison-slots-probe-20261118` | 可清理，生产功能已由 `17fb3953` 等接管。 [决定表][old-branches-decisions] |
+| Isla | `perf/region-filtered-exception-20261118` | 可清理，分支独有的异常及 match 失败过滤已分别并入 `3c4542c7`、`94250843`。 [决定表][old-branches-decisions] |
 | 父仓 | `feat/atomic-20261115` | 原子特性报告 `c0eb94d5` 待审。 |
 | 父仓 | `feat/scheduler-sessions-20261119` | 会话功能已并入 `48906d1e`，旧分支的文档差异待审。 |
 | 父仓 | `fix/no-limits-final-20261119` | 最终核查实现已并入 `f192839d`，旧分支的文档差异待审。 |
@@ -182,3 +211,5 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 6. **Git**：提交由 Claude 做（其他 agent 不做 git 写操作）；提交说明遵循 [TRANSLATOR.md](TRANSLATOR.md) 和 commit 可读性要求。每次有话题状态变化或阶段完成时提交一次，使仓库状态可恢复。
 7. 本文件不替代 [specs/TODOs.md](specs/TODOs.md) 的详细验证记录，二者冲突时以更新的、有命令和结果支持的记录为准，并在两处同步。
 [sailnested]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#sail-端到端内层合并失败不连累外层
+
+[old-branches-decisions]: agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/old-branches-decisions.md

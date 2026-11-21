@@ -1,4 +1,35 @@
+## 2026-11-20 SATP／translateAddr 的真实阻塞与缓存发布契约
+
+位宽返回合并拒绝在具体值合并缺省开后消失。`translationMode@56` 的 `solver_unknown` 来自延后构造子检查的内部 Unknown，原生 Z3 调用为 0，缺省 `defer_ctor_checks` 已修。当前阻塞是 Bare／分页翻译区域卡在 `pt_walk`：无 SMT 为切片端点有限域代入加每次 PTE 读的 PMP 检查，带 SMT 为 `svAddr` 切片的子范围义务。缓存发布：已检查错误叶曾被要求带未认证标记而触发保存断言（`5078e03c` 已修，`6c7cfa09` 加测试）。区域臂内位宽不一致现为 `ExecError::Type`，站点 `vmem_tlb.sail:144:12`（36 位 vpn 对 27 位掩码），成因（不可行臂）为推断。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-satp)
+
+## 全符号 LOAD 可能在表达式构造时收到 Z3 类型错误
+
+`fc908dfb` 的 long5 在 `bvand` 操作数位宽错误（27／36）后直接退出 1。该错误只出现在原生 Z3 stderr，逐查询事件和 `REGION_SMT_REJECT`／`SOLVER_PATH_DROP` 都没有对应条目。并行场景下，定位此类报错要观察发生错误的原生构造调用，末次 check 的位置只适用于那一条 check。 [日志与版本](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long5)
+
 # Findings
+
+## 带 SMT 的全符号 LOAD 在 TLB 的 VPN 掩码操作收到不同位宽
+
+在 `fe5cb74c` 和还原版 IR 上，`sys/vmem_tlb.sail:144:12` 的 `and_bits` 收到 36 位符号 VPN 和 27 位具体零掩码。冻结 IR 的 `zand_vec` 右操作数来自扩展后取反，调用栈进入 `concrete_values::retry_region` 后在逻辑臂触发检查。该站点记录可与 long5 的原生 Z3 报错对照，操作数形成过程和路径可满足性仍待确认。 [原始站点与版本](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long6)
+
+
+## 2026-11-20 还原版 IR 的 SATP 地址翻译回退与在途位置
+
+普通 LOAD／STORE 通过 `translateDataAddr` 调 `translateAddrWithPBMT`。在 `5af7617e`，`translationMode@56` 的拒绝源于 PC 58 解包 `Some(m)` 时的内部 Unknown，零原生 check。当前 `78278ac6` 将标签义务带到区域出口。后续 `translateAddrWithPBMT@155` 的普通边界反例检查仍在延后区返回内部 Unknown。无 SMT 时，两次各 7 个执行线程的栈均采到 VPN 切片对路径断言作候选代入和化简。位置快照里的 `pt_walk@14 finish_arrivals` 可在切片工作期间继续显示。 [IR 坐标、栈和结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-satp)
+
+后续页表层的同一动态切片有两个独立的有限域开销入口。端点具体化走 `project_finite_values`，联合边界证明走 `finite_domain_predicate → combined_values`。后者按同一组输入联合代入，仍在每个组合上遍历并化简路径断言。只优化单目标投影的候选在五分钟复查中仍采到两个入口。 [复查与采样](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-satp-late-slices)
+
+## 2026-11-20 整数窄化与寄存器向量索引使用各自的范围入口
+
+`d8deb5c3` 用结构区间证明五位符号值减一可窄化到 i64，在冻结 IR 的 `get_X@16` 内通过 PC 28。PC 31 调 `read_register_from_vector`，它对原位宽的索引范围先走普通候选查询，延后推演内仍会产生内部 `Unknown`。区分这两处时看根拒绝的失败 PC 和查询类型：PC 28 的旧日志是 `range_proof`，PC 31 的日志是 `general`。 [实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#范围义务的延后证明)
+
+## 2026-11-19 汇合在途的计时与位置采样
+
+区域诊断的 `current.phase` 是上一次打点位置。原 IR 全符号 LOAD 300 秒末次快照中，12 个叶的该位置仍为 `pt_walk@61` 的 `finish_arrivals`。独立进入／退出范围计时记录该站点的 24 次汇合均已退出，只有 `phys_access_check@16` 有实际汇合在途。排查长时间停留时可用活跃范围与位置快照对账。 [分账](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#确定性汇合计划与页表汇合分账)
+
+## 2026-11-19 访存长度上界与写切片的左移
+
+冻结 IR 的页表项长度经 `2 ^ log_pte_size_bytes`、`%i64` 窄化和请求结构体字段进入外部原语。`Bounded([4, 8])` 覆盖所有可行长度，残余前缀仍须认证。原语给出可执行区间后，可共用互补的候选守卫与指令级事务。访问区间、读值、事件守卫在最小 IR 中逐输入核对。非对齐写的派生切片来自地址末尾零位数到位向量左移，再乘上字节位数。左移进入有限域表达式图后，使用既有切片边界裁剪候选。缓存日志的 `paths=` 为序号，分位置计数按每条终态日志累计。 [结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#访存请求长度的有限域枚举)
 
 ## 2026-11-19 PMP 循环的出口与重复执行
 
@@ -3359,6 +3390,8 @@ Isla `eb34aa2a` 的原 IR 无 SMT、PMP64、T32 短测中，两个执行形状�
 
 Isla `ed6d8063`／`24ab6001` 的读取事件回归中，测试二进制链接到系统 Z3，通过只在启动测试二进制时设 `LD_PRELOAD` 运行官方 5.4。根仓最终限制核查的首轮日志确认系统版本为 4.13.3，使用指定官方库和独立构建目录后重跑。整理简报记录共享 `CARGO_TARGET_DIR` 时只 `touch isla-lib/src/lib.rs` 未能重链。验证库版本要看实际测试产物的动态依赖，重建时可采用已验证的独立目标目录。旧模型缓存断言已在 `b0e89796` 和 `fe38bdc8` 的保留二进制复现。简报另列三项既有 PMA 失败，其逐项用例名仍待核对。 [原共享目录配置](fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-state-effect.md) · [已知问题清单](fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-status-tidy2.md) · [链接与基线证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查) · [读事件测试命令](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#区域分组保留寄存器读事件)
 
+在 `92945c96` 的独立构建目录复查，`z3-sys 0.5.0` 由 `#[link(name = "z3")]` 产生 `-lz3`，无 build script 或 pkg-config。强制重链时，默认选中系统 `libz3.so.4`，显式 `-L native=…` 选中官方 `libz3.so.5.4`。取消 `LIBRARY_PATH` 后同一二进制仍为 Cargo `Fresh`。修复分支的 `a0c9a0a5` 让 `isla-lib/build.rs` 在构建期核对实际库版本并传递链接目录。最终可执行文件在 RUNPATH 中记录该目录。基线实际复现一项九段 PMA 快照失败，涉及六个改为 `AccessFault` 的设备区。 [复查及结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#z3-直接链接与全量测试清理)
+
 ### 具体值合并的缺省值影响分组夹具
 
 Isla `e07b02bf` 启用 `merge_concrete_values`，合入点为 `80624e91`。`check_group_register_reads` 用四个不同字符串隔出四组，逐组验证寄存器读取归属。保留缺省时字符串可以合到一条路径，原来要覆盖的多组投影就不会发生。夹具在递归和平铺均显式设为 `false`，对照普通分叉的读次数，并检查事件先于依赖该值的定义。Sail 的内层失败夹具同样显式选择严格值模式。 [Rust 夹具](../isla/isla-lib/src/executor/tests/region_merge_tests.rs) · [缺省变更和 Sail 夹具](fuzz_strategy_20261112/exp/fullsym-timeout/iter/raw/concrete-default-on-20261119/result.md)
@@ -3366,3 +3399,61 @@ Isla `e07b02bf` 启用 `merge_concrete_values`，合入点为 `80624e91`。`chec
 ## 2026-11-19 缺省限额核查
 
 线程中断构建与 Make 是单次 Z3 限时的两个入口。配置时必须区分显式不限与未初始化配置接口。scheduler 的预防磁盘阈值由主控和 worker 同时执行，两侧的默认值须一致。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#2026-11-19-探索限制最终核查)
+
+## 2026-11-19 SMT 枚举查询计数使用了会回退的路径统计
+
+`isarch@92945c96` 的全符号 LOAD 在首个进度快照中，8 次完成的具体值枚举报出 `solver_checks=18446744073709551600`。`EnumerationChecks::drop` 用进入和退出时的路径级查询计数做无符号减法。路径级计数由保存点回滚和路径恢复写回，因此不能计算这段过程实际调用 Z3 的次数和耗时。进程范围 `merge_timing_summary.all_smt` 与逐 check 事件在原生调用返回时单独计数。 [本轮命令与证据](../.worktree/isla-smt-long-20261119/artifacts/commands.md) · [LOAD 首次回绕日志](../.worktree/isla-smt-long-20261119/artifacts/load/raw.log#L7138)
+
+
+
+## 区域步数预算与 judge 的入口
+
+`isarch@92945c96` 的 TOML 与 CLI 共用 `isla-lib/src/config.rs::parse_region_step_budget`，只接受正整数和表示不限的 `-1`，缺省不限。历史 `ae69da1c` 的零值会立即拒绝区域推演，此后普通分叉仍可继续。生产 judge 对探索保留或从缓存恢复的路径验证具体输入，公开的预算校验发生在此之前。 [旧分支处置与定向验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/old-branches-decisions.md#两处需要单独核对的边界)
+
+## 2026-11-19 写版本与写事件同时按守卫合并
+
+顺序 RAM 中每臂持有字节数组版本。区域结束时，数组 ITE 选择执行后态，逻辑臂事件后缀选择该输入实际发生的访存次序。样本校验按字节从最近一次已提交写取值，只有未覆盖部分绑定前态。仅给事件添守卫会漏掉汇合后的 RAM 状态，单独合并数组又会丢掉逐输入写事件次序。缓存 schema 6 保留两者的引用关系，并可读取旧布局。 [实现与覆盖](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#可回滚的直接内存写与逐事件守卫)
+
+### 2026-11-20 错误叶在失败点认证，judge 继续判定其它路径
+
+Isla `8b948e3a` 的错误叶冻结逻辑臂的守卫、寄存器和可见事件。根事务保留正常域，错误叶独立重放。常驻 judge 把已绑定输入能到达的错误写入 `execution_errors`。PMP=2 样例 0 在 `pmp_control.sail:77` 命中一个断言错误，正常接纳数仍为 0。 [验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#循环调用与独立错误叶)
+
+### 循环出口与捕获延续的汇合计划（Isla f61bd2dc）
+
+循环保留每个退出前沿的完整守卫，累积侧与新侧通过普通多成员汇合共用的只读规划函数准备状态，获批后才登记选择器和构造帧。捕获场景以恢复后的调用者为汇合基态，被调函数写入的寄存器随到达守卫进入同一计划。 [验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#loops-calls-与-isarch-合并)
+
+## 2026-11-20 Z3 context 与枚举调用栈的独立采集
+
+官方 Z3 5.4 的 `Z3_get_estimated_alloc_size()` 给出进程级分配字节数。结合 context 创建／删除接口可看出，`49f6ba7b` 带 SMT 复跑的存活 context 持续为 32–33 个，分配量仍升至 LOAD 16.50 GiB、STORE 19.02 GiB。内置枚举 check 计数再次回绕。外部采集以冻结二进制的函数范围分辨枚举和候选重试调用栈，末次原生返回计数与内置计数相差 1／0 次，枚举及候选重试去重后为 457／577 次。该方法可在源码保持冻结时补采进程级 Z3 内存与查询归属。 [复跑证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#带-smt-长跑复跑49f6ba7b还原版-ir)
+
+### 2026-11-20 全符号 PMP 的 NA4 错误叶占主要求解时间
+
+在 `isarch@f61bd2dc`、还原版 IR、全符号 PMP 配置与固定粒度 `G=10` 下，显式开启 `arm_error_leaf` 后，LOAD／STORE 各有 5,024／7,102 个已检查错误叶，全部来自 `pmp_control.sail:77:6` 对 NA4 的粒度断言。该源位置占 91.70%／98.64% 的累计原生 check 时间，而先前主要占时的 PMP／PMA 结果分派只占 3.05%／0.16%。STORE 队列到两小时为零，当时仍有 16 个活跃任务，两项都未完成 DAG。本轮对照没有拆分汇合优化各自的作用。 [验证与日志](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long2-f61bd2dc)
+
+### 错误叶认证可共用求解器并保留各臂的完整前缀
+
+Isla `5af7617e` 对同一根区域中的第 i 个失败快照，以独立选择器登记完整公式 `sᵢ ⇒ Fᵢ` 并仅假设 `sᵢ`。其余选择器可同取假，保留每条错误域的可满足性、快照和独立发布。PMP NA4 的实际守卫含当前项的二位字段等式以及前序项的继续条件。`sys_pmp_grain=10` 使粒度断言直接失败，认证仍须证明能到达该项。九份同线程查询的完整公式重放支持增量复用。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#错误叶认证开销)
+
+### 同根错误叶认证优化后，PMP／PMA 结果分派重新主导 Z3 查询
+
+适用 `5af7617e` 与还原版 IR。五份分派目标中，PMP 标签引用全部 64 项配置与地址，同公式冷重放 CPU 采样有 77.8%–81.2% 明确落在搜索／传播，PMP 相关前缀与标签目标都有可测成本。区域 `solver_unknown` 的最终根／含嵌套计时内部 check 均为 0。物理访问和 SATP 的实际失败位置是符号构造子解包，延迟区域在原生查询前返回内部 `Unknown`。路径 SMT 统计会随保存点回滚，活动墙钟继续累计，二者差值含可能被回滚的查询。 [证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-查因-a)
+
+在 `isarch@5af7617e` 的带 SMT 两小时第三轮，与 `f61bd2dc` 共用还原版 IR 和同一配置。PMP NA4 断言位置的已返回查询累计秒下降 82.88%／87.77%，而 `phys_access_check` 中 `sys/mem.sail:181–182` 的两个结果分派臂增至 44,945／44,436 秒，占 32.61%／33.37%。全程日志未见实际求解丢路径或原生 Z3 超时，仍有 154／173 条逐路径到限执行错误。末次两个进程各有 33 个存活 Z3 context，Z3 分配估计为 24.60／15.30 GiB，同时驻留 6,656／9,334 条路径。驻留容量统计包含逻辑结构估计，无法与 Z3 分配估计直接相加解释 RSS。 [验证与分账](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-5af7617e)
+
+### 错误叶执行迹的真实堆开销与延后区域诊断
+
+`5af7617e` 的 `arm_error_snapshot` 为每个失败臂复制独立的事件 head，共用较早的 Trace 链。T32 原 IR 的 300 秒 LOAD 在两版各看到约两千个 head，缓冲容量约 4.71 GiB，同快照入口另有约 2.2 GiB。新版共用认证 solver 在整批结束前持有公式和求解状态，短窗已观测到批次释放。逻辑载荷会重复计合并记录，不能用于拆分历史 RSS。 [实测分组](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-longcause-b)
+
+`defer_exit_check=true` 而 `defer_range_proofs=false` 时，区域内符号窄化的范围查询返回 `Unknown` 并从 `close_arm` 拒绝，出口验证调用前义务数为零。有限域枚举跨保存点时，回滚可恢复比入口更小的路径级 check 数。独立分支 `da2fbccc` 改用同线程已完成查询的单调增量。 [因果链和红绿测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-longcause-b)
+
+### 单路径旧 SMT 计数还会因嵌套执行入口倒退
+
+适用于 Isla `5af7617e` 的旧计数与 `f3f349ec` 的独立分账。区域臂调用 `run_loop` 时，旧线程计数从帧字段恢复。帧字段可能仅含上一次调度或 fork 时记录的前缀，期间已发生的真实查询可以在没有保存点回滚时消失。原 IR 的 STORE 段 378 在 `pmpCheck:130` 到限，同帧旧计为 261.8 秒，新的实际累计为 862.8 秒，保存点回滚没有撤销 SMT 用时。PC 130 是 PMP 的共同 `end`，该例此前完成两次各 64 条回边的扫描。 [实现与逐条证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-查因-a2)
+
+### 2026-11-20 错误叶共享已发布前缀，认证换代可独立调节
+
+Isla `6eeb54ea` 在同根保存点内只冻结一份已发布的 head 和事件条件。每个错误叶的差量仍位于原逻辑段，缓存导出按旧顺序合成该段，重放按引用读共享前缀。同一候选的 300 秒 LOAD 同批对照中，16 叶和 32 叶增加累计 Z3 秒且认证相关堆接近参照，缺省取 64。共享前缀降低了 head 的堆占用，观测到的整个进程峰值 RSS 收益低于 10%。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#错误叶内存)
+
+### 构造子标签可在已经选中该标签的路径上复用
+
+冻结模型 `2edce019` 的 `checked_mem_read` 先在 `sys/mem.sail:222:4` 测 `Some` 标签，再于 `222:9` 取载荷。Sail 编译后，进入 `Some` 臂的守卫是 `!(tag != Some)`。若该条件来自当前活动臂或已发布的路径断言，便已蕴含解包所需的 `tag == Some`。汇合守卫只在一个来路固定标签时，应保留原来的标签检查。结构性蕴含只说明标签相符，路径可满足性仍依赖同一前提上的原有证据或出口检查。该事实适用于任意 Sail 构造子。 [冻结 IR](../.worktree/isla-long7-20261121/artifacts/rv64d.ir#L54423) · [回归](../.worktree/isla-long7-tail-20261121/artifacts/isla-lib-final.log) · [归因](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7-长尾归因)
