@@ -23,11 +23,8 @@ from scheduler.native.handover import DriverOwners, export_driver_result, rebuil
 from scheduler.native.driver_handover import DriverHandover
 from scheduler.native.durable import GuardianClient, DriverLock, restore_queue
 import sqlite3
-from scheduler.native.stop_policy import INCOMPLETE_COUNTS, task_error
+from scheduler.native.stop_policy import INCOMPLETE_COUNTS, PATH_FAILURE_EXIT_CODES, task_error
 from scheduler.native.sessions import DEFAULT_SESSION, session_name, submission_sessions
-
-
-SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE = 66
 
 
 def prepare_command(entry, cwd, timeout, supervisor, threads=None):
@@ -83,7 +80,7 @@ def outcome(result):
         return 'config-error'
     if result.get('task_error') and task_error(result):return 'error'
     if rss_termination(result):return 'rss_resource_terminated'
-    if code == SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE or result.get('problem') or result.get('error_count'):
+    if code in PATH_FAILURE_EXIT_CODES or result.get('problem') or result.get('error_count'):
         return 'error'
     summary = result.get('summary') or {}
     if any(summary.get(k, 0) for k in INCOMPLETE_COUNTS):

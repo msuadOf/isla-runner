@@ -1,6 +1,11 @@
 """区分任务自身错误与必须全停的资源／基础设施问题。"""
+import signal
+
 from scheduler.native.resilience import resource_problem
 
+
+SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE = 66
+PATH_FAILURE_EXIT_CODES = (SOLVER_TIMEOUT_DROPPED_PATHS_EXIT_CODE, 101, 128 + signal.SIGABRT, -signal.SIGABRT)
 
 INCOMPLETE_COUNTS = ('errors', 'unfinished-paths', 'execution-timeouts', 'smt-timeouts',
                      'omitted-cases', 'model-query-timeouts', 'pending-batches')
@@ -26,8 +31,9 @@ def task_error(result, *, require_confirmed=True):
             any((result.get('summary') or {}).get(k, 0) for k in INCOMPLETE_COUNTS)):
         return True
     # 纯墙钟超时与普通取消各用原策略；不能混入执行错误选项。
-    return (require_confirmed and not result.get('cancelled')
-            and result.get('return_code') not in (None, 0, 124, 130, 143))
+    code = result.get('return_code')
+    return (require_confirmed and (code in PATH_FAILURE_EXIT_CODES or
+            not result.get('cancelled') and code not in (None, 0, 124, 130, 143)))
 
 
 def stop_on_progress(report, continue_on_error=False):

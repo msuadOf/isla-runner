@@ -84,6 +84,13 @@ work_dir="{self.base / 'node'}"
         self.assertEqual(summary.result()['errors'], ['panicked early'])
         self.assertEqual(summary.result()['error_count'], 1)
 
+    def test_panic_message_is_in_result_json(self):
+        log = self.base / 'panic.log'
+        payload = '[PATH_LIMIT_PANIC] reason=unknown function=example pc=1 purpose=branch_feasibility'
+        log.write_text("thread 'worker' panicked at executor.rs:200:1:\n" + payload + '\n')
+        row = json.loads(json.dumps(direct_result(self.cwd, 'C_ADD', LogSummary(log))))
+        self.assertIn(payload, row['errors'])
+
     def test_summary_reads_only_header_of_large_output(self):
         output = self.cwd / 'output'; output.mkdir()
         path = output / 'rv64_zC_ADD.json'

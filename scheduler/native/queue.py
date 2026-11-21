@@ -8,11 +8,12 @@ import re
 
 def queue_outcome(result):
     """仅供状态视图：错误优先于执行器因保护而设置的 cancelled。"""
-    from scheduler.native.stop_policy import INCOMPLETE_COUNTS
+    from scheduler.native.stop_policy import INCOMPLETE_COUNTS, PATH_FAILURE_EXIT_CODES
     summary = result.get('summary') or {}
     report = result.get('sample_report')
     if (result.get('execution_confirmed') is False or result.get('infrastructure_error') or result.get('config_error')
             or result.get('infrastructure_lost') or result.get('remote_state') == 'unknown'
+            or result.get('return_code') in PATH_FAILURE_EXIT_CODES
             or result.get('problem') or result.get('error_count') or result.get('errors')
             or result.get('rss_resource_terminated')
             or any(summary.get(k, 0) for k in INCOMPLETE_COUNTS)

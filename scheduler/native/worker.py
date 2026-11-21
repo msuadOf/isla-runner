@@ -56,7 +56,7 @@ class LogSummary:
                     line = raw.decode(errors='replace')
                     if any(message in line for message in STORAGE_IO_ERRORS):
                         self.infrastructure_error = line[:1000]
-                    elif line.startswith(('错误', 'error:')) or any(word in line for word in (
+                    elif line.startswith(('错误', 'error:', '[PATH_LIMIT_PANIC]')) or any(word in line for word in (
                             'panicked', 'does not exist', 'Poison', '执行错误:')):
                         self.error_count += 1
                         self.errors = (self.errors + [line[:1000]])[-20:]

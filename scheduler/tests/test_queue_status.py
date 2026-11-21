@@ -67,6 +67,12 @@ class QueueStatusTests(unittest.TestCase):
                 row = self.snapshot(dict(return_code=143, cancelled=True, **fields))
                 self.assertEqual((row['state'], row['outcome']), ('finished', 'error'))
 
+    def test_panic_and_explicit_solver_drop_override_cancelled_flag(self):
+        for code in (66, 101, 134, -6):
+            with self.subTest(code=code):
+                row = self.snapshot(dict(return_code=code, cancelled=True))
+                self.assertEqual((row['state'], row['outcome']), ('finished', 'error'))
+
     def test_actual_cancellation_retains_code(self):
         for code in (130, 143):
             with self.subTest(code=code):
