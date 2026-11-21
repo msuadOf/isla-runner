@@ -18,6 +18,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ### 全符号 LOAD／STORE 2 小时目标
 
+- [ ] 缓存发布流式候选 `5a008335` 已提交独立分支。待 Claude 合并并安排真实 LOAD 发布复测。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化)
+
+**long9 已收尾**。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 31 分 32 秒结束路径探索，记录 190 个已检查正常终态、5,015 个已检查错误叶和 84 条最终逐路径到限。缓存发布准备阶段触及 16 GiB 主机可用内存保护线，进程峰值 RSS 180.21 GiB。无 panic、无缓存文件或 manifest，抽样 judge 条件未满足。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long9)
+
 long7（带 SMT LOAD，父仓 `1eb35b9c` 对应 Isla，T32）已跑满 2 小时程序限时（7,206 秒，−15），**无位宽 panic，但未得完整 DAG**：121 个已检查正常终态、3,692 个已检查错误叶（均为 NA4），663 根成功、12 超时、128 `solver_unknown`，66 条最终到限（集中在 `pt_walk`），峰值 RSS 62.8 GiB，无 manifest，缓存发布仍未验证。下一步：`pt_walk` 切片端点前缀扫描、PMP／PMA 分派去重、NA4 错误叶开销、发布体积归因。 [long7](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7)
 
 候选 `perf/long7-tail-20261121@71626c6a` 已交付。T32 十分钟 LOAD 在 `checked_mem_read` 的目标解包处将出口义务登记从 52 次降至 0 次，记录到至少 53 次守卫复用。已检查正常终态 35 → 58，峰值 RSS 35.72 → 36.65 GiB。长尾原生 check 的净收益和完整 DAG 待验。 [归因与对照](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7-长尾归因)
@@ -59,8 +63,8 @@ Isla `perf/joinplan-20261119@9e848aff` 已交付确定性汇合计划与分账�
 
 | 优先级 | 待办 | 依据与验收 |
 | --- | --- | --- |
-| P0 | 验证物理访问分派的长尾原生 check | 守卫复用候选已通过库和场景回归。十分钟基线未返回目标解包 check，仍需同口径验证长尾收益和剩余分派查询。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-查因-a) |
-| P0 | 补齐 LOAD／STORE 完整 DAG 的剩余缺口 | 两项均无完整 DAG。待办：缓存发布约 28 分钟、38 GB JSON、60 GiB RSS 未归属；`core/regs.sail:280:9` 仍 7 次臂内回退；PMP／PMA 分派重复查询；long7 在 30 分钟已有 66 条逐路径超时；`pt_walk` 翻译区域卡住。 |
+| P0 | 核对物理访问分派的剩余查询 | long8 在同机 T32 的 30 分钟窗口内，目标标签解包从 18 次／1,802.15 线程秒降到 8 次／163.77 线程秒。其余分派查询和 `pt_walk` 累计开销仍需定位。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long8) |
+| P0 | 补齐 LOAD／STORE 完整 DAG 的剩余缺口 | 两项均无完整 DAG。long9 的 LOAD 在 31 分 32 秒结束路径探索，最终逐路径到限 84 条。缓存准备阶段 RSS 达 180.21 GiB，主机可用内存保护先于 190 GiB 单项上限触发。缓存发布与样本 judge 待验，另有寄存器向量索引回退和页表遍历热点。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long9) |
 | P1 | 继续实施全函数合并的值、效应与循环边界 | 已交付确定性 JoinPlan 和页表汇合分账。惰性槽、引用、寄存器历史、可回滚效应与循环续配仍按专题推进。 [本轮结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#确定性汇合计划与页表汇合分账) · [总体设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/total-merge-design.md#8-分阶段合入和验收) |
 | P1 | 落实合并原则审计第 8–10 项 | 第 8 项的 C6/C7/C11/H2 与 B8 已合入。第 9 项的不同轮数循环退出（B10）和第 10 项的调用方捕获异常出口（B12）已合入。B11 的 property 失败叶已验，生产缺省仍待独立评估。 [逐事件写入报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#可回滚的直接内存写与逐事件守卫) · [审计验收例](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/merge-principle-audit.md#6-优先修复的十项及验收例) |
 | P1 | 收尾场景 XFAIL／TODO | RAM 写候选的 70 场景双位宽矩阵为 402 PASS、12 XFAIL、6 TODO。剩余 XFAIL 为 B8/B10/B12，TODO 为 D2。 [候选逐项矩阵](.worktree/isla-memory-writes-20261119/artifacts/signoff/scenes.md) · [逐项规格](agents/path_merge_scenarios_20261119/review.md#收紧后的清单) |

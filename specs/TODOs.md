@@ -1,3 +1,9 @@
+**2026-11-21 long9 路径探索与缓存发布（已收尾）**。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 31 分 32 秒结束路径探索，记录 190 个已检查正常终态、5,015 个已检查错误叶和 84 条最终逐路径到限。缓存发布准备阶段触及 16 GiB 主机可用内存保护线，进程峰值 RSS 180.21 GiB。无 panic、无缓存文件或 manifest，抽样 judge 条件未满足。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long9)
+
+**2026-11-21 缓存发布流式化（真实 LOAD 待复测）**。Isla 候选 `5a008335` 已提交 `perf/publish-stream-20261121`。发布逐条转换、校验和写出，schema 7 跨段引用错误叶共享前缀。真实 LOAD 的发布峰值、耗时和文件大小待复测。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化)
+
+**2026-11-21 long8 路径探索与缓存发布（已收尾）**。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 30 分 21 秒结束路径探索，记录 151 个已检查正常终态、4,511 个已检查错误叶和 73 条最终逐路径到限。缓存发布准备阶段触发 96 GiB RSS 上限，采样峰值 98.04 GiB，无 panic、无 manifest，缓存发布待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long8)
+
 **2026-11-21 全符号 LOAD 位宽和缓存发布（long7 已结束）**。long7（父仓 `1eb35b9c` 对应 Isla，带 SMT LOAD，T32，程序 7,200 秒）跑满限时，无位宽 panic，仍无完整 DAG、无 manifest，缓存发布修复（`5078e03c`，测试 `6c7cfa09`）实跑待验。已合入 isarch：`fix/enum-counter`、`perf/range-narrow`、`perf/errorleaf-memory`、`perf/timeout-account`、区域臂内位宽不一致改 `ExecError::Type`（`1eb35b9c`，成因为推断）、插件保留映射 `nf` 上下界（`a950ec4f`）。Sail P2 还原合入 sail-riscv isarch（`5c9ac9ac`），须用新插件重生成 IR，生成后行为待复验。 [long7](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7)
 
 **2026-11-21 long7 长尾首项优化**。候选 `perf/long7-tail-20261121@71626c6a` 已交付。T32 十分钟 LOAD 在 `checked_mem_read` 的目标解包处将出口义务登记从 52 次降至 0 次，记录到至少 53 次守卫复用。已检查正常终态 35 → 58，峰值 RSS 35.72 → 36.65 GiB。长尾原生 check 的净收益和完整 DAG 待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#首项优化)

@@ -1,0 +1,16 @@
+# 简报：修好测试的 Z3 链接，并清掉所有既有失败测试
+
+## 用户指令
+不要让测试失败一直放在那里：能修的 BUG 修复，测试过期了就更新。同时解决"本机测试二进制总链到系统 libz3 4.13，要靠 LD_PRELOAD 绕过"的问题。
+
+## 一、Z3 链接
+现象：`isla/isla-lib/build.rs` 打印 `cargo:rustc-link-search=..`，z3-sys 发出 `-lz3`；系统 `/usr/lib/x86_64-linux-gnu/libz3.so`（4.13，SONAME `libz3.so.4`）总被选中，官方 5.4 在 `/home/baiyifan/.local/opt/z3-official-d6c9b4fbb/lib`（`libz3.so`→`libz3.so.5.4`）。设了 `LIBRARY_PATH/LD_LIBRARY_PATH/CPATH`、`RUSTFLAGS="-L native=..."`、`touch lib.rs`、`cargo clean -p z3-sys` 都曾无效（共享 `CARGO_TARGET_DIR=.worktree/target-isarch-check` 下尤其如此）；而部分 Codex 任务用 `RUSTFLAGS="-L native=$z3_root/lib"` + 新 target 目录曾成功链到 5.4。isla-lib 在 `isla-lib/src/smt.rs` 里有最低版本检测（≥5.4.0，运行时 assert）。
+任务：弄清楚链接器实际选了哪个 `libz3`（`cargo rustc ... -- --print link-args`、`-C link-arg=-Wl,--verbose`/`-Wl,-t`）以及为什么 `-L native=` 不起作用（z3-sys 的 build script 是否用 pkg-config/系统路径输出 `link-search`、顺序、`-L` 与 `rustc-link-search` 的先后）。给出**稳定、可复现、仓库内的**解决办法，优先级：(1) `isla/.cargo/config.toml`（仓库配置，非环境变量）里为 `x86_64-unknown-linux-gnu` 设 `rustflags`（`-L native=<官方 Z3 lib>`、`-C link-arg=-Wl,-rpath,<官方 Z3 lib>`，路径用相对或可配置方式，避免把本机绝对路径写进可提交文件——例如用 `[env]` 或在 `build.rs` 里读取 `ISLA_Z3_LIB_DIR`... 注意用户规则"不要用环境变量做配置"：这里是**构建期**定位库，不是运行配置；若必须用 build 期环境变量，写明理由并让缺省行为在找不到时给出清晰报错而不是静默链到旧版）；(2) 让 `isla-lib/build.rs` 在系统 libz3 版本低于最低要求时直接 `panic!`/`cargo:warning`，避免静默链到 4.13；(3) 文档（`isla/README.md` 或 `isla/agents/guides.md` 里测试环境一节）写清楚。验证：干净的 target 目录构建 `cargo test -p isla-lib --lib --no-run` 与 `--bin isarch`/`isla-property`，用 `ldd` 核对为 `libz3.so.5.4`，且**不用 LD_PRELOAD** 直接运行测试通过。
+
+## 二、清掉既有失败
+在正确链接下，对 isla 当前 `isarch` 全量跑 `cargo test --workspace`（或分 crate：`isla-lib`、`isla`、`isla-cat` 等，串行必要时 `--test-threads=1`；有测试需要 Sail/ruby 的另说明），列出**所有**失败（此前观察到：`isarch::target::riscv::pma::tests::pma_regions_*` 3 项（`misaligned_fault` 期望 enum 0 实得 1，源于 `1205968e`/PMA 配置变更）、`smt::transaction_tests` 的一项旧模型缓存断言 `smt_savepoint_restores_model_and_check_state`，以及"链接系统 Z3 时才出现"的一批环境性失败——后者应随链接修复消失）。对每个真实失败判断：是测试过期（更新期望并写明依据，PMA 的期望值若是模型/配置的有意变更则更新测试；若是实现回归则修实现）还是实现 BUG（修复，红绿）。**最终目标：全量测试 0 失败**（`#[ignore]` 的保持原样，不要为了变绿新增 ignore；不要删除测试，除非它测的功能已被明确移除，并写明理由）。顺手清掉 rust-analyzer 报告的 `unused_variables`/`unused_mut`/`unreachable_patterns`/`mismatched_lifetime_syntaxes`/`non_snake_case`（中文函数名测试可保留，加 `#[allow(non_snake_case)]` 注明）警告中**不改变行为**的那些（`isla/CLAUDE.md`：不要为未使用变量加下划线——改成删除未用变量或使用它；注意死代码 `order_transaction_register_reads` 只被测试用，可改为 `#[cfg(test)]` 或删除相应用途，说明）。
+
+## 通用规矩
+中文；遵循 `isla/CLAUDE.md`（防御性编程，不要 fallback，不变量违反直接 panic；不要过度封装；新代码放合适文件，测试放新增测试文件不要堆进已有大文件；复用已有抽象；`cargo fmt`）；工作树与分支如下，基于 isla 当前 `isarch` 头；git 写操作只在该工作树分支，每个逻辑步骤单独提交；本机运行，不用 scheduler，不用 flock（本机同时有其他任务在各自工作树里，不要碰它们的进程与文件，注意 CPU 竞争对时间指标的影响并注明）；Z3 用官方 5.4（`LD_LIBRARY_PATH`/`LIBRARY_PATH` 指向 `/home/baiyifan/.local/opt/z3-official-d6c9b4fbb/lib`；构建后用 `ldd` 核对确实链到 `libz3.so.5.4`，若链到系统 4.13 只对测试二进制设 `LD_PRELOAD` 指向官方 `libz3.so.5.4`，不要对 cargo 设）；先在改动前的二进制上记失败基线，只报新增失败；不留后台进程，实验在本回合内等到结束；单步 30 分钟无进展就停下写报告。用户原则：所有能 path merge 的都要 merge，能合并就合并，有问题想办法合并，改动面大没问题；通用实现，不特判 RISC-V/函数名/PC/类型名；不加探索限额；不使用环境变量做配置；SMT 与无 SMT 共用逻辑。语义签收：PMP=2 judge（逐路径 600 秒，T32，本机，沿用最近 result.md 章节的命令与冻结输入），样例 0 接纳 0 次、样例 1 唯一接纳、守卫与后态唯一，与既有签收一致。回归：区域串行测试、有限域测试、`nested_merge_` property（B64/B129）、`isla/test/path-merge/run_scenarios.py --bitvector both` 全量。汇报先结论后例子，结果写入 result.md 新章节并给链接，列出需要用户拍板的取舍。
+
+工作树 `.worktree/isla-z3-tests-20261119`，分支 `fix/z3-link-tests-20261119`。

@@ -3457,3 +3457,13 @@ Isla `6eeb54ea` 在同根保存点内只冻结一份已发布的 head 和事件�
 ### 构造子标签可在已经选中该标签的路径上复用
 
 冻结模型 `2edce019` 的 `checked_mem_read` 先在 `sys/mem.sail:222:4` 测 `Some` 标签，再于 `222:9` 取载荷。Sail 编译后，进入 `Some` 臂的守卫是 `!(tag != Some)`。若该条件来自当前活动臂或已发布的路径断言，便已蕴含解包所需的 `tag == Some`。汇合守卫只在一个来路固定标签时，应保留原来的标签检查。结构性蕴含只说明标签相符，路径可满足性仍依赖同一前提上的原有证据或出口检查。该事实适用于任意 Sail 构造子。 [冻结 IR](../.worktree/isla-long7-20261121/artifacts/rv64d.ir#L54423) · [回归](../.worktree/isla-long7-tail-20261121/artifacts/isla-lib-final.log) · [归因](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long7-长尾归因)
+
+### 路径缓存文件写入前的阶段记录
+
+在 Isla `71626c6a`，路径探索返回后先登记 `exploration`，随后计算并记录 `fast_facts`。保存端会先构造缓存路径和分段，再做 DTO 校验，创建缓存目录后才登记 `cache_capture`，随后开始写分段文件。long8 在 `fast_facts` 之后、`cache_capture` 之前因 RSS 上限退出，已观测到写文件前的内存增长。阶段记录只能定位到这段窗口，具体分配来源尚待测量。 [保存入口](../isla/src/isarch/path_cache.rs#L1062) · [long8](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布)
+
+long9 在同一版本和阶段再次观测到写出前的匿名 RSS 增长，从 42.04 GiB 升至峰值 180.21 GiB。该轮在主机可用内存触及 16 GiB 后终止，缓存目录尚未创建。捕获与校验仍共用阶段记录。 [long9](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long9)
+
+### 缓存发布按条目校验与共享前缀
+
+在 Isla `5a008335`，发布沿父链复用声明校验状态。段事件首次遇到时检查一次，路径的前后态、访存条件、记录和索引仍逐条检查。schema 7 用同父段的首次定义编号引用共用头部，保持原逻辑段深度和事件次序，读回后继续复用同一个前缀。保存全量重建的旧行为适用于上节记录的 `71626c6a`。 [双格式及旧版金样](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化)
