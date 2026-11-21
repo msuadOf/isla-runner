@@ -14651,6 +14651,10 @@ scheduler 确认本项已收尾。Isla、采集器和本项监督进程均已退
 
 本轮仅运行编译和小型验证。实际 LOAD 的峰值 RSS、阶段耗时、文件大小、完整 DAG 和真实 IR 上的抽样 judge 都待复测。由 Claude 在 long9 结束后安排，沿用 long9 的冻结 IR、场景 A、T32、双格式发布、7,200 秒程序限时和 7,320 秒外限。记录探索结束的 RSS、发布期间的 RSS 峰值、三阶段累计耗时、各文件大小和 manifest 是否发布。manifest 发布后用真实输入抽样 judge，核对可达性以及匹配路径的终态、返回值、后态和访存结果。若可取得同配置的基线缓存，再对同一批输入逐项对照。 [long9 配方](brief-long9.md)
 
+### 集成测试修复
+
+Isla `fix/publish-tests-20261121@d6102065` 已修复三个集成测试的编译失败。在基线 `5a008335` 用 `cargo build -p isla-lib --test path_cache --test path_cache_structure --test path_cache_golden --keep-going` 复现三个目标均找不到 `validate_paths`。三个目标共用测试目录里的辅助函数，将现有段转换为 `LinkedSegment` 后逐段和逐路径交给 `PathValidator`。合法金样仍逐字节匹配，悬空符号仍须以“未声明”拒绝，其余损坏输入的 panic 断言均通过。原 `smt.rs` 第 1597、1598、4112 行的警告源自 `58ba6f974`，改用同一个直接调用 Z3 的方法后消失。Rust 1.93.1、官方 Z3 5.4.0 下，`cargo test -p isla-lib --tests` 通过 54 个集成测试及 1,237 个单元测试，22 个既有忽略。三个修复目标分别通过 13、2、2 项。 `cargo test -p isla --lib path_cache` 通过 13 项，`cargo build --tests` 和 `cargo fmt --all` 通过。编译使用 `--locked --offline -j 3` 并关闭调试信息，测试使用四个线程。库测试另有 `arithmetic_tests.rs` 中既有的 `unused_unsafe`。本轮仅运行构建和测试，提交待 Claude 合并。 [基线日志](../../../../../.worktree/isla-fix-publish-tests-20261121/output/publish-tests-verification/baseline.log) · [执行器库测试](../../../../../.worktree/isla-fix-publish-tests-20261121/output/publish-tests-verification/isla-lib-tests.log) · [根库缓存测试](../../../../../.worktree/isla-fix-publish-tests-20261121/output/publish-tests-verification/isla-path-cache.log) · [构建日志](../../../../../.worktree/isla-fix-publish-tests-20261121/output/publish-tests-verification/build-tests.log)
+
 ## long9
 
 **带 SMT 的全符号 LOAD 在 31 分 32 秒结束路径探索。缓存发布准备阶段的 RSS 升至 180.21 GiB，主机可用内存触及 16 GiB 保护线，采集器终止了 Isla。** 本项的 190 GiB RSS 上限未触发。缓存写出量为 0 字节，未生成 manifest，抽样 judge 条件未满足。日志未见 panic 或原生 Z3 超时。 [退出摘要](../../../../../.worktree/isla-long9-20261121/artifacts/A/summary.json) · [RSS 曲线](../../../../../.worktree/isla-long9-20261121/artifacts/rss-curve.png)
