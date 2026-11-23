@@ -14,7 +14,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**LOAD、STORE 均未生成完整 DAG。** LOAD 卡在 `sail_mem_read@78` 的读长范围证明，65 个上界候选中仍有 36 个越界值无法排除，拒绝原因为 `UnknownFiniteDomain`（该轮 JSON 中写作 `unknown_finite_domain`）。两侧后段部分窗口大量耗时在原生 Z3 分支查询，最新 LOAD 的 1650–1770 秒末窗仍以有限域推导为主。已决定将同类原语接入统一具体化入口，随推演臂增量维护有限域，结束逐点修补。嵌套局部化面向任意层、任意拒绝原因，各层按同一套规则处理。外层汇合须得到最少路径数。Carbon 的数据总体可信，有疑点可手工抽查。 [LOAD](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md) · [STORE](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线) · [Carbon 计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md) · [嵌套核查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nested-localization-review.md)
+**LOAD、STORE 均未生成完整 DAG。** 合入前的 LOAD 探针卡在 `sail_mem_read@78` 的读长范围证明，65 个上界候选中仍有 36 个越界值无法排除，拒绝原因为 `UnknownFiniteDomain`（该轮 JSON 中写作 `unknown_finite_domain`）。两侧后段部分窗口大量耗时在原生 Z3 分支查询，该 LOAD 探针的 1650–1770 秒末窗仍以有限域推导为主。已决定将同类原语接入统一具体化入口，随推演臂增量维护有限域，结束逐点修补。嵌套局部化面向任意层、任意拒绝原因，各层按同一套规则处理。外层汇合须得到最少路径数。Carbon 的数据总体可信，有疑点可手工抽查。 [LOAD](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md) · [STORE](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线) · [Carbon 计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md) · [嵌套核查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nested-localization-review.md)
+
+**合入后两小时 LOAD 的 64 MiB 进程栈复跑已收尾。** Isla `0d6431cc` 在 `public-Super-Server` 运行约 33 分钟后再次发生执行线程栈溢出。两次末次诊断均指向 `add_to_TLB@54` 附近的标量范围检查，各只在日志中保留 6 条已检查正常终态，fuzz loop 尚无本轮 bincode。 [复跑报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
 
 ### 已合入摘要
 
@@ -22,12 +24,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 错误叶认证已改为增量回放。 [逐次验证](docs/RESULTS.md#2026-11-23-load-错误叶增量回放) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md)
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
-
-### 进行中（1 项）
-
-| 项目 | 负责 | 分支或工作树 | 依赖与验收 |
-| --- | --- | --- | --- |
-| 2 小时 LOAD 产出 bincode（A、B 均已合入，父仓 `e78b9961`），开启标量解析器与 `partial_commit_prefix`，供 fuzz loop 研究 | Codex sol | `.worktree/isla-load2h-20261124` | `-T 64`，程序限时 7200 秒，`public-Super-Server`，RSS 96 GiB，只写 bincode、产物超 120 GB 停。到限时若无完整 DAG 则保留 partial 缓存并如实说明。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-bincode.md) |
 
 ### 待办（按顺序）
 

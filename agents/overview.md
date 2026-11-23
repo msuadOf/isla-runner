@@ -59,6 +59,8 @@
 
 # Agents Overview
 
+- 2026-11-24 合入后全符号 LOAD 长跑。Isla `0d6431cc` 在 64 MiB 进程栈复跑中再次溢出，两次均在 `add_to_TLB@54` 附近留下范围检查，未发布 bincode。 [实验报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
+
 - 2026-11-23 [缺失样例前态寄存器](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)：回放输入确实缺少 `mip`；任务已实际启动，但在缓存读回／校验后被 32 GiB RSS 限额终止，judge 输出为 0，仍未取得接纳结论。v2 调用点探针已完成，`other` 占互斥时间 99.8445%。
 
 - 2026-11-21 [缓存发布流式化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化) 已合入 isarch，真实 LOAD 发布复测正在运行。[集成测试修复](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#集成测试修复) 已验证，待 Claude 合并。

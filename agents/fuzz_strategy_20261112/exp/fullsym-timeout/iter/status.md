@@ -1,9 +1,11 @@
 # 全符号 LOAD／STORE 当前状态（2026-11-24）
 
+**64 MiB 进程栈复跑仍栈溢出，缓存未发布。** Isla `0d6431cc` 在 `public-Super-Server` T64 下运行 1,957.984 秒，scheduler 确认退出 134。两次最后的范围检查均位于 `add_to_TLB@54` 附近，日志各有 6 条已检查正常终态、0 条错误叶。 [复跑结果](result-load-2h-bincode.md#第二次)
+
 **LOAD、STORE 均未生成完整 DAG。** 阶段 1 最终候选的五个 `sail_mem_read@78` 读长从 65 收至 4 个，在该点没有有限域拒绝或操作数回退。1800 秒共保留 11 条已认证正常终态，五个后继根仍在 PMP 比较与汇合。 [阶段 1 实测](result-stage1.md) 上一版情况如下。STORE 末窗和早期 LOAD 后段的原生 Z3 分支查询占用大量活跃栈，最新 LOAD 末窗仍以有限域为主。 [LOAD](result-read-mem-bytes.md) · [STORE](result-within-clint.md#store-基线)
 
-- **并行推进四项。** Astra 负责 A 统一具体化与随臂增量有限域。B 已完成任意层拒绝局部化与构造子内 `Poison` 递归合并，600 秒 LOAD 同五处的 126 次拆片降至 0 次，切点固化在失败注入中验证。投影记录修订已提交，合入阶段 1 的修改已暂存，两库与 Sail I 组已复核。 [B 结果](result-stage1b.md) C 外层汇合最少路径数候选已通过穷举和场景对照，LOAD 短窗拆分次数持平，待合入。 [C 结果](result-min-paths.md) D 的 JSON 完整原因名及 scheduler 同步改动已通过定向验证，待合入。 [分支及验收](../../../../../STATUS.md#进行中4-个并行)
-- **合入后复测。** Claude 按 D → C → A → B 合入，各做 release 构建与定向测试，再做 LOAD、STORE 的 T64／600 秒和 1800 秒对照，以及 LOAD 的 P-F、P-G 开关对照。 [合入与复测](../../../../../STATUS.md#待办按顺序)
+- **已合入。** 阶段 1 标量解析器、阶段 1b 任意层拒绝局部化与 Poison 载荷合并、最少路径数分组和 JSON 完整原因名均在本轮受测版本中。 [阶段 1](result-stage1.md) · [阶段 1b](result-stage1b.md) · [最少路径数](result-min-paths.md) · [JSON 原因名](result-json-reason-names.md)
+- **合入后复测待办。** LOAD、STORE 各做 T64／600 秒和 1800 秒复测，LOAD 另做 P-F、P-G 开关对照。 [总排期](../../../../../STATUS.md#待办按顺序)
 - **后续按顺序推进。** 拒绝原因细分待类别确认，随后安排变长岛定长汇合、选择图与根出口约束切片、嵌套并行与提交期认证。两侧生成完整 DAG 后升至 3600 秒，再测其余 345 个 clause，按需推进 `SymBits`。有状态内存回调和运维见总排期。 [后续排期](../../../../../specs/TODOs.md#剩余待办)
 
 ## 历史验证索引

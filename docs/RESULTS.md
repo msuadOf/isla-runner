@@ -1,5 +1,13 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-24 两小时 LOAD 的 64 MiB 进程栈复跑
+
+复用 Isla `0d6431cc`、同一 IR、配置与 argv，`public-Super-Server` T64，程序／外限 7200／7500 秒、RSS 96 GiB。`/proc` 确认 64 MiB 栈软限和 core 限额为 0。1,957.984 秒再次发生执行线程栈溢出，scheduler 确认退出 134。末次诊断仍对应 `add_to_TLB@54` 附近的标量范围检查，保留 6 条已检查正常终态、0 条错误叶的日志。无 manifest 或 bincode，未读回或进行 judge。 [复跑证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
+
+## 2026-11-24 合入后两小时 LOAD bincode
+
+Isla `0d6431cc`，冻结 RV64D IR、B-retry（标量解析器及全部局部化开关开启），`public-Super-Server` T64，程序／外限 7200／7500 秒、RSS 96 GiB。1,981.984 秒发生执行线程栈溢出，Isla 收到 SIGABRT，scheduler 确认退出 134。日志保留 6 条已检查正常终态、0 条错误叶，无 manifest 或 bincode，读回及语义 judge 未执行。 [结果、命令和日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md)
+
 ## 2026-11-24 阶段 1 统一标量入口
 
 Isla `perf/stage1-resolver-20261123` 基于 `e7c88a40`，默认关闭。开启后，独立 T64／600 秒 LOAD 的有限域活跃栈为 76／133，上轮基线为 112／133。最终候选的 T64／1800 秒 LOAD 首段有限域活跃栈为 81／133，保留 11 条已认证正常终态。五个真实读长均从 65 收到 4 个，独立回放排除了全部越界值；读点有限域拒绝、操作数回退为零，五个后继根仍未完成出口认证，未生成完整 DAG。 [候选版本、测试与采样](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md)

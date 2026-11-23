@@ -4,6 +4,10 @@
 
 # 阶段 1b 的前缀与 LOAD 局部拆片（2026-11-24）
 
+全符号 LOAD 的两次栈溢出之前，任务 `278` 均在 `add_to_TLB@54` 附近记录 `prelude/prelude.sail:90:29` 的零扩展范围检查，候选为 3 个，其中 1 个越界。64 MiB 进程栈软限复跑仍发生故障。当前日志可关联根区域和最后位置，实际工作线程的栈大小与溢出帧尚无证据。 [复跑证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
+
+Isla `0d6431cc` 的全符号 LOAD 实跑保留 `--solver-on-unknown panic` 时，两次 `set_X@31` 的 `UnknownDeferredMode` 仍进入 `verified_prefix_candidate`，并继续探索。区域内这类推演拒绝与普通路径上的 Z3 查询失败使用不同的处置入口。探索线程在缓存发布前因栈溢出退出时，已收集终态只留下日志计数。 [实跑日志和源码位置](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md)
+
 同一根尝试的入口与退出可以界定实际回滚的工作量。历史 `set_X@31` 的两次拒绝各自仅撤销 3.51、3.78 毫秒的 `set_X` 事务，之前的地址翻译已经提交。600 秒 LOAD 则在五个 `pt_walk` 位置各运行 35、35、35、14、28 次；候选递归处理构造子载荷并检查旧槽后续是否可读后，五处共 126 次局部拆片全部消失。 [逐位置对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md)
 
 # 外层汇合的可行折叠（2026-11-24）

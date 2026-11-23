@@ -1,8 +1,10 @@
 ## 2026-11-24 全符号 T1 当前状态
 
-**LOAD、STORE 均未生成完整 DAG。** 两项各需在前态全符号条件下于 7200 秒内无错误、无 panic、无未完成路径地结束。父仓 `762c83ff` 固定 Isla `e7c88a40`。
+**LOAD、STORE 均未生成完整 DAG。** 两项各需在前态全符号条件下于 7200 秒内无错误、无 panic、无未完成路径地结束。本轮受测版本为父仓 `e78b9961` 固定的 Isla `0d6431cc`。
 
 ### 当前阻塞与取证
+
+**64 MiB 进程栈复跑仍发生执行线程栈溢出。** T64 的第二次运行在 1,957.984 秒退出，日志同样有 6 条已检查正常终态、0 条错误叶。两次都在 `add_to_TLB@54` 附近留下同一标量范围检查。无 manifest 或 bincode，溢出线程的实际栈大小和调用栈仍未知。 [两次报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
 
 **阶段 1 候选的五个 LOAD 读长已从 65 收到 4 个。** 五个原始前缀独立排除了全部越界值；在线推演在读点的有限域拒绝和操作数回退均为零。T64／1800 秒有 11 条已认证正常终态，五个后继根尚未完成出口认证，未生成完整 DAG。 [阶段 1 取证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md)
 
@@ -12,8 +14,7 @@
 
 ### 剩余待办
 
-- **A、B、C、D 四项并行。** A 已完成统一具体化与随臂增量有限域的定向验证，读长与普通执行的衔接见阶段 1 报告。外层汇合最少路径数（C）候选已验证，待合入。 [C 的对照结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-min-paths.md) B 分支的投影记录修订已提交；与阶段 1 的冲突已解决，两库、release 构建及 Sail I 组已复核，待提交合并。600 秒 LOAD 的 126 次载荷拆片降至 0 次。D 的 JSON 完整拒绝原因名和 scheduler 已完成定向验证，候选待合入。 [分支及验收](../STATUS.md#进行中4-个并行) · [阶段 1 盘点](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md) · [阶段 1b 取证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md)
-- **集成与探针。** Claude 按 D → C → A → B 合入，各做 release 构建和定向测试。合入后用 `-T 64` 分别对 LOAD、STORE 跑 600 秒和 1800 秒，LOAD 另测 P-F、P-G。 [合入与复测](../STATUS.md#待办按顺序)
+- **合入后复测。** 统一标量入口、任意层拒绝局部化、最少路径数分组和 JSON 完整原因名均已合入受测版本。LOAD／STORE 的 T64 短窗和 P-F／P-G 对照仍按总排期执行。 [总排期](../STATUS.md#待办按顺序) · [阶段 1](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md) · [阶段 1b](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md) · [最少路径数](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-min-paths.md) · [JSON 原因名](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
 - **后续阶段。** D 合入后按待确认的六类推进 `category()`。随后做变长岛定长汇合（依赖 A 数据）、选择图与根出口约束切片、嵌套并行与提交期认证。LOAD、STORE 两侧生成完整 DAG 后升至 3600 秒，继续其余 345 个 clause，按需推进 `SymBits`。有状态内存回调修复后排。 [依赖及验收](../STATUS.md#待办按顺序)
 - **运维。** 清理已合入工作树的构建目录，保留证据和 scheduler 引用文件。调查 codex-companion 的回合完成误判。 [运维待办](../STATUS.md#待办按顺序)
 
