@@ -23,18 +23,17 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 个并行）
+### 进行中（1 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| A 阶段 1，统一具体化入口，随推演臂增量维护有限域 | Astra | `perf/stage1-resolver-20261123` | 排除 `sail_mem_read@78` 的 36 个越界候选，`UnknownFiniteDomain` 拒绝清零，LOAD 以 `-T 64` 从 600 秒升到 1800 秒检查完整 DAG。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage1-resolver.md) |
-| B 阶段 1b，将任意层拒绝局部化，并递归合并构造子内的 `Poison` 载荷 | Astra | `perf/stage1b-pe-poison-20261123` | 清查并相对化 `region_merge.rs`、`region_engine.rs`、`transaction.rs`、`executor.rs` 的 `nested` 和最外层限制，包含仅两项不兼容就整根回退的情形。让 `commit_verified_prefix` 适用于任意层，覆盖核查列出的全部原因，无法覆盖的逐项说明理由。复测 `pt_walk` 的 126 次 `union_payload` 拆片。用 Rust 草稿和 Sail I1–I5 验收，后者复制到 `isla/test/path-merge/scenarios/` 的 I 组。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage1-pe-poison.md) · [拒绝原因核查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nested-localization-review.md) · [最外层审计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-outermost-audit.md) · [Rust 草稿](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/draft-region_any_depth_tests.rs) · [Sail 草稿](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/draft-scenarios/) |
+| B 阶段 1b（已合入 A 后的冲突处理与整库复测中；整库回归 4 项已修，提交 `03614770`），将任意层拒绝局部化，并递归合并构造子内的 `Poison` 载荷 | Astra | `perf/stage1b-pe-poison-20261123` | 分支已合入 `isarch`（`4300e48f`），四项整库回归复核与修复完成，修订待提交。T64／600 秒 LOAD 在五处相同的 147 次执行中，载荷拆片从 126 次降至 0 次；切点开关两组均未发生整根回滚或固化。三层失败夹具的前缀执行由 4 次降至 1 次。 [阶段 1b 报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md) · [层级审计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-outermost-audit.md) |
 
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 1 | 按 A → B 合入并处理冲突（D 已合入，父仓 `680aaabd`；C 最少路径数已合入，父仓指针见最新提交） | Claude | 父仓 `master`、Isla `isarch` | D 是机械改名，C 的生产改动限 `join_groups.rs`，A 涉及有限域与原语，B 涉及面最广。每次合入后做 release 构建和定向测试。 [进行中的分支](#进行中4-个并行) |
+| 1 | 合入 B（D 已合入，父仓 `680aaabd`；C 最少路径数、A 阶段 1 已合入，父仓 `9779c9d7`） | Claude | 父仓 `master`、Isla `isarch` | D 是机械改名，C 的生产改动限 `join_groups.rs`，A 涉及有限域与原语，B 涉及面最广。每次合入后做 release 构建和定向测试。 [进行中的分支](#进行中4-个并行) |
 | 1b | A、B 合入后跑一次 2 小时 LOAD，保留 bincode 缓存（到限时为 partial 缓存）供 fuzz loop 研究（用户 2026-11-24 要求） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，程序限时 7200 秒，scheduler 派到 `public-Super-Server`，RSS 64 GiB。产物目录保留，记录是否发布 manifest。 |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关 | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
 | 3 | 为拒绝原因枚举加 `category()`，统计和 `partial_commit` 按类别汇总 | Claude 排期 | 待派 | D 合入后推进，类别划分待用户确认。拟分为未判定、限额、需要具体化、状态不兼容、结构不支持、语义与策略。 [分类依据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-docs-sync-1123.md) |
