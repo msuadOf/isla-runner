@@ -27,14 +27,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| B 阶段 1b（已合入 A 后的冲突处理与整库复测中；整库回归 4 项已修，提交 `03614770`），将任意层拒绝局部化，并递归合并构造子内的 `Poison` 载荷 | Astra | `perf/stage1b-pe-poison-20261123` | 分支已合入 `isarch`（`4300e48f`），四项整库回归复核与修复完成，修订待提交。T64／600 秒 LOAD 在五处相同的 147 次执行中，载荷拆片从 126 次降至 0 次；切点开关两组均未发生整根回滚或固化。三层失败夹具的前缀执行由 4 次降至 1 次。 [阶段 1b 报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md) · [层级审计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-outermost-audit.md) |
+| B 阶段 1b（已解决与 A 的合并冲突并复测，待提交合并），将任意层拒绝局部化，并递归合并构造子内的 `Poison` 载荷 | Astra | `perf/stage1b-pe-poison-20261123` | `03614770` 合并 `7167dd05` 的修改已暂存；两库整测仅有已知有限域断言失败，release 构建和 Sail I 组通过。T64／600 秒 LOAD 在五处相同的 147 次执行中，载荷拆片从 126 次降至 0 次；切点开关两组均未发生整根回滚或固化。三层失败夹具的前缀执行由 4 次降至 1 次。 [阶段 1b 报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md) · [层级审计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-outermost-audit.md) |
 
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 1 | 合入 B（D 已合入，父仓 `680aaabd`；C 最少路径数、A 阶段 1 已合入，父仓 `9779c9d7`） | Claude | 父仓 `master`、Isla `isarch` | D 是机械改名，C 的生产改动限 `join_groups.rs`，A 涉及有限域与原语，B 涉及面最广。每次合入后做 release 构建和定向测试。 [进行中的分支](#进行中4-个并行) |
-| 1b | A、B 合入后跑一次 2 小时 LOAD，保留 bincode 缓存（到限时为 partial 缓存）供 fuzz loop 研究（用户 2026-11-24 要求） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，程序限时 7200 秒，scheduler 派到 `public-Super-Server`，RSS 64 GiB。产物目录保留，记录是否发布 manifest。 |
+| 1 | 合入情况（D 已合入，父仓 `680aaabd`；C 最少路径数、A 阶段 1（`9779c9d7`）、B 阶段 1b（`e78b9961`）均已合入） | Claude | 父仓 `master`、Isla `isarch` | D 是机械改名，C 的生产改动限 `join_groups.rs`，A 涉及有限域与原语，B 涉及面最广。每次合入后做 release 构建和定向测试。 [进行中的分支](#进行中4-个并行) |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关 | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
 | 3 | 为拒绝原因枚举加 `category()`，统计和 `partial_commit` 按类别汇总 | Claude 排期 | 待派 | D 合入后推进，类别划分待用户确认。拟分为未判定、限额、需要具体化、状态不兼容、结构不支持、语义与策略。 [分类依据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-docs-sync-1123.md) |
 | 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
