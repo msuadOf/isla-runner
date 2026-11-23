@@ -60,10 +60,12 @@ python3 "$runner" wait /path/to/output/demo
 - `cancel` 只停 Codex 这一端。它已经提交给 scheduler 的任务**不会**被取消，要取消用队列项的 `cancel:true`；Claude 侧后台命令（`run_in_background` 挂的 guard）由 `TaskStop` 停。
 - 取消后紧接着续接，偶尔报 `already has an active writer`（线程还挂在 app-server 里）：不要重启守护进程，对该会话做 `thread/fork`，用新 thread id 续接。
 - 想改方向用 `steer`；想停手或换方案才 `cancel`，取消后在续接指令里把新要求写清。
+- **追加指令的正文用文件传**：`N steer <job-id> "$(cat <文件>)"`，文件放 scratchpad。正文里有反引号、`$`、引号时直接写在命令行会被 shell 当命令执行或解析失败，指令就没发出去（2026-11-23 踩过）。
+- **`steer`/`cancel` 报 `No job found` 或 `status` 里看不到仍在跑的任务**：先看 `~/.codex-companion/state/<工作区哈希>/jobs/<job-id>.json` 里 `status` 是不是 `running`。若是，原因是多个并行任务（各自一个 companion 进程）同时读改写 `state.json`，后写者覆盖先写者，索引条目丢了 `status`，于是被当成非活动任务。2026-11-23 已修：`lib/state.mjs` 给 `updateState` 加目录锁、`saveState` 改为临时文件加改名、`listJobs` 对缺 `status` 的条目用该任务自己的 job 文件补全。若仍遇到，先确认用的是仓库里的 `tools/codex-companion`，再按 job 文件里的 `threadId`/`turnId` 核对，不要重复发多次。
 
 ## 模型分工（2026-11-19 用户确认）
 
-- 主要的改代码、写测试、找证据一律用 `gpt-6.2-sol`（high）。被网络安全误报打断时仍用 sol：续跑、换措辞或开新会话，不改由别的模型接手实现。
+- 普通的改代码、写测试、找证据用 `gpt-6.2-sol`（high）；实现复杂代码、debug、关键设计判断才用 `gpt-6.2-astra`（high，2026-11-23 用户确认）。被网络安全误报打断时仍用 sol：续跑、换措辞或开新会话，不改由别的模型接手实现。
 - `gpt-5.6-terra`（high 或 xhigh）只用来**监控程序和任务的运行**：盯进程、取回数据、发现问题；有问题可小改代码，大改不做，写进状态文件交给 sol 或 Claude。sol 被误报反复打断期间，由 terra 继续盯运行。
 
 ## 避免 Codex 中途提问

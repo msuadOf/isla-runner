@@ -112,14 +112,66 @@ export function saveState(cwd, state) {
     removeFileIfExists(job.logFile);
   }
 
-  fs.writeFileSync(resolveStateFile(cwd), `${JSON.stringify(nextState, null, 2)}\n`, "utf8");
+  // 先写临时文件再改名，避免并发读到写了一半的 state.json。
+  const stateFile = resolveStateFile(cwd);
+  const tmpFile = `${stateFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpFile, `${JSON.stringify(nextState, null, 2)}\n`, "utf8");
+  fs.renameSync(tmpFile, stateFile);
   return nextState;
 }
 
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 60_000;
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// 多个 companion 进程（并行任务各一个）会同时读改写 state.json。
+// 没有锁时后写者会覆盖先写者的字段（例如丢掉 status），任务就从 status/steer/cancel 里“消失”。
+export function withStateLock(cwd, fn) {
+  ensureStateDir(cwd);
+  const lockDir = `${resolveStateFile(cwd)}.lock`;
+  const started = Date.now();
+  for (;;) {
+    try {
+      fs.mkdirSync(lockDir);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        throw error;
+      }
+      try {
+        if (Date.now() - fs.statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+          fs.rmdirSync(lockDir);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() - started > LOCK_WAIT_MS) {
+        throw new Error(`等待状态锁超时：${lockDir}`);
+      }
+      sleepMs(20 + Math.floor(Math.random() * 30));
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      fs.rmdirSync(lockDir);
+    } catch {
+      // 锁目录已被判定过期而清理时忽略。
+    }
+  }
+}
+
 export function updateState(cwd, mutate) {
-  const state = loadState(cwd);
-  mutate(state);
-  return saveState(cwd, state);
+  return withStateLock(cwd, () => {
+    const state = loadState(cwd);
+    mutate(state);
+    return saveState(cwd, state);
+  });
 }
 
 export function generateJobId(prefix = "job") {
@@ -148,7 +200,18 @@ export function upsertJob(cwd, jobPatch) {
 }
 
 export function listJobs(cwd) {
-  return loadState(cwd).jobs;
+  // 索引条目缺字段（旧版本无锁并发写留下的）时，用该任务自己的文件补全，保证 status/steer/cancel 能找到它。
+  return loadState(cwd).jobs.map((job) => {
+    if (job.status) {
+      return job;
+    }
+    try {
+      const stored = readJobFile(resolveJobFile(cwd, job.id));
+      return { ...stored, ...job, status: stored.status ?? job.status };
+    } catch {
+      return job;
+    }
+  });
 }
 
 export function setConfig(cwd, key, value) {
