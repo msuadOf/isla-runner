@@ -1,6 +1,19 @@
-# JSON 拒绝原因与缓存摘要（2026-11-23）
+# 读长上界、范围义务与候选见证（2026-11-24）
 
-在 Isla `e7c88a40` 的改名候选中，区域拒绝和路径摘要使用 `SpeculativeRejectReason` 的变体名，错误详情使用 `SmtError` 的变体名。例如 Z3 未判定对应 `reason` 的 `UnknownZ3` 和错误详情的 `Z3Unknown`。缓存的 `ExplorationSummary.failure_reasons` 按字符串读取，历史记录保留原键。 [对照与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
+在 Isla `e7c88a40` 的阶段 1 工作树中，延后范围检查先冻结此前断言及活动守卫，再把合法范围加入正常臂。读长检查的上限来自数据位宽的 u32 表示，地址区域另行检查。即使能排除所有越界值，范围内的每个位宽仍可能不可达；在无见证的上界上直接构造数据，可触发 Z3 向量扩展溢出。保存点回滚与跨线程改名后的读长回归分别覆盖这一事实的作用域及符号身份。 [阶段 1 证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md)
+
+# 阶段 1b 的前缀与 LOAD 局部拆片（2026-11-24）
+
+同一根尝试的入口与退出可以界定实际回滚的工作量。历史 `set_X@31` 的两次拒绝各自仅撤销 3.51、3.78 毫秒的 `set_X` 事务，之前的地址翻译已经提交。600 秒 LOAD 则在五个 `pt_walk` 位置各运行 35、35、35、14、28 次；候选递归处理构造子载荷并检查旧槽后续是否可读后，五处共 126 次局部拆片全部消失。 [逐位置对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md)
+
+# 外层汇合的可行折叠（2026-11-24）
+
+在 Isla `e7c88a40` 和最少组数候选中，严格整数折叠的兼容性不传递。结构体字段的两个互异具体 I64 彼此冲突，与符号整数先折叠则仍可接纳另一个具体值。构造子载荷还能形成四个成员的三条冲突边，贪心已有组无法继续合并，重新分配能从三组降到两组。成员集合可以用作已完成块的键；若要查找其后继，须保留不同的可行折叠顺序。 [夹具与穷举](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-min-paths.md)
+
+# JSON 拒绝原因与缓存摘要（2026-11-24）
+
+在 Isla `e7c88a40` 的完整名称候选中，区域拒绝和路径摘要使用 `SpeculativeRejectReason::变体名`，查询错误详情使用 `SmtError::变体名`。例如 Z3 未判定对应 `reason` 的 `SpeculativeRejectReason::UnknownZ3` 和 `cause.reason` 的 `SmtError::Z3Unknown`。缓存的 `ExplorationSummary.failure_reasons` 按字符串读取，三种写法能在同一摘要保留独立计数。 [对照与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
+
 
 # 全符号 LOAD 的 RAM 读长范围（2026-11-23）
 

@@ -1,5 +1,25 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-24 阶段 1 统一标量入口
+
+Isla `perf/stage1-resolver-20261123` 基于 `e7c88a40`，默认关闭。开启后，独立 T64／600 秒 LOAD 的有限域活跃栈为 76／133，上轮基线为 112／133。最终候选的 T64／1800 秒 LOAD 首段有限域活跃栈为 81／133，保留 11 条已认证正常终态。五个真实读长均从 65 收到 4 个，独立回放排除了全部越界值；读点有限域拒绝、操作数回退为零，五个后继根仍未完成出口认证，未生成完整 DAG。 [候选版本、测试与采样](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md)
+
+## 2026-11-24 阶段 1 与 1b 合并验收
+
+Isla `03614770` 合并 `7167dd05` 的暂存版本完成两库验收。`isla-lib` 有 1,373 项通过、24 项忽略和一项已知旧失败，`isla` 的 300 项全部通过。release `isarch` 构建及 Sail I 组 15 项通过。I5 同时开启两个阶段的开关后，四种输入仍与普通执行等价。 [结果与日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md#合入阶段-1-后)
+
+## 2026-11-24 阶段 1b 合入 isarch 后的整库验证
+
+基于 Isla 分支合并提交 `4300e48f` 的工作树修复通过原四项用例。`isla-lib` 共 1,362 项通过、24 项忽略，唯一失败是对照版本也复现的已知有限域断言。`isla` 共 300 项全部通过。B64 Sail H1–H2、I1–I5 的三种模式全部通过。 [逐项判定与命令](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md#合并-isarch-后的整库测试)
+
+## 2026-11-24 阶段 1b 任意层前缀固化与 Poison 载荷
+
+基于 Isla `e7c88a40` 的候选在 600 秒 LOAD 的五处共 147 次区域执行中，将载荷拆片从 126 次降至 0 次。切点关、开两组均为 0 次整根回滚、0 次固化，峰值 RSS 分别为 9.30、9.29 GiB。三层失败注入把重复执行的前缀由 4 次降为 1 次，保留可观察等价性。修复后的定向 Rust 测试 310 项通过、21 项忽略，Sail I1–I5 共 15 项通过，release 构建通过。 [报告和逐位置计数](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md)
+
+## 2026-11-24 外层汇合最少组数候选
+
+Isla `perf/min-paths-20261124` 基于 `e7c88a40`。结构体反例由 2 条合成 1 条，与普通分叉语义等价。45 个集合、4,003 个划分的组数对照全部一致。I3 为 4／2／2，I4 为 4／3／3。同配置 T64／600 秒 LOAD 仍有 126 次局部拆分，区域拒绝原因未增，完整路径总数尚未知。候选未提交。 [报告及耗时](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-min-paths.md)
+
 ## 2026-11-24 任意层局部化与最少路径数核查
 
 Isla `e7c88a40` 的静态核查确认，父层可重新合并内层留下的片段，但只覆盖部分拒绝原因。外层贪心分组在结构体字段依次为 3、7、符号整数的反例中会留下两组，存在合成一组的折叠顺序。核查报告由父仓 `56560e9b` 收录，Rust 和 Sail 场景草稿见父仓 `23361109`。此次核查只有源码与测试阅读，B、C 分支的实现和运行验收仍在排期中。 [核查报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nested-localization-review.md) · [Rust 草稿](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/draft-region_any_depth_tests.rs) · [Sail 草稿](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/draft-scenarios/)
@@ -8,7 +28,7 @@ Isla `e7c88a40` 的静态核查确认，父层可重新合并内层留下的片�
 
 基于 Isla `e7c88a40` 的候选通过 109 项 Rust 定向测试和四个 release 目标构建。覆盖逐变体序列化、首次未判定汇总及历史缓存原键读回。scheduler 17 项策略测试通过，本机队列用例复测达到外限。 [命令与日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
 
-上述结果对应短变体名。追加要求指定的完整形式（例如 `SpeculativeRejectReason::UnknownFiniteDomain`）待验收，Isla 与 scheduler 候选待一并切换。 [追加要求](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-json-reason-names.md)
+上述结果对应短变体名。2026-11-24 的完整形式候选通过 110 项 Rust 定向测试、17 项 scheduler 策略测试和四个 release 构建。本机队列在数据盘上因 SQLite 磁盘同步超过外限，基线与候选在 tmpfs 对照中均通过。Isla 与 scheduler 候选待一并切换。 [对照与日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
 
 ## 2026-11-23 codex-companion 状态索引与归档
 

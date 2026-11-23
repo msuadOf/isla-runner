@@ -2,9 +2,9 @@
 
 **2026-11-23 晚，T1 仍缺完整 LOAD／STORE DAG。** 1800 秒 LOAD 探针的七个原始长根已汇合，保留 11 条已认证正常终态。四个复杂 RAM 请求已完成首次推导，三个后继在 `sail_mem_read@78` 报 `unknown_finite_domain`，65 个上界候选含 36 个越界值。另两个后继根在 `set_X@31` 因 `unknown_deferred_mode` 整根回滚。上轮 STORE 四个原始长根 550 秒内均汇合，末窗 17／21 条活跃栈位于原生 Z3 检查。早期 LOAD 在 750 秒后也观察到原生分支查询增多，当前版本待按同窗核实。 [详细状态](exp/fullsym-timeout/iter/status.md) · [T1 排期](../../STATUS.md#t1-全-clause-path-merge-符号执行)
 
-**2026-11-23 JSON 拒绝原因改用 Rust 标识符。** 独立候选通过定向验证，旧缓存摘要保留原键。 [结果](exp/fullsym-timeout/iter/result-json-reason-names.md)
+**2026-11-24 JSON 拒绝原因改用完整标识符。** 独立候选通过定向验证，缓存摘要原样读回三种名称。 [结果](exp/fullsym-timeout/iter/result-json-reason-names.md)
 
-**当前实施。** Astra 在 `perf/stage1-resolver-20261123` 推进统一具体化入口和随臂增量有限域，同类原语批量接入。在 `perf/stage1b-pe-poison-20261123` 推进 P-E 局部化拒绝和构造子内 `Poison` 合并。拒绝细分将超时和资源耗尽归入执行限额。Carbon 设计的部分数字待核实。 [阶段 1](exp/fullsym-timeout/iter/brief-stage1-resolver.md) · [阶段 1b](exp/fullsym-timeout/iter/brief-stage1-pe-poison.md) · [设计与排期](../../specs/TODOs.md#剩余待办)
+**当前实施。** `perf/stage1-resolver-20261123` 的统一入口和随臂有限域通过 106 项库定向测试。五个真实 LOAD 读长收至 4 个，原始前缀均排除其余值；1800 秒保留 11 条已认证正常终态，完整 DAG 尚未发布。`perf/stage1b-pe-poison-20261123` 已通过局部化失败注入、I1–I5 和 600 秒 LOAD 对照，载荷拆片从 126 次降至 0 次。拒绝细分将超时和资源耗尽归入执行限额。Carbon 设计的部分数字待核实。 [阶段 1 实测](exp/fullsym-timeout/iter/result-stage1.md) · [阶段 1b 对照](exp/fullsym-timeout/iter/result-stage1b.md) · [设计与排期](../../specs/TODOs.md#剩余待办)
 
 **已合入。** 父仓 `ddc95c13`、`a6d26f64`、`f885c787`、`9d7f34e3`、`762c83ff` 依次固定切片边界、`zeros(shift)`、`zero_extend`、CLINT 宽度转换和 RAM 读长推导改动。`f4eab5a8` 的增量回放减少 98.31% SMT 回放事件。`a5919a5c`、`830d71ed` 拆分拒绝原因及部分提交开关，旧组合开关报错。P-F `fa45863f` 与 P-G `8756340a` 的开关默认关闭，长根性能待实测。 [逐次结果](../../docs/RESULTS.md)
 
