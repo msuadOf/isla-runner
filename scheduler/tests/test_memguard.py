@@ -133,5 +133,5 @@ class MemoryGuardTests(unittest.TestCase):
                 self.assertFalse((Path(tmp)/'stop').exists())
                 self.assertFalse((Path(tmp)/'problem.json').exists())
             finally:c.close()
-        for change in (dict(error_count=1),dict(problem='Poison'),dict(problem='合并遇到 unknown_extern'),dict(summary={'unfinished-paths':1}),dict(execution_confirmed=False)):
+        for change in (dict(error_count=1),dict(problem='Poison'),dict(problem='合并遇到 SpeculativeRejectReason::UnknownExtern'),dict(summary={'unfinished-paths':1}),dict(execution_confirmed=False)):
             self.assertTrue(stops_batch(dict(result,**change)))

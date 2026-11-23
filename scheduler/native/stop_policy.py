@@ -24,7 +24,7 @@ def task_error(result, *, require_confirmed=True):
     # 无法识别的 problem 不能借同时存在的求解错误放行。
     known_problem = problem and (problem in result.get('errors', []) or
         str(problem).startswith(('错误', 'error:')) or any(word in str(problem) for word in
-        ('panicked', 'does not exist', 'Poison', '执行错误:', 'unknown_extern')))
+        ('panicked', 'does not exist', 'Poison', '执行错误:', 'SpeculativeRejectReason::UnknownExtern')))
     if problem and not known_problem:
         return False
     if (known_problem or result.get('error_count') or result.get('errors') or

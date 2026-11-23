@@ -20,7 +20,7 @@ class ContinueErrorPolicyTests(unittest.TestCase):
     def test_confirmed_task_errors_continue_only_with_flag(self):
         for fields in [dict(problem='[SYM_EXEC]: 执行错误: SMT timeout', error_count=1),
                        dict(problem='panicked at failure', error_count=1),
-                       dict(problem='合并遇到 unknown_extern'),
+                       dict(problem='合并遇到 SpeculativeRejectReason::UnknownExtern'),
                        dict(summary={'unfinished-paths': 1}),
                        dict(summary={'smt-timeouts': 1}), dict(return_code=2)]:
             with self.subTest(fields=fields):
@@ -51,7 +51,7 @@ class ContinueErrorPolicyTests(unittest.TestCase):
     def test_progress_error_does_not_stop_but_disk_guard_does(self):
         for enabled, problem, stop in [(False, 'panicked at failure', True),
                                       (True, 'panicked at failure', False),
-                                      (True, '合并遇到 unknown_extern', False),
+                                      (True, '合并遇到 SpeculativeRejectReason::UnknownExtern', False),
                                       (True, '节点可用空间低于 10GiB', True)]:
             with self.subTest(enabled=enabled, problem=problem), tempfile.TemporaryDirectory(dir=SCHEDULER/'runtime') as tmp:
                 c = Controller(Path(tmp), dict(nodes=[], native=dict(direct_continue_on_error=enabled)), tmp)

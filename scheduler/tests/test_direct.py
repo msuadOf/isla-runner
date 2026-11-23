@@ -156,7 +156,7 @@ work_dir="{self.base / 'node'}"
     def test_batch_timeout_and_major_rejections_do_not_prevent_the_next_job(self):
         program = self.program.read_text().replace(
             "print('[MERGE_STATS_SNAPSHOT] {\"attempts\": 1}', flush=True)",
-            "print('[MERGE_STATS_SNAPSHOT] {\"failures\": 100, \"failure_reasons\": {\"incompatible_state\": 80}}', flush=True)")
+            "print('[MERGE_STATS_SNAPSHOT] {\"failures\": 100, \"failure_reasons\": {\"SpeculativeRejectReason::IncompatibleState\": 80}}', flush=True)")
         program = program.replace("if os.environ.get('DIRECT_SLEEP'):", "if pathlib.Path.cwd().name == 'slow':")
         self.program.write_text(program)
         entries = []
