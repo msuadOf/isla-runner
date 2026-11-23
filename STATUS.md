@@ -14,18 +14,20 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**当前结论（2026-11-23）**：父仓 `cc94d846` 指向 Isla `0c087238`（含撤回提交 `c5fcb93a`）。LOAD、STORE 都尚未在两小时内生成无未完成路径的完整 DAG。T64 长根均从 `translateAddrWithPBMT@13` 进入 `pt_walk`→`pmpCheck`；两份 astra 审查（[pmpCheck](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-pmp.md)、[通用能力](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md)）指出：单次 64 项扫描能汇合；长根主要卡在 `pt_walk` 递归越过模型上界（同一父链出现 6 组 `@535` 祖先，合法最多 5 次 PTE 读取），PMP 退出记录按轮数 Θ(N²) 增长；内存几十 GiB 缺堆采样归因。 [长根](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-roots.md)
+**当前结论（2026-11-23）**。父仓 `083b4b55` 固定 Isla `880a12f5`，已合入 `pt_walk` 有符号比较的递归上界修复。T64 各 600 秒时，LOAD／STORE 父链的 `@535` 组数均最多 1，仍有 7／4 个 `translateAddrWithPBMT@13` 长根未结束。LOAD 后段区域完成速率下降，未升级到 30 分钟。完整 DAG 待验。 [探针结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ptwalk-probe.md)
 
-**已合入**：NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 的出口义务、样本缺前态字段修复、嵌套 `solver_unknown` 局部化、范围义务测试断言修复（`fix/dedup-test-20261123`，待提交合并）。缺省关闭且无完整 DAG／judge 结论的：`prefix_compact`、`arms_as_tasks`（含嵌套扩展，180 秒探针 38 领取／19 导入，长根仍卡住，利用率未升）。**`root_cert_split` 已撤回**（`c5fcb93a`）：审查指出 `region_engine.rs` 的分治在义务为 Sat/Unknown 时仍从出口继续，会吞掉错误域，且无收益证据。 [逐次结果](docs/RESULTS.md)
+**上界修复前的观察**。父仓 `cc94d846` 指向 Isla `0c087238`。T64 长根从 `translateAddrWithPBMT@13` 进入 `pt_walk`→`pmpCheck`，旧长窗同一父链出现 6 组 `@535`。PMP 单次 64 项扫描能汇合，退出记录按轮数 Θ(N²) 增长。内存几十 GiB 待堆采样归因。 [pmpCheck 审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-pmp.md) · [通用能力审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md) · [长根](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-roots.md)
+
+**已合入**：NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 的出口义务、样本缺前态字段修复、嵌套 `solver_unknown` 局部化。范围义务测试断言修复 `5fa4bf65` 已合入。缺省关闭且无完整 DAG／judge 结论的：`prefix_compact`、`arms_as_tasks`（含嵌套扩展，180 秒探针 38 领取／19 导入，长根仍卡住，利用率未升）。**`root_cert_split` 已撤回**（`c5fcb93a`）：审查指出 `region_engine.rs` 的分治在义务为 Sat/Unknown 时仍从出口继续，会吞掉错误域，且无收益证据。 [逐次结果](docs/RESULTS.md)
 
 **排期（2026-11-23，按 advisor 意见）**：
 
-- [ ] P-A `pt_walk` 越过上界：先诊断 `level > 0` 为何没判死并修复（Codex astra，`perf/ptwalk-bound-20261123`，进行中）；验收＝合法第 5 次读保留、level=0 错误叶保留、第 6 次消失，不得用深度上限。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-ptwalk-bound.md)
 - [ ] P-B `prefix_compact` 小修：`range(0,start)` 保活原整段 Arc、`exit_ids`/`previous_ids` 未随压缩重建。
 - [ ] P-C 只读首匹配循环的有序汇合（O(N) 定义，缺省关，astra）。
 - [ ] P-D 堆采样短探针：归因 RSS 几十 GiB 的构成。
-- [ ] 缺 `mip` 样本回放：样本与缓存不配对，已改为同缓存导出样本再删 `mip` 的做法（sol，进行中）。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md)
-- [ ] 降级：P4 后续、P5（待 P-A 让长根可完成）；有状态内存回调在合并里丢状态（待办，当前负载不触发）。
+- [ ] 降级：P4 后续、P5（待长根问题缓解）；有状态内存回调在合并里丢状态（待办，当前负载不触发）。
+
+long11 配对回放已收尾。含 `mip` 和省略 `mip` 的样本均接纳同一路径，守卫一致。省略后 judge 补出 `mip=0x0`，期望后态为 `0x8`，完整后态一致性未通过。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md)
 
 ## T2 fuzzing 策略探索
 
@@ -34,7 +36,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 11 月 19 日四臂短测已备 16 份单臂模板，scheduler 在三小时截止后恢复，本轮 0 项派发。观察器候选定向单测 14 项通过，release 构建和四臂实测待完成。 [四臂报告](agents/fuzz_strategy_20261112/exp/fuzz-loop/result.md)
 - 变异字段权重候选交付待审，改动未提交，位于 `.worktree/isla-ablation-judge`；六组短测未显示替换默认权重的覆盖优势。 [候选报告][mutweights]
 - 通用合并 3e 抽检已收尾，`mip` 缺失归为记录差异，双向抽检未完成。X2 动态哨兵检查待决定是否重跑。 [3e 报告][3e] · [T2 状态][t2-status]
-- 缺失样例前态修复已使省略字段按无约束处理；31 项样本相关测试和 release 构建通过。long11 B-retry 输入确实缺少 `mip`，但实际回放在缓存读回／校验后被 scheduler 的 32 GiB RSS 限额终止，`report.json` 缺失、judge 输出为 0，接纳结论仍未测。v2 调用点探针已完成：`other` 占互斥时间 99.8445%，但没有结构相等命中证据，不承诺去重收益。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md) · [探针](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)
+- 缺失前态修复的 31 项样本相关测试和 release 构建通过。long11 配对回放已验证省略 `mip` 可被接纳，期望后态的 `mip` 仍需由其余输入与路径约束确定。v2 调用点探针的 `other` 占互斥时间 99.8445%，缺少结构相等命中证据。 [配对回放](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md) · [探针](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)
 - 物理地址分布调查已交付。PMA 第 1、2 步已合入 Isla `1205968e`，CLINT 禁区和 testcase 的 MMIO／空洞地址处理等全符号化完成后再安排。 [物理地址调查][physmap] · [PMA 状态][pma]
 
 ## T3 testcase 生成与差分执行迁到 Rust
