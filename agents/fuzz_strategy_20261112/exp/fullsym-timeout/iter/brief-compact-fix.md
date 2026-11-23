@@ -1,0 +1,4 @@
+# 简报：`prefix_compact` 两处小修（缺省关的开关，TDD）
+读 `result-review-pmp.md` 第 5 节第 3 条与 `result-review-capability.md` 的 C 节、“可在现有结构内修的具体问题”表“记录长度与实际存活量”行。工作区 `.worktree/isla-compact-fix-20261123`（分支 `fix/prefix-compact-20261123`，起点 isarch `083b4b55`）。
+问题：`isla-lib/src/executor/merge_history.rs:112,133` 的 `replace_suffix_with_root` 调用 `self.range(0,start)`，当 `0<start<len` 时范围对象仍持有原整段 Arc，逻辑上不可见的后缀仍被保活；`region_merge.rs:1669,2065` 折叠时累积的 `previous_ids`/`exit_ids` 压缩后未重建。要求：(1) 用循环入口的 `original_base.region_merge_records`（已知正确的共享前缀）直接作为前缀，再追加汇总根，使旧整段可释放；(2) 压缩后重建可见后缀的 ID 索引（`exit_ids`、`previous_ids`）。先写红测：非空共享前缀夹具（先给帧添加若干前缀记录，再跑 N=4、16 轮循环），断言释放旧帧后唯一段数/`retained_record_slots`（`merge_history.rs:77`）不随 N 增长、返回关系与 `prefix_compact=false` 等价；再实现。`cargo fmt`；只跑新增测试与 `loop`、`merge_diagnostics`、`region`（`--test-threads=1`），`cargo build --release --bin isarch`。不做探针。
+规则：中文；不删文件；不算哈希；不产生二级子代理；不要因工作量大结束回合；git 写操作由 Claude 做；30 分钟无进展停下写明卡点。结果写 worktree 内 `result-compact-fix.md`，先结论后例子。
