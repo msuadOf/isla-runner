@@ -518,6 +518,9 @@ function applyTurnNotification(state, message) {
       if ((message.params.threadId ?? null) !== state.threadId) {
         state.activeSubagentTurns.add(message.params.threadId);
       }
+      if ((message.params.threadId ?? null) === state.threadId) {
+        state.turnStartReported = true;
+      }
       emitProgress(
         state.onProgress,
         `Turn started (${message.params.turn.id}).`,
@@ -608,6 +611,15 @@ async function captureTurn(client, threadId, startRequest, options = {}) {
       }
     }
     state.bufferedNotifications.length = 0;
+
+    // 续接（resume）时 turn/started 通知可能没被转发，任务记录里就没有 turnId，steer/cancel 会报 missing turnId。
+    if (state.turnId && !state.turnStartReported) {
+      state.turnStartReported = true;
+      emitProgress(state.onProgress, `Turn started (${state.turnId}).`, "starting", {
+        threadId: state.threadId,
+        turnId: state.turnId
+      });
+    }
 
     if (response.turn?.status && response.turn.status !== "inProgress") {
       completeTurn(state, response.turn);

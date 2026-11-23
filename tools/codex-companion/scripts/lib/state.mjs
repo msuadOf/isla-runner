@@ -11,7 +11,10 @@ const PLUGIN_DATA_ENV = "CODEX_COMPANION_DATA";
 const FALLBACK_STATE_ROOT_DIR = path.join(os.homedir(), ".codex-companion", "state");
 const STATE_FILE_NAME = "state.json";
 const JOBS_DIR_NAME = "jobs";
-const MAX_JOBS = 300;
+// state.json 只放在线（queued/running）任务；结束的任务追加进 archive.jsonl，列表时只读尾部这么多行。
+const ARCHIVE_FILE_NAME = "archive.jsonl";
+const ARCHIVE_READ_LINES = 600;
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 function nowIso() {
   return new Date().toISOString();
@@ -48,6 +51,10 @@ export function resolveStateFile(cwd) {
   return path.join(resolveStateDir(cwd), STATE_FILE_NAME);
 }
 
+export function resolveArchiveFile(cwd) {
+  return path.join(resolveStateDir(cwd), ARCHIVE_FILE_NAME);
+}
+
 export function resolveJobsDir(cwd) {
   return path.join(resolveStateDir(cwd), JOBS_DIR_NAME);
 }
@@ -78,12 +85,6 @@ export function loadState(cwd) {
   }
 }
 
-function pruneJobs(jobs) {
-  return [...jobs]
-    .sort((left, right) => String(right.updatedAt ?? "").localeCompare(String(left.updatedAt ?? "")))
-    .slice(0, MAX_JOBS);
-}
-
 function removeFileIfExists(filePath) {
   if (filePath && fs.existsSync(filePath)) {
     fs.unlinkSync(filePath);
@@ -91,26 +92,22 @@ function removeFileIfExists(filePath) {
 }
 
 export function saveState(cwd, state) {
-  const previousJobs = loadState(cwd).jobs;
   ensureStateDir(cwd);
-  const nextJobs = pruneJobs(state.jobs ?? []);
+  // 在线索引只留未结束的任务；已结束的（含旧版本留在索引里的）移到归档文件，job 文件和日志一律保留。
+  const allJobs = state.jobs ?? [];
+  const activeJobs = allJobs.filter((job) => !TERMINAL_STATUSES.has(job.status));
+  const finishedJobs = allJobs.filter((job) => TERMINAL_STATUSES.has(job.status));
+  if (finishedJobs.length > 0) {
+    fs.appendFileSync(resolveArchiveFile(cwd), finishedJobs.map((job) => JSON.stringify(job)).join("\n") + "\n", "utf8");
+  }
   const nextState = {
     version: STATE_VERSION,
     config: {
       ...defaultState().config,
       ...(state.config ?? {})
     },
-    jobs: nextJobs
+    jobs: activeJobs
   };
-
-  const retainedIds = new Set(nextJobs.map((job) => job.id));
-  for (const job of previousJobs) {
-    if (retainedIds.has(job.id)) {
-      continue;
-    }
-    removeJobFile(resolveJobFile(cwd, job.id));
-    removeFileIfExists(job.logFile);
-  }
 
   // 先写临时文件再改名，避免并发读到写了一半的 state.json。
   const stateFile = resolveStateFile(cwd);
@@ -199,9 +196,30 @@ export function upsertJob(cwd, jobPatch) {
   });
 }
 
+function readArchivedJobs(cwd) {
+  const archiveFile = resolveArchiveFile(cwd);
+  if (!fs.existsSync(archiveFile)) {
+    return [];
+  }
+  const lines = fs.readFileSync(archiveFile, "utf8").split("\n").filter(Boolean).slice(-ARCHIVE_READ_LINES);
+  const byId = new Map();
+  for (const line of lines) {
+    try {
+      const job = JSON.parse(line);
+      byId.set(job.id, job);
+    } catch {
+      // 跳过损坏行。
+    }
+  }
+  return [...byId.values()];
+}
+
 export function listJobs(cwd) {
+  const online = loadState(cwd).jobs;
+  const onlineIds = new Set(online.map((job) => job.id));
+  const archived = readArchivedJobs(cwd).filter((job) => !onlineIds.has(job.id));
   // 索引条目缺字段（旧版本无锁并发写留下的）时，用该任务自己的文件补全，保证 status/steer/cancel 能找到它。
-  return loadState(cwd).jobs.map((job) => {
+  const healed = online.map((job) => {
     if (job.status) {
       return job;
     }
@@ -212,6 +230,7 @@ export function listJobs(cwd) {
       return job;
     }
   });
+  return [...healed, ...archived];
 }
 
 export function setConfig(cwd, key, value) {
