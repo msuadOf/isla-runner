@@ -1,0 +1,8 @@
+# 简报：区域两臂任务化 阶段 3（接入运行时），在既有分支上继续
+工作区 `.worktree/isla-arms-tasks-20261123`（分支 `perf/arms-as-tasks-20261123`，已有未提交改动：阶段 1、2 与 JoinCell，勿丢）。先读 `.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md`（阶段 1、2 的进度与限制）和主仓同目录 `result-arms-as-tasks.md`（设计），再 `git diff` 看已有实现：`SymRemap`、`RemoteArrival`（含 ReadReg 投影序号）、`Solver::import_arm_suffix`、入口 checkpoint、`JoinCell`（Queued→Claimed→Arrived，`isla-lib/src/smt/transaction.rs` 一带）。
+## 任务：把这些接到 `execute_region`，一次做完
+接入方式（简化，不改 MultiRuntime 的 Task 队列）：在 `try_region`/`execute_region` 最外层二臂入口，若 `arms_as_tasks` 开、范围满足（最外层、两臂、臂内无嵌套/循环/consumer/错误叶/region_arrivals/延后义务）、且全局运行时有空闲线程名额（向 MultiRuntime 申请/归还名额，保持 active_threads 记账一致；无名额走原单线程路径），则用 `std::thread::scope` 或 spawn 在新线程中以入口 checkpoint 重建 Solver 执行 B 臂到汇合点，产出 `RemoteArrival` 写 JoinCell 后退出并归还名额；A 继续 A 臂；到汇合点：Queued→A 自己认领并顺序执行 B（等同原路径）；Claimed→等待 Arrived；Arrived→`import_arm_suffix` 后调用既有 `finish_arrivals`。B 的 panic/超时/取消写入 JoinCell 失败态并唤醒 A，走既有拒绝路径，运行时账目归零。
+## 测试（先红后绿，放新文件）
+八项：双臂正常到达等价；强制 B 留队 A 取回（无第二个 Context、无导入）；强制 worker 领取（B 在线程外、A 唯一汇合者）；B 先到/A 先到各一次规范化 DAG 相同；两臂各建新符号重命名无冲突且等同串行；T1/T2/T4 多次运行规范化 DAG、事件、终态集合相同；B 超时/panic/取消；冻结帧含 region_arrivals 时拒绝任务化。`cargo fmt`；只跑新增测试及 `region`、`loop`、`merge_diagnostics`（`--test-threads=1`）。然后 `cargo build --release --bin isarch`，再做 180 秒 `-T 64` LOAD 机制探针（走 scheduler，daemon 已运行；基线做法参照 `.worktree/isla-pmp-loop-20261122/artifacts-pmp-loop-probe-20261122`，开关设 true；记录领取/取回次数、线程利用率、RSS）。
+## 规则
+这是一次性做完的任务：不要因为“工作量大”结束回合；遇到本分支内无法解决的具体缺口才停，停时写明缺口和已验证部分。中文，不删文件，不算哈希，Codex 不留脱离进程，探针走 scheduler 本回合内等结果，30 分钟无进展停下。报告更新到 worktree 内 `result-arms-tasks-impl.md`（先结论后例子）。git 写操作由 Claude 做。

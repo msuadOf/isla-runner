@@ -1,0 +1,5 @@
+# 简报：P3 根出口认证失败局部化（先实现，缺省关）
+读 `plan-nested-localization.md`（P3 节）、`result-partial-commit.md`（拒绝原因表）、`result-partial-commit-impl.md`。目标：根区域出口认证（`check_deferred_assertions`/`check_candidate_sat`）得 Unknown 或某个出口义务失败时，不再整根 `reject(SolverUnknown)` 退回普通分叉，而是分治：把出口集合按臂/守卫二分，分别认证，能认证的臂照常 merge，认证不了的臂作为 `Separate`（逐条路径继续）提交，语义不变（DAG 等价于不合并）。配置 `execution_limits.path_merge.root_cert_split`（布尔，缺省 false，不用 env）。
+工作区 `.worktree/isla-root-cert-20261123`（分支 `perf/root-cert-20261123`，起点 isarch `76e97af1`）；只在此改；git 写操作由 Claude 做。注意另一任务在 `.worktree/isla-arms-tasks-20261123` 改 region_merge.rs/region_engine.rs，不要碰它，改动尽量集中在出口认证函数及新增文件以减少冲突。
+TDD：先写测试（延后区域出口认证返回 Unknown 的最小夹具：开关关＝整根被拒；开＝部分臂合并、其余 Separate，返回关系与不合并等价）；`cargo fmt`；只跑相关测试（`region`、`nested_merge_failure`、`merge_diagnostics`，`--test-threads=1`），不要全量。通过后 `cargo build --release --bin isarch`，不跑整场探针；有 solver_unknown 根的现成缓存/场景可做 180 秒 `-T 64` 对照（走 scheduler，本回合内等，失败如实写）。
+中文，不删文件，不算哈希，30 分钟无进展停下；若 P3 前提不成立（出口认证本就没出现 Unknown）如实写明并停止。结果写 `result-root-cert.md`，先结论后例子。

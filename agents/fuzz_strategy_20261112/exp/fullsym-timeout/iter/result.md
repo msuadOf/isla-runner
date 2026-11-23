@@ -14933,3 +14933,74 @@ Isla 基线为 `isarch@d6102065`，候选为 `70b21d9c`。本机使用 Rust 1.93
 | scheduler panic、66、partial、队列及停止策略回归 | 8 通过，另 22 个子用例通过。用真实 `C_ADD` panic 日志验证结果 JSON 保留诊断。 |
 
 红测在基线上复现普通分支和区域臂 Unknown 丢弃、最终时限返回收集器、旧配置被接受、scheduler 的 partial 分类与日志正文缺失。第一轮场景运行有两个 B129 小场景的 Sail 编译触及 30 秒外限。按相同命令复跑恢复。只运行编译及小测试，未启动全符号 LOAD／STORE。两条候选分支交给 Claude 合并。
+
+### PMP=2 语义签收
+
+使用原 `exp/cache/inputs/rv64d.ir`、冻结 `pmp2.toml`、LOAD `0x00008103`、两份 r4 输入和 T32，逐路径限时 600 秒。两版都先用 `--path-cache-only` 生成缓存，再用 `--path-cache-read --judge-resident` 回读判定。探索程序／外限 1700／1715 秒，判定 1100／1115 秒。候选用时 46.18／9.09 秒，峰值 RSS 约 1.24 GiB。基线与候选四步均退出 0。测试启动时主机可用内存足够，两版依次执行。 [冻结输入](raw/lazy-pmp2-judge-20261117/inputs/) · [探索实参](../../../../../.worktree/isla-na4-prestate-20261121/artifacts/judge/explore/argv.txt) · [判定实参](../../../../../.worktree/isla-na4-prestate-20261121/artifacts/judge/replay/argv.txt)
+
+候选和旧签收的两份输入都接纳 0／1 次，唯一接纳的结果与前后态一致。旧版记录 2,174 条路径、101 位活动守卫。本轮为定位差异，用相同配方重跑当前基线 `d6102065`。当前基线和候选均保存并重放 92 条路径、3 批，路径签名及出现次数一致。唯一接纳路径的 118 位活动守卫向量一致，守卫和后态均唯一。前后寄存器、前后内存、ISA 状态、模式、终态、结果和返回值逐项一致。原始守卫的编号和排列有差异。这一签收覆盖两份固定输入，场景的冻结配置保持原样。 [当前基线对照](../../../../../.worktree/isla-na4-prestate-20261121/artifacts/judge/comparison-current-baseline.json) · [历史签收对照](../../../../../.worktree/isla-na4-prestate-20261121/artifacts/judge/comparison.json)
+
+源码提交在 Isla 独立分支，Sail-RISC-V 无需另开分支。任务期间 Isla 主线推进到 `70b21d9c`，本轮对照仍以任务启动时的 `d6102065` 为基线。合并和带候选配置的全符号 LOAD 探针由 Claude 接续。本轮的构建、测试、冷重放和签收进程均已退出。 [退出核对](../../../../../.worktree/isla-na4-prestate-20261121/artifacts/exit-audit.txt)
+
+## long10
+
+**流式缓存发布在本轮将发布阶段的采样峰值 RSS 控制在 44.24 GiB。** 路径探索在 43 分 16 秒结束。Isla `5a008335` 在 7,200 秒程序限时到达时仍在写段文件，最终留下 82.17 GB JSON 和 2.10 GB bincode。日志未见 panic，未发布 manifest，缓存读回和抽样 judge 条件未满足。 [退出摘要](../../../../../.worktree/isla-long10-20261121/artifacts/A/summary.json) · [RSS 曲线](../../../../../.worktree/isla-long10-20261121/artifacts/rss-curve.png)
+
+### 版本与路径探索
+
+只重跑 long9 的 A。用 `git archive` 将 Isla `5a008335` 导出到 `.worktree/isla-long10-20261121`，构建 release `isarch` 并启用 `smt-thread-interrupt`。复用冻结还原版 IR（Sail-RISC-V `2edce019`）、场景 A、官方 Z3 5.4.0（`d6c9b4fbb`）、观测器和诊断。Isla 实参归一化目录前缀后与 long9 相同。scheduler 固定到本机 `public-Super-Server`，T32，逐路径限时 1,200 秒、程序限时 7,200 秒、外限 7,320 秒。 [版本与配置](../../../../../.worktree/isla-long10-20261121/artifacts/effective-config.md) · [Isla 实参](../../../../../.worktree/isla-long10-20261121/artifacts/A/argv.txt) · [队列项](../../../../../.worktree/isla-long10-20261121/artifacts/batch.json)
+
+190 GiB RSS 上限只覆盖本队列项。沿用 16 GiB 主机可用内存保护和 30 分钟无进展停止规则。将简报中的“接近”定为 18 GiB，采集器沿用约 0.5 秒检查周期，在达到该值时先记录阶段和内存再发停止信号，给 16 GiB 保护线留出 2 GiB 余量。本轮主机可用内存最低定时采样为 142.77 GiB，未触发内存或停滞保护。 [生效资源配置](../../../../../.worktree/isla-long10-20261121/artifacts/resource-worker-applied.jsonl) · [提前停止改动](../../../../../.worktree/isla-long10-20261121/artifacts/collector-memory-stop.diff) · [RSS 与文件采样](../../../../../.worktree/isla-long10-20261121/artifacts/A/publication.tsv)
+
+Isla 于 12:31:46 启动。13:15:04（北京时间）记录探索结束，探索计时 2,596.302 秒。共收集 6,580 个终态，包括 242 个已检查正常终态和 6,338 个已检查错误叶。另有 102 条最终逐路径到限。原生 check 共返回 12,064 次，未观测到原生 Z3 check 或 model eval 超时。 [阶段日志](../../../../../.worktree/isla-long10-20261121/artifacts/A/output/path-cache-stages.jsonl) · [进度采样](../../../../../.worktree/isla-long10-20261121/artifacts/A/progress.tsv) · [退出摘要](../../../../../.worktree/isla-long10-20261121/artifacts/A/summary.json)
+
+### 缓存发布阶段与文件量
+
+以下时刻取自阶段日志，以探索结束为零点。写出先创建目录和文件，逐段转换、校验和写出随后交替进行。三段的 RSS 窗口重叠，窗口峰值是同一进程的采样。程序到限时距探索结束 76 分 43 秒，三段均尚未落下结束记录，累计耗时无法分账。 [阶段日志](../../../../../.worktree/isla-long10-20261121/artifacts/A/output/path-cache-stages.jsonl) · [RSS 曲线与阶段起点](../../../../../.worktree/isla-long10-20261121/artifacts/rss-curve.png) · [数值表](../../../../../.worktree/isla-long10-20261121/artifacts/rss-comparison.json)
+
+| 阶段 | 起点（探索结束后） | 起点 RSS（GiB） | 至停止信号的观察窗口 | 完成时刻与累计耗时 | 窗口峰值 RSS（GiB） |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 转换 | 3.065 秒 | 44.11 | 约 76 分 40 秒 | 未记录 | 44.24 |
+| 校验 | 6.251 秒 | 44.11 | 约 76 分 37 秒 | 未记录 | 44.24 |
+| 写出 | 4.728 秒 | 44.11 | 约 76 分 39 秒 | 未记录 | 44.24 |
+
+| 到限后保留的文件 | 字节数 | 十进制大小 |
+| --- | ---: | ---: |
+| `segments.json` | 82,173,386,087 | 82.17 GB |
+| `segments.bin` | 2,096,529,506 | 2.10 GB |
+
+bincode 文件头声明 13,271 个段。JSON 尾部可见的最后段号为 11,861（编号从零开始）。两个段文件仍处于写出阶段，未生成路径文件。发布期间的两次进程快照记录到 `balance_dirty_pages`，表明当时写入在等待内核回写。该快照无法给整段的编码、校验或写盘分别计时。 [到限文件记录](../../../../../.worktree/isla-long10-20261121/artifacts/segment-stop.json) · [写出快照](../../../../../.worktree/isla-long10-20261121/artifacts/publication-observations.jsonl)
+
+### 与 long8／long9 对照
+
+探索结束后约 85 秒，long8 和 long9 的 RSS 已升到约 98 和 99 GiB。long10 在该时刻为 44.11 GiB，并已写出段文件。long10 从发布开始到停止，采样峰值为 44.24 GiB，进程全程峰值为 45.27 GiB。long8 和 long9 的进程峰值分别为 98.04 GiB 和 180.21 GiB，两轮均在写出前触发内存保护。三轮各为一次同机 T32 实跑，收集的终态数不同。 [long8](#long8) · [long9](#long9) · [对照曲线](../../../../../.worktree/isla-long10-20261121/artifacts/rss-curve.png)
+
+| 对齐时刻 | long8 RSS（GiB） | long9 RSS（GiB） | long10 RSS（GiB） |
+| --- | ---: | ---: | ---: |
+| 启动后 15 分钟 | 38.70 | 42.10 | 43.93 |
+| 启动后 30 分钟 | 38.81 | 42.29 | 44.82 |
+| 探索结束 | 38.75 | 42.04 | 44.17 |
+| 探索结束后 30 秒 | 59.65 | 59.58 | 44.11 |
+| 探索结束后 60 秒 | 80.00 | 81.77 | 44.11 |
+| 探索结束后 85 秒 | 98.04 | 99.14 | 44.11 |
+| 探索结束后 5 分钟 | — | 166.07 | 44.11 |
+
+启动后 15／30 分钟取各轮探索进度检查点。探索结束对齐取阶段日志附近的定时采样，排除退出后回填的 RSS。 [long8 进度](../../../../../.worktree/isla-long8-20261121/artifacts/A/progress.tsv) · [long9 进度](../../../../../.worktree/isla-long9-20261121/artifacts/A/progress.tsv) · [long10 进度](../../../../../.worktree/isla-long10-20261121/artifacts/A/progress.tsv) · [采样对照](../../../../../.worktree/isla-long10-20261121/artifacts/rss-comparison.json)
+
+### 退出与验证边界
+
+到程序限时后，Isla 收到 TERM，于 14:31:53 退出，墙钟 7,206.899 秒，退出码 −15。scheduler 于 7,207.63 秒确认回收，其返回码 0 对应采集器成功写出退出摘要。Isla、采集器、外限和监督进程均已退出。本队列项的资源覆盖已撤回，主机 OOM 计数保持 6。证据保留在 `.worktree/isla-long10-20261121/artifacts`。 [调度结果](../../../../../.worktree/isla-long10-20261121/artifacts/scheduler-result.json) · [退出核查](../../../../../.worktree/isla-long10-20261121/artifacts/exit-audit.json)
+
+本轮确认了写出期间的 RSS，完整缓存发布仍受写出耗时限制。没有 manifest，实际路径数与错误叶数的读回核对和 `--check-samples` 抽样 judge 均待验证。后续可分别做 bincode 单格式发布与语义读回，或在同一双格式配置中测量 JSON 编码及磁盘回写耗时。前一项会改变写出格式，须另记批次。 [本轮方案](plan.md#long10-路径探索与缓存发布)
+
+## long11
+
+**A 如预期暴露缺省 panic；B-retry 用 `dead` 完成了 bincode 缓存发布和读回，但缓存是 partial，不能作为完整 DAG 或语义 PASS。** A 在 1,200.614 秒的 `pt_walk:180` 路径预算处于 `isla-lib/src/executor/stats/solver_failures.rs:154` panic，Isla 返回 101、scheduler 记为 `error`。B-retry 路径探索 1,818.968 秒结束，发布 189 条已检查正常终态、0 个错误叶及 82 条最终到限；写出 3.469 GB `paths.bin`、76.7 MB `segments.bin` 和 manifest，scheduler 在 1,953.019 秒返回成功。manifest 明确为 `partial`，所以 scheduler 成功只表示任务收尾成功。
+
+NA4 前态约束消除了 long10 的 6,338 个错误叶：long10 在 7,200 秒总限收到 TERM 前有 242 正常／6,338 错误叶／102 最终到限；B-retry 是探索自行结束，不是总限停止。NA4 源位置 `pmp_control.sail:77:6` 的已返回检查从 6,401 次、7,696.782 秒降为 4,802 次、1.796 秒。该约束删掉的是原本的 NA4 错误叶，不能解释正常终态 242→189；两轮探索停止方式、并发负载及逐路径到限集合不同，现有数据只能说明完成的正常路径集合不同，不能归因于 NA4 约束。
+
+### 缓存读回与样例检查
+
+`--path-cache-read --path-cache-encoding bin` 读取到 manifest 的 189 条路径和 467 段，`cache_validate` 通过、`dto_rebuild` 报 `dto_equal=true`，因此已写出的正常终态可被 bincode 读回。对既有 LOAD 样例运行 `--check-samples` 时，缓存加载和 DTO 重建先完成，随后因样例缺少前态寄存器 `mip` 停止；报告为 1 个未接纳样例、0 个不一致样例，`judged.jsonl` 为 0 行。这不是缓存语义反例，也不是 judge PASS；partial 缓存与不完整样例共同限制了本轮语义结论。
+
+发布阶段从探索结束后 3.0 秒开始，转换／校验／写出分别为 26.322／40.684／38.690 秒，RSS 约 33.3 GiB，manifest 在 1,944.42 秒发布。相比 long10 的 JSON＋bincode 写出至总限仍未发布，单 bincode 验证了发布流程能收尾；它不验证双格式发布，也不改变 long10 的历史结论。证据位于 `.worktree/isla-long11-20261121/artifacts/{A,B-retry}`。

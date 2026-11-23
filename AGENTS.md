@@ -76,7 +76,7 @@ CPU fuzzing 的全流程（探索、corpus、变异、judge、testcase 生成、
 - Main agent就负责调度和用户沟通
 
 ### 客户端为claude
-无特别要求
+发现了问题，觉得合适就改，不要用户确认；除非有歧义、用户明确需要修改
 
 ### Claude 与 Codex 的分工（2026-11-05 用户确认）
 

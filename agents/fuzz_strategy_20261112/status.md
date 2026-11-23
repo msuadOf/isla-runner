@@ -1,19 +1,14 @@
 # T2 fuzzing 策略：状态摘要
 
-**2026-11-19 初始观察长窗复测（完成）**。三个初值的 LOAD／STORE 四臂共 24 项均完成 200／200 个有效 mutant，64／64 初始观察复用、初始 emu 重放 0、程序限时无截断、独立新分歧为 0。42 的 B1/B2/T 与初值 7 的 14 项通过 `-r2` 补跑，均为 `success`、`execution_confirmed=true`；三初值仅作数据描述，不比较反馈臂优劣。[完整结果](exp/fuzz-loop/result-initobs-long.md)。
+**2026-11-23 全符号主线同步**。父仓 `f95a4cbc` 指向 Isla `41adcf45`。NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点／`get_X` 出口义务、样本缺前态字段修复和嵌套 `solver_unknown` 局部化已合入。`prefix_compact`、`root_cert_split`、`arms_as_tasks` 均已合入但缺省关闭。LOAD／STORE 仍无完整 DAG。 [汇总](../../docs/RESULTS.md)
 
-**2026-11-19 具体值合并缺省开启**。Isla `perf/concrete-default-on-20261119@203da29d` 缺省开启具体值合并。区域 269 项、B64／B129 property 54 项、场景 42 项通过。PMP=2 两输入有限签收通过。原 IR 本机 T32 两分钟，`satp_mode_width_forwards` 状态不兼容 45→0，切片枚举拒绝改由有限域重试。完整 LOAD DAG 待验。 [报告](exp/fullsym-timeout/iter/raw/concrete-default-on-20261119/result.md)
+**长根与 long11**。long11 的 82 条 LOAD 最终逐路径到限中，页表切片为 51 条、PMP/PMA 重查为 20 条。T64 窗口的 LOAD 7 根、STORE 4 根都由 `translateAddrWithPBMT@13` 进入 `pt_walk`／`pmpCheck` 嵌套区域；不是独立卡点。 [long11](exp/fullsym-timeout/iter/result-attr-long11.md) · [长根](exp/fullsym-timeout/iter/result-long-roots.md)
 
-**2026-11-19 有限域前缀复用**。全符号 LOAD 的有限域前缀索引已在独立分支 `perf/fd-prefix-20261119@138b8650` 交付。区域和有限域串行测试 282 项通过，PMP=2 同配置两输入语义签收通过。原 IR 本机 T32 十分钟仍有 15 个 `translateAddr@13` 在途，结束数为 0，完整 DAG 待验。采样中的下一批热点为进度及内存诊断的表达式大小统计、Z3 表达式化简。 [报告](exp/fullsym-timeout/iter/result.md#全符号-load-的有限域前缀复用)
+**`prefix_compact`**。T64 LOAD／600 秒的记录数 127,832／122,697 → 511／511，峰值 RSS 21.13 → 19.03 GiB；STORE／300 秒记录数 120,832／82,781 → 384／384，RSS 10.18 → 10.10 GiB。未降低活跃区域或事务深度，未做 judge，保持关闭。 [结果](exp/fullsym-timeout/iter/result-pmp-loop.md)
 
-**2026-11-19 全符号 LOAD 调用效应与位宽**。独立分支 `perf/state-effect-20261119` 完成三项修复及本机 T32 复测。最终版隔离短测的零扩展枚举报错为 0，PMP=2 两输入有限签收通过。开启效应延后仍有较长的根推演，完整 DAG 待验。 [当前状态](exp/fullsym-timeout/iter/status.md)
+**P4 第一版**。`arms_as_tasks` 固定 A 为唯一汇合者。T64／180 秒 LOAD 有 7 次 worker 领取和成功导入 B 后缀，未证明整程加速；B 臂含嵌套区域仍待扩展。 [实施记录](../../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
 
-**2026-11-18 字段权重候选已交付，待统一审查／合并**：实现、限定6＋14项测试、fmt／release及六组B0短测完成；894个有效mutant，旧默认兼容通过。共同97例下LOAD新签名率为13.4%／7.2%／5.2%，STORE为11.3%／3.1%／7.2%（default／uniform／privilege-heavy）；不替换默认。全部退出，按brief未提交／合并。[报告](exp/ablation/result-mutweights.md)。
-
-**2026-11-16 scheduler 指定节点已合入**：父仓库 `a14ed548`，队列项可写 `nodes:["preston"]`，无可用白名单节点则等待。13项新增及相关回归共74项通过；临时工作树／分支已删，未push。共享daemon未重启，下次重启生效。[交付记录](exp/sched-nodepin/result.md)。
-
-**2026-11-14当前状态：通用合并已合入本地主线 `isarch@4c3557c4`，父gitlink同步；111项定向测试、fmt和release通过。** 第3d冻结候选LOAD45.98分钟／STORE17.15分钟均complete、各3/3 judge通过；3a LOAD触发32GiB RSS保护。跨节点不算纯加速比，基线STORE交叉judge未完成；3e继续使用原二进制，指定worktree保留，未push。此前各块“未提交”及短预算未完成是历史状态，当前以[合并报告](exp/fullsym-diag/impl-merge-3-result.md)为准。
-
+**未验证项**。long11 缓存回放的缺失 `mip` 样本在 32 GiB RSS 限额下终止，没有 judge 输出。翻译归因 v2 只定位到 `other`（99.8445%，主要为 `split_misaligned@pc=11`），没有结构相等命中证据；不实施新缓存。 [样本](exp/fullsym-timeout/iter/result-mip-fix.md) · [归因](exp/fullsym-timeout/iter/result-translate-cache.md)
 
 2026-11-12：文献调研、多 agent 点子发散和 4 个小实验完成；方案为草案，待用户确认；没有改任何实现、没有提交 Git。
 

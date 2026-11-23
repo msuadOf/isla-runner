@@ -1,6 +1,23 @@
+## 2026-11-23 全符号 T1 当前状态
+
+父仓 `f95a4cbc` 已指向 Isla `41adcf45`。NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 出口义务、样本缺前态字段修复，以及嵌套 `solver_unknown` 局部化均已合入。`prefix_compact`、`root_cert_split`、`arms_as_tasks` 已合入但缺省关闭。LOAD 与 STORE 均未生成完整 DAG。
+
+- [ ] P4：把 `arms_as_tasks` 扩展到 B 臂内含嵌套区域。第一版在 T64／180 秒 LOAD 中成功导入 7 个 B 后缀，但尚未覆盖 `pt_walk`／`pmpCheck` 的嵌套形态，也未证明加速。[实现记录](../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
+- [ ] 用 long11 缓存重放缺少 `mip` 前态的样本。当前实际运行被 scheduler 的 32 GiB RSS 限额终止，`report.json` 缺失、`judged.jsonl` 为 0 字节；接纳性未验证。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)
+- [ ] P5：仅在同版本出现嵌套 `solver_unknown` 时，比较 `partial_commit_solver_unknown=false/true`。T64／300 秒 STORE 没有此触发条件，不做无效对照。[STORE 探针](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-probe.md)
+- [ ] 归因并处理 `region_util_defer_range_obligation_preserves_error_domain` 的 1 项基线失败。它在 `root_cert_split` 与 `arms_as_tasks` 的 `region` 集中均复现，不能计为这些改动的 PASS。[根认证结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-root-cert.md)
+
+**2026-11-22 `pmpCheck` 循环记录收束候选**。`prefix_compact` 已于 Isla `76e97af1` 合入，缺省关闭。T64 LOAD 600 秒 records 127,832／122,697 → 511／511、峰值 RSS 21.13 → 19.03 GiB；STORE 300 秒 records 120,832／82,781 → 384／384、RSS 10.18 → 10.10 GiB。区域／事务最大深度未变，未产生完整 DAG 或 judge。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pmp-loop.md)
+
+**2026-11-22 get_X 范围义务（候选完成）**。`perf/getx-defer-20261122` 在延后区域把符号寄存器索引的原始位宽范围检查登记为出口义务；两项新增回归、`read_register` 4 项、`finite_domain` 24 项、`merge_diagnostics` 8 项和 release 构建通过。固定 `public-Super-Server` 的 T32／600 秒 LOAD 探针中，历史 7 个 `get_X@16` `general` 未判定根均转为成功区域，根级 `solver_unknown=0`；无已检查正常终态，不能签完整 LOAD。待 Claude 提交／合并。 [结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-getx-defer.md)
+
+**2026-11-21 NA4 前态合法性**。Isla `perf/na4-prestate-20261121@ffbca73c` 已交付。G=10 的 9 份断言位置冷重放均转为 UNSAT，单次 1.57–3.98 毫秒。G=0 小场景保留 NA4，库、双位宽矩阵和 PMP=2 签收通过。待 Claude 合并并用候选场景复测全符号 LOAD。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#na4-前态合法性)
+
+**2026-11-21 long10 路径探索与缓存发布（已收尾）**。Isla `5a008335` 在本机 T32 的带 SMT 全符号 LOAD 中用 43 分 16 秒结束路径探索，收集 242 个已检查正常终态和 6,338 个已检查错误叶，另有 102 条最终逐路径到限。发布阶段的采样峰值 RSS 为 44.24 GiB。7,200 秒程序到限时仍在写段文件，保留 82.17 GB JSON 和 2.10 GB bincode。日志未见 panic，未发布 manifest，缓存读回和抽样 judge 待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long10)
+
 **2026-11-21 long9 路径探索与缓存发布（已收尾）**。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 31 分 32 秒结束路径探索，记录 190 个已检查正常终态、5,015 个已检查错误叶和 84 条最终逐路径到限。缓存发布准备阶段触及 16 GiB 主机可用内存保护线，进程峰值 RSS 180.21 GiB。无 panic、无缓存文件或 manifest，抽样 judge 条件未满足。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long9)
 
-**2026-11-21 缓存发布流式化（真实 LOAD 待复测）**。Isla 候选 `5a008335` 已提交 `perf/publish-stream-20261121`。发布逐条转换、校验和写出，schema 7 跨段引用错误叶共享前缀。真实 LOAD 的发布峰值、耗时和文件大小待复测。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化)
+**2026-11-21 缓存发布流式化**。Isla `5a008335` 已合入 isarch。发布逐条转换、校验和写出，schema 7 跨段引用错误叶共享前缀。三个集成测试目标的修复 `d6102065` 已通过测试和构建，待 Claude 合并。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化) · [集成测试修复](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#集成测试修复)
 
 **2026-11-21 long8 路径探索与缓存发布（已收尾）**。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 30 分 21 秒结束路径探索，记录 151 个已检查正常终态、4,511 个已检查错误叶和 73 条最终逐路径到限。缓存发布准备阶段触发 96 GiB RSS 上限，采样峰值 98.04 GiB，无 panic、无 manifest，缓存发布待验。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long8)
 
@@ -876,3 +893,7 @@ Isla `chore/old-branches-20261119@4a51c5c3` 交付逐根诊断与掩码切片、
 ## Z3 直接链接与全量测试清理
 
 Isla `fix/z3-link-tests-20261119@49c1c05e` 基于 `92945c96`，构建时核验并直接链接官方 Z3 5.4。Rust 工作区 1,645 项通过、0 失败、20 项原有忽略。区域与有限域串行 261 项、嵌套 property 54 项通过，420 格场景判定与基线一致。PMP=2 本机 T32 逐路径 600 秒，分阶段判完 2,174 条路径。样例接纳 0／1，守卫与后态唯一并和既有签收一致。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#z3-直接链接与全量测试清理)
+
+## 缺失样例前态寄存器（2026-11-22）
+
+`.worktree/isla-sample-missing-pre-20261122` 已实现“缺失即无约束”：删除普通 judge、带 judge 输出检查和快档分类的完整前态键集预检，保留显式字段绑定与完整 SMT 见证具体化。`cargo test -p isla-lib samples` 为 31 passed、0 failed、1 ignored，release 构建通过。long11 B-retry 的单个输入确实缺少 `mip`，已使用含修复的 `isarch@fbc2250a` 实际回放；缓存读回／校验后被 scheduler 实际 32 GiB RSS 限额终止，`report.json` 缺失、judge 输出为 0，不能确认接纳。v2 调用点探针已完成，`other` 占互斥调用点时间 99.8445%，但没有结构相等命中证据。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md) · [调用点](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)

@@ -1,3 +1,7 @@
+# `pmpCheck@80` 的两前沿仍可累积逐轮记录（2026-11-22）
+
+`loop_iteration_fold` 的 `logical_frontiers=2` 只限制逻辑前沿数量；`finish_prepared_region` 与 `fold_prepared_exit_frontiers` 保留并重接 `region_merge_records` 后缀，故 returned／continuation records 仍会随循环轮数增长。`Solver::compact_region_query_prefix()` 只处理辅助查询器前缀，不处理 `LocalFrame` 的记录。对无寄存器写入、无内存写事务的循环，可在每轮成功汇合后将该后缀的符号、条件读取和访存读取汇总到根记录；真实 T64 LOAD／STORE 已验证记录数收束，但未验证活跃区域／事务层或 judge。详见 [pmp-loop 结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pmp-loop.md)。
+
 ## 2026-11-20 SATP／translateAddr 的真实阻塞与缓存发布契约
 
 位宽返回合并拒绝在具体值合并缺省开后消失。`translationMode@56` 的 `solver_unknown` 来自延后构造子检查的内部 Unknown，原生 Z3 调用为 0，缺省 `defer_ctor_checks` 已修。当前阻塞是 Bare／分页翻译区域卡在 `pt_walk`：无 SMT 为切片端点有限域代入加每次 PTE 读的 PMP 检查，带 SMT 为 `svAddr` 切片的子范围义务。缓存发布：已检查错误叶曾被要求带未认证标记而触发保存断言（`5078e03c` 已修，`6c7cfa09` 加测试）。区域臂内位宽不一致现为 `ExecError::Type`，站点 `vmem_tlb.sail:144:12`（36 位 vpn 对 27 位掩码），成因（不可行臂）为推断。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-satp)
@@ -22,6 +26,8 @@
 ## 2026-11-20 整数窄化与寄存器向量索引使用各自的范围入口
 
 `d8deb5c3` 用结构区间证明五位符号值减一可窄化到 i64，在冻结 IR 的 `get_X@16` 内通过 PC 28。PC 31 调 `read_register_from_vector`，它对原位宽的索引范围先走普通候选查询，延后推演内仍会产生内部 `Unknown`。区分这两处时看根拒绝的失败 PC 和查询类型：PC 28 的旧日志是 `range_proof`，PC 31 的日志是 `general`。 [实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#范围义务的延后证明)
+
+**现行修订（2026-11-22）**：延后区域里的 PC 31 已不发起该 `general` 查询，而是将原始位宽的 `index < regs.len()` 用 `defer_safety_check` 登记为 `register_index_obligation`；出口以原到达域认证，不能证明时仍拒绝。31 路 ITE 和读取足迹保留，普通路径仍使用原查询。600 秒 LOAD 中该义务登记 7 次，`get_X@16` 的 7 个区域均成功，根级 `solver_unknown` 为 0；窗口未产生已检查正常终态，结论不外推到完整 LOAD。 [实现与证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-getx-defer.md)
 
 ## 2026-11-19 汇合在途的计时与位置采样
 
@@ -3468,6 +3474,8 @@ long9 在同一版本和阶段再次观测到写出前的匿名 RSS 增长，从
 
 在 Isla `5a008335`，发布沿父链复用声明校验状态。段事件首次遇到时检查一次，路径的前后态、访存条件、记录和索引仍逐条检查。schema 7 用同父段的首次定义编号引用共用头部，保持原逻辑段深度和事件次序，读回后继续复用同一个前缀。保存全量重建的旧行为适用于上节记录的 `71626c6a`。 [双格式及旧版金样](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化)
 
+Isla `5a008335` 的转换、校验和写出计时按条目交替累计。阶段日志即时记录首次开始，累计耗时在相应步骤全部完成后写入。long10 在写段文件时到限，只记录了三段的起点。定时 RSS 属于整个进程，在重叠窗口可以使用同一采样。 [long10](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long10)
+
 ### 2026-11-21 PMP 粒度限制可在符号前态表达
 
 `pmpcfg_n` 在冻结 IR 中是 64 项向量，各项 A[4:3] 独立。未配置前态约束时，每项可取 10，即使有效 Sail 粒度 G≥1。Sail 的 CSR 写入会将不支持的模式改为 OFF，`pmpMatchAddr` 的断言在直接读到非法编码时会失败。Isla `ffbca73c` 在 `[constraints].initial` 中绑定各项符号值和有效顶层 `let`，让现有 SMT 检查在 G≥1 时判定 NA4 守卫不可满足。G=0 时新增约束恒真。对断言位置的 9 份历史查询进行冷重放，均转为 UNSAT。 [实现与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#na4-前态合法性)
@@ -3477,3 +3485,29 @@ long9 在同一版本和阶段再次观测到写出前的匿名 RSS 增长，从
 ## 逐路径到限与区域尝试到限
 
 区域引擎的运行循环可以报告到限。最外层区域撤销推演后，执行器继续尝试普通分叉。路径最终到限由任务边界处理。延后查询产生的内部 Unknown 和区域整体查询无法判定也会触发区域拒绝。只有判定已归到一条探索路径、且返回真实 Z3 失败时，才应用 `solver.on_unknown`。 [回归与版本](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#逐路径时限与-z3-超时-panic)
+
+## 2026-11-22：样例省略前态字段表示存在式完成
+
+Isla `017fd324` 的 `SamplePath::bind` 只遍历样例已有的 `pre_registers`，所以样例缺失的路径前态寄存器天然不会生成等式约束。`SamplePath::concretize_judged` 经 `materialize` 设置完整模型后，会输出路径 `pre` 中所有寄存器的具体值。删除 `SamplePath::judge`、`SampleChecker::check_path_with_judge` 与快档 `SamplePath::classify` 的完整键集预检后，三条入口对缺失字段一致采用“由路径约束选择一个值”的语义；显式提供但与路径冲突的字段仍不接纳。 [实现与测试](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)
+
+## 2026-11-23 全符号区域合并的已核实边界
+
+### `pmpCheck` 的两条逻辑前沿不限制记录历史
+
+Isla `76e97af1` 的 `loop_iteration_fold` 即使固定为两个逻辑前沿，两个前沿仍可各自携带逐轮累计的 `region_merge_records` 后缀。`prefix_compact` 只在成功汇合、循环体无寄存器写入且当前事务无内存写入时，才把已完成后缀汇总为根记录；守卫、状态 ITE、执行迹和事务不删除。该开关缺省关闭。 [实现与 T64 取证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pmp-loop.md)
+
+### 嵌套 `solver_unknown` 可降级为外层普通片段
+
+Isla `69fda57d` 的 `partial_commit_solver_unknown` 仅处理嵌套区域的 `solver_unknown`。内层事务回滚后，执行器在当前外层逻辑臂下建立两个普通片段，由外层 `ReadyFragments` 继续并在现有 `finish_arrivals` 汇合；内层义务和事务事件不会越过回滚。逐路径 `timeout`、具体化和根出口认证均不属于该机制，开关缺省关闭。 [实施与对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-partial-commit-impl.md)
+
+### 根出口认证可按到达守卫局部化
+
+Isla `fe906fbd` 的 `root_cert_split` 在最终状态合并前保留原始到达片段。整根出口义务或候选认证失败时，它按到达守卫分别认证；任一组失败则全部片段以既有 `Separate` 路径发布，而不反向拆开已形成的 ITE。该规则只局部化正确性失败，不保证吞吐收益，开关缺省关闭。 [实现与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-root-cert.md)
+
+### 两臂任务化由 A 唯一导入和汇合
+
+Isla `41adcf45` 的 `arms_as_tasks` 让 B 臂在独立 Solver 中执行后，以稳定 alpha 重命名的 `RemoteArrival` 交给 A。只有 A 导入 B 后缀和延后义务并调用既有 `finish_arrivals`；B 不直接发布。第一版可处理直线的最外层二臂，嵌套区域、循环和错误叶仍回退串行路径，开关缺省关闭。 [实现和 T64 探针](../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
+
+### 翻译调用点统计的时间可互斥归因
+
+Isla `fbc2250a` 的 `translation_sites` 在 `Ast::simplify` 期间暂停最外层 `translate_exp` 计时，所以同一标签的 translate 与 simplify 时间可相加。该诊断不记录顶层表达式的结构相等性；`other` 的高占比不能单独证明缓存会命中。 [v2 探针](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)

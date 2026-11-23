@@ -1,3 +1,39 @@
+# `pmpCheck` 循环记录收束（2026-11-22）
+
+已在独立 Isla 工作树验证默认关闭的只读循环记录压缩：LOAD 600 秒将目标 returned／continuation records 压至 511／511，峰值 RSS 降约 10%；STORE 的记录同样收束但 RSS 收益不足 1%。事务／区域深度和语义 judge 尚未验收，未合入。[结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pmp-loop.md)
+
+- 2026-11-21 long10 路径探索与缓存发布。Isla `5a008335` 的发布阶段采样峰值 RSS 为 44.24 GiB，7,200 秒程序到限时仍在写段文件，未发布 manifest。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long10)
+
+- 2026-11-21 [NA4 前态合法性](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#na4-前态合法性)。候选 `ffbca73c` 约束符号 PMP 的合法模式，9 份冷重放转为 UNSAT，G=0 仍保留 NA4。库、双位宽场景和 PMP=2 通过。
+
+- 2026-11-21 long9 路径探索与缓存发布。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 31 分 32 秒结束路径探索，记录 190 个已检查正常终态、5,015 个已检查错误叶和 84 条最终逐路径到限。缓存发布准备阶段触及 16 GiB 主机可用内存保护线，进程峰值 RSS 180.21 GiB。无 panic、无缓存文件或 manifest，抽样 judge 条件未满足。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long9)
+
+- 2026-11-21 [long8 路径探索与缓存发布](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long8)。Isla `71626c6a` 的带 SMT 全符号 LOAD 在 30 分 21 秒结束路径探索，记录 151 个已检查正常终态、4,511 个已检查错误叶和 73 条最终逐路径到限。缓存发布准备阶段触发 96 GiB RSS 上限，采样峰值 98.04 GiB，无 panic、无 manifest，缓存发布待验。
+
+- 2026-11-21 [long7 长尾首项优化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#首项优化)。`71626c6a` 复用当前路径的构造子标签。十分钟 LOAD 目标解包的出口义务 52 → 0，正常终态 35 → 58。长尾原生 check 的净收益和完整 DAG 待验。
+
+- 2026-11-20 [long6 路径探索与缓存发布](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long6)。Isla `fe5cb74c` 带 SMT 的 LOAD 在 16 分 50 秒因位宽检查提前退出，确认站点为 `sys/vmem_tlb.sail:144:12`。无 manifest，缓存发布修复仍待实跑验证。
+
+- 2026-11-20 [long5 路径探索与缓存发布](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#long5)。`isarch@fc908dfb` 带 SMT 的 LOAD 在 16 分 37 秒因原生 Z3 `bvand` 位宽错误退出。峰值 RSS 40.44 GiB，无 manifest，缓存发布修复仍待实跑验证。
+
+- 2026-11-20 [SATP 查因 C](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-satp)。复现旧位宽汇合和标签回退，当前默认已越过两处。五分钟采样显示页表递归仍重复做切片有限域推导。两个候选保留，完整 DAG 尚待验证。
+
+- 2026-11-20 [错误叶内存](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#错误叶内存)。Isla `perf/errorleaf-memory-20261121@6eeb54ea` 共用错误叶前缀并分批释放认证求解器。T32 300 秒 LOAD／STORE 的 head 堆下降 32.2%／29.6%，缺省 64 叶峰值 RSS 下降 2.7%／7.8%。库测试、场景回归和 PMP=2 judge 签收通过。 分支保留。
+
+- 2026-11-20 [范围义务的延后证明](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#范围义务的延后证明)。Isla `perf/range-narrow-20261121@d8deb5c3` 已交付。`defer_range_proofs`、`defer_ctor_checks` 缺省开启。120 秒 LOAD 的窄化处回退 7 → 0，`get_X@16` 总回退仍为 7 次，均在后续寄存器向量索引检查。库测试、B64／B129 场景和 PMP=2 两输入签收通过。
+
+- 2026-11-20 [smt-long3 查因 A2](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-查因-a2)。原预算复跑最终到限 14／10 条，新账 SMT 时间中位 79.40%／83.29%。旧账在进入嵌套执行时覆盖，短窗仍不足以确认放宽预算的完成数。
+- 2026-11-20 [smt-long3 查因 B](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-longcause-b)。短窗确认错误叶快照复制与 Z3 批内状态的内存开销。范围证明回退在臂内。枚举计数已在独立分支修复。
+- 2026-11-20 [错误叶认证优化后的带 SMT 长跑](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long3-5af7617e)。Isla `5af7617e` 到两小时有 445／547 个已检查正常终态，完整 DAG 未达。求解热点转到 PMP／PMA 结果分派，峰值 RSS 52.56／51.79 GiB。
+
+- 2026-11-20 [临时开启独立错误叶后的带 SMT 长跑](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#smt-long2-f61bd2dc)。Isla `f61bd2dc` 的 LOAD／STORE 均到两小时，88／15 个正常终态，PMP NA4 断言占 91.70%／98.64% 的累计 check 耗时，完整 DAG 未达。
+
+- 2026-11-20 [loops-calls 与 isarch 合并](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#loops-calls-与-isarch-合并)。Isla `f61bd2dc` 完成两分支汇合，库测试、场景及 PMP=2 签收通过，待快进。
+
+- 2026-11-19 [确定性汇合计划与页表汇合分账](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#确定性汇合计划与页表汇合分账)。Isla `perf/joinplan-20261119@9e848aff` 已交付确定性汇合计划与分账。串行区域 246 项、有限域 23 项、嵌套 property 54 项通过，全量场景无新增失败。PMP=2 两输入语义签收通过。120 秒对照汇合 CPU 47.79 → 30.42 秒，五分钟根成功均为 141，汇合 CPU 接近，RSS 1.48 → 1.62 GiB。完整 DAG 待验。
+
+- 2026-11-19 [Isla 旧审计分支处置](fuzz_strategy_20261112/exp/fullsym-timeout/iter/old-branches-decisions.md)。13 个分支已核对，四组移植交付在 `chore/old-branches-20261119@4a51c5c3`。
+
 - 2026-11-19 [切片端点的有限域组合枚举](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#切片端点的有限域组合枚举)。Isla `perf/slice-endpoints-20261119@a0f5d447` 已交付。E4 与 G1–G3 在 B64／B129 均合为 1 条，PMP=2 两输入签收通过。原 IR 无 SMT 两档的 `pt_walk` 第 88 行枚举终止为 0，下一处为 `read_mem` 的请求长度，完整翻译仍待验。
 
 - 2026-11-19 [全符号 LOAD 地址翻译逐实例统计](fuzz_strategy_20261112/exp/fullsym-timeout/iter/translate-stats.md)。本机 T32 五分钟档的 50 次 PMP 循环均交付一帧，当前热点在翻译拆分后的重复调用。两档均已收尾，完整 DAG 待验。
@@ -22,6 +58,10 @@
 - 2026-11-10 [三节点 path merge 实测](pathmerge_remote_20261110/status.md)：主确认314/347；第84轮整数向量／WMVV已在原语新基线去重合并并接纳，30目标和888旧输入全过。本线退出、预约0；逐项数据与当前入口见专题。
 
 # Agents Overview
+
+- 2026-11-23 [缺失样例前态寄存器](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)：回放输入确实缺少 `mip`；任务已实际启动，但在缓存读回／校验后被 32 GiB RSS 限额终止，judge 输出为 0，仍未取得接纳结论。v2 调用点探针已完成，`other` 占互斥时间 99.8445%。
+
+- 2026-11-21 [缓存发布流式化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#缓存发布流式化) 已合入 isarch，真实 LOAD 发布复测正在运行。[集成测试修复](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#集成测试修复) 已验证，待 Claude 合并。
 
 - 2026-11-19 [Path merge 场景测试](path_merge_scenarios_20261119/status.md) 已按用户裁定收紧期望，63 项在两种位宽及三种配置下复验。[能力矩阵与逐项清单](path_merge_scenarios_20261119/review.md)
 
@@ -254,6 +294,8 @@
 - 2026-11-15 [PMA 第1、2步合入](fuzz_strategy_20261112/exp/pma-target/impl-merge-1-result.md)：`isarch@1205968e`，单一根表、target归属及旧编码／缓存兼容完成；44项定向、fmt、release和真实启动通过，指定工作树已删除，不push。先前候选说明仅指合入前状态。
 
 - 2026-11-15 [普通非对齐与 PBMT 候选](fuzz_strategy_20261112/exp/pma-target/impl-misalign-result.md)：父仓库 `775031d4`，严格 IR／30/30 judge／策略单测完成，只提交任务分支，不合并、不push。
+
+- 2026-11-20 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#错误叶认证开销)：同一根区域的错误叶共用求解器。全符号 LOAD／STORE 十分钟 NA4 累计 check 秒数下降，PMP=2 和场景回归通过。完整 DAG 待验。
 
 - 2026-11-15 [普通非对齐合入](fuzz_strategy_20261112/exp/pma-target/impl-misalign-merge-result.md)：Sail bddb0d29／Isla 8799be8e，逆序回归修复，32/32 judge；原子不合，其他运行冻结。
 
