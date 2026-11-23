@@ -51,7 +51,7 @@ finished 要求退出 0、summary 完整且无错误、超时或未完成路径�
 
 Ctrl-C／向入口 PID 发 TERM，或 `touch <主控目录>/stop`，会取消本轮全部已提交与等待任务。确认 ended.json、节点退出证据、预约归零后再改代码或续跑。不要全局 pkill。入口不自动续跑，外层驱动按最新结果过滤确认项，未完成项使用新目录。
 
-自动全停：任一节点可用空间低于 80GiB，三节点缓存／输出合计超过 150GiB，单任务 RSS 超过 32GiB，日志 30 分钟不更新，错误／Poison／unknown_extern／未完成路径。资源查询失败仅暂停该节点新派发并退避，详见下节。用 --cache-root 把旧本地实测缓存加入总量，避免漏计。
+自动全停：任一节点可用空间低于 80GiB，三节点缓存／输出合计超过 150GiB，单任务 RSS 超过 32GiB，日志 30 分钟不更新，错误／Poison／SpeculativeRejectReason::UnknownExtern／未完成路径。资源查询失败仅暂停该节点新派发并退避，详见下节。用 --cache-root 把旧本地实测缓存加入总量，避免漏计。
 
 ## 清理节点
 
@@ -97,9 +97,9 @@ python3 scheduler/scripts/manage_data.py --node preston prune-cache
 
 ## 第69轮起的停止与待修规则
 
-高比例incompatible_state／has_back_edge／retry_operand不再全停，只保存快照。项目驱动显式向通用入口传`--continue-on-timeout`：只有确认纯外部墙钟timeout/124才继续，timeout项写known-slow.json（category=待修项、status=超时待修、deferred=true），保留三类最后快照、拒绝原因、源位置和退出证据，不计确认。原15已知慢项在同文件；observations的RMVVTYPE只是旧拒绝记录，本轮仍派发。groups按根因列出待修项，队列结束后据此汇总；无证据时注明尚无根因证据。
+高比例SpeculativeRejectReason::IncompatibleState／SpeculativeRejectReason::HasBackEdge／SpeculativeRejectReason::RetryOperand不再全停，只保存快照。项目驱动显式向通用入口传`--continue-on-timeout`：只有确认纯外部墙钟timeout/124才继续，timeout项写known-slow.json（category=待修项、status=超时待修、deferred=true），保留三类最后快照、拒绝原因、源位置和退出证据，不计确认。原15已知慢项在同文件；observations的RMVVTYPE只是旧拒绝记录，本轮仍派发。groups按根因列出待修项，队列结束后据此汇总；无证据时注明尚无根因证据。
 
-批次exit0表示调度完成，各clause仍须看结果；不得把超时计为finished。重启用实测restart_official_bulk.py，驱动自动跳过确认项与known-slow中deferred项；先修复、语义验证并明确解除该项deferred后才重跑。错误／panic／未完成路径／unknown_extern／Poison和资源异常仍全停，global problem优先于143取消。循环区域和Z3候选另有独立副本，本会话不改或部署。
+批次exit0表示调度完成，各clause仍须看结果；不得把超时计为finished。重启用实测restart_official_bulk.py，驱动自动跳过确认项与known-slow中deferred项；先修复、语义验证并明确解除该项deferred后才重跑。错误／panic／未完成路径／SpeculativeRejectReason::UnknownExtern／Poison和资源异常仍全停，global problem优先于143取消。循环区域和Z3候选另有独立副本，本会话不改或部署。
 
 
 ## 第70轮起资源查询失败的处理

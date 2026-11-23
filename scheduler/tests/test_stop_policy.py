@@ -13,8 +13,8 @@ class StopPolicyTests(unittest.TestCase):
     def test_merge_rejections_remain_visible_without_becoming_a_problem(self):
         with tempfile.TemporaryDirectory(dir=SCHEDULER / 'runtime') as directory:
             log = Path(directory) / 'log'
-            stats = {'failures': 100, 'failure_reasons': {'incompatible_state': 80,
-                     'has_back_edge': 60, 'retry_operand': 70}}
+            stats = {'failures': 100, 'failure_reasons': {'SpeculativeRejectReason::IncompatibleState': 80,
+                     'SpeculativeRejectReason::HasBackEdge': 60, 'SpeculativeRejectReason::RetryOperand': 70}}
             log.write_text('[MERGE_STATS_SNAPSHOT] ' + json.dumps(stats) + '\n')
             summary = LogSummary(log)
             summary.update()
@@ -24,8 +24,8 @@ class StopPolicyTests(unittest.TestCase):
     def test_unknown_extern_and_panic_remain_fatal(self):
         with tempfile.TemporaryDirectory(dir=SCHEDULER / 'runtime') as directory:
             log = Path(directory) / 'log'
-            for line in ['panicked at failure', '[MERGE_STATS_SNAPSHOT] {"failure_reasons":{"unknown_extern":1}}',
-                         '[ARM_UNSUPPORTED_SNAPSHOT] {"reason_counts":{"unknown_extern":1}}']:
+            for line in ['panicked at failure', '[MERGE_STATS_SNAPSHOT] {"failure_reasons":{"SpeculativeRejectReason::UnknownExtern":1}}',
+                         '[ARM_UNSUPPORTED_SNAPSHOT] {"reason_counts":{"SpeculativeRejectReason::UnknownExtern":1}}']:
                 with self.subTest(line=line):
                     log.write_text(line + '\n')
                     summary = LogSummary(log)

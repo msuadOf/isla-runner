@@ -70,8 +70,8 @@ class LogSummary:
                             self.snapshots[name] = stats
                             reasons = stats.get('failure_reasons', stats.get('reason_counts', {}))
                             # 普通合并拒绝只记录，是否完成由外限及最终执行结果判断。
-                            if reasons.get('unknown_extern', 0):
-                                self.problem = '合并遇到 unknown_extern'
+                            if reasons.get('SpeculativeRejectReason::UnknownExtern', 0):
+                                self.problem = '合并遇到 SpeculativeRejectReason::UnknownExtern'
 
     def result(self):
         result = dict(snapshots=self.snapshots, errors=self.errors, error_count=self.error_count,

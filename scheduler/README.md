@@ -347,13 +347,13 @@ python3 -m unittest discover -s scheduler/tests -v
 2026-11-11满载资源查询：transport.usage的15秒看门狗曾在preston真实F64验收时触发，导致全停；旧日志无法细分SSH启动／du等待原因。现最多等待60秒取得完整资源报告，deadline触发明确说明原因，仍全停、不复用旧值或部分计数、不自动重试。新增2项TDD，全套103项通过；后续真实满载复验见实测第62—63轮。
 
 
-2026-11-11停止规则：普通合并拒绝的次数／占比仅作为观察，不自动停止；unknown_extern仍为错误。直接入口加`--continue-on-timeout`时，仅监督器确认的纯外部墙钟timeout/124记录后继续派发，其他执行／资源错误默认仍全停；单项执行错误可另用 `--continue-on-error` 放行，资源保护不变。不加超时参数时保留原超时退出。启用后批次exit0只说明调度完成，必须逐项读取results.jsonl，timeout不等于finished。本项目remote_driver.py启用此参数，将超时待修及最后拒绝原因／源位置写known-slow.json，重启跳过其deferred项。
+2026-11-11停止规则：普通合并拒绝的次数／占比仅作为观察，不自动停止；SpeculativeRejectReason::UnknownExtern仍为错误。直接入口加`--continue-on-timeout`时，仅监督器确认的纯外部墙钟timeout/124记录后继续派发，其他执行／资源错误默认仍全停；单项执行错误可另用 `--continue-on-error` 放行，资源保护不变。不加超时参数时保留原超时退出。启用后批次exit0只说明调度完成，必须逐项读取results.jsonl，timeout不等于finished。本项目remote_driver.py启用此参数，将超时待修及最后拒绝原因／源位置写known-slow.json，重启跳过其deferred项。
 
 `run_remote.py --continue-on-error` 默认关闭；开启后只隔离已确认结束的单项求解／执行错误。运行中发现该项错误时仍终止该项并收取退出凭据，保留 `errors`、`error_count`、`problem`、路径统计和原始退出码；其最终 `outcome=error`，后续任务继续。批次退出0表示调度完成，必须逐项查看 `results.jsonl`；有错误不能据批次退出码判为全部成功。
 
 | 情况 | 开启后的处理 |
 | --- | --- |
-| SMT timeout、panic、Poison、unknown_extern；非零未完成路径统计；已确认的普通执行失败 | 该项 error，继续队列 |
+| SMT timeout、panic、Poison、SpeculativeRejectReason::UnknownExtern；非零未完成路径统计；已确认的普通执行失败 | 该项 error，继续队列 |
 | 外部墙钟 timeout／124 | 仍单独由 `--continue-on-timeout` 控制 |
 | UNKNOWN／缺失退出凭据，或基础设施错误与求解错误同时出现 | 全停，保留未确认状态，不自动当作普通失败重跑 |
 | 磁盘或缓存／输出达到预防性阈值 | 默认告警并继续，显式配置 `storage_threshold_action = "stop"` 时全停 |
@@ -420,7 +420,7 @@ python3 scheduler/scripts/run_remote.py --config scheduler/nodes.conf \
 
 ## 单任务内存保护（2026-11-13）
 
-不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、unknown_extern、未完成路径或其他真实错误，默认全停；开启 `--continue-on-error` 后仅确认属于任务自身错误且未命中全局保护时继续。
+不再因节点MemAvailable低于20GiB（或其他旧底线）／全机OOM计数变化取消整批。普通任务默认RSS32GiB，纯RSS触线只结束该job；结果为 `outcome=rss_resource_terminated`，不算求解错误、不重排该job、不取消其他节点或任务。批次退出0只表示调度完成，须逐项读取results.jsonl。若同时有panic、Poison、SpeculativeRejectReason::UnknownExtern、未完成路径或其他真实错误，默认全停；开启 `--continue-on-error` 后仅确认属于任务自身错误且未命中全局保护时继续。
 
 节点可配置并热重载：
 
