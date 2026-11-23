@@ -23,9 +23,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 **排期（2026-11-23，按 advisor 意见）**：
 
 - [ ] P-B `prefix_compact` 小修：`range(0,start)` 保活原整段 Arc、`exit_ids`/`previous_ids` 未随压缩重建。
-- [ ] P-C 只读首匹配循环的有序汇合（O(N) 定义，缺省关，astra）。
-- [ ] P-D 堆采样短探针：归因 RSS 几十 GiB 的构成。
-- [ ] 降级：P4 后续、P5（待长根问题缓解）；有状态内存回调在合并里丢状态（待办，当前负载不触发）。
+- [ ] P-D 堆采样短探针：归因 RSS 几十 GiB 的构成（P-C 已并入 P-F）。
+- [ ] P-E（审查缺口 1）运行中拒绝只撤销到出问题的那一层：现状仅 `solver_unknown` 有局部化（`partial_commit_solver_unknown`，缺省关，无真实触发数据），`retry_operand`、无共同出口、结构拒绝等仍整根撤销；`root_cert_split` 已撤回。待办：按拒绝原因表（[result-partial-commit.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-partial-commit.md)）逐类做“失败前缀冻结＋兄弟恢复”的局部化设计，先看[调用实例统计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-calls-census.md)判断长根是否真由整根撤销拖累。
+- [ ] P-F（缺口 2）循环逐轮合并覆盖更多形状＋已完成轮次历史真正释放：`prefix_compact`（缺省关）已修保活与 ID 重建，但只覆盖“只读、单继续脊柱、无内存写”的循环；P-C 并入此项，并把“可折叠”与“可压记录”判定拆开，支持寄存器写和 RAM 写。
+- [ ] P-G（缺口 3）长根内部并行：`arms_as_tasks` 已含嵌套（缺省关），但 B 臂内部的嵌套区域仍在 B 线程里顺序执行（`active` 7→14，CPU 仍 10.6%）；待办：递归 help-first，嵌套区域的臂也入队，依赖 P-E 的局部化与逐层 JoinCell。
+- [ ] 其余：P5（长根能完成之后）；有状态内存回调在合并里丢状态（待办，当前负载不触发）。
 
 long11 配对回放已收尾。含 `mip` 和省略 `mip` 的样本均接纳同一路径，守卫一致。省略后 judge 补出 `mip=0x0`，期望后态为 `0x8`，完整后态一致性未通过。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md)
 
