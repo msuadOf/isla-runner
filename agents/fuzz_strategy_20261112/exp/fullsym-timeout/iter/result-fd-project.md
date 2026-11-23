@@ -132,3 +132,71 @@
 
 在独立求解器上逐项核对 `Some(true)`、`Some(false)` 和 `None`。夹具覆盖无关恒假断言、代入后改变的断言、空域两侧、恒等代入、派生锚点、多比较对象、追加断言、臂条件、回滚、改绑和不同 Context 的检查点重放。受测起点为 Isla `4880c857`，五组串行筛选分别通过 **30、325、54、8、3** 项，`region` 忽略 22 项，`loop` 忽略 1 项。命令为 `cargo test -p isla-lib --lib <筛选词> -- --test-threads=1 --nocapture`。`cargo fmt --all -- --check`、`git diff --check` 和 `cargo build --release --bin isarch` 均通过。 [finite_domain](artifacts-fd-branch/test-finite_domain.log) · [region](artifacts-fd-branch/test-region.log) · [loop](artifacts-fd-branch/test-loop.log) · [merge_diagnostics](artifacts-fd-branch/test-merge_diagnostics.log) · [ptwalk_bound](artifacts-fd-branch/test-ptwalk_bound.log) · [构建](artifacts-fd-branch/release.log)
 
+
+<a id="fd-related"></a>
+
+## 第三轮　单锚点相关断言的代入与化简
+
+**第五次 PMP 扫描首条折叠由 535.52 秒提前到 170.15 秒。七个原始长根在 246.81–278.36 秒全部结束，成功汇合 0 个。** 每个根都在第五次扫描后被拒绝，未出现同根第六次折叠。其他根随后继续执行。程序在 **298.37 秒、RSS 64.25 GiB** 触发 64 GiB 内存保护，未发布完整 LOAD DAG。 [第五次首条](artifacts-fd-related/load-600/raw.log#L97063) · [首个长根结束](artifacts-fd-related/load-600/raw.log#L121483) · [逐根结果](artifacts-fd-related/load-600/metrics.json) · [退出记录](artifacts-fd-related/load-600/exit.json)
+
+### 进度与内存
+
+| 指标 | 第二轮，同窗 298.37 秒 | 第三轮，内存保护前 298.37 秒 | 第二轮，600 秒 |
+| --- | ---: | ---: | ---: |
+| 第四次扫描首条折叠，程序秒 | 240.38 | 85.365–85.369 | 240.38 |
+| 第五次扫描首条折叠，程序秒 | 窗内未见 | 170.148–170.154 | 535.52 |
+| 已出现第五次折叠的原始长根 | 0 | 7 | 7 |
+| 原始长根仍在途／拒绝／成功汇合 | 7／0／0 | 0／7／0 | 7／0／0 |
+| 已结束根尝试 | 31 | 75 | 31 |
+| 其中成功／拒绝／分开交付（`separate`） | 31／0／0 | 62／9／4 | 31／0／0 |
+| 已结束区域，最后完整快照 | 41,234 | 80,489 | 48,268 |
+| 在途区域峰值，按快照 | 112 | 125 | 124 |
+| isarch 峰值 RSS，GiB | 32.86 | 64.25 | 47.27 |
+
+两版在 298.37 秒同窗的最后完整快照编号均为 18。候选的这份快照在程序约 291.20 秒记录，在途区域 54 个，有 10 个在途根，其中 `translateAddrWithPBMT@104` 七个、`translateDataAddr@22` 三个，均不足 60 秒。根的完成数另外按截止前的 `merge_root_end` 计数。按相同执行位置比较，第五次扫描首条折叠前后，第二轮 RSS 是 32.87–32.95 GiB，第三轮是 32.91–32.96 GiB。 [同窗基线](artifacts-fd-related/previous-at-guard.json) · [第二轮全窗](artifacts-fd-branch/load-600/metrics.json) · [候选快照](artifacts-fd-related/load-600/raw.log#L184944) · [折叠前后 RSS](artifacts-fd-related/load-600/stages.json)
+
+原始七根的入口均为 `translateAddrWithPBMT@13`。七份 `merge_root_end.failure` 一致，均为 `pt_walk@269` 的深度 16 区域在 `arm_execution` 执行到 `zeros@0` 时报告 `solver_unknown`。最晚进入第五次扫描的是 task 280，首条在 200.52 秒。按 task 跨根继续追踪，最早的下一条 PMP 折叠在 **247.273 秒**，task 276 的根尝试已由 24 换为 52563，保存点深度由第五次扫描的 33 回到 1。诊断会在原有 2,048 条限额之外保留每次 `pmpCheck` 调用的首条实际折叠，本次共记录 2,071 条 PMP 折叠。 [逐根扫描和拒绝位置](artifacts-fd-related/load-600/metrics.json) · [后继根首条](artifacts-fd-related/load-600/raw.log#L121726) · [首条折叠诊断](isla-lib/src/executor/region_merge.rs#L2098)
+
+### 调用计数与逐项对照
+
+受测起点为已合入的 Isla `9d19f35c`。计数夹具的 32 条断言共用一个含锚点的 ITE，每条另有一个不同的比较式。下表每格为全量 `Z3_substitute` 次数／`structural_bool` 次数。旧实现和候选逐项核对有限域类别与候选值顺序。 [计数夹具](isla-lib/src/smt/finite_domain/tests.rs#L366) · [第一处红测](artifacts-fd-related/red.log) · [常量折叠红测](artifacts-fd-related/red-fold.log) · [最终计数](artifacts-fd-related/final-finite_domain.log)
+
+| 16 个候选的投影 | 第二轮实现 | 第三轮实现 |
+| --- | ---: | ---: |
+| 首次投影 | 528／512 | 16／32 |
+| 前缀相同，换成另一目标 | 528／512 | 16／0 |
+| 追加否定字面量，排除一个候选 | 497／482 | 15／1 |
+| 回滚后再次投影 | 528／512 | 16／32 |
+
+前两行剩余 16 次全量代入都用于计算目标值。锚点依赖遍历同时登记断言根和通向锚点的 DAG 节点，单个候选只重建这些节点，共享子式只重建一次。对位向量常量等式、布尔非、与、或和条件已知的 ITE 做常量折叠；仍未判明的断言保留精确代入后的 AST，交给原有结构判定。复杂残余缓存“非字面量”这一结果，后续用当前见证状态重新决定 `Known` 或 `Bounded`。可匹配声明的字面量保留其 AST 身份，再与当前公共字面量检查冲突。锚点、候选和需要保留的 AST 由各自的 Context 持有。回滚、改绑或重写沿用前缀索引的失效入口。 [投影实现](isla-lib/src/smt/finite_domain/projection.rs) · [调用入口](isla-lib/src/smt/finite_domain.rs#L465) · [非字面量红测](artifacts-fd-related/red-nonliteral.log)
+
+### 上轮 172 条化简栈的调用者
+
+对历史 172 条未归属栈重新运行 `addr2line -aCfi`，保留所有内联帧并检查调用指令。136 条在 `Ast::simplify` 后给出同一返回地址；该地址之前是 `int3` 填充。其余 36 条在该位置缺少可用的 Isla 代码地址。原始栈无法逐条恢复上层。 [逐栈记录](artifacts-fd-related/old-simplify.jsonl) · [地址与反汇编](artifacts-fd-related/old-callers.log)
+
+为核实归属，单独重放冻结的第二轮 release。直接启动相同机器码的 ELF，通过 `LD_LIBRARY_PATH` 加载同版 Z3。采样副本保留展开信息和符号表，完整 DWARF 在运行后按实际加载基址解码。63 个时点取得 433 条活跃线程栈，162 条经过 `Ast::simplify`，全部得到上层调用点。139 条来自值投影的候选残余判定，2 条来自值投影的公共断言，19 条来自 `combined_values`（13 条在首次检查残余，6 条在随后按真假分流），另有分支有限域和常量绑定各 1 条。前 161 条直接经过 `structural_bool`。这是补采样本的归属分布。 [基线分账](artifacts-fd-related/baseline-600/hotspots.json) · [逐栈内联帧](artifacts-fd-related/baseline-600/decoded-stacks.jsonl) · [实际映射](artifacts-fd-related/baseline-600/proc-maps.txt) · [调度终态](artifacts-fd-related/baseline-600/scheduler-result.json)
+
+### 候选的新热点
+
+内存保护前完成 250–295 秒共 10 次 GDB 采样，取得 **118 条**活跃线程栈，实际每次选中 7–16 个线程。下表每栈只计一次。原始长根陆续退出，280–295 秒的 60 条栈已全部处在七个原始长根结束之后，其中 **25 条**进入原生 Z3 可满足性检查。 [同窗分账](artifacts-fd-related/load-600/hotspots.json) · [阶段与根](artifacts-fd-related/load-600/stages.json) · [逐栈调用位置](artifacts-fd-related/load-600/decoded-stacks.jsonl)
+
+| 250–295 秒的操作 | 活跃栈数 | 占比 |
+| --- | ---: | ---: |
+| 原生 Z3 可满足性检查 | 31 | 26.3% |
+| 读取常量绑定时化简（`ConstBinding::ast`） | 18 | 15.3% |
+| 上界搜索与定义解析（`bound`、`resolve` 等） | 14 | 11.9% |
+| 相关断言代入与判定 | 14 | 11.9% |
+| 查询诊断记录（`probe_query_event`） | 10 | 8.5% |
+| Rust 对象复制 | 8 | 6.8% |
+| 联合有限域（`combined_values`） | 5 | 4.2% |
+| 锚点依赖遍历 | 2 | 1.7% |
+| 其他单锚点值投影 | 2 | 1.7% |
+| 其余操作 | 14 | 11.9% |
+
+按底层操作另计，118 条中有 38 条经过 `Ast::simplify`，均有上层位置。常量绑定读取占 18 条，相关断言残余占 12 条，联合有限域占 4 条，无关断言占 2 条，数据等式和扩展位宽各 1 条。单独看原生 `Z3_substitute`，同窗基线补采为 28/70，候选为 1/118，这一条来自联合有限域。两版在此墙钟窗口已经执行到不同区域。 [基线同窗](artifacts-fd-related/baseline-600/hotspots.json) · [候选同窗](artifacts-fd-related/load-600/hotspots.json)
+
+### 验证与收尾
+
+最终源码的五组串行库测试，按 `finite_domain`、`region`、`loop`、`merge_diagnostics`、`ptwalk_bound` 顺序通过 **32、325、54、8、3** 项，`region` 忽略 22 项，`loop` 忽略 1 项。命令为 `cargo test -p isla-lib --lib <筛选词> -- --test-threads=1 --nocapture`。`cargo fmt --all -- --check`、`git diff --check` 和 `cargo build --release --bin isarch` 通过。中间一次 `region` 运行时测试程序被重链接，22 项自启动子进程报文件不存在；最终五组使用同一版本顺序复验。 [有限域](artifacts-fd-related/final-finite_domain.log) · [区域](artifacts-fd-related/final-region.log) · [循环](artifacts-fd-related/final-loop.log) · [合并诊断](artifacts-fd-related/final-merge_diagnostics.log) · [页表上界](artifacts-fd-related/final-ptwalk_bound.log) · [构建](artifacts-fd-related/final-release.log) · [中间失败](artifacts-fd-related/test-region.log#L605)
+
+两场任务均走 scheduler 的 `public-Super-Server`，使用同一冻结 IR、B-retry 配置、Z3 和观察器。LOAD 为 `-T 64`，逐路径 3600 秒，程序／外限 600／720 秒，单项 RSS 64 GiB。基线补采在 600.04 秒收到 TERM，宽限期结束后被 KILL，618.95 秒回收；7 个预定采样时点跳过，最后一个实际时点为 565 秒。候选包装器约每 0.5 秒读取 RSS，最后一次在 298.369 秒读取 `VmRSS=VmHWM=67,371,876 KiB`，随即发 TERM。isarch 在 304.744 秒被回收（−15），scheduler 在 305.049 秒确认 `finished / error / 1`。400 秒和 600 秒均无候选观测值。两个任务组都已退出；第三轮源码留在独立工作树，Git 提交和合并由 Claude 处理。 [候选命令](artifacts-fd-related/load-600/argv.txt) · [资源策略](artifacts-fd-related/load-600/scheduler-resource-policy.json) · [采样与 RSS](artifacts-fd-related/load-600/sampling.jsonl) · [调度终态](artifacts-fd-related/load-600/scheduler-result.json) · [基线退出](artifacts-fd-related/baseline-600/exit.json)
