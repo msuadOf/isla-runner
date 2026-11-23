@@ -1,6 +1,6 @@
-## 2026-11-23 全符号 T1 当前状态
+## 2026-11-24 全符号 T1 当前状态
 
-**LOAD、STORE 均未生成完整 DAG。** 目标为前态全符号的 LOAD、STORE 各在 7200 秒内无错误、无 panic、无未完成路径地结束。父仓 `762c83ff` 固定 Isla `e7c88a40`。
+**LOAD、STORE 均未生成完整 DAG。** 两项各需在前态全符号条件下于 7200 秒内无错误、无 panic、无未完成路径地结束。父仓 `762c83ff` 固定 Isla `e7c88a40`。
 
 ### 当前阻塞与取证
 
@@ -8,28 +8,12 @@
 
 **原生 Z3 分支查询已成为部分后段窗口的主要开销。** STORE 在 450–570 秒的 21 条活跃栈中有 17 条位于原生 Z3 检查。基于 Isla `8893fa65` 的早期错误叶回放版 LOAD 在 750 秒后有 108／219 条位于原生分支查询，另有 28 条位于终态认证。最新 RAM 读长探针全窗有 122 条原生分支查询栈，1650–1770 秒末窗以有限域推导为主，750 秒后的分账待按当前版本核实。 [STORE 采样](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线) · [早期 LOAD](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) · [最新 LOAD](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md#末窗热点)
 
-### 已合入 Isla isarch
-
-以下编号为父仓 gitlink 提交。
-
-- 有限域优化依次覆盖切片边界的相关断言复用（`ddc95c13`，`pt_walk@516` 切片中位 7.3 → 0.3 秒）、`zeros(shift)`（`a6d26f64`）、`zero_extend`（`f885c787`）、CLINT 宽度转换（`9d7f34e3`）与 RAM 读字节数联合推导（`762c83ff`）。 [逐次验证](../docs/RESULTS.md)
-- 错误叶认证增量回放（`f4eab5a8`）减少 98.31% 的 SMT 回放事件。该轮 LOAD 七个原始长根全部汇合，提交各耗 95–133 秒，最后一根约在 738 秒汇合。STORE 四根 550 秒内汇合的数据来自随后的 STORE 基线。 [LOAD 回放](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) · [STORE 基线](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线)
-- 拒绝原因分类（`a5919a5c`、`830d71ed`）区分有限域候选不足、Z3 超时、Z3 资源耗尽、Z3 未判定、延后或无 SMT 模式限制及路径墙钟到限。部分提交由各类 `partial_commit_*` 开关控制，旧组合开关报错。根出口已证不可满足时另记回滚原因。 [初版分类](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-taxonomy.md) · [Z3 细分](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
-- P-F 循环折叠形状与历史释放（`fa45863f`）和 P-G 嵌套臂递归并行（`8756340a`）的开关默认关闭。P-F 的 N=16 嵌套扫描夹具将记录槽从 641 降到 3，600 秒 LOAD 未见内存收益。P-G 小夹具中位耗时增加约 26–27%，LOAD 长根收益待测。 [P-F](../.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G](../.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
-
-**设计决定。** 同类原语一次性接入统一具体化入口，有限域事实随推演臂增量维护。拒绝按原因细分，超时与资源耗尽归入执行限额。Carbon 设计中的数字未全部核实，实测以各结果报告为准。 [通用机制](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [定长汇合](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) · [算法计划](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md)
-
-**JSON 原因名候选已验证。** Isla `e7c88a40` 加工作树改动，109 项 Rust 定向测试与四个 release 目标通过。scheduler 同步读取 `UnknownExtern`，旧缓存摘要原样读回。候选待合入。 [结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
-
 ### 剩余待办
 
-1. [ ] **进行中。** Astra 在 `perf/stage1-resolver-20261123` 实施阶段 1 的统一具体化入口与随臂增量有限域，在 `perf/stage1b-pe-poison-20261123` 实施阶段 1b 的 P-E 局部化拒绝与构造子内 `Poison` 合并。两个独立工作树均基于 Isla `e7c88a40`。阶段 1 首先验收 `sail_mem_read@78`，阶段 1b 检查失败臂能否局部继续及未初始化字段的可观察性。 [阶段 1](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage1-resolver.md) · [原语盘点](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md) · [阶段 1b](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage1-pe-poison.md)
-2. [ ] JSON 拒绝原因进一步按 `indeterminate`、`limit`、`unsupported`、`merge_incompatible`、`retry`、`semantic` 分类，待用户确认后派发。 [分类排期](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-docs-sync-1123.md)
-3. [ ] 阶段 2 让 `consumer_continuation` 穿过纯包装调用，在变长临时值用完后恢复定长汇合。 [设计](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md)
-4. [ ] 阶段 3 实施 `IncrementalChoiceDag` 和根出口相关约束切片，降低原生 Z3 分支查询开销。 [设计](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md)
-5. [ ] 阶段 4 放宽嵌套并行，支持嵌套臂携带 `Def::Assert` 并设置任务粒度门槛，并行完成提交期认证。分别在 LOAD 上实测 P-G 和 P-F 开关。 [设计](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md)
-6. [ ] LOAD、STORE 均生成完整 DAG 后，将探针由 1800 秒升至 3600 秒，再验证其余 345 个 clause，按需推进 `SymBits` 表示（路线 A）。 [路线 A](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md)
-7. [ ] 低优先级处理有状态内存回调在合并时丢失状态的问题。 [能力审查](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md)
+- **A、B、C、D 四项并行。** Astra 推进统一具体化与随臂增量有限域（A）、任意层拒绝局部化和构造子内 `Poison` 递归合并（B）、外层汇合最少路径数（C）。B 按实际父层和发布边界处理，覆盖核查中的拒绝原因。Sol 推进 JSON 完整拒绝原因名并同步 scheduler（D），完整形式待验。 [分支及验收](../STATUS.md#进行中4-个并行) · [阶段 1 盘点](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md) · [阶段 1b 取证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md)
+- **集成与探针。** Claude 按 D → C → A → B 合入，各做 release 构建和定向测试。合入后用 `-T 64` 分别对 LOAD、STORE 跑 600 秒和 1800 秒，LOAD 另测 P-F、P-G。 [合入与复测](../STATUS.md#待办按顺序)
+- **后续阶段。** D 合入后按待确认的六类推进 `category()`。随后做变长岛定长汇合（依赖 A 数据）、选择图与根出口约束切片、嵌套并行与提交期认证。LOAD、STORE 两侧生成完整 DAG 后升至 3600 秒，继续其余 345 个 clause，按需推进 `SymBits`。有状态内存回调修复后排。 [依赖及验收](../STATUS.md#待办按顺序)
+- **运维。** 清理已合入工作树的构建目录，保留证据和 scheduler 引用文件。调查 codex-companion 的回合完成误判。 [运维待办](../STATUS.md#待办按顺序)
 
 ### 本轮之前的验证和处置
 
@@ -53,7 +37,7 @@
 
 上界修复前的检查点中，父仓 `f95a4cbc` 指向 Isla `41adcf45`。NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 出口义务、样本缺前态字段修复，以及嵌套 `solver_unknown` 局部化均已合入。`prefix_compact`、`root_cert_split`、`arms_as_tasks` 当时均已合入并缺省关闭。LOAD 与 STORE 均未生成完整 DAG。后续 Isla `c5fcb93a` 撤回 `root_cert_split`，审查发现出口义务为 Sat 或 Unknown 时继续执行可能漏掉错误域。 [撤回与验证历史](../docs/RESULTS.md)
 
-**P4 第一版（历史）**。原 `arms_as_tasks` 版本在 T64／180 秒 LOAD 中成功导入 7 个 B 后缀，当时尚未覆盖 `pt_walk`／`pmpCheck` 的嵌套形态，整程加速也未得到验证。后续递归并行已合入 P-G，剩余 LOAD 实测见阶段 4。 [初版实现](../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
+**P4 第一版（历史）**。原 `arms_as_tasks` 版本在 T64／180 秒 LOAD 中成功导入 7 个 B 后缀，当时尚未覆盖 `pt_walk`／`pmpCheck` 的嵌套形态，整程加速也未得到验证。后续递归并行已合入 P-G，LOAD 开关实测列入合入后探针。 [初版实现](../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
 
 **P5 对照的历史前提**。需要在同版本触发对应的嵌套拒绝后再对照 `partial_commit_*`。旧版 T64／300 秒 STORE 未出现嵌套 `solver_unknown`，当轮未做对照。后续拒绝局部化验证列入阶段 1b。 [STORE 探针](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-probe.md)
 
