@@ -27,7 +27,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| B 阶段 1b（已解决与 A 的合并冲突并复测，待提交合并），将任意层拒绝局部化，并递归合并构造子内的 `Poison` 载荷 | Astra | `perf/stage1b-pe-poison-20261123` | `03614770` 合并 `7167dd05` 的修改已暂存；两库整测仅有已知有限域断言失败，release 构建和 Sail I 组通过。T64／600 秒 LOAD 在五处相同的 147 次执行中，载荷拆片从 126 次降至 0 次；切点开关两组均未发生整根回滚或固化。三层失败夹具的前缀执行由 4 次降至 1 次。 [阶段 1b 报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md) · [层级审计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-outermost-audit.md) |
+| 2 小时 LOAD 产出 bincode（A、B 均已合入，父仓 `e78b9961`），开启标量解析器与 `partial_commit_prefix`，供 fuzz loop 研究 | Codex sol | `.worktree/isla-load2h-20261124` | `-T 64`，程序限时 7200 秒，`public-Super-Server`，RSS 96 GiB，只写 bincode、产物超 120 GB 停。到限时若无完整 DAG 则保留 partial 缓存并如实说明。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-bincode.md) |
 
 ### 待办（按顺序）
 
