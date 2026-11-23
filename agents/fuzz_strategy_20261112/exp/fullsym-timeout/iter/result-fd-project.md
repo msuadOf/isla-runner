@@ -68,3 +68,67 @@
 | [loop](artifacts-fd-project/test-loop.log) | 54 | 1 | 0 |
 | [merge_diagnostics](artifacts-fd-project/test-merge_diagnostics.log) | 8 | 0 | 0 |
 | [ptwalk_bound](artifacts-fd-project/test-ptwalk_bound.log) | 3 | 0 | 0 |
+
+<a id="fd-branch"></a>
+
+## 第二轮　分支判定与 600 秒 LOAD
+
+**七个长根都进入第五次 PMP 扫描。** 第四次扫描首条折叠从上一版的 **272.23 秒**提前到 **240.38 秒**，第五次扫描首条在 **535.52 秒**，最后一个长根在 **596.95 秒**也留下第五次扫描的折叠。600 秒内仍有七个长根在途，完成根数为 31，全部成功。没有长根汇合或完整 LOAD DAG。 [第四次首条](artifacts-fd-branch/load-600/raw.log#L74478) · [第五次首条](artifacts-fd-branch/load-600/raw.log#L101707) · [逐根分账](artifacts-fd-branch/load-600/metrics.json)
+
+### 同一 LOAD 的实测进度
+
+| 指标 | 上一版，400 秒 | 本轮，400 秒 | 本轮，600 秒 |
+| --- | ---: | ---: | ---: |
+| 第四次扫描首条折叠，程序秒 | 272.23 | 240.38 | 240.38 |
+| 第五次扫描首条折叠，程序秒 | 窗内未见 | 窗内未见 | 535.52 |
+| 已进入第五次扫描的长根 | 0 | 0 | 7 |
+| 在途长根／完成根 | 7／31 | 7／31 | 7／31 |
+| 已结束区域，末次完整快照 | 41,488 | 41,824 | 48,268 |
+| 在途区域峰值，按快照 | 112 | 112 | 124 |
+| 峰值 RSS，GiB | 32.73 | 32.86 | 47.27 |
+
+400 秒是两版共同的观察窗，上一版没有 600 秒数据。已结束区域数和至少在途 60 秒的长根数取最后完整快照。上一版 400 秒为快照 25，本轮 400／600 秒为快照 25／38，包装器分别在约 398.3／596.8 秒读到。扫描时间取首条折叠前后的程序诊断时钟。第四次为 240.382–240.387 秒，第五次为 535.523–535.529 秒。独立的外部日志采样把第五次首条夹在 535.817–536.318 秒。RSS 取 isarch 的 `VmHWM`，600 秒列含发送 TERM 前的最后一次读取。 [上一版数据](artifacts-fd-project/candidate-details.json) · [本轮数据和日志行号](artifacts-fd-branch/load-600/metrics.json) · [提取脚本](artifacts-fd-branch/metrics.py)
+
+第四次扫描期间，从首条折叠到七个实例都完成至少 61 条折叠，上一版是 272.23→399.05 秒，约 **126.8 秒**；本轮是 240.38→293.13 秒，约 **52.7 秒**。本轮在 293.86 秒前七个实例都已留下全部 63 条折叠。 [同进度比较](artifacts-fd-branch/fourth-scan.json)
+
+原有折叠诊断追加了 `task` 和 `root_attempt`。每根按日志中首次出现的不同 `pmpCheck.call_instance` 排序，七根前三次折叠深度均为 5、11、17，第四、第五次分别为 25、33。第五次首条依次出现在 task 276（535.52 秒）、279（546.45）、275（556.50）、274（577.50）、277（579.82）、278（588.47）、280（596.95）。全局折叠日志随后触及既有的 2,048 条上限，各根首条已有证据，后续折叠数量只能作为下界。 [折叠诊断](isla-lib/src/executor/region_merge.rs#L2103) · [按根与实例统计](artifacts-fd-branch/load-600/metrics.json)
+
+### 活跃线程栈的热点
+
+250–595 秒每 5 秒一次，70 次 GDB 采样均成功，七个活跃线程共 **490 条栈**。与上一版对齐的 275–395 秒窗口都是 175 条栈，明确出现 `finite_domain_bool` 或新候选排除／锚点遍历函数的栈由 **116 条降到 0 条**。同墙钟窗口内两版已处于不同的扫描阶段，部分原生栈只能定位到直接的 Rust 调用。 [上一版采样](artifacts-fd-project/load-400/projection-phases.json) · [本轮分窗聚合](artifacts-fd-branch/load-600/hotspots.json)
+
+| 250–595 秒可定位的操作或阶段，每栈计一次 | 活跃栈数 | 占比 |
+| --- | ---: | ---: |
+| `Ast::simplify`，更上层调用者未定位 | 172 | 35.1% |
+| `project_finite_values` 单锚点值投影 | 160 | 32.7% |
+| `bound`／`resolve` 等上界搜索与定义解析 | 49 | 10.0% |
+| `Ast::substitute_many`，更上层调用者未定位 | 37 | 7.6% |
+| `combined_values` 联合有限域 | 28 | 5.7% |
+| Rust 对象复制 | 17 | 3.5% |
+| 内存诊断 | 12 | 2.4% |
+| 其余及未定位 | 15 | 3.1% |
+
+可确定上层调用者的最大热点是单锚点值投影。160 条栈全部进入 `Z3_substitute`，其中 **115 条**正在把候选代入已认定相关的断言，**45 条**在依赖缓存首次遇到断言时做探测代入。按原生操作独立计数，490 条栈中 211 条包含 `Z3_substitute`，171 条包含 `Z3_simplify`，这些数量与上表重叠。其余未解析的化简栈不足以归到值投影或联合有限域。本轮保留这两个入口及上界搜索的原算法，便于归因。 [相关断言逐候选代入](isla-lib/src/smt/finite_domain.rs#L535) · [首次探测](isla-lib/src/smt/finite_domain.rs#L503) · [逐栈内联帧](artifacts-fd-branch/load-600/symbolized.jsonl) · [热点聚合脚本](artifacts-fd-branch/hotspots.py)
+
+### 调度与收尾
+
+复用上一场冻结 IR、B-retry TOML、Z3 和原生观察器，使用本工作树的 release。scheduler 仅提交一场 `public-Super-Server` 的 LOAD，`-T 64`，逐路径 3600 秒，程序限时 600 秒、调度外限 720 秒、单项 RSS 64 GiB。GDB 累计附加到退出耗时 22.54 秒，单次中位数 0.316 秒。包装器在 600.001 秒发 TERM，605.973 秒回收 isarch（−15）；scheduler 在 606.367 秒确认结束，返回 0，任务组已清理。缓存目录没有发布 manifest。改动在原工作树中，Git 提交与合并按简报交由 Claude。 [实际命令](artifacts-fd-branch/load-600/argv.txt) · [队列项](artifacts-fd-branch/load-600/batch.json) · [资源限额](artifacts-fd-branch/load-600/scheduler-resource-policy.json) · [子进程退出](artifacts-fd-branch/load-600/exit.json) · [scheduler 终态](artifacts-fd-branch/load-600/scheduler-result.json)
+
+### 实现与语义
+
+两处分支入口都会用到有限域。普通结构判定先化简谓词，未定时调用 `finite_domain_bool`；延后分支可行性检查利用同一函数证明分支不可行。旧算法只在“代入改变了原断言，且残余式恒假”时排除候选。因而无关断言，即使单独化简为假，也不参与这一步。原有的谓词正反两侧、空域、未定返回值以及后续 SMT 认证保持原有语义。 [分支入口](isla-lib/src/smt/dedup.rs#L39) · [结构判定](isla-lib/src/smt/no_smt.rs#L63) · [测试用旧实现](isla-lib/src/smt/finite_domain/branch_tests.rs)
+
+值投影和分支判定现在共用同一份已翻译断言和锚点依赖表。分支首次遇到断言时，按后序遍历共享的 Z3 表达式 DAG，以 AST 身份判断是否包含锚点。同一批后缀中的公共子式只检查一次。遇到未展开的绑定器等形式，沿用原生非恒等代入核实。每个锚点另外保存相关断言列表，每个候选记录已排除或已检查到列表哪一项。普通追加只查新后缀，回滚、改绑和条件改写沿用原索引失效入口。所有指针键由该求解器的 Context 保活。 [新缓存与遍历](isla-lib/src/smt/finite_domain/prefix_index.rs#L26) · [排除判定](isla-lib/src/smt/finite_domain/prefix_index.rs#L290)
+
+### 红绿验证
+
+同一谓词的正反两侧继续使用原有分支缓存。为检验跨调用复用，计数夹具特意换成另一个谓词，保留同一锚点。表中每格依次为断言翻译、原生代入、结构判定次数。 [旧版红测](artifacts-fd-branch/red-count.log) · [候选绿测](artifacts-fd-branch/green.log)
+
+| 输入 | 旧实现 | 本轮 |
+| --- | ---: | ---: |
+| 首次，258 条断言、16 个候选 | 4,128／4,144／32 | 258／32／32 |
+| 相同锚点、不同谓词 | 4,128／4,144／32 | 0／16／16 |
+| 在同一前缀切换到第二个锚点、2 个候选 | 516／518／4 | 0／4／4 |
+
+在独立求解器上逐项核对 `Some(true)`、`Some(false)` 和 `None`。夹具覆盖无关恒假断言、代入后改变的断言、空域两侧、恒等代入、派生锚点、多比较对象、追加断言、臂条件、回滚、改绑和不同 Context 的检查点重放。受测起点为 Isla `4880c857`，五组串行筛选分别通过 **30、325、54、8、3** 项，`region` 忽略 22 项，`loop` 忽略 1 项。命令为 `cargo test -p isla-lib --lib <筛选词> -- --test-threads=1 --nocapture`。`cargo fmt --all -- --check`、`git diff --check` 和 `cargo build --release --bin isarch` 均通过。 [finite_domain](artifacts-fd-branch/test-finite_domain.log) · [region](artifacts-fd-branch/test-region.log) · [loop](artifacts-fd-branch/test-loop.log) · [merge_diagnostics](artifacts-fd-branch/test-merge_diagnostics.log) · [ptwalk_bound](artifacts-fd-branch/test-ptwalk_bound.log) · [构建](artifacts-fd-branch/release.log)
+
