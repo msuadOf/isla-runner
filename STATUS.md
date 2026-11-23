@@ -14,16 +14,18 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**当前结论（2026-11-23）**：父仓 `f95a4cbc` 指向 Isla `41adcf45`。LOAD、STORE 都尚未在两小时内生成无未完成路径的完整 DAG。long11 的 82 条 LOAD 最终到限主要归于页表切片（51 条）和 PMP/PMA 重查（20 条）；T64 长根均从 `translateAddrWithPBMT@13` 进入 `pt_walk`／`pmpCheck` 嵌套区域。 [long11](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-attr-long11.md) · [长根](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-roots.md)
+**当前结论（2026-11-23）**：父仓 `cc94d846` 指向 Isla `0c087238`（含撤回提交 `c5fcb93a`）。LOAD、STORE 都尚未在两小时内生成无未完成路径的完整 DAG。T64 长根均从 `translateAddrWithPBMT@13` 进入 `pt_walk`→`pmpCheck`；两份 astra 审查（[pmpCheck](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-pmp.md)、[通用能力](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md)）指出：单次 64 项扫描能汇合；长根主要卡在 `pt_walk` 递归越过模型上界（同一父链出现 6 组 `@535` 祖先，合法最多 5 次 PTE 读取），PMP 退出记录按轮数 Θ(N²) 增长；内存几十 GiB 缺堆采样归因。 [长根](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-roots.md)
 
-**已合入**：NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 的出口义务、样本缺前态字段修复，以及嵌套 `solver_unknown` 局部化。`prefix_compact`（Isla `76e97af1`）、`root_cert_split`（`fe906fbd`）和 `arms_as_tasks`（`41adcf45`）也已合入，但均缺省关闭；它们没有完整 DAG 或 judge 结论。 [逐次结果](docs/RESULTS.md)
+**已合入**：NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 的出口义务、样本缺前态字段修复、嵌套 `solver_unknown` 局部化、范围义务测试断言修复（`fix/dedup-test-20261123`，待提交合并）。缺省关闭且无完整 DAG／judge 结论的：`prefix_compact`、`arms_as_tasks`（含嵌套扩展，180 秒探针 38 领取／19 导入，长根仍卡住，利用率未升）。**`root_cert_split` 已撤回**（`c5fcb93a`）：审查指出 `region_engine.rs` 的分治在义务为 Sat/Unknown 时仍从出口继续，会吞掉错误域，且无收益证据。 [逐次结果](docs/RESULTS.md)
 
-**未完成项**：
+**排期（2026-11-23，按 advisor 意见）**：
 
-- [ ] P4：把 `arms_as_tasks` 扩展到 B 臂内的嵌套区域。第一版的 T64／180 秒 LOAD 成功导入 7 个 B 后缀，但未覆盖 `pt_walk`／`pmpCheck`，也未证明加速。 [实现记录](.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
-- [ ] 重新验证缺少 `mip` 前态字段的 long11 样本。实际回放被 scheduler 的 32 GiB RSS 限额终止，未生成 `report.json`，judge 接纳性未验证。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)
-- [ ] P5：仅在同版本出现嵌套 `solver_unknown` 时比较 `partial_commit_solver_unknown` 的关／开。当前 T64 STORE 窗口没有触发条件。 [STORE 探针](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-probe.md)
-- [ ] 单独归因 `region_util_defer_range_obligation_preserves_error_domain` 的 1 项基线失败。它在 `root_cert_split` 和 `arms_as_tasks` 的 `region` 集中复现，不能归因于这两项改动。 [根认证](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-root-cert.md)
+- [ ] P-A `pt_walk` 越过上界：先诊断 `level > 0` 为何没判死并修复（Codex astra，`perf/ptwalk-bound-20261123`，进行中）；验收＝合法第 5 次读保留、level=0 错误叶保留、第 6 次消失，不得用深度上限。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-ptwalk-bound.md)
+- [ ] P-B `prefix_compact` 小修：`range(0,start)` 保活原整段 Arc、`exit_ids`/`previous_ids` 未随压缩重建。
+- [ ] P-C 只读首匹配循环的有序汇合（O(N) 定义，缺省关，astra）。
+- [ ] P-D 堆采样短探针：归因 RSS 几十 GiB 的构成。
+- [ ] 缺 `mip` 样本回放：样本与缓存不配对，已改为同缓存导出样本再删 `mip` 的做法（sol，进行中）。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md)
+- [ ] 降级：P4 后续、P5（待 P-A 让长根可完成）；有状态内存回调在合并里丢状态（待办，当前负载不触发）。
 
 ## T2 fuzzing 策略探索
 
