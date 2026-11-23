@@ -1,8 +1,96 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-23 Isla JSON 拒绝原因名
+
+基于 Isla `e7c88a40` 的候选通过 109 项 Rust 定向测试和四个 release 目标构建。覆盖逐变体序列化、首次未判定汇总及历史缓存原键读回。 [命令与日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
+
+## 2026-11-23 P-F 循环折叠与历史释放
+
+基于 Isla `8893fa65` 的候选用 N=4、N=16 小夹具验证了反向退出、嵌套分叉、写寄存器及版本化 RAM 写。N=16 嵌套扫描在第 15 次折叠后将存活记录槽从 641 降至 3，事务事件仍为 246。T64／600 秒 LOAD 的候选和历史同版窗口均完成 31 个根，七个长根仍在途，采样峰值 RSS 分别为 8.76／7.20 GiB，未见内存收益。父仓 `fa45863f` 固定 Isla `a2f3ab37`，`loop_fold_shapes` 和 `prefix_compact` 默认关闭。 [配置、逐轮计数与对照](../.worktree/isla-loop-shapes-20261123/result-loop-shapes.md)
+
+## 2026-11-23 P-G 嵌套臂递归并行
+
+基于 Isla `8893fa65` 的候选通过两层、三层跨线程汇合及错误叶等价对照。T4 各做 9 对计时，两层中位墙钟由 4.800 增至 6.040 毫秒（25.8%），三层由 5.283 增至 6.710 毫秒（27.0%）。长根 LOAD 探针未跑，收益待测。父仓 `8756340a` 固定 Isla `5dfc6f17`，`arms_as_tasks` 默认关闭。 [测试、配对计时与回退范围](../.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
+
+## 2026-11-23 Isla Z3 失败原因细分
+
+基于 Isla `28682378` 的独立候选通过 30 项默认特性测试、4 项线程中断特性测试和四个 release 构建目标。真实 `rlimit=1` 查询和线程中断分别归入 `z3_resource_exhausted` 和 `z3_timeout`，Z3 未判定为 `unknown_z3`。三类分别启用部分提交，默认关闭，旧组合开关报错。父仓 `830d71ed` 固定 Isla `9510818f`。 [结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
+
+## 2026-11-23 LOAD RAM 读取字节数 1800 秒
+
+基于 Isla `28682378` 的 T64 候选在 97.18–110.93 秒完成四个复杂请求的首次宽度推导。七个原始长根在 782.4 秒内汇合，保留 11 条已认证正常终态，峰值 RSS 11.47 GiB，未发布完整 DAG。三个后继在 `sail_mem_read@78` 以 `unknown_finite_domain` 拒绝，65 个上界候选中有 36 个越界值。另两个后继根在 `set_X@31` 因 `unknown_deferred_mode` 整根回滚。1650–1770 秒末窗以有限域推导为主，两场调度都已回收。父仓 `762c83ff` 固定 Isla `e7c88a40`。 [测试、采样与拒绝记录](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md) · [根诊断](../.worktree/isla-read-mem-bytes-20261123/artifacts/load/final.json)
+
+## 2026-11-23 STORE 600 秒与 LOAD 宽度转换 1800 秒
+
+Isla `42ded6f1` 的 T64 STORE 四个长根均在 550 秒内汇合。450–570 秒有 17／21 条活跃栈位于原生 Z3 检查。基于同版的 LOAD 宽度转换候选通过五个后继的 CLINT 检查，保留 11 条已认证正常终态，末窗 25 条栈全部指向 RAM 读取字节数。两项均无完整 DAG，峰值 RSS 分别为 5.66、11.95 GiB。父仓 `9d7f34e3` 固定 Isla `28682378`。 [逐根时刻与采样](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md)
+
+## 2026-11-23 LOAD 错误叶增量回放
+
+基于 Isla `8893fa65` 的 T64 候选七根各认证 427 叶并成功汇合，SMT 回放事件减少 98.31%。根提交各耗 94.78–133.19 秒，最后一根在 738.34–738.84 秒汇合。750 秒后 219 条活跃栈中，108 条位于原生分支查询、28 条位于终态认证。1800 秒保留 11 条已认证正常终态，峰值 RSS 10.56 GiB，完整 DAG 待验，三场调度均已回收。父仓 `f4eab5a8` 固定 Isla `42ded6f1`。 [完整结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md)
+
+## 2026-11-23 Isla 未判定原因分类
+
+基于 Isla `8893fa65` 的独立候选通过 39 项定向测试和四个 release 二进制构建。零原生查询夹具区分 `unknown_finite_domain` 和 `unknown_deferred_mode`，嵌套恢复夹具保留三个原分支的结果。出口已证不可满足的回滚记作 `exit_unsat`。父仓 `a5919a5c` 固定 Isla `402bf6ca`，该版的 `unknown_solver` 随后由 `830d71ed` 拆成三类。 [分类与验证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-taxonomy.md)
+
+## 2026-11-23 LOAD 1800 秒
+
+Isla `8893fa65`、T64、1800／1860 秒、64 GiB。七个原始根各通过 163 项义务的验证，结束和拒绝均为 0，未出现第六次 PMP 扫描或完整 DAG。600 秒后错误叶认证的检查点回放占 266／280 条活跃栈。峰值 RSS 9.35 GiB，调度作业与进程组均已收尾。 [完整结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-1800.md)
+
+## 2026-11-23 TLB 掩码的零扩展
+
+基于 Isla `89cc7ce8` 的独立候选，LOAD、T64、600／720 秒、64 GiB。七个原始长根先后在 339.37–415.82 秒返回 `add_to_TLB@61`。两根通过出口义务验证。整场结束其他根尝试 31 个。七个原始根结束 0，未生成完整 DAG，峰值 RSS 7.46 GiB。父仓 `f885c787` 固定 Isla `8893fa65`。 [红绿测试、逐根墙钟和调度终态](../.worktree/isla-zero-extend-20261123/result-zero-extend.md)
+
+## 2026-11-23 TLB 掩码的符号长度
+
+Isla `456d6dcd` 上的独立候选，LOAD、T64、600／720 秒、64 GiB。七个原始长根各实际执行 0、9、18、27、36 五种掩码长度，全部越过调用，随后在 `zero_extend@0` 被拒绝。原始长根成功汇合 0，峰值 RSS 13.79 GiB，未发布完整 DAG。父仓 `a6d26f64` 固定 Isla `89cc7ce8`。 [逐根时刻、红绿测试及调度证据](../.worktree/isla-ones-shift-20261123/result-ones-shift.md)
+
+## 2026-11-23 有限域缓存与超级页切片
+
+Isla `ec45fa52` 上的独立候选，T64 LOAD 600／720 秒。七个原始长根各完成 66 次 `pt_walk@516`，462 次合计中位 0.297 秒、最大 1.950 秒，计数基线完成的 80 次中位 7.306 秒。七根均在 `sail_ones@1` 被拒绝。全程结束根尝试 124 个，最后快照结束区域 125,341 个，峰值 RSS 14.35 GiB，完整 DAG 待验。父仓 `ddc95c13` 固定 Isla `456d6dcd`。 [逐根墙钟与采样栈](../.worktree/isla-fd-project2-20261123/result-fd-project2.md)
+
+## 2026-11-23 第五次 PMP 后的 LOAD 栈采样
+
+Isla `ec45fa52` release，冻结 B-retry，`public-Super-Server`、T64、520／600 秒、64 GiB。31 次 GDB 均 detach，取得 217 条活跃栈，93 条在候选断言化简、55 条在联合切片边界。历史 LOAD／STORE 后段原生 check 和 SMT 时间增量均为 0。scheduler 确认退出，进程组为空，完整 DAG 待验。 [逐根分账与栈](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stall2-sample.md)
+
+## 2026-11-23 合入后全符号 LOAD／STORE 综合探针
+
+主 Isla `ec45fa52` release，冻结 B-retry，`public-Super-Server` 串行 T64，各 600／720 秒、64 GiB。LOAD／STORE 结束区域 52,926／30,248，完成根 31／22，均为成功，原始长根仍有 7／4 个在途。第五次 PMP 首条折叠 106.60／101.98 秒，峰值 RSS 3.88／2.17 GiB。无新的首个未判定位置或最终到限路径，两场均未发布完整 DAG。已确认退出，未升档。 [报告与原始行号](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-combined-probe.md)
+
+## 2026-11-23 错误叶事务内分段共享
+
+Isla `8f8a4371` 与同版候选，LOAD、T64、600／720 秒、96 GiB。两场各结束 52,429 个区域时，错误叶事件向量 19.76 → 0.227 GiB，存活堆 55.77 → 3.55 GiB。整场 RSS 峰值 56.62 → 10.59 GiB，最后完整快照的已结束区域 150,390 → 164,010。两场均在程序时限退出。 [工作树报告](../.worktree/isla-errleaf-mem2-20261123/result-errleaf-mem2.md)
+
+## 2026-11-23 STORE 600 秒复测与 LOAD 堆归因
+
+Isla `9d19f35c`，冻结 B-retry，`public-Super-Server` 串行 T64，程序／调度 600／720 秒。STORE 完成根 22、长根 4、已结束区域 29,964、RSS 峰值 31.01 GiB。LOAD 于 580 秒测得 52.49 GiB RSS、52.37 GiB glibc 在用量和 0.34 GiB 空闲块。jemalloc 450 秒堆采样估计 55.33 GiB 存活内存，其中至少 37.39 GiB 的分配栈经过错误叶快照。两场 LOAD 各结束 52,429 个区域时，峰值 RSS 为 54.36／55.09 GiB（glibc／jemalloc 加堆采样）。四项均确认退出，完整 DAG 待验。 [报告与行号](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-rss.md)
+
+## 2026-11-23 相关断言稀疏代入与化简调用者
+
+Isla `9d19f35c` 工作树候选，LOAD T64，预算 600／720 秒。第四、五次 PMP 首折叠约 85.37／170.15 秒，原始七个长根均在第五次后被拒绝。298.37 秒实测 64.25 GiB 触发保护，完成根 75（成功 62），未发布完整 DAG。250–295 秒的 118 条栈中，31 条在原生 Z3 可满足性检查。五组限定回归和 release 通过。 [第三轮报告](../.worktree/isla-fd-project-20261123/result-fd-project.md#fd-related)
+
+## 2026-11-23 分支有限域的断言筛选
+
+Isla `4880c857` 工作树候选，T64 LOAD、程序／外限 600／720 秒。第四、五次 PMP 扫描首条分别为 240.38 和 535.52 秒，600 秒快照仍有七个长根，峰值 RSS 47.27 GiB。490 条活跃线程栈中，单锚点投影 160 条，上界搜索与定义解析 49 条，联合有限域 28 条。限定回归、release 通过，scheduler 确认退出。 [第二轮报告](../.worktree/isla-fd-project-20261123/result-fd-project.md#fd-branch)
+
+## 2026-11-23 有限域投影的断言复用
+
+Isla `610f50f1` 候选，冻结 B-retry、T64 LOAD、程序／调度 400／480 秒。第四次 PMP 扫描首条折叠由 550.95 秒提前到 272.23 秒，已结束区域 31,394 → 41,488，完成根均为 31，峰值 RSS 17.82 → 32.73 GiB。限定回归和 release 通过，scheduler 已确认退出。 [数据与栈分账](../.worktree/isla-fd-project-20261123/result-fd-project.md)
+
+## 2026-11-23 全符号 LOAD 长根栈采样
+
+Isla `ebd92a44`，冻结 B-retry，`public-Super-Server`、T64、程序／调度 400／480 秒、RSS 上限 64 GiB。30 次 GDB 附加取得 210 条活跃线程栈，189 条（90.0%）指向 `project_finite_values` 的代入、化简或 AST 释放，联合有限域 8 条。原生 Z3 check 保持 180 次已完成、0 次在途。scheduler 确认采样任务退出，完整 LOAD DAG 未验。 [命令、采样与行号](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stall-sample.md)
+
+## 2026-11-23 `pt_walk` 上界修复后 LOAD／STORE 分级探针
+
+Isla `ebd92a44` 发布二进制在 `public-Super-Server` 串行执行 LOAD／STORE，均为 T64、程序／调度 600／720 秒、RSS 限额 64 GiB。完成根 31／22，长根 7／4，各自最长约 597 秒，父链 `@535` 最大组数均为 1。两项按程序限时收尾并确认退出，未发布完整 DAG。LOAD 后段区域完成速率下降，未升级到 30 分钟。 [结果与基线](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ptwalk-probe.md)
+
 ## 2026-11-23 全符号 LOAD／STORE 当前边界
 
 父仓 `f95a4cbc` 指向 Isla `41adcf45`。该版本已合入 NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点与 `get_X` 的出口义务、样本缺前态字段修复、嵌套 `solver_unknown` 局部化，以及三个缺省关闭的开关：`prefix_compact`、`root_cert_split`、`arms_as_tasks`。这些改动都未证明两小时完整 DAG；下列逐项报告是适用版本、命令和限制的唯一证据。
+
+## 2026-11-23 long11 `mip` 配对回放与范围义务测试
+
+`fbc2250a`（含 `3280f39d`）从 long11 B-retry LOAD 缓存导出一份样本，复制后仅删除 `pre_registers.mip`。本机 T32、程序／调度 900／960 秒、每项 RSS 128 GiB。将主线程栈上限提高至 256 MiB 后，两项均退出 0，均接纳同一路径并给出相同守卫。保留侧一致 1，省略侧不一致 1。差异为前后态 `mip` 的 `0x8` 与 `0x0`。缓存为 `partial`，两份报告均记录 `completed=false`。独立工作树在 Isla `41adcf45` 上复现范围义务旧断言失败，修正两个测试断言后定向筛选 1 项通过。 [结果与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md)
 
 ## 2026-11-23 long11、长根与两小时窗口取证
 

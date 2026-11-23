@@ -1,14 +1,50 @@
 # T2 fuzzing 策略：状态摘要
 
-**2026-11-23 全符号主线同步**。父仓 `f95a4cbc` 指向 Isla `41adcf45`。NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点／`get_X` 出口义务、样本缺前态字段修复和嵌套 `solver_unknown` 局部化已合入。`prefix_compact`、`root_cert_split`、`arms_as_tasks` 均已合入但缺省关闭。LOAD／STORE 仍无完整 DAG。 [汇总](../../docs/RESULTS.md)
+**2026-11-23 晚，T1 仍缺完整 LOAD／STORE DAG。** 1800 秒 LOAD 探针的七个原始长根已汇合，保留 11 条已认证正常终态。四个复杂 RAM 请求已完成首次推导，三个后继在 `sail_mem_read@78` 报 `unknown_finite_domain`，65 个上界候选含 36 个越界值。另两个后继根在 `set_X@31` 因 `unknown_deferred_mode` 整根回滚。上轮 STORE 四个原始长根 550 秒内均汇合，末窗 17／21 条活跃栈位于原生 Z3 检查。早期 LOAD 在 750 秒后也观察到原生分支查询增多，当前版本待按同窗核实。 [详细状态](exp/fullsym-timeout/iter/status.md) · [T1 排期](../../STATUS.md#t1-全-clause-path-merge-符号执行)
+
+**2026-11-23 JSON 拒绝原因改用 Rust 标识符。** 独立候选通过定向验证，旧缓存摘要保留原键。 [结果](exp/fullsym-timeout/iter/result-json-reason-names.md)
+
+**当前实施。** Astra 在 `perf/stage1-resolver-20261123` 推进统一具体化入口和随臂增量有限域，同类原语批量接入。在 `perf/stage1b-pe-poison-20261123` 推进 P-E 局部化拒绝和构造子内 `Poison` 合并。拒绝细分将超时和资源耗尽归入执行限额。Carbon 设计的部分数字待核实。 [阶段 1](exp/fullsym-timeout/iter/brief-stage1-resolver.md) · [阶段 1b](exp/fullsym-timeout/iter/brief-stage1-pe-poison.md) · [设计与排期](../../specs/TODOs.md#剩余待办)
+
+**已合入。** 父仓 `ddc95c13`、`a6d26f64`、`f885c787`、`9d7f34e3`、`762c83ff` 依次固定切片边界、`zeros(shift)`、`zero_extend`、CLINT 宽度转换和 RAM 读长推导改动。`f4eab5a8` 的增量回放减少 98.31% SMT 回放事件。`a5919a5c`、`830d71ed` 拆分拒绝原因及部分提交开关，旧组合开关报错。P-F `fa45863f` 与 P-G `8756340a` 的开关默认关闭，长根性能待实测。 [逐次结果](../../docs/RESULTS.md)
+
+**2026-11-23 LOAD 1800 秒历史基线（Isla `8893fa65`）**。七个原始翻译长根均通过出口验证，1800 秒均在提交阶段，尚未汇合。600 秒后主要耗时在错误叶认证的检查点回放。 [结果](exp/fullsym-timeout/iter/result-load-1800.md)
+
+**2026-11-23 TLB 零扩展复测**。七个 LOAD 原始长根全部到达调用后的 `add_to_TLB@61`。两根通过各自 163 项出口义务的验证。600 秒内七根仍在途，峰值 RSS 7.46 GiB。 [工作树报告](../../.worktree/isla-zero-extend-20261123/result-zero-extend.md)
+
+**2026-11-23 TLB 掩码复测**。七个 LOAD 原始长根都通过 `sail_ones@1`，在 353.87–405.87 秒之间到达 `add_to_TLB@37`，随后首个未判定均为 `zero_extend@0`。 [工作树报告](../../.worktree/isla-ones-shift-20261123/result-ones-shift.md)
+
+**2026-11-23 超级页切片复测**。原始七根的 462 次 `pt_walk@516` 最慢 1.95 秒，随后七根均在 TLB 填充的 `sail_ones@1` 被拒绝。该轮已合入 Isla `456d6dcd`。 [报告](../../.worktree/isla-fd-project2-20261123/result-fd-project2.md)
+
+**2026-11-23 第五次 PMP 后停顿定位（已收尾）**。主 Isla `ec45fa52` 的 T64 LOAD 采得 217 条活跃栈，93 条落在单锚点候选断言化简，55 条落在联合切片边界证明。历史 LOAD／STORE 后段原生 check 增量均为 0，采样进程已退出。 [报告](exp/fullsym-timeout/iter/result-stall2-sample.md)
+
+**2026-11-23 合入后综合探针（已收尾）**。主 Isla `ec45fa52` 的 T64 LOAD／STORE 第五次 PMP 首条折叠分别在 106.60／101.98 秒。600 秒时仍有 7／4 个长根在途，均未见第六次折叠或完整 DAG。各自止于首档，scheduler 已确认退出。 [报告](exp/fullsym-timeout/iter/result-combined-probe.md)
+
+**2026-11-23 错误叶事务内分段共享**。独立候选已通过定向回归。52,429 个已结束区域处的 LOAD 存活堆从 55.77 降至 3.55 GiB，600 秒峰值 RSS 下降 81.3%。 [工作树报告](../../.worktree/isla-errleaf-mem2-20261123/result-errleaf-mem2.md)
+
+**2026-11-23 STORE 复测与 LOAD RSS 归因**。Isla `9d19f35c` 的 T64 STORE 四个长根各出现五次 PMP 扫描，根完成数仍为 22。LOAD 的主要内存开销是存活的错误叶快照。580 秒 glibc 的空闲块只占分配器取得容量的 0.64%。完整 DAG 待验。 [报告](exp/fullsym-timeout/iter/result-store-rss.md)
+
+**2026-11-23 单锚点值投影复测**。LOAD 的第五次 PMP 首折叠提前到 170.15 秒。七个原始长根均在第五次后结束，拒绝 7、成功汇合 0；298.37 秒达到 64.25 GiB 内存保护。七根都结束后的 60 条栈中，有 25 条在原生 Z3 可满足性检查。 [第三轮报告](../../.worktree/isla-fd-project-20261123/result-fd-project.md#fd-related)
+
+**2026-11-23 分支有限域复测**。七个 LOAD 长根在 596.95 秒前全部留下第五次扫描折叠。600 秒最后快照有 48,268 个已结束区域，完成根 31，完整 DAG 待验。 [第二轮报告](../../.worktree/isla-fd-project-20261123/result-fd-project.md#fd-branch)
+
+**2026-11-23 有限域投影候选**。七个 LOAD 长根均在 400 秒内进入第四次 PMP 扫描，首条折叠提前约 279 秒。峰值 RSS 为 32.73 GiB，完整 DAG 待验。 [结果](../../.worktree/isla-fd-project-20261123/result-fd-project.md)
+
+**2026-11-23 `pt_walk:73` 长根栈采样**。T64 LOAD 的 210 条活跃线程栈中，189 条指向有限域单锚点投影，多在逐候选对路径断言代入或化简。scheduler 已确认退出，完整 DAG 待验。 [结果](exp/fullsym-timeout/iter/result-stall-sample.md)
+
+**2026-11-23 `pt_walk` 上界修复后探针**。T64 LOAD／STORE 各 600 秒，父链 `@535` 组数均最多 1，但仍有 7／4 个翻译长根未结束。LOAD 后段完成速率衰减，未提交 30 分钟档。两项 scheduler 已确认退出，完整 DAG 待验。 [结果](exp/fullsym-timeout/iter/result-ptwalk-probe.md)
+
+**2026-11-23 上界修复前的全符号主线**。父仓 `f95a4cbc` 指向 Isla `41adcf45`。NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点／`get_X` 出口义务、样本缺前态字段修复和嵌套 `solver_unknown` 局部化已合入。`prefix_compact`、`root_cert_split`、`arms_as_tasks` 当时均已合入并缺省关闭。LOAD／STORE 仍无完整 DAG。后续 Isla `c5fcb93a` 因错误域可能遗漏撤回 `root_cert_split`。 [汇总](../../docs/RESULTS.md)
 
 **长根与 long11**。long11 的 82 条 LOAD 最终逐路径到限中，页表切片为 51 条、PMP/PMA 重查为 20 条。T64 窗口的 LOAD 7 根、STORE 4 根都由 `translateAddrWithPBMT@13` 进入 `pt_walk`／`pmpCheck` 嵌套区域；不是独立卡点。 [long11](exp/fullsym-timeout/iter/result-attr-long11.md) · [长根](exp/fullsym-timeout/iter/result-long-roots.md)
 
 **`prefix_compact`**。T64 LOAD／600 秒的记录数 127,832／122,697 → 511／511，峰值 RSS 21.13 → 19.03 GiB；STORE／300 秒记录数 120,832／82,781 → 384／384，RSS 10.18 → 10.10 GiB。未降低活跃区域或事务深度，未做 judge，保持关闭。 [结果](exp/fullsym-timeout/iter/result-pmp-loop.md)
 
-**P4 第一版**。`arms_as_tasks` 固定 A 为唯一汇合者。T64／180 秒 LOAD 有 7 次 worker 领取和成功导入 B 后缀，未证明整程加速；B 臂含嵌套区域仍待扩展。 [实施记录](../../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md)
+**P4 第一版（历史）**。`arms_as_tasks` 固定 A 为唯一汇合者。T64／180 秒 LOAD 有 7 次 worker 领取并成功导入 B 后缀，整程加速未得到验证。B 臂内部的递归并行已在后续 P-G 实现中合入。 [初版](../../.worktree/isla-arms-tasks-20261123/agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-arms-tasks-impl.md) · [P-G](../../.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-**未验证项**。long11 缓存回放的缺失 `mip` 样本在 32 GiB RSS 限额下终止，没有 judge 输出。翻译归因 v2 只定位到 `other`（99.8445%，主要为 `split_misaligned@pc=11`），没有结构相等命中证据；不实施新缓存。 [样本](exp/fullsym-timeout/iter/result-mip-fix.md) · [归因](exp/fullsym-timeout/iter/result-translate-cache.md)
+**long11 `mip` 配对回放**。从同一 LOAD 缓存导出的样本在保留和省略前态 `mip` 时均接纳同一路径，守卫一致。省略侧的 `mip` 后态与预期不同，完整后态一致性未通过。范围义务基线测试更新后 1 项通过，修复 `5fa4bf65` 已合入。 [结果](exp/fullsym-timeout/iter/result-mip-verify.md)
+
+**翻译归因 v2**。`other` 占 99.8445%，主要为 `split_misaligned@pc=11`，缺少结构相等命中证据。 [归因](exp/fullsym-timeout/iter/result-translate-cache.md)
 
 2026-11-12：文献调研、多 agent 点子发散和 4 个小实验完成；方案为草案，待用户确认；没有改任何实现、没有提交 Git。
 

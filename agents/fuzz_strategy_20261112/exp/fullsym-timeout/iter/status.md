@@ -1,3 +1,35 @@
+# 全符号 LOAD／STORE 当前状态（2026-11-23 晚）
+
+LOAD 和 STORE 均未生成完整 DAG。阶段 1 的统一具体化入口与随臂增量有限域正在 `perf/stage1-resolver-20261123` 实施。阶段 1b 的 P-E 局部化拒绝和构造子内 `Poison` 合并正在 `perf/stage1b-pe-poison-20261123` 实施。两项由 Astra 并行推进。后续按 JSON 拒绝分类、变长岛定长汇合、选择图与根出口约束切片、嵌套并行与提交认证的顺序推进。 [完整排期与设计](../../../../../specs/TODOs.md#剩余待办) · [阶段 1 盘点](result-stage1.md) · [阶段 1b 简报](brief-stage1-pe-poison.md)
+
+# JSON 拒绝原因名（2026-11-23，候选待合入）
+
+区域诊断、统计和路径终止摘要的新标签与 Rust 变体同名。109 项 Rust 定向测试和四个 release 构建目标通过。 [结果](result-json-reason-names.md)
+
+# RAM 读取字节数（2026-11-23）
+
+父仓 `762c83ff` 已合入联合推导提速。基于 Isla `28682378` 的候选 LOAD 七根在 782.4 秒内汇合，四个复杂请求完成首次读长推导。三个在 `sail_mem_read@78` 以 `unknown_finite_domain` 拒绝，65 个候选中有 36 个尚未排除的越界值。另两个后继根在 `set_X@31` 以 `unknown_deferred_mode` 整根回滚。1800 秒保留 11 条已认证正常终态，1650–1770 秒末窗以有限域推导为主。 [计数、逐根时刻与末窗栈](result-read-mem-bytes.md) · [根诊断](../../../../../.worktree/isla-read-mem-bytes-20261123/artifacts/load/final.json)
+
+# CLINT 宽度转换与 STORE 复测（2026-11-23）
+
+Isla `42ded6f1` 的 STORE 四根均在 550 秒内汇合，末窗 17／21 条活跃栈位于原生 Z3 检查。父仓 `9d7f34e3` 已合入 CLINT 宽度转换。基于同版的 LOAD 候选五个后继越过 CLINT 判断，1800 秒时停在读取字节数的联合有限域上。 [逐根结果与采样](result-within-clint.md)
+
+# LOAD 错误叶增量回放（2026-11-23）
+
+父仓 `f4eab5a8` 已合入。基于 Isla `8893fa65` 的回放候选逐项认证七根的 2,989 叶，SMT 回放事件减少 98.31%，提交各耗 94.78–133.19 秒，最后一根在 738.34–738.84 秒汇合。该版 750 秒后 219 条活跃栈中有 108 条位于原生分支查询，另有 28 条位于终态认证。在当前版本按同窗复核待办。 [报告](result-errleaf-replay.md)
+
+# Z3 查询失败细分（2026-11-23，已合入）
+
+父仓 `a5919a5c`、`830d71ed` 先后合入。现行原因包括 `unknown_finite_domain`、`z3_timeout`、`z3_resource_exhausted`、`unknown_z3`、`unknown_deferred_mode`、`path_timeout`，已证不可满足的出口记为 `exit_unsat`。部分提交按类别开启，旧组合开关报错。Z3 细分候选默认特性 30 项、线程中断特性 4 项定向测试及四个 release 构建目标通过。 [结果](result-unknown-split.md) · [上一版分类](result-unknown-taxonomy.md)
+
+# 循环折叠与嵌套臂并行（2026-11-23，已合入）
+
+父仓 `fa45863f` 合入 P-F，两个开关默认关闭。在启用 `loop_fold_shapes` 的 N=16 嵌套扫描夹具中，开启 `prefix_compact` 将记录槽从 641 降至 3，600 秒 LOAD 未见内存收益。`8756340a` 合入默认关闭的 P-G，两层与三层小夹具中位耗时增加 25.8% 与 27.0%，LOAD 长根未测。此前有限域优化由父仓 `ddc95c13`、`a6d26f64`、`f885c787` 固定，切片中位 7.3 → 0.3 秒，随后七根依次通过 TLB 掩码长度和零扩展。 [P-F](../../../../../.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G](../../../../../.worktree/isla-nested-parallel-20261123/result-nested-parallel.md) · [逐次验证](../../../../../docs/RESULTS.md)
+
+# LOAD 1800 秒探针（2026-11-23）
+
+Isla `8893fa65` 的七个原始根都已开始提交。累计 2,240 次原生检查共耗时 6.06 秒，后段采样主要落在错误叶检查点回放。第六次 PMP 扫描和完整 LOAD DAG 均未出现。 [逐根验证](result-load-1800.md)
+
 # long11 `mip` 配对回放与范围义务测试（2026-11-23）
 
 两份样本均被同一 LOAD 路径接纳，守卫一致。省略前态 `mip` 后，judge 补出 `mip=0x0`，原期望后态为 `0x8`，报告记录 1 条不一致。范围义务定向测试修复后 1 项通过，候选待 Claude 提交。 [完整结果](result-mip-verify.md)

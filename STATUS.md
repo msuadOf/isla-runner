@@ -14,22 +14,32 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**当前结论（2026-11-23）**。父仓 `083b4b55` 固定 Isla `880a12f5`，已合入 `pt_walk` 有符号比较的递归上界修复。T64 各 600 秒时，LOAD／STORE 父链的 `@535` 组数均最多 1，仍有 7／4 个 `translateAddrWithPBMT@13` 长根未结束。LOAD 后段区域完成速率下降，未升级到 30 分钟。完整 DAG 待验。 [探针结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ptwalk-probe.md)
+**LOAD、STORE 均未生成完整 DAG。** LOAD 的 1800 秒读长探针中，七个原始长根已汇合，保留 11 条已认证正常终态。三个后继在 `sail_mem_read@78` 因有限域候选不足而拒绝，65 个候选读长中有 36 个尚无法排除的越界值。另两个后继根在 `set_X@31` 受延后或无 SMT 模式限制而整根回滚。上轮 600 秒 STORE 探针的四个原始长根均在 550 秒内汇合。 [LOAD](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md) · [STORE](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md)
 
-**上界修复前的观察**。父仓 `cc94d846` 指向 Isla `0c087238`。T64 长根从 `translateAddrWithPBMT@13` 进入 `pt_walk`→`pmpCheck`，旧长窗同一父链出现 6 组 `@535`。PMP 单次 64 项扫描能汇合，退出记录按轮数 Θ(N²) 增长。内存几十 GiB 待堆采样归因。 [pmpCheck 审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-pmp.md) · [通用能力审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md) · [长根](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-roots.md)
+**原生 Z3 分支查询已成为部分后段窗口的主要开销。** STORE 在 450–570 秒的 21 条活跃栈中有 17 条位于原生 Z3 检查。早期错误叶回放版 LOAD 在 750 秒后有 108／219 条位于原生分支查询，另有 28 条位于终态认证。最新 LOAD 在 1650–1770 秒的末窗仍以有限域推导为主，750 秒后的分账待按当前版本核实。 [STORE 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线) · [早期 LOAD](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) · [最新 LOAD](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md#末窗热点)
 
-**已合入**：NA4 前态约束、有限域 `%i→%i64` 精确跳过、保守端点和 `get_X` 的出口义务、样本缺前态字段修复、嵌套 `solver_unknown` 局部化。范围义务测试断言修复 `5fa4bf65` 已合入。缺省关闭且无完整 DAG／judge 结论的：`prefix_compact`、`arms_as_tasks`（含嵌套扩展，180 秒探针 38 领取／19 导入，长根仍卡住，利用率未升）。**`root_cert_split` 已撤回**（`c5fcb93a`）：审查指出 `region_engine.rs` 的分治在义务为 Sat/Unknown 时仍从出口继续，会吞掉错误域，且无收益证据。 [逐次结果](docs/RESULTS.md)
+**已合入 Isla isarch。** 以下编号为父仓 gitlink 提交。
 
-**排期（2026-11-23，按 advisor 意见）**：
+- 有限域优化依次覆盖切片边界的相关断言复用（`ddc95c13`，`pt_walk@516` 切片中位 7.3 → 0.3 秒）、`zeros(shift)`（`a6d26f64`）、`zero_extend`（`f885c787`）、CLINT 宽度转换（`9d7f34e3`）与 RAM 读字节数联合推导（`762c83ff`）。 [逐次验证](docs/RESULTS.md)
+- 错误叶认证增量回放（`f4eab5a8`）减少 98.31% 的 SMT 回放事件。该轮 LOAD 七个原始长根全部汇合，提交各耗 95–133 秒，最后一根约在 738 秒汇合。STORE 四根 550 秒内汇合的数据来自随后的 STORE 基线。 [LOAD 回放](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) · [STORE 基线](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线)
+- 拒绝原因分类（`a5919a5c`、`830d71ed`）区分有限域候选不足、Z3 超时、Z3 资源耗尽、Z3 未判定、延后或无 SMT 模式限制及路径墙钟到限。部分提交由各类 `partial_commit_*` 开关控制，旧组合开关报错。根出口已证不可满足时另记回滚原因。 [初版分类](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-taxonomy.md) · [Z3 细分](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
+- P-F 循环折叠形状与历史释放（`fa45863f`）和 P-G 嵌套臂递归并行（`8756340a`）的开关默认关闭。P-F 的 N=16 嵌套扫描夹具将记录槽从 641 降到 3，600 秒 LOAD 未见内存收益。P-G 小夹具中位耗时增加约 26–27%，LOAD 长根收益待测。 [P-F](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-- [ ] P-B `prefix_compact` 小修：`range(0,start)` 保活原整段 Arc、`exit_ids`/`previous_ids` 未随压缩重建。
-- [ ] P-D 堆采样短探针：归因 RSS 几十 GiB 的构成（P-C 已并入 P-F）。
-- [ ] P-E（审查缺口 1）运行中拒绝只撤销到出问题的那一层：现状仅 `solver_unknown` 有局部化（`partial_commit_solver_unknown`，缺省关，无真实触发数据），`retry_operand`、无共同出口、结构拒绝等仍整根撤销；`root_cert_split` 已撤回。待办：按拒绝原因表（[result-partial-commit.md](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-partial-commit.md)）逐类做“失败前缀冻结＋兄弟恢复”的局部化设计，先看[调用实例统计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-calls-census.md)判断长根是否真由整根撤销拖累。
-- [ ] P-F（缺口 2）循环逐轮合并覆盖更多形状＋已完成轮次历史真正释放：`prefix_compact`（缺省关）已修保活与 ID 重建，但只覆盖“只读、单继续脊柱、无内存写”的循环；P-C 并入此项，并把“可折叠”与“可压记录”判定拆开，支持寄存器写和 RAM 写。
-- [ ] P-G（缺口 3）长根内部并行：`arms_as_tasks` 已含嵌套（缺省关），但 B 臂内部的嵌套区域仍在 B 线程里顺序执行（`active` 7→14，CPU 仍 10.6%）；待办：递归 help-first，嵌套区域的臂也入队，依赖 P-E 的局部化与逐层 JoinCell。
-- [ ] 其余：P5（长根能完成之后）；有状态内存回调在合并里丢状态（待办，当前负载不触发）。
+**JSON 原因名已在独立候选验证。** 新输出直接使用 Rust 变体名，例如 `UnknownFiniteDomain`。候选待合入，scheduler 须与新输出一并切换。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
 
-long11 配对回放已收尾。含 `mip` 和省略 `mip` 的样本均接纳同一路径，守卫一致。省略后 judge 补出 `mip=0x0`，期望后态为 `0x8`，完整后态一致性未通过。 [结果](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md)
+**设计决定。** 同类原语一次性接入统一具体化入口，有限域事实随推演臂增量维护。拒绝按原因细分，超时与资源耗尽归入执行限额。Carbon 设计中的数字未全部核实，实测以各结果报告为准。 [通用机制](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [定长汇合](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) · [算法计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md)
+
+### 剩余待办
+
+1. [ ] **进行中。** Astra 在 `perf/stage1-resolver-20261123` 实施阶段 1 的统一具体化入口与随臂增量有限域，在 `perf/stage1b-pe-poison-20261123` 实施阶段 1b 的 P-E 局部化拒绝与构造子内 `Poison` 合并。 [阶段 1](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage1-resolver.md) · [阶段 1b](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage1-pe-poison.md)
+2. [ ] JSON 拒绝原因进一步按 `indeterminate`、`limit`、`unsupported`、`merge_incompatible`、`retry`、`semantic` 分类，待用户确认后派发。 [分类排期](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-docs-sync-1123.md)
+3. [ ] 阶段 2 让 `consumer_continuation` 穿过纯包装调用，在变长临时值用完后恢复定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md)
+4. [ ] 阶段 3 实施 `IncrementalChoiceDag` 和根出口相关约束切片，降低原生 Z3 分支查询开销。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md)
+5. [ ] 阶段 4 放宽嵌套并行，支持嵌套臂携带 `Def::Assert` 并设置任务粒度门槛，并行完成提交期认证。分别在 LOAD 上实测 P-G 和 P-F 开关。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md)
+6. [ ] LOAD、STORE 均生成完整 DAG 后，将探针由 1800 秒升至 3600 秒，再验证其余 345 个 clause，按需推进 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md)
+7. [ ] 低优先级处理有状态内存回调在合并时丢失状态的问题。 [能力审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md)
+
+早期探针、已撤回的 `root_cert_split` 和 long11 的 `mip` 配对回放见 [历史验证](docs/RESULTS.md) 与 [议题记录](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/status.md)。
 
 ## T2 fuzzing 策略探索
 
