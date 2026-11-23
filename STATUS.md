@@ -25,6 +25,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
+### 进行中（1 项）
+
+| 项目 | 负责 | 分支或工作树 | 依赖与验收 |
+| --- | --- | --- | --- |
+| C 栈溢出修复：A+B 合入后 2 小时 LOAD 两次约 33 分钟栈溢出（退出 134，`add_to_TLB@54` 附近），尚无 bincode | Astra | `perf/stage1b-pe-poison-20261123` | 先 5–10 分钟探针定位溢出帧和线程栈实际大小，再用堆上显式栈或削减栈帧修复（放大栈只作对照），红测试到绿；整库全绿，600–900 秒 LOAD 越过该点。修好后重跑 2 小时 LOAD。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md) |
+
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
