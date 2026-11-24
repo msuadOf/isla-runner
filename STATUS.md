@@ -27,18 +27,18 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（1 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| C 栈溢出修复：根因是 `project_finite_definition` 沿定义链递归（约 199 层，栈上 1494 帧，线程栈 2 MiB），尚无 bincode | Codex gpt-6.2-sol | `perf/stage1b-pe-poison-20261123` | 改为堆上显式栈迭代（不放大栈），先写 5000 层链的红测试到绿；整库全绿，600 秒 LOAD 越过该点。修好后重跑 2 小时 LOAD。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-definition-chain-iterative.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md) |
+| C 2 小时 LOAD 重跑（栈修复 `33d18fcc` 已合入 `isarch`）：2026-11-24 10:28 开跑，约 70 分钟已越过原 33 分钟溢出点，尚无新溢出 | Claude 监控 | `.worktree/isla-load2h-20261124/artifacts/load2h-defchain` | `public-Super-Server`，`-T 64`，程序 7200 秒、外限 7500 秒，约 12:30 结束。结束后核对 manifest、读回缓存、抽样 judge，给出路径和读回命令。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md) |
+| D 拒绝原因 `category()` 与按类别统计（原待办 3） | Codex gpt-6.2-sol | `.worktree/isla-category-20261124` | 六类归类、`category_counts`、穷举测试，整库全绿。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-reason-category.md) |
 
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关 | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
-| 3 | 为拒绝原因枚举加 `category()`，统计和 `partial_commit` 按类别汇总 | Claude 排期 | 待派 | D 合入后推进，类别划分待用户确认。拟分为未判定、限额、需要具体化、状态不兼容、结构不支持、语义与策略。 [分类依据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-docs-sync-1123.md) |
 | 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 | 5 | 阶段 3，实施 `IncrementalChoiceDag` 和根出口相关约束切片 | Claude 排期 | 待派 | 对照原生 Z3 分支查询开销，参照 STORE 末窗 17／21 条活跃栈和早期 LOAD 750 秒后的采样。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [LOAD 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) |
 | 6 | 阶段 4，放宽嵌套并行并实现提交期并行认证 | Claude 排期 | 待派 | 嵌套臂可携带 `Def::Assert`，设置并行粒度门槛，验收每根 427 个错误叶的批量认证。 [计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md) |
