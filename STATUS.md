@@ -22,7 +22,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **LOAD 长根耗时分析已完成：阶段 3 对这批根帮助有限。** `vmem_read_addr@149` 五个根各耗 5002–5179 秒，错误叶认证和原生 Z3 分支查询在根内均为 0 秒；约 55% 在 `checked_mem_read@13` 的臂内推演，最后约 2800 秒在 RAM 读长有限域处理（`sail_mem_read@78`，65 个上界候选、36 个越界）后超过逐路径 3600 秒预算。整根 `SolverSetup` 粗分账约 56%–59%。阶段 3 的约束锥切片省不到这批根的时间，缓存部分最多约 100 秒／根。排期因此改为先攻 RAM 读长有限域与定义链处理。 [分析报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-vmem-read-roots-analysis.md)
 
-**scheduler 主守护已于 11 月 24 日 13:08 恢复；磁盘清理只释放约 12.6 GiB。** 守护旧主控因一项已结束任务的路径失效退出，已走正规启动流程拉起，6 项明确取消的队列条目保留。本仓库 `.worktree` 合计约 304 GiB，已并入工作树的构建目录只清掉 7 个（21.5 GiB），`/data1` 仍约 95%（可用约 217 GiB），大头不在本仓工作树，需查 `/data1` 其他目录。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-infra-cleanup-sched.md)
+**scheduler 主守护已于 11 月 24 日 13:08 恢复；磁盘清理只释放约 12.6 GiB。** 守护旧主控因一项已结束任务的路径失效退出，已走正规启动流程拉起，6 项明确取消的队列条目保留。本仓库 `.worktree` 合计约 304 GiB，已并入工作树的构建目录只清掉 7 个（21.5 GiB），`/data1` 仍约 95%（可用约 217 GiB）。大头不在本仓工作树：`workplace/300G.file`（300 GiB 占位文件）用户已定保留，可用空间低于 10 GiB 再处理。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-infra-cleanup-sched.md)
 
 **阶段 4 已合入（开关缺省关），但 LOAD 上没有净收益。** 小夹具并行准入门槛生效（增幅 +0.87%／−3.03%，均在 5% 内），带一般断言的内臂可并行，根错误叶并行认证夹具通过。本机 `-T 64` LOAD 600 秒：关闭并行完成 44 个根，原版 P-G 和阶段 4 都只完成 31 个；阶段 4 比原版少启动约 41% 的 B 臂，CPU 利用率 18.28% → 20.94%，但都没到 `vmem_read_addr@149`。并行版 CPU 秒是串行版的约 2 倍而进度更少，说明每个并行臂的入口重放开销压过收益。真实 LOAD 错误叶并行认证在窗口内 0 次触发。下一步要么压重放开销，要么放弃嵌套并行路线，等 G 的采样结果决定。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage4-nested-parallel.md)
 
