@@ -1,3 +1,11 @@
+## 约束切片与增量选择图（2026-11-24）
+
+**阶段 3 选择图与出口约束切片已完成四场对照。** 4090／T32 下，LOAD 600 秒完成根 33 → 34，STORE 400 秒两组均为 22。两种负载的原生分支检查次数下降，累计耗时增加。两个开关缺省关闭。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage3-choicedag-coi.md)
+
+# LOAD 化简与代入调用方（2026-11-24）
+
+从现有 perf 数据恢复全部 17,832 条目标样本的调用方。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md)
+
 # `pmpCheck` 循环记录收束（2026-11-22）
 
 已在独立 Isla 工作树验证默认关闭的只读循环记录压缩：LOAD 600 秒将目标 returned／continuation records 压至 511／511，峰值 RSS 降约 10%；STORE 的记录同样收束但 RSS 收益不足 1%。事务／区域深度和语义 judge 尚未验收，未合入。[结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pmp-loop.md)
@@ -58,6 +66,12 @@
 - 2026-11-10 [三节点 path merge 实测](pathmerge_remote_20261110/status.md)：主确认314/347；第84轮整数向量／WMVV已在原语新基线去重合并并接纳，30目标和888旧输入全过。本线退出、预约0；逐项数据与当前入口见专题。
 
 # Agents Overview
+
+- 2026-11-24 有状态内存读回调统一在推演读前拒绝。4090 LOAD 600 秒两组各完成 33 个根。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-memory-callback-state.md)
+
+- 2026-11-24 [有限域候选直接求值](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md)。LOAD 600 秒结束根数 47 → 40，STORE 400 秒各 28 个。四处全具体夹具缩短到原耗时的约 16%–23%。
+
+- 2026-11-24 T1 LOAD 两小时 bincode 的 `fuzz/main` 读回探针：同目录场景 TOML 在第 77 行 `senvcfg` 即解析失败，未进入缓存读回或导出 corpus，不能接入四臂实验。[结果](fuzz_strategy_20261112/exp/pagetable-loop/result-probe-load2h.md)
 
 - 2026-11-24 合入后全符号 LOAD 长跑。Isla `0d6431cc` 在 64 MiB 进程栈复跑中再次溢出，两次均在 `add_to_TLB@54` 附近留下范围检查，未发布 bincode。 [实验报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
 

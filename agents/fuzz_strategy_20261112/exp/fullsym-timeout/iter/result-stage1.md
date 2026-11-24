@@ -32,6 +32,8 @@
 
 ## 已实现的行为
 
+本节记录阶段 1 的受测版本。2026-11-24 的缺省值候选已将 `symbolic_scalar_resolver` 的缺省值改为开启。 [缺省值变更报告](result-defaults-on-1124.md)
+
 `symbolic_scalar_resolver` 默认关闭。开启后，整数窄化先查定义登记时计算的位宽上界，再查有限候选；位宽、长度、向量下标和读长通过 `resolve_scalar`、`resolve_scalar_choice` 进入同一套推导。能直接表示为 SMT 位向量的移位和索引继续走符号运算。普通断言保留独立的翻译缓存，定义级摘要随定义登记；断言的新后缀按需索引，活动守卫按完整事务栈求交。操作数上界可以跨源位置沿同一符号向内继承，切换到兄弟臂时重新取当前前缀。互补拆分仍由现有重试入口执行。[标量入口](../../../../../.worktree/isla-stage1-resolver-20261123/isla-lib/src/smt/finite_domain/scalar.rs) · [重试入口](../../../../../.worktree/isla-stage1-resolver-20261123/isla-lib/src/executor/symbolic_length.rs) · [CLI 和 TOML](../../../../../.worktree/isla-stage1-resolver-20261123/specs/isarch-cli.md)
 
 联合枚举按锚点依赖预筛断言。已证真的无关断言可跳过，已证假的断言排除整个前缀，尚未判定的断言保留。跨线程移交时，`RemoteArrival` 携带定义级位宽摘要。接收端用同一 `SymRemap` 改名，只为实际导入的定义恢复摘要。守卫事实从已改名的断言后缀恢复。定向测试在接收端保留一个与发送端原编号相同的自由变量，确认该变量仍可取 `-9`，而已经排除死臂的目标变量不能取 `-9`。[联合枚举](../../../../../.worktree/isla-stage1-resolver-20261123/isla-lib/src/smt/finite_domain/arithmetic.rs) · [跨线程测试](../../../../../.worktree/isla-stage1-resolver-20261123/isla-lib/src/smt/finite_domain/tests.rs)

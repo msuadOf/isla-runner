@@ -1,3 +1,23 @@
+# LOAD 的 Z3 化简与代入调用方（2026-11-24）
+
+Isla `33d18fcc` 的 T64 LOAD 四窗经 CFI 离线展开，17,832 条化简或代入样本全部恢复到语义调用方。联合候选的 `Rewrites::narrow` 和分支候选的 `excludes_branch_candidate` 分别占 19,606 条有效栈的 34.10% 和 26.42%。前者已有两代改写缓存，后者缓存候选排除状态和已检查断言数，对相关断言仍做整式代入。样本缺输入身份和大小，无法量化相同输入的重复开销。 [证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md)
+
+# LOAD 读长范围检查的轮次定位（2026-11-24）
+
+Isla `33d18fcc` 两小时 LOAD 的五个长根各两次记录 RAM 读长上界 65 个候选、36 个越界、暂留 4 个。3300 秒复跑中五根各记录一次，最终仍在地址翻译。定位后段需要结合区域尝试和步数。历史五根在第二轮检查前的最后一次在途位置为 `MemoryOpResult_add_meta<b>@1 / finish_arrivals`，步数 372,504。 [日志对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md)
+
+# STORE 同等配置重比的退出阶段（2026-11-24）
+
+在 4090／T64 的冻结 STORE 配置下，Isla `33d18fcc` 对 `dead` 和 `panic` 两种策略均在页表遍历中发生线程栈溢出。两场最后的周期快照中，task 276 均停在 `pt_walk@167`，四个长根均未进入出口验证。64 MiB 进程栈软限未避免故障，执行线程的实际栈大小与溢出帧仍未测得。 [同等配置对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-same-config.md)
+
+# fuzz/main 对 T1 场景配置的读回边界（2026-11-24）
+
+`.worktree/target-fuzz-witness-20261119/release/isarch` 不能解析 T1 `scenario-B-retry.toml` 的第 77 行 `senvcfg = "symbolic"`，在读取 bincode 缓存前即报 `Invalid token at 77`。同一二进制也不识别 `--symbolic-scalar-resolver`；该开关不应附加到只读路径缓存的 `export-corpus` 调用。这个结论只适用于该二进制与 T1 场景的组合，尚未测得 bincode 格式兼容性。 [探针证据](fuzz_strategy_20261112/exp/pagetable-loop/result-probe-load2h.md)
+
+# scheduler 重读旧任务描述（2026-11-24）
+
+在父仓 `814e40e1`，`controller` 重读已接纳的队列条目时仍会打开其 `command_task` 以解析 clause。一个已完成 ID 的描述文件随后缺失，主控因此退出 1，driver 将无最终证据的在途项记为 125。正规 `start` 根据旧 `results.jsonl` 归档并移出已有结果的 ID，保留其余条目及取消标记。本轮旧状态中的 `running` 来自最后一次快照。 [日志、代码和恢复验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-infra-cleanup-sched.md)
+
 # 读长上界、范围义务与候选见证（2026-11-24）
 
 在 Isla `e7c88a40` 的阶段 1 工作树中，延后范围检查先冻结此前断言及活动守卫，再把合法范围加入正常臂。读长检查的上限来自数据位宽的 u32 表示，地址区域另行检查。即使能排除所有越界值，范围内的每个位宽仍可能不可达；在无见证的上界上直接构造数据，可触发 Z3 向量扩展溢出。保存点回滚与跨线程改名后的读长回归分别覆盖这一事实的作用域及符号身份。 [阶段 1 证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md)
@@ -15,6 +35,8 @@ Isla `0d6431cc` 的全符号 LOAD 实跑保留 `--solver-on-unknown panic` 时�
 在 Isla `e7c88a40` 和最少组数候选中，严格整数折叠的兼容性不传递。结构体字段的两个互异具体 I64 彼此冲突，与符号整数先折叠则仍可接纳另一个具体值。构造子载荷还能形成四个成员的三条冲突边，贪心已有组无法继续合并，重新分配能从三组降到两组。成员集合可以用作已完成块的键；若要查找其后继，须保留不同的可行折叠顺序。 [夹具与穷举](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-min-paths.md)
 
 # JSON 拒绝原因与缓存摘要（2026-11-24）
+
+在基于 `33d18fcc` 的六类统计候选里，分类用 `category()` 将 Z3 超时和资源耗尽归入 `Limit`，执行用 `is_indeterminate()` 仍将这两项纳入原查询拒绝处置。部分提交开关可跨类别，例如结构恢复包含 `NestingLimit` 和 `NoJoin`。求解器拒绝与操作数重试还各有绕过前缀总开关的局部入口。 [归类和开关汇总](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-reason-category.md)
 
 在 Isla `e7c88a40` 的完整名称候选中，区域拒绝和路径摘要使用 `SpeculativeRejectReason::变体名`，查询错误详情使用 `SmtError::变体名`。例如 Z3 未判定对应 `reason` 的 `SpeculativeRejectReason::UnknownZ3` 和 `cause.reason` 的 `SmtError::Z3Unknown`。缓存的 `ExplorationSummary.failure_reasons` 按字符串读取，三种写法能在同一摘要保留独立计数。 [对照与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
 
@@ -3587,6 +3609,8 @@ Isla `76e97af1` 的 `loop_iteration_fold` 即使固定为两个逻辑前沿，�
 
 父仓 `fa45863f` 合入 P-F，`loop_fold_shapes` 扩展到反向退出、嵌套分叉、写寄存器和版本化 RAM 写，并与 `prefix_compact` 各自控制。释放历史时重建 `exit_ids`，让剩余根记录脱离旧历史段，并按活前沿和撤销依赖回收逻辑臂。两开关均缺省关闭。N=16 嵌套夹具存活记录槽从 641 降至 3，事务事件仍为 246。600 秒 LOAD 尚未显示内存收益。 [夹具、历史释放与 LOAD 取证](../.worktree/isla-loop-shapes-20261123/result-loop-shapes.md)
 
+2026-11-24 的 Isla `3db6b6bf` 缺省值候选将 P-F 两项与 `symbolic_scalar_resolver` 一起改为开启。TOML 省略字段时，运行时从 `PathMergeConfig::default` 取值。CLI 在加载 TOML 后覆盖字段，三个开关都可显式传 `=false`。本机 LOAD 600 秒的 PMP 返回／继续记录峰值为 1,568／1,568，两次同机历史基线均为 204,416／204,432。 [配置测试和对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-defaults-on-1124.md)
+
 ### 嵌套 `solver_unknown` 可降级为外层普通片段
 
 Isla `69fda57d` 的 `partial_commit_solver_unknown` 处理当时的嵌套 `solver_unknown`。内层事务回滚后，执行器在当前外层逻辑臂下建立两个普通片段，由外层 `ReadyFragments` 继续并在 `finish_arrivals` 汇合，内层义务与事务事件随内层回滚撤销。该版的开关缺省关闭，覆盖范围见原报告。当前开关按拒绝原因拆分，迁移规则见本节末尾。 [实施与对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-partial-commit-impl.md)
@@ -3601,6 +3625,16 @@ Isla `41adcf45` 的 `arms_as_tasks` 让 B 臂在独立 Solver 中执行后，以
 
 父仓 `8756340a` 合入 P-G，等待外层 B 的线程可领取内层 B，内层错误叶可经两个汇合点导入并在根提交时发布一次。携带新的一般 `Def::Assert` 的嵌套存活臂仍顺序重跑。`arms_as_tasks` 默认关闭，T4 小夹具中位耗时增加 25.8–27.0%，实际长根收益待测。 [递归并行与回退边界](../.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
+Isla `62f2e4ac` 已移除 P-G 对嵌套存活臂新 `Def::Assert` 的准入限制。基于 `8523b83e` 的阶段 4 夹具在两层、三层的 B 臂同时写入一般断言和延后义务，强制导入后与串行的事件、DAG 和可达返回值逐项一致。阶段 4 的 A 臂在调度 B 后仍可交付前缀切点，Sail I5 强制并行验证固定一个子合并记录。根错误叶认证按连续区段分配私有 Context，并由根线程按原叶序应用结果及记录查询。 [阶段 4 验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage4-nested-parallel.md)
+
+Isla `33d18fcc` 的 B 入口共享不可变迹段，每次认领仍在私有 Solver 从最早段正序翻译。后续定义首次读取先前绑定时再次调用 `Z3_simplify`。A 的 `try_reclaim` 只能取回未认领的 B，已认领 B 的串行重跑由另一条决策路径记录。 [源码与实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md)
+
+在 Isla `d861e248` 的 P-G 独立候选中，B 入口可用已翻译的 AST 重建旧绑定，保留首次读取化简标记供臂执行。192 条定义的夹具逐项证明四条断言等价，化简调用 196 → 4。真实 LOAD 仍访问完整前缀，保留候选的 120 秒入口重放中位数为 144.85 ms。初次候选的采样还表明，等价改写使用 `Z3_get_ast_kind` 检查运算符时会经数值类型检查进入全局符号表。 [复测与实现](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md)
+
+同一独立工作树的步骤 2 在私有 Solver 保留不可变迹段、声明撤销记录和原生断言作用域。新入口回滚到共享前缀后只翻译新增事件。LOAD T64／120 秒入口事件中位数 8,054 → 31，正文 CPU 中位数 4.54 → 10.81 ms。600 秒仍有 7 个开启组的翻译根未完成，开启总 CPU 为关闭的 1.549 倍。开启组的短 CPU 栈仍有原生断言 push/pop 和 Z3 化简。 [复用实现与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md)
+
+Isla `231c36c3` 加 P-G 独立候选，用站点正文与移交 CPU 的滑动均值筛掉小臂，池线程空闲 1 秒或领取 128 个任务后销毁 Context。门槛关闭的 45 秒 T64 内存探针中，回收前后窗口末活缓存由 57 份降至 38 份，Z3 分配估计由 14.93 降至 9.08 GiB。600 秒开启复跑认领 47 次，CPU 符合 1.3 倍上限，`translateDataAddr@6` 少 4 个成功根。 [实现与实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md)
+
 ### 翻译调用点统计的时间可互斥归因
 
 Isla `fbc2250a` 的 `translation_sites` 在 `Ast::simplify` 期间暂停最外层 `translate_exp` 计时，所以同一标签的 translate 与 simplify 时间可相加。该诊断不记录顶层表达式的结构相等性；`other` 的高占比不能单独证明缓存会命中。 [v2 探针](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)
@@ -3608,6 +3642,12 @@ Isla `fbc2250a` 的 `translation_sites` 在 `Ast::simplify` 期间暂停最外�
 ### 首个未判定位置的根统计
 
 Isla `ec45fa52` 的 `region_first_unknown_summary` 由根结束事件更新。根结果为 `rejected`、最终拒绝原因是 `solver_unknown`，且该根已记录首处未判定时，计数才按根起点、查询用途和首处位置累加。在途根的执行位置看 `merge_inflight.current`，用 `sample_age_seconds` 判断该位置距快照多久。 [统计入口](../isla/isla-lib/src/executor/stats/merge_diagnostics.rs#L656) · [综合探针](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-combined-probe.md)
+
+Isla `33d18fcc` 的 `MERGE_STATS_SNAPSHOT` 在 `merge_rejected` 中累计 `failure_reasons`，在 `merge_finished(false)` 中累计 `failures`。LOAD 600 秒的 Super-Server 首轮基线记录了 4 次 `UnknownDeferredMode`、3 次合并失败和 1 个部分提交的根。 [实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-pfpg-600.md#计数口径)
+
+### 有状态读回调需要独立于 RAM 版本的准入检查
+
+Isla `d861e248` 的串行区域读取准入只检查区域类型。仅安装为 client 的有状态回调也能在 `Symbolic` 区域读后改变内部状态。普通分叉各自深拷贝回调，RAM 版本合并无法表示读后的计数器。独立候选在串行与远程共用的 `preflight` 里调用 `Memory::is_pure_reader`，以 `ImpureMemoryRead` 拦截这类读取。纯读声明仍允许回调向求解器追加读取约束。 [复现与修复](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-memory-callback-state.md)
 
 ### 有限域不足、被延后的查询与已证 Unsat 的出口
 
@@ -3619,3 +3659,20 @@ Isla `ec45fa52` 的 `region_first_unknown_summary` 由根结束事件更新。�
 官方 Z3 `d6c9b4fbb` 的快照查询在 `rlimit=1` 夹具中返回 `canceled`。Isla `28682378` 上的分类候选用同一查询前后的 `rlimit count` 差值判断是否触及限额。Isla 自己的限时线程触发时，受保护调用直接返回中断并携带转储。 [夹具与分类](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 
 父仓 `a5919a5c` 合入初版原因分类和 `exit_unsat`，`830d71ed` 将 Z3 超时、资源耗尽和未判定拆为 `z3_timeout`、`z3_resource_exhausted`、`unknown_z3`。它们分别对应 `partial_commit_z3_timeout`、`partial_commit_z3_resource_exhausted`、`partial_commit_unknown_z3`。有限域不足和延后模式限制继续用 `partial_commit_finite_domain`、`partial_commit_deferred_mode`，这些开关默认关闭。逐路径墙钟耗尽记作 `path_timeout`，由 `on_path_timeout` 控制。旧组合开关 `partial_commit_solver_unknown`、`partial_commit_solver` 及其 CLI 写法报错。 [初版迁移](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-taxonomy.md) · [现行分类和开关](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
+
+### 有限域候选的原生锚点身份
+
+Isla `d861e248` 的候选排除和改写缓存以已经展开定义的 Z3 AST 匹配锚点。锚点可能是整个派生项或切片。Z3 同时代入在命中外层锚点后直接取替换值，外层恒等代入也会阻止内层锚点的替换。因此直接求值须保留原生匹配边界，并在有限域候选残余依赖未知量时交回原改写。 [候选实现与差分用例](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md#实现与语义)
+
+
+### 独立约束与出口可行性（2026-11-24）
+
+在 Isla `d861e248` 的阶段 3 候选中，已翻译断言沿共享声明形成依赖分量。变量独立只保证模型可拼合，切片返回 Sat 还需要被省略部分可满足。实现重用完整前缀见证，缺少见证时单独认证省略部分。I6 的根出口查询由两条断言缩到一条，执行迹继续保存两条。 [夹具与实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage3-choicedag-coi.md)
+
+### 变长消费者的首次合并位置
+
+Isla `d861e248` 的旧延续器由 `IncompatibleState` 触发。不同的原生位向量可能直接合成 `Val::Guarded`，因此须在首次合并前保留各臂位宽，沿调用者局部槽的活跃性和实际返回边界寻找定长出口。阶段 2 候选在 `zeros@0 → pt_walk@363` 留下 21 条成功日志。冻结 IR 的 `add_to_TLB` 在 `ones` 后还有类型断言和条件分支，超出本候选的调用者扫描范围。 [源码与 LOAD 证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md)
+
+### P-G 的名额与未认领取回（Isla `9f4a4c88`）
+
+B 与普通任务共用全局名额。没有名额也没有同任务帮手时，P-G 在捕获检查点前返回串行。A 抢先将 `JoinCell` 从 `Queued` 改为 `Reclaimed` 时，B 使用 A 的原 Solver 和守卫事务，跳过重命名及导入。A 等在途 B 时在任务队列的条件变量上睡眠，保留全局名额，仍可帮做同任务其他 B。本机 LOAD 的 300 秒隔离对照录得 24,318 次强制取回、0 次远端认领和 0 次导入。 [代码位置与对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-expected-model-review.md)

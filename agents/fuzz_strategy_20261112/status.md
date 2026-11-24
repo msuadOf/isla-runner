@@ -1,5 +1,23 @@
 # T2 fuzzing 策略：状态摘要
 
+**P-G 开销随 B 远端认领增加。** 本机 LOAD T64，A 自取使用原求解器，原版名额 64 时 CPU 为关闭组的 1.995 倍。 [逐项评审](exp/fullsym-timeout/iter/result-pg-expected-model-review.md)
+
+**阶段 2 定长汇合候选已验证，性能目标未达。** 4090／T32／600 秒 LOAD 两侧各汇合 33 个根，其中各有 2 个翻译根。开启侧在 `pt_walk` 记录 21 次定长汇合，守卫值创建数下降 0.50%。两侧均未到达 `vmem_read_addr@149`。开关缺省关闭，候选未提交。 [报告](exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md)
+
+**有限域候选直接求值的 4090 复测已完成。** T64 LOAD 四场各结束 33 个根，两个共同完成的翻译根中位耗时 +1.45%，与复测波动处于同一量级。STORE 四场各结束 22 个根，翻译根仍在途。 [报告](exp/fullsym-timeout/iter/result-fd-eval-remeasure.md)
+
+**阶段 3 选择图与出口约束切片已完成四场对照。** 4090／T32 下，LOAD 600 秒完成根 33 → 34，STORE 400 秒两组均为 22。两种负载的原生分支检查次数下降，累计耗时增加。两个开关缺省关闭。 [报告](exp/fullsym-timeout/iter/result-stage3-choicedag-coi.md)
+
+**有状态内存读回调候选通过验收。** 串行与远程臂在有状态读取前统一返回 `ImpureMemoryRead`。4090 T32／600 秒两组各完成 33 个根，其中各有 2 个翻译根。候选未提交。 [报告](exp/fullsym-timeout/iter/result-memory-callback-state.md)
+
+**有限域候选直接求值已验证。** 本机 T64 的 LOAD 600 秒结束根数 47 → 40，STORE 400 秒两组均结束 28 个根。LOAD 未达到升至 1800 秒采样的条件。 [报告](exp/fullsym-timeout/iter/result-fd-ground-eval.md)
+
+**T1 P-G 自适应派发和缓存回收已验证。** LOAD T64／600 秒关闭成功 47 根，开启首轮与复跑 45／43 根。两轮 CPU 均不超过 1.3 倍，根数未达标。 [报告](exp/fullsym-timeout/iter/result-pg-fix.md)
+
+**2026-11-24 T1 LOAD 化简与代入调用方已定位。** 联合候选改写是第三窗最大的一项，分支候选排除占末窗 83.45%。 [离线分析](exp/fullsym-timeout/iter/result-z3-simplify-callers.md)
+
+**2026-11-24 符号标量统一入口与 P-F 缺省开启候选已验收。** 本机 T64 的 STORE／LOAD 分别在 400／600 秒汇合 4／7 个翻译根，完整 DAG 未发布。 [报告](exp/fullsym-timeout/iter/result-defaults-on-1124.md)
+
 **2026-11-24 供 fuzz loop 的全符号 LOAD 缓存未发布。** Isla `0d6431cc` 的 64 MiB 进程栈复跑约 33 分钟时再次因线程栈溢出退出。日志保留 6 条已检查正常终态，读回与抽样 judge 缺少本轮 bincode。 [两次报告](exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
 
 **2026-11-23 晚，T1 仍缺完整 LOAD／STORE DAG。** 1800 秒 LOAD 探针的七个原始长根已汇合，保留 11 条已认证正常终态。四个复杂 RAM 请求已完成首次推导，三个后继在 `sail_mem_read@78` 报 `unknown_finite_domain`，65 个上界候选含 36 个越界值。另两个后继根在 `set_X@31` 因 `unknown_deferred_mode` 整根回滚。上轮 STORE 四个原始长根 550 秒内均汇合，末窗 17／21 条活跃栈位于原生 Z3 检查。早期 LOAD 在 750 秒后也观察到原生分支查询增多，当前版本待按同窗核实。 [详细状态](exp/fullsym-timeout/iter/status.md) · [T1 排期](../../STATUS.md#t1-全-clause-path-merge-符号执行)
