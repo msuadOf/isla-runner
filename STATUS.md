@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（6 项）
+### 进行中（7 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -71,6 +71,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **SymBits 原型已合入 isarch（`sym_bits`，缺省关）。** LOAD `-T 64` 600 秒关/开：首次到达 `translateDataAddr@6` 358→194 秒，成功根 45→46，两个 `vmem_read_addr@149` 根内耗时 116→97、114→100 秒，CPU +3.6%、RSS +7.8%；完整 DAG 均未产出。合并后 isla-lib 1408 通过（已知 `i128_to_i64` 跳过）。缺省开关待与增量重写、标量域保留合并后整体对照。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md)
 
+| D 长根后段诊断：放宽超时 2 小时 LOAD 的 5 个在途长根（位置 `finish_arrivals`、步数五个相同且不动）在做什么、瓶颈与现有优化是否同一类 | Codex gpt-6.2-astra | `.worktree/isla-late-diag-20261124` | 只诊断。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-late-roots-diagnosis.md) |
 
 **放宽逐路径超时（7200 秒）后的 2 小时 LOAD 已完成：仍无完整 DAG。** 4090 `-T 48`、Isla `f3f3da2e`：`translateDataAddr@6` 7 个根全成功，`vmem_read_addr@149` 7 个根只成功 2 个（均约 225 秒），其余 5 个到 7200 秒仍在途（已 5700–5940 秒），最近登记位置均为 `MemoryOpResult_add_meta<b>@1 / finish_arrivals`、步数 372,540；无逐路径超时丢弃、无 panic，6 条正常终态未发布缓存（到限未完成）。这版不含增量重写，下一次整体重跑用合入后的 isarch。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
 
