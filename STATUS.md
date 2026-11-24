@@ -27,11 +27,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（0 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| （无） | | | |
+| E 根耗时只读分析：`vmem_read_addr@149` 各根约 5100 秒的时间去向，评估阶段 3 能省多少 | Codex gpt-6.2-sol（只读） | 无 | 数据在 `load2h-defchain`。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-vmem-read-roots-analysis.md) |
+| F LOAD 上 P-F、P-G 开关 600 秒四臂对照（待办 2 的 LOAD 部分） | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/pfpg600` | 4090 与 Super-Server 各一台顺序跑，不用 preston。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-pfpg-600.md) |
 
 ### 待办（按顺序）
 
