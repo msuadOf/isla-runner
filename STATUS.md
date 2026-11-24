@@ -29,11 +29,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（1 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | F LOAD 上 P-F、P-G 开关 600 秒四臂对照（待办 2 的 LOAD 部分） | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/pfpg600` | 4090 与 Super-Server 各一台顺序跑，不用 preston。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-pfpg-600.md) |
+| G LOAD 长根后段 CPU 采样：弄清约 2800 秒花在有限域投影、定义链、嵌套汇合还是原生 Z3 | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/load-profile` | 程序 3300 秒、外限 3400 秒，4 个 60 秒采样窗，节点优先 4090，由 scheduler 排队。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-read-length-profile.md) |
 
 ### 待办（按顺序）
 
