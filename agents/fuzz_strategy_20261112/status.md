@@ -8,6 +8,8 @@
 
 **2026-11-25 顶层区域入口免查已停止。** 候选会改变单边可达输入的寄存器读迹和强制合并错误，已撤回。 [报告](exp/fullsym-timeout/iter/result-skip-entry-check.md)
 
+**2026-11-25 顶层分支已验证见证复用。** 同一条 Sv39 STORE 的入口双侧至少提速 139 倍，原死臂读迹和 Force 夹具通过；完整 LOAD／STORE 未在短窗内发布 DAG。 [报告](exp/fullsym-timeout/iter/result-skip-entry-check.md#保持契约的提速)
+
 **2026-11-25 T1 标量上界短测有局部收益，整配置 LOAD 仍停在读长求域。** 两轮夹具和短测第二轮枚举均由 1→0。整配置两组各五次第二轮求域到限未返回。候选已按要求去掉公开开关，暂缓合入。 [报告](exp/fullsym-timeout/iter/result-scalar-domain-persist.md)
 
 **两小时 LOAD 的五个慢根均已完成末次登记的元数据汇合。** 第二轮 `checked_mem_read@13` 仍在途。第 6600 秒采到表达式化简、引用释放和代入，待在合入版对第二次 RAM 读长成对计时。 [逐根诊断](exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
