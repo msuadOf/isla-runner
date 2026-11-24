@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（6 项）
+### 进行中（7 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -68,6 +68,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **关 SMT 对照已完成：全关 SMT 更差，不是出路。** 600 秒 `-T 64`：真实 check 3,640→0，但 CPU 为默认的 5.77 倍（24,226 对 4,201 秒），翻译根成功 5→2，访存根晚约 184 秒入场且成功 0；全关场叶帧 66.8% 在 libz3、53.3% 的栈经过 `Z3_simplify`，到限驻留 276 条未认证错误候选。关 SMT 后分支剪枝变少、化简照做。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nosmt-load-probe.md)
 
+| Y SymBits 契约审查：对 Sail／Sail-RISC-V、缓存、样本、迹等外部契约有无改变；只是内部实现则去掉 `sym_bits` 开关改为原生能力（用户意见：开关放在 `execution_limits` 分类不对） | Codex gpt-6.2-astra | `.worktree/isla-symbits-native-20261124` | 契约有变则停下报告。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-symbits-native.md) |
 
 **SymBits 原型已合入 isarch（`sym_bits`，缺省关）。** LOAD `-T 64` 600 秒关/开：首次到达 `translateDataAddr@6` 358→194 秒，成功根 45→46，两个 `vmem_read_addr@149` 根内耗时 116→97、114→100 秒，CPU +3.6%、RSS +7.8%；完整 DAG 均未产出。合并后 isla-lib 1408 通过（已知 `i128_to_i64` 跳过）。缺省开关待与增量重写、标量域保留合并后整体对照。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md)
 
