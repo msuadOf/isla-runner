@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**2026-11-25 T1 标量上界短测有局部收益，整配置 LOAD 仍停在读长求域。** 两轮夹具和短测第二轮枚举均由 1→0。整配置两组各五次第二轮求域到限未返回。候选已按要求去掉公开开关，暂缓合入。 [报告](exp/fullsym-timeout/iter/result-scalar-domain-persist.md)
+
 **两小时 LOAD 的五个慢根均已完成末次登记的元数据汇合。** 第二轮 `checked_mem_read@13` 仍在途。第 6600 秒采到表达式化简、引用释放和代入，待在合入版对第二次 RAM 读长成对计时。 [逐根诊断](exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
 
 **4090 两小时 LOAD 仍未生成 DAG。** Isla `f3f3da2e`／T48，逐路径限时放宽到 7200 秒后，`translateDataAddr@6` 的 7 个根全部成功，`vmem_read_addr@149` 剩 5 个长根到限仍在途。已记录 6 条正常终态、0 条错误叶，未发布缓存。 [报告](exp/fullsym-timeout/iter/result-load-2h-relaxed.md)

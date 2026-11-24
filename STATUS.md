@@ -49,15 +49,17 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（5 项）
+### 进行中（9 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | W 增量重写六项改配置开关为原生，再追查剩余 `Z3_simplify`（用户要求：同窗调用数降到基线的 1/10 以上，理想 1%；目前仅 −32%）。原生化完成后合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [增量重写报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
-| V 读长符号标量域跨内层合并保留：夹具上第二轮联合枚举 1→0 次、测试全绿，已合并 `32028a56` 基线（`6c4bec2e`，未并入 isarch）；真实 LOAD 对照仍在跑，2400 秒窗口里五个长根进入第二轮读长求域只停留 ≤365 秒，尚未复现收益。同时去掉它新加的 `scalar_domain_persist` 开关改原生。出报告后由我决定合入 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md) |
-| C2 Carbon 开放式出点子与 insight（读代码、跑短实验；不预设方向，不核实我们已有想法） | agy carbon | `.worktree/isla-carbon-ideas-20261125`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-ideas-2.md`；出来后我对照源码核对再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-ideas-2.md) |
 | LT 长测：当前 isarch 同时跑 2 小时 LOAD（4090，`-T 48`）与 2 小时 STORE（本机 `-T 64`），逐路径超时 7200 秒，要带 Rust 帧的栈采样与本机 perf，看剩余卡点 | Codex gpt-6.2-sol | `.worktree/isla-long-1125-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125.md) |
 | G 整场程序限时与协作停止：到限或收到 SIGTERM 时停止并发布 partial 缓存（长测发现当前整场到限不发布缓存，T2 拿不到 bincode） | Codex gpt-6.2-astra | `.worktree/isla-graceful-stop-20261125` | 红测先行；本机 LOAD 300 秒限时读回验证。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-graceful-stop.md) |
+| PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；先落盘清单→改→我检查→复审（用户单独要求的特性，与瓶颈无关） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [前置审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-ideas-review.md) |
+| CP Carbon 创意性审视 Path Merge 设计（内外层判定、出口汇合组合） | agy carbon | `.worktree/isla-carbon-pm-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-pathmerge-design.md) |
+| SE 免除顶层 Jump 入口前的双侧原生可行性查询（Carbon 点子 1：`outside_smt` 占原生 SMT 82–86%，复杂根入口前空窗数百到上千秒） | Codex gpt-6.2-astra | `.worktree/isla-skip-entry-check-20261125` | 目标 `outside_smt` 降到 1/10。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-skip-entry-check.md) |
+| EL 必死错误叶与 `ArmErrorReplay` 重放放大（Carbon 点子 5：PMP `NA4` 叶、`replaying_arm_entry` 漏设） | Codex gpt-6.2-sol | `.worktree/isla-errleaf-pmp-20261125` | 目标根提交期降到 1/10。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-errleaf-pmp.md) |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 
@@ -81,6 +83,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **Path Merge 想法审查完成：两条都是“部分实现”，且当前 LOAD 的瓶颈不在合并被拒。** 想法 1（内层问题不拖累外层）：Adaptive 出口分组能把内层不兼容的到达项交给父区，嵌套夹具里最内层两个字符串不能合并、外层仍汇合（5→1）；但内层耗尽共享片段预算、外层无法证明某项安全义务时，已做完的子合并仍可能随根事务回滚。想法 2（同外层项合并、部分合并、最小叶数）：同一出口的到达项已精确分组（6 项→3 组；I3 4→2、I4 4→3），但不跨已发布任务、不预知未来分支，整条指令没有最小性保证。数据：2 小时 LOAD 末份快照 125,956 次合并尝试只有 4 次拒绝（`UnknownDeferredMode`），说明合并拒绝不是当前长根瓶颈；五个 `partial_commit_*` 查询开关、前缀总开关等缺省仍关。建议：先在同一动态根上量“真正多出的叶和重做”，再决定跨出口合并是否值得做。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-ideas-review.md)
+
+
+**V 读长域保留已合入 isarch（`e900dacf`，原生，旧字段 `scalar_domain_persist` 报错）。** Sv39 短测五个长根第二轮联合枚举 1→0 次，求域耗时中位 11.98→5.28 秒；整配置 LOAD 两组五根第二轮求域到限均未返回，短测 CPU +4.1%。Codex 建议暂不合入，我按“夹具机制成立、无退步即合入”合入。合并后 isla-lib 1424 通过。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md)
+
+**Carbon 开放式分析（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-ideas-2.md)）给出 12 点子，数量级候选：①顶层 Jump 入口前双侧原生可行性查询（SE）；②`ConstBinding` 首次取值化简占 `Z3_simplify` 的 88%（交 W）；③PMP `NA4` 必死错误叶与重放放大（EL）。另有模型层候选待你决定（会改 Sail 模型或平台配置）：TLB 在单指令内旁路（`tlb` 不在 reg_list，第一轮符号索引写入污染 64 槽，后续每轮同时推演命中与未命中）、非对齐访存至多双页分解（LD／SD 现在最多 8 轮翻译）；调度层：LH／LHU、LW／LWU 因译码预分叉重复算同一读。** 未经源码逐条核对（SE、EL 任务的第一步就是核实）。
 
 ### 待办（按顺序）
 

@@ -125,3 +125,14 @@ C 单开直接跳过 4,298 次无关谓词代入，合并组跳过 1,721 次。A
 [native-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/mret/output/log/MRET.log
 [native-t64]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/load-t64-600/summary.json
 [native-t64-exit]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/load-t64-600/exit.json
+
+## Z3_simplify 剩余调用点
+
+本轮使用同一套 `#[track_caller]` 探针重跑 `ee7db87e` 基线、原生化候选和两轮收缩候选。每场用 `-T 32`、本机物理 CPU 0–31、冻结 RV64D IR 与 B-retry 配置。程序／外限为 1500／1560 秒，计数严格截在进程启动后 420–1420 秒。探针在真实 Z3 调用前按源码位置计数，另用线程局部 API 计数交叉核对。Context 内保活 2,048 个 AST 用于识别重复输入，因此重复数是有界窗口的下界。`vmem_read_addr@149` 根内另有单独的逐点表。代码只在临时探针分支中插桩。 [执行器][sites-run] · [探针源码][sites-probe] · [基线逐点][sites-base] · [原生化逐点][sites-native]
+
+### 实施和正确性
+
+1. 数据相等展开的叶端，两个零元枚举构造子直接比较身份。`ConstBinding::ast`、数据相等及隐式扩展检查共用 Context 内的精确小式缓存。表键为原 AST 和参数模式，8,192 对输入及结果保活。只接纳可检查完的 16 节点以内的布尔／BV 式和原子数据项，含 ITE、绑定器或其他不受支持结构的输入继续调用原生化简。第一轮红测原生调用数分别为 2、16、64。初版的 Rust 绑定枚举把现用 Z3 的未解释常量判错，缓存没有接纳含这类变量的小式。第二轮从运行库读取实际声明编号，三个回归均通过。 [红测][sites-red] · [第一轮逐点][sites-first]
+2. 首次读值时可直接计算由已知布尔值或位向量组成的浅层运算。有限域读取已是位向量常量的值时，宽值一次读取整数再恢复低位在前的位序。布尔字面量、反身等号及显式的布尔吸收项直接产生原生同形字面量。宽位向量、字面量和吸收项红测记录 6、2、1 次化简，新路径为 0。有限预算、未识别表达式和未知真值的复杂残余仍走原生入口。二次化简回归将残余与原生第二遍逐项核对，上一轮记录的非不动点反例依然适用。 [字面量红测][sites-lit-red] · [吸收项红测][sites-bool-red] · [最终整库][sites-lib]
+
+最终版 `isla-lib` release 通过 1,418 项，25 项忽略，过滤已知 `i128_to_i64` 一项。`isla` 与 `isarch` 分别通过 302、26 项，区域臂通过 29 项、忽略 1 项。Sail I1–I6 共 18 项通过。与原生化起点逐文件比对，16 份导出完全相同，I2 的递归和平铺各有一处析取顺序改变，分别用独立 Z3 检查守卫不等价均为 UNSAT。MRET 冒烟退出 0，产出 2 条用例。补充的最终 MRET DAG 检查中，5 个片段、2 条路径内容与原基线逐项相同。共享盘等待使该补充运行在 manifest 发布前达到 240 秒外限，完整的待发布 manifest 保存在产物目录。 [Isla][sites-isla] · [区域臂][sites-arms] · [Sail][sites-sail] · [守卫差分][sites-sail-compare] · [MRET][sites-mret] · [DAG 补充][sites-dag]

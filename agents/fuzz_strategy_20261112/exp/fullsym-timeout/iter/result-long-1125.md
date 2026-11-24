@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-实验仍在进行。Isla `f0a1a6e8` 的 `solve-state` 收到 SIGTERM 时会补写诊断并终止进程，CLI 没有在整场到限时自动发布 partial 缓存的入口。本轮沿用 7200 秒程序限时与逐路径时限，调度外限为 7500 秒。 [简报](brief-long-test-1125.md)
+LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提前退出，已按相同二进制、场景、节点和预算重跑。Isla `f0a1a6e8` 的 `solve-state` 收到 SIGTERM 时会补写诊断并终止进程，CLI 没有在整场到限时自动发布 partial 缓存的入口。本轮沿用 7200 秒程序限时与逐路径时限，调度外限为 7500 秒。 [简报](brief-long-test-1125.md)
 
 ## 到限行为与 partial 缓存
 
@@ -13,7 +13,7 @@
 ## 受测版本与 T2 读回配置
 
 - 两项使用 Isla `f0a1a6e83adaaff1229811866bccf825178eab3e`、Rust 1.93.1 的 release 构建（含调试符号，ELF Build ID `0b8bf5c8d1076792ae04bd6457736a9b859d0143`）。本机使用官方 Z3 `d6c9b4fbb`；4090 随任务传送同一 Z3 与构建主机的 glibc loader 及 ELF 依赖。 [构建日志][build] · [来源记录][provenance]
-- 两项使用逐字节相同的冻结 IR 与 308 行场景配置，均复用前一场 LOAD。第 77 行为 `senvcfg = "symbolic"`，置于第 67 行的 `[symbolic_registers]` 下。配置解析校验该寄存器存在于冻结 IR，`"symbolic"` 写法由当前解析器支持。 [原始 TOML][config] · [完整逐行 TOML][numbered] · [配置解析器][config-parser] · [T2 旧探针](../../pagetable-loop/result-probe-load2h.md)
+- 4090 的正式二进制预检读入了原样 TOML 并进入 LOAD 根探索。两项使用逐字节相同的冻结 IR 与 308 行场景配置，均复用前一场 LOAD。第 77 行为 `senvcfg = "symbolic"`，置于第 67 行的 `[symbolic_registers]` 下。配置解析校验该寄存器存在于冻结 IR，`"symbolic"` 写法由当前解析器支持。 [原始 TOML][config] · [完整逐行 TOML][numbered] · [配置解析器][config-parser] · [正式二进制预检][probe-r2] · [T2 旧探针](../../pagetable-loop/result-probe-load2h.md)
 - T2 读回本轮 LOAD 的对应文件为同次构建的 `load/isarch`、`load/rv64d.ir`、原样 `load/scenario-B-retry.toml` 与已发布的 `cache/LOAD` 目录，使用 `--path-cache-read … --path-cache-encoding bin --path-cache-recompute-facts`。缓存目录须含 manifest 引用的全部分片。旧 `fuzz/main` 探针在场景解析阶段退出，尚无该二进制对 bincode 的兼容证据。 [读回选项][cli-cache] · [冻结 LOAD 目录][load]
 
 [build]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/build.log
@@ -29,4 +29,5 @@
 [explore]: ../../../../../.worktree/isla-long-1125-20261125/src/isarch/exec.rs#L3046
 [save]: ../../../../../.worktree/isla-long-1125-20261125/src/isarch/exec.rs#L3129
 [publish]: ../../../../../.worktree/isla-long-1125-20261125/src/isarch/path_cache/publish.rs#L248
+[probe-r2]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/verify-4090-r2/raw.log
 [config-parser]: ../../../../../.worktree/isla-long-1125-20261125/isla-lib/src/config.rs#L877

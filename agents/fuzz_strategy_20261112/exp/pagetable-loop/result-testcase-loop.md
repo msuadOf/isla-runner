@@ -1,6 +1,29 @@
-# Rust isarch 测试用例导出与 L1 编译
+# Rust isarch 测试用例导出、运行与 DiffTest
 
-**已认证 corpus 的正向短测生成 testcase 6 个，交叉编译 6 个（LOAD 3、STORE 3）；emu 到统一出口 0 个（未运行），difftest 差异 0 个（未运行）。** 另外，局部 fixture 正向生成 2 个并各复导一次且逐字节一致；1 个故意使编译器启动失败的用例仍生成源文件，3 条无效输入被拒绝。
+**已认证 corpus 的 6 个 testcase 均已生成、交叉编译，并实际交给 `xiangshan@a13efc877` 的 emu 与匹配 NEMU SO。短档（100,000 cycle、每例 35 秒、T32）确认 LOAD case 0、STORE case 0 和 STORE case 2 到统一 GOODTRAP，直接 DiffTest 一致；STORE case 1 在 `0x80000130` 处触发 XiangShan/NEMU 差异（最小复现已保留）；LOAD case 1 到 35 秒未出口，LOAD case 4 因运行器的停止标记被前一超时继承，未获得完整窗口。后两项均不宣称无差异。** 旧三方观察器路径在三例 LOAD 首条提交后 SIGSEGV，已确认同一 ELF 用原生 `emu --diff <NEMU>` 可到 GOODTRAP，故本轮正式结果采用 Rust runner 的显式 `direct_difftest` 模式；它仍复用 Rust 的 ELF、超时、日志与结果路径，只把匹配 NEMU SO 直接交给 emu，且只有 GOODTRAP 才记为一致。
+
+## 实际 emu / DiffTest 结果
+
+运行配置固定使用 `difftest-xiangshan/emu-baseline-a13efc877-20261112/emu` 与同目录 `riscv64-nemu-interpreter-so`；未重新构建 XiangShan。为给旧导出补足新的 `sample.json` 完整性契约，先从同一 corpus 重新导出到 `actual-*-run-ready/`，并对六个 `program.elf` 与上一轮 `actual-*/` 对应文件逐一执行 `cmp`，均一致。
+
+| 类别 | case / sample | emu 结果 | DiffTest 结论 | 用时与证据 |
+| --- | --- | --- | --- | --- |
+| LOAD | `case-000001-0` / 0 | GOODTRAP，2,811 guest cycles | 一致 | 3.37 s；[Rust 结果](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/run-load-a13-direct/case-000001-0/fixed/result.json) |
+| LOAD | `case-000002-1` / 1 | 35 s 未到出口 | 未验证，不是“无差异” | [结果](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/run-load-a13-direct/case-000002-1/fixed/result.json)；已满足单例可升至 2 分钟的条件 |
+| LOAD | `case-000003-4` / 4 | 未获完整窗口 | 未验证 | 前一例超时后停止标记被继承，0.35 s 即停止；[结果](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/run-load-a13-direct/case-000003-4/fixed/result.json) |
+| STORE | `case-000001-0` / 0 | GOODTRAP，2,959 guest cycles | 一致 | 3.47 s；原生日志保留在 [stdout](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/run-store-a13-direct/case-000001-0/fixed/stdout.log) |
+| STORE | `case-000002-1` / 1 | DiffTest 在提交 PC `0x80000130` 后退出 1 | **XiangShan/NEMU 差异** | 2.94 s；最小 ELF 为 [program.elf](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/actual-store-run-ready/case-000002-1/program.elf)，日志含 commit trace：[stdout](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/run-store-a13-direct/case-000002-1/fixed/stdout.log) |
+| STORE | `case-000003-2` / 2 | GOODTRAP | 一致 | 3.50 s；[Rust 结果](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/run-store-a13-direct/case-000003-2/fixed/result.json) |
+
+差异的最小复现命令为：
+
+```sh
+difftest-xiangshan/emu-baseline-a13efc877-20261112/emu \
+  -i .worktree/isla-testcase-loop-20261124/output-testcase-loop/actual-store-run-ready/case-000002-1/program.elf \
+  --diff difftest-xiangshan/emu-baseline-a13efc877-20261112/riscv64-nemu-interpreter-so -C 100000
+```
+
+初步归因只到边界层：该 ELF 通过静态出口与样本/PTE 一致性核对，emu 与 NEMU 已在同一指令流的提交比较中分歧；目前没有三方 trace，因此不能归因到页表语义、STORE 后态或某个硬件模块。观察器 SO 的 SIGSEGV 与该差异分开记录，不能用它解释该 case。
 
 ## 历史参考
 

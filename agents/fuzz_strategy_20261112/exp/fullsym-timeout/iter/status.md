@@ -1,5 +1,7 @@
 # 全符号 LOAD／STORE 当前状态（2026-11-24）
 
+**标量上界复用短测和整配置对照已完成。** 缩小的 Sv39 LOAD 第二轮求域中位 11.98→5.28 秒，整场 CPU 增 4.1%。整配置 T32／2400 秒两组第二轮均未返回。原生候选已通过定向复验，暂缓合入。 [逐根报告](result-scalar-domain-persist.md)
+
 **增量代入和化简候选已完成对照，LOAD 整体验收未通过。** 共同墙钟窗 CPU 下降 44.2%，RSS 采样峰值增加 8.3%。两侧各结束 2 个目标长根，均未写出完整 LOAD DAG。MRET 开关两侧 DAG 逐项一致。 [报告](result-incremental-rewrite.md)
 
 **增量改写在独立候选中已原生化。** 旧字段拒绝测试、Rust、Sail I1–I6 和 MRET 冒烟通过。本机 T64／600 秒成功结束 37 个根。 [验证](result-incremental-rewrite.md#原生化2026-11-25)
