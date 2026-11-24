@@ -222,3 +222,43 @@ C 单开直接跳过 4,298 次无关谓词代入，合并组跳过 1,721 次。A
 [sites-final-sail]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon-sail-retry.log
 [sites-final-sail-compare]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sail-carbon-retry-compare.json
 [sites-final-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/mret-carbon/output/log/MRET.log
+
+## 合入 isarch
+
+**本地 `isarch` 已合入 `4a98d3ce`，源码树与通过复验的 `e7911c00` 一致。** 父仓库的 Isla gitlink 仍指向合入前记录的提交。
+
+简报指定的合并提交 `82557629` 保留原生增量重写及小式缓存、构造期折叠和 Jump 判定。六个旧字段在 TOML 中设为 `true` 或 `false` 都会报未知字段。普通断言翻译持有稳定引用，切换活动守卫保留普通层，回退越过排除断言时清除该 `ExcludedAt`。标量候选上界沿用共同筛选入口，并在证明前缀撤回时失效。窄位切片排除只登记已发布断言，错误叶保留原始 AST 重放和入队前守卫矛盾判定。SymBits 与 P-G 入口的原有实现一并保留。 [合并简报](brief-incr-merge-isarch.md)
+
+`82557629` 的父提交为 `2f2ceb72` 和 `0a962545`。验证期间 `isarch` 推进到 `d8a18d3c`，加入整场协作停止和顶层入口见证复用。候选再合并为 `e7911c00`，保留 `dedup/tests.rs` 中双方各自添加的回归。两项新增的主线功能一并保留。
+
+| `82557629` 回归 | 结果 |
+| --- | --- |
+| `cargo test --offline --locked -j 12 -p isla-lib --release --lib -- --test-threads=8 --skip primop::tests::i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check` | 1,438 通过，26 忽略，过滤已知旧失败 1 项。含 768 组随机对照、六项改写回归、旧字段拒绝、窄位切片排除和原始 AST 重放。 [日志][merge-lib] |
+| `cargo test --offline --locked -j 12 -p isla-lib --release --lib region_arm_runtime_tests -- --test-threads=1` | 29 通过，1 忽略。 [日志][merge-arms] |
+| 标量两轮夹具及可达错误叶 | 两轮标量域取值逐项一致，首轮联合枚举各 1 次，次轮参照 1 次、原生路径 0 次。可达 PMP 错误叶、回退和兄弟臂回归通过。 [参照][merge-scalar-ref] · [原生][merge-scalar] · [PMP][merge-pmp] |
+| `cargo test --offline --locked -j 12 -p isla --release --lib --bin isarch -- --test-threads=8` | `isla` 库 303 通过，`isarch` 26 通过。 [日志][merge-isla] |
+| Sail 0.20.1 I1–I6，B64，`-T 2` | 关闭、递归和平铺合并共 18 项通过。 [日志][merge-sail] |
+| `make -o build-isarch solve-MRET THREADS=32 TASTIC=default SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s` | 求解退出 0，生成 2 条用例。 [日志][merge-mret] |
+
+本机 LOAD 只跑一场 `82557629`。沿用冻结 RV64D IR、B-retry 配置、Z3 5.4.0 `d6c9b4fbb`、默认 tactic 和逐路径限时 3600 秒。`-T 64`、不限核、程序／外限 600／635 秒。54 个根进入，49 个结束（47 成功、2 部分提交）。`vmem_read_addr@149` 进入 7 个、结束 2 个。日志记录 6 条已认证正常终态，到限退出，未见 panic、栈溢出或 Z3 化简错误，完整 LOAD DAG 未产出。 [IR 来源](result-load-2h-bincode.md) · [命令][merge-load-argv] · [根摘要][merge-load-roots]
+
+整场 `Z3_simplify` 为 **1,192,539** 次，`Z3_simplify_ex` 为 0，`Z3_substitute` 为 **4,557** 次。此前原生化 T64／600 秒记录分别为 2,416,593、0、16,174 次。本次计数用于合并冒烟验收，两场的根进度、源码和共享主机负载均有差异。 [合并版退出和计数][merge-load-exit] · [此前原生化计数][native-t64-exit]
+
+最终候选 `e7911c00` 通过 `cargo fmt --check`、`git diff --check`、带 `smt-thread-interrupt` 的 release 构建，以及 `cargo test --offline --locked -j 12 -p isla-lib -p isla --release --lib --bin isarch -- --test-threads=8 --skip primop::tests::i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。`isla-lib` 1,440 通过、26 忽略、过滤 1 项，`isla` 库 303 通过、`isarch` 26 通过。Jump 和顶层入口见证两项回归均通过。Sail I1–I6 复验 18 项通过，MRET 退出 0 并产出 2 条用例。600 秒 LOAD 的数字归于 `82557629`。 [构建][merge-final-build] · [Rust 复验][merge-final-rust] · [Sail 复验][merge-final-sail] · [MRET 复验][merge-final-mret] · [主线提交][merge-final-commit]
+
+[merge-lib]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/isla-lib.log
+[merge-arms]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/region-arms.log
+[merge-scalar-ref]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/scalar-reference.log
+[merge-scalar]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/scalar-persist.log
+[merge-pmp]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/pmp-live.log
+[merge-isla]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/isla.log
+[merge-sail]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/sail.log
+[merge-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/mret/output/log/MRET.log
+[merge-load-argv]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/load-t64-600/argv.json
+[merge-load-roots]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/load-t64-600/summary.json
+[merge-load-exit]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/load-t64-600/exit.json
+[merge-final-build]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/latest/build.log
+[merge-final-rust]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/latest/rust.log
+[merge-final-sail]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/latest/sail.log
+[merge-final-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/latest/mret/output/log/MRET.log
+[merge-final-commit]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/merge-isarch/latest/isarch-commit.txt

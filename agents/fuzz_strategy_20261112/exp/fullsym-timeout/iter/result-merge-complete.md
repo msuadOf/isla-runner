@@ -1,6 +1,6 @@
 # Path Merge 实施与复审记录
 
-**当前验收状态为部分实现。** 基线为 Isla `e900dacf`。代码位于独立工作树 `.worktree/isla-merge-complete-20261125` 的 `perf/merge-complete-20261125` 分支。下文的 `artifacts/` 相对于此工作树。[审查清单与 Carbon 设计对照](result-merge-complete-list.md)
+**I7 达到 1 条正常叶，I8 仍有 4 条，I9 仍有 2 条正常叶。全库 release 已通过，整项尚未验收。** 基线为 Isla `e900dacf`。代码位于独立工作树 `.worktree/isla-merge-complete-20261125` 的 `perf/merge-complete-20261125` 分支。下文的 `artifacts/` 相对于此工作树。[审查清单与 Carbon 设计对照](result-merge-complete-list.md)
 
 ## 实施范围
 
@@ -34,3 +34,35 @@
 ## 复审仍开放的有限反例
 
 循环 `append_loop_exit` 只试最后一组，后续 `Separate` 还会拼接早先出口。A/B/A 以及提前选择搭档的反例需要保留原始成员至前沿闭合。内层只读 R1 或 R2，外层另一臂读 R2→R1 时，已线性化的内层记录可能制造顺序冲突。两者均未对外发布。按组交付时还需要区分汇总域可满足与每组输入域可满足。只有给定表示、原始成员完整、守卫可达并互斥、审批与构造一致，二叉搜索穷尽后才有该前沿的最小性保证。
+
+
+## 最终候选的复验
+
+|项目|命令、实测及证据|
+|---|---|
+|出口规划与下界|四成员反例已从两组修至一组；左右子树均允许是合成节点。五成员构造子红测有 1,587 次尝试，优化后 4 次。最终独立 release 测量 n=10 有 9 次、70 μs，n=64 有 63 次、457 μs，均为两组；10 项在先前独立运行中也测到 674 μs。这里计数的是 `Planner::fold`。Carbon 的 19 次、1.38 ms 是其原型数据。硬墙钟与远程取消可中止搜索，临时符号只在构造批准方案时发布。见 `artifacts/red-composite.log`、`red-constructor-release.log`、`final-constructor.log`、`green-join-release.log`、`final-release-fixed.log`。|
+|库回归|本机 `CARGO_PROFILE_RELEASE_DEBUG=0 cargo test -p isla-lib --release --lib -- --skip i128_to_i64 --test-threads=8`，1,420 通过、0 失败、25 忽略、3 被过滤。第一次复验发现 6 个用例的布尔守卫被当成有限表达式去推导类型、1 个诊断用例重复计数。修正为按分支已知布尔类型登记守卫，双成员反向试合只计同一次诊断，7 项全部验绿。独立运行 `region_arm_` 测试 34 通过、1 忽略。`cargo fmt --all -- --check` 和 `git diff --check` 通过。|
+|isla 包|用同一 `rv64d.ir` 临时提供根目录夹具后，`cargo test -p isla --release --lib -- --skip i128_to_i64 --test-threads=8`，303 通过、0 失败。首次测试有 7 项缺 IR，已在复验后移除临时链接。见 `artifacts/final-isla-with-ir.log`。|
+|Sail 场景|既有场景与新增 I7 共 79 个场景编号，B64／B129，普通、递归、平铺三种模式。逐输入观测 468 项通过，已有 TODO 场景 D2 的 6 项未运行。首轮新编译时 5 个 B64 场景失败，原配置复跑 15 项全通过。I1–I6 两种位宽均得到前表叶数。I7 两种位宽均为 2/1/1，返回值和寄存器逐输入通过。见 `artifacts/final-scenes-*.log`、`rechecked-scenes.log`、`final-I7.log`。|
+|Carbon I8、I9|最终 B64 实跑 I8 普通／递归／平铺均为 4，合并目标 2 尚未达到。I9 普通／递归／平铺有 4/2/2 条正常叶，均以 3 退出；目标 1 条正常叶加 1 条退出叶尚未达成。见 `artifacts/final-I8-*.log`、`final-I9-*.log`。|
+|Isla property 与 MRET|运行 `ruby test/run_tests.rb --property-bin-dir target/release`，此前已有记录的 `linearize_slice.unsat`、`source_region_foreach_match.unsat` 在 B64／B129 仍失败。整套不能标通过。MRET 用同一模型、`-T 64`、单路径 30 秒、外限 45 秒，退出 0、产出 2 条。见 `artifacts/final-isla-suite.log`、`final-mret/`。|
+
+### 最终 600 秒窗口
+
+本机 B-retry、同一 rv64d.ir、同一 `-T 64`。命令的 `--timeout 3600s` 是单路径限时；两组采用相同的 `timeout -k 20s 600s` 来截取整个程序的窗口。候选只从基线配置中移除已删除的预算字段。以下“保留终态”是末份内存快照的 `resident_paths`，每列使用同一统计口径。命令、环境、配置、完整日志及退出记录见 `artifacts/{baseline,final}-{LOAD,STORE}/`。
+
+|指标|LOAD 基线→最终|STORE 基线→最终|
+|---|---:|---:|
+|成功根，根结束日志的 success|47→46|30→29|
+|部分前缀提交的根|1→2|0→0|
+|拒绝的根|0→0|3→2，均为 StateEffect|
+|保留终态|1→3|3→1|
+|路径记账 finished 段|281→282|279→277|
+|进程退出码|124→124|124→124|
+|峰值 RSS，KiB|10,679,124→10,772,100|6,414,512→5,295,828|
+
+LOAD 的 RetryOperand 在最后可用的累计诊断中均为 4，UnknownDeferredMode 的已认证前缀候选事件为 1→2。STORE 的 StateEffect 拒绝根为 3→2。两场最终日志均未出现 Rust panic。两场实测都少 1 个成功根，且 STORE 的保留终态少 2 条。共享机负载会造成波动；本次数据不足以签收“不退步”。两场都是时间窗口采样，未生成完整 DAG。
+
+### 交付决定
+
+当前工作树保留代码和复现实验，未提交或合入。按“若某点要改契约，停下写进清单”记录 Force 的进程退出和已调用的公共 collector 两个停点。若保持现行契约，可继续覆盖 Adaptive 域以及尚未调用 collector 的任务；若要统一所有模式并改变已发布结果的可观察次数，则需先定义 Force 退出与外部回调的批量提交语义。I8、I9、偏序及循环前沿仍是未完成的内部工作，不能用这两个契约边界证明它们已经最优。

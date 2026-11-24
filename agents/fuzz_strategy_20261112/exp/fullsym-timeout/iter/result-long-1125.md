@@ -1,8 +1,15 @@
 # 2026-11-25 全符号 LOAD 与 STORE 两小时长跑
 
-## 当前结论
+## 结论
 
-LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提前退出，已按相同二进制、场景、节点和预算重跑。Isla `f0a1a6e8` 的 `solve-state` 收到 SIGTERM 时会补写诊断并终止进程，CLI 没有在整场到限时自动发布 partial 缓存的入口。本轮沿用 7200 秒程序限时与逐路径时限，调度外限为 7500 秒。 [简报](brief-long-test-1125.md)
+**Isla `f0a1a6e8` 的 LOAD 和 STORE 均跑满 7200 秒，均未发布完整 DAG 或 partial 缓存。** LOAD 留下 6 条已检查正常终态，5 个访存长根在途。STORE 重跑留下 8 条已检查正常终态，1 个翻译根在途。LOAD 末段反复采到有限域候选化简，STORE 四窗的 89.61% 样本经过 `Z3_solver_check_assumptions`。两项均无 panic，日志中的逐路径到限丢弃数均为 0。 [LOAD 结果][load-stats] · [STORE 结果][store-stats] · [简报](brief-long-test-1125.md)
+
+| 指令 | 节点／线程 | 程序／外限（秒） | 已检查正常终态／错误叶 | 成功／在途根 | 峰值 RSS | 到限产物占用 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| LOAD | `public-4090server`／48 | 7200／7500 | 6／0 | 47／5 | 26.25 GiB | 120.0 MB |
+| STORE 重跑 | `public-Super-Server`／64 | 7200／7500 | 8／0 | 51／1 | 22.12 GiB | 488.8 MB |
+
+两节点预约均释放。每 600 秒记录任务目录大小，过 120 GB 停止，并保留 3 GiB 文件系统余量以防共享盘写满。这些保护均未触发。4090 由共享 scheduler 使用 32 GiB scope 上限，上轮 LOAD 使用 96 GiB。远端任务目录的输入以符号链接挂载，占用栏按各节点实际 `du -sb` 记录。 [LOAD 监控][load-monitor] · [STORE 监控][store-monitor] · [调度结案][store-scheduler]
 
 ## LOAD
 
@@ -36,6 +43,45 @@ LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提�
 同为 4090／T48 的 `f3f3da2e` 上轮是 47 个根成功、6 条正常终态，`vmem_read_addr@149` 也只成功 2 个。本轮 7 个翻译根均在约 695 秒内结束，上轮最晚约 1295 秒。两个短访存根分别用 99.6 和 111.5 秒，上轮为 222.5 和 227.9 秒。尾部五根仍未结束，其中三个最新登记的步数由上轮约 37 万推进到 65–70 万，另两个最后登记在约 37 万步且记录已久。峰值 RSS 从上轮 13.67 GiB 增到本轮 26.25 GiB。本轮同时纳入多项合入与采集变化，耗时未按改动单独归因。 [上轮两小时 LOAD](result-load-2h-relaxed.md) · [本轮采样][load-monitor]
 
 ## STORE
+
+本机／T64 的重跑在第 7200 秒收到包装器发出的 SIGTERM，子进程返回 `-15`，含收尾 7204.629 秒。scheduler 确认 `timeout / 124`，进程组已退出。日志记录 8 条已检查正常终态、0 条错误叶，逐路径到限丢弃为 0（日志口径）。没有 manifest 或 bincode 分片，未进入读回和抽样。 [退出记录][store-exit] · [调度结果][store-scheduler] · [收尾核对][store-audit] · [计数][store-stats]
+
+### 根时间线
+
+共启动 58 个根。51 个成功，5 个拒绝，1 个部分提交前缀，1 个到限时在途。下表使用与 LOAD 相同的时间口径。五个写内存合并根在入口判定阶段因 `StateEffect` 拒绝，均指向 `vmem_write_addr@135`（`sys/vmem_utils.sail:246:21`）。拒绝只用约 0.6–6.2 毫秒，随后普通路径继续执行。task 273 三次回到地址翻译，各用约 1710–1991 秒。 [全量根时间线][store-timeline] · [原始根事件][store-roots]
+
+| 根 | task | 开始（秒） | 结束（秒） | 用时（秒） | 结果 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `translationMode@2` | 276 | 4.0 | 4.0 | 0.0 | 成功 |
+| `translateAddrWithPBMT@13` | 276 | 4.0 | 118.1 | 112.4 | 成功 |
+| `translationMode@2` | 275 | 8.0 | 8.0 | 0.0 | 成功 |
+| `translateAddrWithPBMT@13` | 275 | 8.0 | 130.1 | 121.1 | 成功 |
+| `translationMode@2` | 274 | 8.0 | 8.0 | 0.0 | 成功 |
+| `translateAddrWithPBMT@13` | 274 | 8.0 | 136.1 | 127.3 | 成功 |
+| `translationMode@2` | 273 | 18.0 | 18.0 | 0.0 | 成功 |
+| `translateAddrWithPBMT@13` | 273 | 18.0 | 228.2 | 211.0 | 成功 |
+| `translateDataAddr@6` | 276 | 248.2 | 264.2 | 16.4 | 成功 |
+| `vmem_write_addr@106` | 276 | 266.2 | 266.2 | 6.20 ms | 拒绝，StateEffect |
+| `translateDataAddr@6` | 274 | 364.2 | 536.2 | 171.6 | 成功 |
+| `translateDataAddr@6` | 273 | 486.2 | 576.3 | 91.0 | 成功 |
+| `translateDataAddr@6` | 275 | 486.2 | 576.3 | 90.7 | 成功 |
+| `vmem_write_addr@106` | 275 | 669.6 | 669.6 | 0.60 ms | 拒绝，StateEffect |
+| `vmem_write_addr@106` | 274 | 717.6 | 717.6 | 0.74 ms | 拒绝，StateEffect |
+| `vmem_write_addr@106` | 273 | 777.6 | 777.6 | 0.62 ms | 拒绝，StateEffect |
+| `vmem_write_addr@218` | 273 | 3535.6 | 3535.6 | 1.72 ms | 拒绝，StateEffect |
+| `translationMode@2` | 273 | 4476.9 | 4476.9 | 0.1 | 成功 |
+| `translateAddrWithPBMT@13` | 273 | 4510.9 | 6501.4 | 1991.5 | 成功 |
+| `translationMode@2` | 273 | 5133.4 | 5133.4 | 0.2 | 成功 |
+| `translateAddrWithPBMT@13` | 273 | 5142.4 | 6942.6 | 1801.2 | 成功 |
+| `translationMode@2` | 273 | 5334.9 | 5334.9 | 0.2 | 成功 |
+| `translateAddrWithPBMT@13` | 273 | 5426.7 | 7136.6 | 1709.7 | 成功 |
+| `translateDataAddr@6` | 273 | 7130.6 | — | 71.3 | 到限时在途 |
+
+### 栈与上次两小时对照
+
+11 个计划时点中，10 次 GDB 返回 0，均恢复 Isla 的 Rust 帧。3600 秒档在输出第一条线程栈时超出 50 秒上限，02:36:41 补采成功，得到 74 行含 Isla 符号的帧。perf 同档已独立写盘。耗时较长的原生检查包含 `sys/vmem_utils.sail:126:4` 的分支可行性（7 次累计 1388 秒，单次最长 627 秒）及 `concurrency_interface/read_write_v1.sail:241:20` 的两类查询（14 次累计 1957 秒，单次最长 592 秒）。累计时长是已返回调用跨线程相加。 [GDB 补采][store-stack-retry] · [查询统计][store-stats]
+
+11 月 20 日本机 T32 的 `5af7617e` STORE 两小时留下 547 条正常终态、8787 个错误叶、173 次逐路径到限，未发布 DAG。当时逐路径限时 1200 秒，本轮为 7200 秒。版本、配置和线程数均有差异，终态数用于说明各场完成范围。较近的 `33d18fcc` 同配置短测在约 276 秒栈溢出，本轮四个首轮 `translateAddrWithPBMT@13` 根最晚于第 228 秒成功，跑满两小时。 [早期两小时 STORE](result.md#smt-long3-5af7617e) · [600 秒对照](result-store-600-same-config.md)
 
 ### perf 与调用方
 
@@ -82,11 +128,13 @@ LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提�
 - 整场到限由实验包装器发送 SIGTERM。启用合并诊断时，`SnapshotReporter` 的处理器只登记信号，统计线程补写信号快照与内存统计，然后恢复原信号动作并重新投递。campaign 的取消后保存只适用于 fuzz 批次。 [合并诊断信号处理][signals] · [campaign 取消][campaign]
 - `solve-state` 处理完探索队列和 ExecuteAs 续执行队列后，才把收集器中的路径交给缓存写入口。发布器写段和路径分片，最后用重命名发布 `manifest.json`。实现整场到限保存需要在执行器补协作停止，再让 `solve-state` 收尾流程把未处理工作登记为未完成并调用现有发布器。本轮保留现有源码。 [执行器入口][executor] · [探索收尾][explore] · [缓存入口][save] · [manifest 发布][publish]
 
+**后续合入版本已有整场限时选项。** 两小时 LOAD 于 03:08:46 退出，STORE 重跑于 03:29:12 退出。03:47:34，协作停止提交 `016918fd` 合入 `isarch@1978d0b0`。该版可加 `--program-timeout 7200s`，或配置 `[run_control]` 下的 `program_timeout = "7200s"`，并保留逐路径 `--timeout 7200s` 与缓存写出参数。由 isarch 内部发起停止，7500 秒外限留给收尾。独立验证已有非空 partial 和抽样结果，发布延迟仍有波动。两次长跑在合入前已经退出，合入版需要独立运行才能生成新的缓存。 [独立验证](result-graceful-stop.md)
+
 ## 受测版本与 T2 读回配置
 
-- 两项使用 Isla `f0a1a6e83adaaff1229811866bccf825178eab3e`、Rust 1.93.1 的 release 构建（含调试符号，ELF Build ID `0b8bf5c8d1076792ae04bd6457736a9b859d0143`）。本机使用官方 Z3 `d6c9b4fbb`；4090 随任务传送同一 Z3 与构建主机的 glibc loader 及 ELF 依赖。 [构建日志][build] · [来源记录][provenance]
+- 两项使用 Isla `f0a1a6e83adaaff1229811866bccf825178eab3e`、Rust 1.93.1 执行 `cargo build --locked -j 16 --release --bin isarch` 的 release 构建（含调试符号，ELF Build ID `0b8bf5c8d1076792ae04bd6457736a9b859d0143`）。本机使用官方 Z3 `d6c9b4fbb`；4090 随任务传送同一 Z3 与构建主机的 glibc loader 及 ELF 依赖。 [构建日志][build] · [来源记录][provenance]
 - 4090 的正式二进制预检读入了原样 TOML 并进入 LOAD 根探索。两项使用逐字节相同的冻结 IR 与 308 行场景配置，均复用前一场 LOAD。第 77 行为 `senvcfg = "symbolic"`，置于第 67 行的 `[symbolic_registers]` 下。配置解析校验该寄存器存在于冻结 IR，`"symbolic"` 写法由当前解析器支持。 [原始 TOML][config] · [完整逐行 TOML][numbered] · [配置解析器][config-parser] · [正式二进制预检][probe-r2] · [T2 旧探针](../../pagetable-loop/result-probe-load2h.md)
-- T2 读回本轮 LOAD 的对应文件为同次构建的 `load/isarch`、`load/rv64d.ir`、原样 `load/scenario-B-retry.toml` 与已发布的 `cache/LOAD` 目录，使用 `--path-cache-read … --path-cache-encoding bin --path-cache-recompute-facts`。缓存目录须含 manifest 引用的全部分片。旧 `fuzz/main` 探针在场景解析阶段退出，尚无该二进制对 bincode 的兼容证据。 [读回选项][cli-cache] · [冻结 LOAD 目录][load]
+- T2 读回本轮 LOAD 的对应文件为同次构建的 `load/isarch`、`load/rv64d.ir`、原样 `load/scenario-B-retry.toml` 与将来发布的 `cache/LOAD` 目录，使用 `--path-cache-read … --path-cache-encoding bin --path-cache-recompute-facts`。缓存目录须含 manifest 引用的全部分片。旧 `fuzz/main` 探针在场景解析阶段退出，尚无该二进制对 bincode 的兼容证据。本轮没有可供 T2 导入的缓存。 [读回选项][cli-cache] · [冻结 LOAD 目录][load]
 
 [build]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/build.log
 [provenance]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/input-provenance.txt
@@ -117,3 +165,11 @@ LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提�
 [store]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/
 [store-perf]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/perf-summary.json
 [store-ranks]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/perf-ranks.tsv
+[store-exit]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/exit.json
+[store-audit]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/exit-audit.txt
+[store-scheduler]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/scheduler-result.json
+[store-stats]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/run-summary.json
+[store-monitor]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/monitor.jsonl
+[store-timeline]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/root-timeline.tsv
+[store-roots]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/roots.jsonl
+[store-stack-retry]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store-r2/stack-3600-retry.log

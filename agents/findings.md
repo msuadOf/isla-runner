@@ -1,3 +1,7 @@
+# `solve-state` 整场停止与缓存发布（2026-11-25）
+
+Isla `f0a1a6e8` 的合并诊断收到 SIGTERM 时补写快照，再恢复原动作并重新投递。`solve-state` 的路径缓存写入口位于探索与 ExecuteAs 续执行收尾之后。协作停止在 `1978d0b0` 合入，经 `--program-timeout` 或 `[run_control].program_timeout` 可走 partial 发布流程。 [实测与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125.md#到限行为与-partial-缓存)
+
 # solve-state 停止时的 Z3 检查和缓存读回（2026-11-25）
 
 在 Isla `f0a1a6e8` 的全符号 LOAD 上，单个分支可行性检查实测可达 169.8 秒。解释器在指令步检查停止，无法及时唤回正在 Z3 内等待的线程。独立候选在探索线程登记活动查询，在独立线程调用 `Z3_interrupt`，收集器继续按原约束验证已交付的路径。真实 LOAD 的 1 条正常路径、8 个段、1024 条合并记录已通过读回重算和样本后态核对。多个后继共享同一条件证明时，在临时事务中给复合式命名可保留共享关系，重算后回滚该事务。 [实测与实现](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-graceful-stop.md)

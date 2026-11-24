@@ -87,3 +87,10 @@
 在现有 release 测试二进制上单独执行 `ISLA_F2_ERROR_CHILD=assertion ISLA_F2_FORCE=1 ISLA_STATS=1 … --exact executor::tests::region_merge_tests::region_merge_f2_force_and_adaptive_errors --nocapture`，得到 `SymbolicAssertion=1`、普通 fork 0 次、退出 86。测试在 collector 内显式断言 Force 不会调用它，父测试核对退出码和拒绝原因。若把这个注入错误交付为普通错误叶并让兄弟继续到 collector，会破坏已有契约。保留 Force 退出，在此处停止扩展；Adaptive 的正常兄弟仍属于实施范围。证据为工作树 `artifacts/contract-force.log` 和 `isla-lib/src/executor/tests/region_merge_tests.rs` 的 `region_merge_f2_force_and_adaptive_errors`。单线程公共入口也会在取下一个任务之前调用 collector，见 `executor.rs` 的 `start_single_with_timeout`。未来的内部批处理可以减少尚未交付的任务；对已发生的外部副作用无法撤销。
 
 用本工作树第一版 release 的 isla-property、Carbon 的 B64 IR 及 recursive 配置复跑，I7 期望 1 实得 2（退出 2），I8 期望 2 实得 4（退出 2），I9 期望 1 实得 2 条正常路径且有未完成路径（退出 3）。见工作树 `artifacts/I{7,8,9}-before.log`。
+
+
+### 最终复验回填
+
+- 点子 1 的可证明下界已接入真实规划器。n=10 的 release 夹具是 9 次折叠、70 μs、严格最少两组；n=64 是 63 次、457 μs。四成员左右合成反例为一组。搜索检查真实墙钟与远端取消。
+- 点子 6 的即时覆盖子集解决了 I7。两种位宽普通／递归／平铺均为 2/1/1，逐输入通过。I8 在 B64 仍有 4 条正常叶，I9 递归及平铺仍有 2 条正常叶并以 3 退出。
+- 逐项实施状态、尚未完成的有限反例、release 全库、场景及 LOAD／STORE 数据见[最终报告](result-merge-complete.md)。

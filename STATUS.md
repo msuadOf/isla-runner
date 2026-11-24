@@ -53,10 +53,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| W 增量重写六项改配置开关为原生，再追查剩余 `Z3_simplify`（用户要求：同窗调用数降到基线的 1/10 以上，理想 1%；目前仅 −32%）。原生化完成后合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [增量重写报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
-| LT2 长测第二轮：合入后的 isarch（含 EL、入口见证复用、整场限时、V、SymBits 原生化）同时跑 2 小时 LOAD（4090）与 STORE（本机），带 `--program-timeout` 到限留 partial 缓存 | Codex gpt-6.2-sol | `.worktree/isla-long-1125b-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125b.md) |
-| PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；先落盘清单→改→我检查→复审（用户单独要求的特性，与瓶颈无关） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [前置审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-ideas-review.md) |
-| ES 入口双胞胎合并与地址分片：实验结论——LH+LHU 合并约省一半 CPU（12.05→6.48 秒），但直接合并丢一个 corpus entry（页故障路径上 LH／LHU 无守卫区分）；Bare 单页 LD 分片最慢片比整根快约 31 倍，Sv39 有 5 片到 600 秒仍未结束。续做：合并加导出时恢复两个机器字的 entry，分片并行并在发布时汇总为现有 schema 7 的两份文件，继续切 Sv39 未完成的片 | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | [实验报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split-2.md) |
+| W 增量重写原生化与 `Z3_simplify` 剩余调用点：已合入 isarch（`4a98d3ce`）；`Z3_simplify` 同窗 204→约 114 万次（−44%，未达 1/10），首次读绑定仍约 106 万次。收尾核对合入后的测试与长测 | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) |
+| FR 首次读绑定 `Z3_simplify` 降一个数量级（目标 106 万→≤10 万；Astra 独立想办法，Carbon 另有分析，互不影响） | Codex gpt-6.2-astra | `.worktree/isla-first-read-simp-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-first-read-simplify.md) |
+| CF Carbon 创意性分析：首次读绑定为何每次是新表达式、怎样几乎不进 Z3（消费者分类、Rust 侧规范形与批量化） | agy carbon | `.worktree/isla-carbon-simp-20261125`（实验用） | 产出 `agy/carbon-first-read-simplify-1.md`。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-first-read-simplify.md) |
+| CR Carbon 创意性分析：循环多轮相似重复工作（LD／SD 最多 8 轮翻译）、符号下标向量更新的通用表示；并回应“TLB 旁路是否揽走模型职责”（须给先例，否则放弃） | agy carbon | `.worktree/isla-carbon-rounds-20261125`（实验用） | 产出 `agy/carbon-repeat-rounds-1.md`。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-repeat-rounds.md) |
+| PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；清单已落盘并追加意见，现按清单实现、再复审（用户单独要求的特性） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md) |
+| ES 入口双胞胎合并（保留两个机器字的 corpus entry）与地址分片并行（发布汇总为 schema 7 两份文件，不改读回格式）；Sv39 未结束的片继续再切 | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | [实验报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split-2.md) |
+| LT2 第二轮长测：isarch 含 EL、入口见证复用、整场限时、V、SymBits 原生化（不含 W 最后几轮、PM、ES），同时跑 2 小时 LOAD（4090）与 STORE（本机），到限留 partial 缓存 | Codex gpt-6.2-sol | `.worktree/isla-long-1125b-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125b.md) |
+| T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 
@@ -100,16 +104,20 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **第一轮长测（`f0a1a6e8`）已完成，均未出完整 DAG 或 partial 缓存（当时无整场限时）：** LOAD 五个访存长根到 7200 秒仍在途（步数 37 万→65–70 万，翻译根 695 秒内结束、上轮 1295 秒；两个短访存根 100／112 秒，上轮 222／228 秒；栈：43 条经 `Z3_simplify`，80 条均含 Rust 帧，代表链 `combined_values → Rewrites::narrow → Z3_simplify`）；STORE 51 成功、1 在途（7130 秒才进 `translateDataAddr@6`）、8 条已检查终态，五次写内存合并因 `StateEffect`（`vmem_write_addr@135`）被拒回普通路径，task 273 三次回到 `translateAddrWithPBMT@13` 各 1710–1991 秒，四窗 89.61% 栈经 `Z3_solver_check_assumptions`（入口分支可行性查询 7 次累计 1388 秒，另一类 14 次累计 1957 秒）。STORE 距完成很近，主要卡在写合并 `StateEffect` 拒绝导致的重复翻译和入口原生查询，后者已由入口见证复用解决。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125.md)
 
+### 已决定不做（2026-11-25）
+
+- **单指令内旁路 `tlb`、非对齐访存“至多双页分解”等改 Sail 模型或平台配置的方案：不做。** 理由：`tlb` 是模型的职责，Isla 不应揽走；改 Sail-RISC-V 要保证建模语义与原来一致；这类专用改写会降低 Isla 的通用性。若 Carbon 在 CR 中仍主张旁路 `tlb`，必须在现有代码里给出先例（例如某个 primop、`SeqMemory`），找不到就放弃；真正的问题改用通用机制解决（符号下标向量更新的通用表示、循环轮间相似工作的消解）。
+
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 2 | 在 V、W 合入后再跑一次整体 2 小时 LOAD／STORE（长测 LT 先拿当前基线），逐项对照剩余卡点 | Claude 调度 | 合入后的 Isla `isarch` | 记录完整 DAG、拒绝与各根时间线。 [既有长测](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md) |
-| 3 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2 `width_closed_continuation`、阶段 3 `incremental_choice_dag`／`coi_query_slicing`、P-G | Claude 调度 | 待长测 LT 与 W、V 合入后 | P-G 已无净收益（缺省关）；阶段 3 增量重写后需重测（此前 RSS +36%、收益小）；阶段 2 无可见收益。逐项判断能否缺省开，不能的写明数据依据。 |
-| 4 | 按 Carbon 开放式点子清单（C2 交付后）逐项核对源码，择优派 Codex | Claude | C2 交付后 | 重点：五个长根是否重复同一套地址翻译、第二轮同页翻译复用等由 Carbon 自行提出的方向。 |
-| 6 | T2 读回 LOAD 缓存受阻：T2 报告 `fuzz/main` 二进制解析不了 `scenario-B-retry.toml` 第 77 行 `senvcfg = "symbolic"`，且放宽超时那场 2 小时 LOAD 到限没发布缓存。长测 LT 已查明：当前 isarch 能解析该行（配置本身没问题，T2 旧 `fuzz/main` 二进制与配置不匹配）；整场到限不发布缓存，已派 G 实现协作停止 | Claude（LT 交付后核对） | 见 LT | T2 不需向主 agent 汇报，结果直接写入报告供用户转达。 |
-| 5 | 清理已合入的在途工作树：只删 `target` 与源码，保留 `artifacts`（报告里的证据链接） | Claude | 本轮已删约 80 GB 的 `target`；`/data1` 仅余约 30 GB，长测前需再确认 | 遵守：不删 scheduler 队列引用的文件，不动 300G.file（低于 10G 再处理）。 |
-| 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进。 |
+| 1 | LT2 出结果后，对照上一轮看五个 LOAD 长根与 STORE 最后一个根能否在 2 小时内收尾；缺口按栈与 perf 定位 | Claude | LT2 | 记录完整 DAG、partial 缓存是否发布、各根时间线。 |
+| 2 | W、FR、PM、ES 合入后再跑一次整体 2 小时 LOAD／STORE | Claude 调度 | 合入后的 `isarch` | 同 LT2；合入前问用户确认。 |
+| 3 | Carbon 的 CR、CF 交付后，对照源码核对，择优派 Codex／Astra（循环轮间相似工作的通用消解、符号下标向量更新的通用表示等） | Claude | CR、CF 交付后 | 要有数量级目标。 |
+| 4 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2、阶段 3、P-G（P-G 无净收益，缺省关）；各 `partial_commit_*` 可能随 PM 的“内层失败互不传播”被取代 | Claude 调度 | 待 PM、LT2 | 逐项判断，不能开的写明依据。 |
+| 5 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts` 证据；不删 scheduler 队列引用的文件；`/data1` 约 86 GB，低于 10 GB 才动 `300G.file` | Claude | 周期性 | 工作树数量约 109，已合入的在每轮合入后清理 `target`。 |
+| 6 | 探针升至 3600 秒、推进其余 345 个 clause | Claude 排期 | LOAD、STORE 均出完整 DAG 后 | — |
 
 ## T2 fuzzing 策略探索
 

@@ -1,5 +1,7 @@
 # 全符号 LOAD／STORE 当前状态（2026-11-24）
 
+**2026-11-25 两小时 LOAD／STORE 已收尾。** Isla `f0a1a6e8` 到限均无路径缓存。LOAD 5 个访存根在途，STORE 1 个翻译根在途。 `--program-timeout` 在两项退出后才合入。 [报告](result-long-1125.md)
+
 **2026-11-25 PMP／PTE 必死错误叶候选已完成性能对照。** Isla `e900dacf` 的隔离候选将本机 T64 的 LOAD／STORE 首轮翻译根提交中位从 54.06／56.02 秒降到约 0.87 秒，两项观测到的 NA4 和 PTE 认证叶均归零。两项仍未生成完整 DAG。 [报告](result-errleaf-pmp.md)
 
 **整场停止能发布可读的 partial，最终未达到 20 秒门槛。** 最终本机 T64／300 秒 LOAD 到限后 52.30 秒发布，73 项未完成，退出 124。另场非空 LOAD 已通过事实重算和样本后态核对。 [报告](result-graceful-stop.md)
@@ -12,7 +14,7 @@
 
 **增量代入和化简候选已完成对照，LOAD 整体验收未通过。** 共同墙钟窗 CPU 下降 44.2%，RSS 采样峰值增加 8.3%。两侧各结束 2 个目标长根，均未写出完整 LOAD DAG。MRET 开关两侧 DAG 逐项一致。 [报告](result-incremental-rewrite.md)
 
-**增量改写在独立候选中已原生化。** 旧字段拒绝测试、Rust、Sail I1–I6 和 MRET 冒烟通过。本机 T64／600 秒成功结束 37 个根。 [验证](result-incremental-rewrite.md#原生化2026-11-25)
+**原生增量重写及化简优化已合入本地 isarch `4a98d3ce`。** Rust、Sail I1–I6、MRET 和标量两轮及可达错误叶回归通过。简报指定合并版的本机 T64／600 秒 LOAD 结束 49 个根，原生化简 1,192,539 次、代入 4,557 次。 [合并验证](result-incremental-rewrite.md#合入-isarch)
 
 **化简调用点调查已完成，调用总量目标未达。** LOAD 同窗第二轮较基线降 44.2%，根数同为 49。第三轮在高负载下实测降 38.9%，结束 40 个根，首次读绑定仍有 106.5 万次原生化简。第三轮功能验证通过。 [逐点与剩余原因](result-incremental-rewrite.md#z3_simplify-剩余调用点)
 
