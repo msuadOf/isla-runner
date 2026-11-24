@@ -20,6 +20,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **合入后 STORE 600 秒复测已完成（未出完整 DAG）。** Isla `0d6431cc` 在 4090 跑满 600 秒（退出 124），无拒绝、panic 或栈溢出；4 个翻译长根只完成 1 个（合入前基线 4 个，但基线用 `dead` 策略、未开 B-retry 的十项部分提交开关，两轮不严格可比）。末窗热点是错误叶认证里的原生 Z3 检查。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-retest.md)
 
+**LOAD 长根耗时分析已完成：阶段 3 对这批根帮助有限。** `vmem_read_addr@149` 五个根各耗 5002–5179 秒，错误叶认证和原生 Z3 分支查询在根内均为 0 秒；约 55% 在 `checked_mem_read@13` 的臂内推演，最后约 2800 秒在 RAM 读长有限域处理（`sail_mem_read@78`，65 个上界候选、36 个越界）后超过逐路径 3600 秒预算。整根 `SolverSetup` 粗分账约 56%–59%。阶段 3 的约束锥切片省不到这批根的时间，缓存部分最多约 100 秒／根。排期因此改为先攻 RAM 读长有限域与定义链处理。 [分析报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-vmem-read-roots-analysis.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -27,11 +29,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（1 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| E 根耗时只读分析：`vmem_read_addr@149` 各根约 5100 秒的时间去向，评估阶段 3 能省多少 | Codex gpt-6.2-sol（只读） | 无 | 数据在 `load2h-defchain`。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-vmem-read-roots-analysis.md) |
 | F LOAD 上 P-F、P-G 开关 600 秒四臂对照（待办 2 的 LOAD 部分） | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/pfpg600` | 4090 与 Super-Server 各一台顺序跑，不用 preston。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-pfpg-600.md) |
 
 ### 待办（按顺序）
