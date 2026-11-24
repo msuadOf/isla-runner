@@ -49,13 +49,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（6 项）
+### 进行中（5 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | W 增量重写六项改配置开关为原生，再追查剩余 `Z3_simplify`（用户要求：同窗调用数降到基线的 1/10 以上，理想 1%；目前仅 −32%）。原生化完成后合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [增量重写报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
 | V 读长符号标量域跨内层合并保留：夹具上第二轮联合枚举 1→0 次、测试全绿，已合并 `32028a56` 基线（`6c4bec2e`，未并入 isarch）；真实 LOAD 对照仍在跑，2400 秒窗口里五个长根进入第二轮读长求域只停留 ≤365 秒，尚未复现收益。同时去掉它新加的 `scalar_domain_persist` 开关改原生。出报告后由我决定合入 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md) |
-| M Astra 审查 Path Merge 是否实现了用户的想法（嵌套互不拖累；同外层项合并、部分合并、最小 Test 数），类似问题是否已解决 | Codex gpt-6.2-astra | 只读 | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-ideas-review.md) |
 | C2 Carbon 开放式出点子与 insight（读代码、跑短实验；不预设方向，不核实我们已有想法） | agy carbon | `.worktree/isla-carbon-ideas-20261125`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-ideas-2.md`；出来后我对照源码核对再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-ideas-2.md) |
 | LT 长测：当前 isarch 同时跑 2 小时 LOAD（4090，`-T 48`）与 2 小时 STORE（本机 `-T 64`），逐路径超时 7200 秒，要带 Rust 帧的栈采样与本机 perf，看剩余卡点 | Codex gpt-6.2-sol | `.worktree/isla-long-1125-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125.md) |
 | G 整场程序限时与协作停止：到限或收到 SIGTERM 时停止并发布 partial 缓存（长测发现当前整场到限不发布缓存，T2 拿不到 bincode） | Codex gpt-6.2-astra | `.worktree/isla-graceful-stop-20261125` | 红测先行；本机 LOAD 300 秒限时读回验证。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-graceful-stop.md) |
@@ -79,6 +78,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 **SymBits 已原生化合入 isarch（`c675f1d0`，无开关）。** 出口收束（抽象事件、寄存器、路径记录发出前收束位宽，缓存版本仍为 7）、异宽位运算统一报错、`sym_bits` 配置旧字段报错。验证：isla-lib 1421 通过、isla 302 通过、Sail I1–I6 18 项加 A23／A24、MRET 通过；LOAD `-T 64` 600 秒对照原型开启侧：成功根 46→47，CPU −4.7%，RSS +12.3%。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
 
 **P-G B 臂入口优化已合入 isarch（`f0a1a6e8`，P-G 仍缺省关）：热入口 CPU 中位 5.46→0.32 ms（<100 事件热后缀 4.17→0.24 ms），大冷入口 2.19 倍；但 LOAD `-T 64` 600 秒开启（门槛 200）与关闭相比成功根 47 对 47、CPU 1.019 倍、RSS 1.278 倍，仅 98 次 B 认领，没有加速。** 门槛降到 150 认领增到 227 但少 1 个成功根，沿用 200。P-G 对 LOAD 无净收益的结论不变。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
+
+
+**Path Merge 想法审查完成：两条都是“部分实现”，且当前 LOAD 的瓶颈不在合并被拒。** 想法 1（内层问题不拖累外层）：Adaptive 出口分组能把内层不兼容的到达项交给父区，嵌套夹具里最内层两个字符串不能合并、外层仍汇合（5→1）；但内层耗尽共享片段预算、外层无法证明某项安全义务时，已做完的子合并仍可能随根事务回滚。想法 2（同外层项合并、部分合并、最小叶数）：同一出口的到达项已精确分组（6 项→3 组；I3 4→2、I4 4→3），但不跨已发布任务、不预知未来分支，整条指令没有最小性保证。数据：2 小时 LOAD 末份快照 125,956 次合并尝试只有 4 次拒绝（`UnknownDeferredMode`），说明合并拒绝不是当前长根瓶颈；五个 `partial_commit_*` 查询开关、前缀总开关等缺省仍关。建议：先在同一动态根上量“真正多出的叶和重做”，再决定跨出口合并是否值得做。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-ideas-review.md)
 
 ### 待办（按顺序）
 
