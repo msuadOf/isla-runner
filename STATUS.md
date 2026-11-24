@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（6 项）
+### 进行中（7 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -60,6 +60,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | L 放宽每路径超时（3600→7200 秒）后重跑 2 小时 LOAD，4090 节点 | Codex gpt-6.2-sol | `.worktree/isla-load2h-relaxed-20261124` | 用户同意放宽。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-relaxed.md) |
 | N 关 SMT（`--no-smt`）对照：验证“长根瓶颈是 Z3 求解还是 AST 改写”（用户提出） | Codex gpt-6.2-sol | `.worktree/isla-nosmt-probe-20261124` | 本机 `-T 64`，四场 600 秒。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-nosmt-load-probe.md) |
 | C 请 AGY Carbon 梳理长根瓶颈、设计算法优化（只给方案，不实现） | agy carbon | `.worktree/isla-carbon-bottleneck-20261124`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md`；方案对照源码核对后再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-bottleneck.md) |
+| I 查 `Z3_simplify`／`Z3_substitute` 能否增量、我们的调用方式是否让缓存失效（读 Z3 源码加量化，用户要求） | Codex gpt-6.2-sol | `.worktree/isla-simplify-incr-20261124`（临时计数） | 出确定结论。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-simplify-incremental.md) |
 
 ### 待办（按顺序）
 
