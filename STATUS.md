@@ -41,7 +41,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| L 谁在调用 `Z3_simplify`／`Z3_substitute`：用已有采样栈找最近的 Isla 调用方，给优化方向 | Codex gpt-6.2-sol | 无（调查） | 依据：采样 4 窗中叶帧 78%–84% 在 libz3，`Z3_simplify` 41%–77%、`Z3_substitute` 15%–50%，原生 `Z3_solver_check*` 为 0。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-z3-simplify-callers.md) · [采样报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md) |
+| M 有限域候选检查改为 Isla 侧直接求值，少走 `Z3_substitute`+`Z3_simplify` | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 依据：四窗栈 90.95% 在这两个 API，集中在 `Rewrites::narrow`、`excludes_branch_candidate`、`Rewrites::simplified`、`AnchorProjection::project_assertion`。验收：差分测试、整库全绿、LOAD 600／STORE 400 秒对比逐根耗时。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-ground-eval.md) · [调用方分析](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md) |
 
 ### 待办（按顺序）
 
