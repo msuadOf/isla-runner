@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（7 项）
+### 进行中（8 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -58,12 +58,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | S 路线 A `Val::SymBits` 原型（用户要求试） | Codex gpt-6.2-sol | `.worktree/isla-symbits-20261124` | 开关缺省关；LOAD 600 秒关/开对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-symbits.md) |
 | L 放宽每路径超时（3600→7200 秒）后重跑 2 小时 LOAD，4090 节点 | Codex gpt-6.2-sol | `.worktree/isla-load2h-relaxed-20261124` | 用户同意放宽。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-relaxed.md) |
 | N 关 SMT（`--no-smt`）对照：验证“长根瓶颈是 Z3 求解还是 AST 改写”（用户提出） | Codex gpt-6.2-sol | `.worktree/isla-nosmt-probe-20261124` | 本机 `-T 64`，四场 600 秒。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-nosmt-load-probe.md) |
-| C 请 AGY Carbon 梳理长根瓶颈、设计算法优化（只给方案，不实现） | agy carbon | `.worktree/isla-carbon-bottleneck-20261124`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md`；方案对照源码核对后再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-bottleneck.md) |
 | W 长根里代入／化简改成按子图增量（调查 I 已完成：Z3 API 每次调用重新开始、不能增量，但相邻输入约 1.8 万节点只有 0.4–2.5% 是新节点，应由 Isla 做稀疏重建、子式缓存与按输入化简缓存；实现第 1、2、3 项，缺省开） | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | LOAD 1500 秒对照。 [调查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incremental-rewrite.md) |
 
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
 | E P-G 的 B 臂入口压到 1 ms 量级（先分解耗时，再做持久线程 Context、差量后缀、共享不可变前缀；用户要求） | Codex gpt-6.2-sol | `.worktree/isla-pg-entry-20261124` | LOAD 600 秒开/关对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-entry-1ms.md) |
+| V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
+
+**Carbon 瓶颈分析已完成（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md)）：** 守卫切换每秒约 670 次清空缓存，增量后缀命中率 0%（优化 1，已追加给 W）；相邻调用 87–99% 重叠，稀疏重建（优化 2，在 W）；规范 AST 缓存（优化 3，W 第 3 项部分覆盖）；第 2..8 轮标量域丢失（优化 4，交 V）。方案未经源码逐条核对，由各 Codex 任务先核实。
 
 ### 待办（按顺序）
 
