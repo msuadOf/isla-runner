@@ -30,6 +30,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **符号标量统一入口与 P-F 已改缺省开并合入 `isarch`。** 整库仅剩已知的 `i128_to_i64` 一项失败，Sail I1–I5 共 15 项通过。默认配置下 STORE 400 秒（Super-Server，B-retry 配置）四个翻译根在约 297–332 秒全部汇合，无栈溢出；LOAD 600 秒七个翻译根全部汇合，与同机基线持平。注意：同一 STORE 同等配置在 4090 上两次约 275 秒耗尽线程栈，那是不带符号标量入口走旧具体化重试路径所致，缺省开启后该路径不再默认触发。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-defaults-on-1124.md)
 
+**P-G 开销审查完成：用户怀疑成立，是实现问题，不是并行本身不划算。** 每个认领 B 的线程在新 Z3 Context 里把 A 已翻译过的前缀整个重做一遍：6,360 次完整 B 的 CPU 中位数，创建 Context 2.83 ms、重放入口 196.44 ms、B 正文 2.90 ms，重放约是正文的 63.7 倍；重放里 65% 是重复的 `Z3_simplify`（旧定义在新绑定上又被当成首次取值再化简一遍）。嵌套时 98.7% 的认领来自另一个 B，公共前缀按层叠乘重复翻译。丢弃的 B 仅占 0.29% CPU，所以不是取消浪费。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -42,7 +44,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | M 有限域候选检查改为 Isla 侧直接求值，少走 `Z3_substitute`+`Z3_simplify` | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 依据：四窗栈 90.95% 在这两个 API，集中在 `Rewrites::narrow`、`excludes_branch_candidate`、`Rewrites::simplified`、`AnchorProjection::project_assertion`。验收：差分测试、整库全绿、LOAD 600／STORE 400 秒对比逐根耗时。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-ground-eval.md) · [调用方分析](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md) |
-| N P-G 并行实现审查：LOAD 上并行版 CPU 约 2 倍、完成根更少，用户判断实现可能有缺陷 | Codex gpt-6.2-astra | `.worktree/isla-pg-fix-20261124`（只在有明确小修时建） | 查入口重放成本、B 臂启动次数与嵌套叠乘、锁竞争，用 `perf` 采样证实；能修则修，验收完成根数不低于关闭并行、CPU 不超 1.3 倍。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-overhead-review.md) |
+| N P-G 修复：入口重放开销（B 重放前缀中位 196 ms，正文 2.9 ms，63.7 倍；重放里 65% 是重复 `Z3_simplify`）。步骤 1 重放不重复首次取值化简；步骤 2 线程复用与增量重放；总验收开启并行 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省保持关，验收通过后复核再改。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-fix.md) · [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md) |
 
 ### 待办（按顺序）
 
