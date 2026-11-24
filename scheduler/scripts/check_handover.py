@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scheduler.native import transport
 from scheduler.native.handover import PROTOCOL, read, alive
+from scheduler.native.state import open_state
 
 
 def main(argv=None):
@@ -26,7 +27,7 @@ def main(argv=None):
     config=checkpoint.get('config',invocation.get('config',{}))
     nodes={node['name']:node for node in config.get('nodes',[])}
     if not (run/'state.sqlite').is_file():raise ValueError('缺少状态数据库')
-    with closing(sqlite3.connect((run/'state.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+    with closing(open_state(run / 'state.sqlite', readonly=True)) as db:
         jobs=[json.loads(row[0]) for row in db.execute('SELECT record FROM jobs')]
     controller = read(run / 'ready.json', {})
     generation = read(run / 'controller-generation.json', {})

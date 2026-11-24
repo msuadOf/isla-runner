@@ -4,11 +4,11 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import sqlite3
 import time
 import uuid
 
 from scheduler.native.common import atomic_json, process_identity
+from scheduler.native.state import open_state, retry_locked, state_transaction
 
 PROTOCOL = 1
 EXIT_HANDOVER = 75
@@ -76,10 +76,8 @@ def controller_alive(run, run_id, job_id):
     return False
 
 
-def export_finals(run, db, job_id=None):
-    """DB 已提交而 JSON 尚未写完时，可以重复导出。"""
-    query='SELECT job_id,attempt_id,record FROM completions'
-    rows=db.execute(query+' WHERE job_id=?',(job_id,)) if job_id else db.execute(query)
+def export_finals(run, rows):
+    """DB 已提交而 JSON 尚未写完时，可以用已取出的结果重复导出。"""
     for job_id, attempt_id, record in rows:
         result = json.loads(record)
         directory = Path(run) / 'jobs' / job_id
@@ -88,24 +86,48 @@ def export_finals(run, db, job_id=None):
             atomic_json(directory / 'attempts' / attempt_id / 'result.json', result)
 
 
+def missing_state_evidence(result, error, *, execution_result):
+    """保留原执行结果供诊断和原有批次停止条件使用。"""
+    return dict(result, return_code=125, execution_confirmed=False,
+                infrastructure_error='缺少状态库证据：' + str(error),
+                state_db_error=str(error), execution_result=execution_result)
+
+
 def export_driver_result(run, job_id, result):
     """driver 不追加同一 job；SQLite 唯一记录生成完整 results.jsonl。"""
     run = Path(run)
-    with closing(sqlite3.connect(run / 'state.sqlite', timeout=30)) as db, db:
-        db.execute('CREATE TABLE IF NOT EXISTS driver_results(job_id TEXT PRIMARY KEY,record TEXT)')
-        db.execute('INSERT OR IGNORE INTO driver_results VALUES(?,?)', (job_id, json.dumps(result)))
-        rows = list(db.execute('SELECT record FROM driver_results ORDER BY rowid'))
-    return rebuild_driver_results(run,rows)
+    with closing(open_state(run / 'state.sqlite')) as db:
+        def persist():
+            db.execute('CREATE TABLE IF NOT EXISTS driver_results(job_id TEXT PRIMARY KEY,record TEXT)')
+            db.execute('INSERT OR IGNORE INTO driver_results VALUES(?,?)', (job_id, json.dumps(result)))
+            return db.execute('SELECT record FROM driver_results ORDER BY rowid').fetchall()
+
+        rows = state_transaction(db, persist)
+    return rebuild_driver_results(run, rows)
 
 
-def rebuild_driver_results(run,rows=None):
-    run=Path(run)
+def rebuild_driver_results(run, rows=None, *, ensure_table=False):
+    run = Path(run)
     if rows is None:
-        with closing(sqlite3.connect(run/'state.sqlite')) as db, db:
-            rows=list(db.execute('SELECT record FROM driver_results ORDER BY rowid'))
+        with closing(open_state(run / 'state.sqlite')) as db:
+            def read_rows():
+                if ensure_table:
+                    db.execute('CREATE TABLE IF NOT EXISTS driver_results(job_id TEXT PRIMARY KEY,record TEXT)')
+                return db.execute('SELECT record FROM driver_results ORDER BY rowid').fetchall()
+
+            rows = state_transaction(db, read_rows) if ensure_table else retry_locked(read_rows, db=db)
+    failures = sorted((run / 'driver-result-failures').glob('*.json'))
+    if failures:
+        present = {json.loads(row[0]).get('id') for row in rows}
+        for path in failures:
+            result = read(path)
+            if result['id'] not in present:
+                rows.append((json.dumps(result),))
+                present.add(result['id'])
     temporary = run / 'results.jsonl.tmp'
     temporary.write_text(''.join(row[0] + '\n' for row in rows))
     os.replace(temporary, run / 'results.jsonl')
+    return rows
 
 
 class DriverOwners:

@@ -5,7 +5,7 @@ import threading
 import time
 
 from scheduler.native.common import atomic_json, process_identity
-from scheduler.native.handover import PROTOCOL, FINAL_STATES, alive, read, export_finals, managed_owner
+from scheduler.native.handover import PROTOCOL, FINAL_STATES, alive, read, managed_owner
 from scheduler.native import transport
 from scheduler.native.worker import rss_termination
 
@@ -24,15 +24,16 @@ class ControllerHandover:
         self.handover_pending = None
         self.generation = 0
         self.resume_token = token
+        self.restore_failed_completions()
         if self.recover_run:
             self.restore_crash()
         elif token:
             self.restore_handover(token)
-        elif self.db.execute('SELECT count(*) FROM jobs').fetchone()[0]:
+        elif self.state_rows('SELECT 1 FROM jobs LIMIT 1'):
             raise ValueError('已有状态须使用交接或执行管理进程恢复入口')
-        for _,record in self.db.execute('SELECT id,record FROM jobs'):
+        for record, in self.state_rows('SELECT record FROM jobs'):
             self.export_state(json.loads(record))
-        export_finals(self.run, self.db)
+        self.export_completions()
 
     def controller_record(self):
         return dict(pid=os.getpid(), start=process_identity(os.getpid()), generation=self.generation,
@@ -167,9 +168,13 @@ class ControllerHandover:
                 raise RuntimeError('剩余认领窗口不足')
             with self.lock:
                 # 所有观察者已停止；一次事务保存整组，避免每项额外一次同步提交。
-                with self.db:
+                self.assert_current()
+
+                def persist():
                     for job in self.jobs.values():
-                        self.state(job, job['state'],_transaction=True)
+                        self.write_state(job)
+
+                self.write_db(persist, deadline=pending['deadline'] - 1)
                 for job in self.jobs.values():self.export_state(job)
                 if time.monotonic()+1>=pending['deadline']:
                     raise RuntimeError('保存检查点后剩余认领窗口不足')
@@ -234,7 +239,7 @@ class ControllerHandover:
         self.qos.last_dispatch = checkpoint['last_dispatch']
         for key, value in checkpoint['runtime'].items():
             setattr(self, key, set(value) if key == 'owned_nodes' else value)
-        self.jobs = {job_id:json.loads(record) for job_id,record in self.db.execute('SELECT id,record FROM jobs')}
+        self.jobs = {job_id:json.loads(record) for job_id,record in self.state_rows('SELECT id,record FROM jobs')}
         self.validate_handover()
         for name,node in self.qos.nodes.items():
             if node.get('local') and node['reserved']:
@@ -270,7 +275,7 @@ class ControllerHandover:
         # 首轮续租已完成，不能再拿旧续租截止约束导出；请求总时限仍然有效。
         self.handover_pending['deadline']=handover.get('request_deadline',handover['deadline'])
         self.handover_status('RELEASED',leases_claimed=True)
-        export_finals(self.run, self.db)
+        self.export_completions()
         self.handover_trace('restore_finished',deadline=self.handover_pending['deadline'])
         self.check_claim_deadlines()
 

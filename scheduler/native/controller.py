@@ -22,7 +22,9 @@ from scheduler.native.common import ENVIRONMENT, atomic_json, load_config, proce
 from scheduler.native.inputs import describe, runtime_files, sniff
 from scheduler.native.qos import QoS
 from scheduler.native import transport
-from scheduler.native.handover import RunIdentity, export_finals, managed_owner, read, PROTOCOL, EXIT_HANDOVER
+from scheduler.native.handover import (RunIdentity, export_finals, managed_owner, missing_state_evidence,
+                                       read, PROTOCOL, EXIT_HANDOVER, FINAL_STATES)
+from scheduler.native.state import open_state, retry_locked, state_transaction
 from scheduler.native.controller_handover import ControllerHandover
 from scheduler.native.recovery import ControllerRecovery
 from scheduler.native.durable import StaleController
@@ -31,7 +33,7 @@ from scheduler.native.live import LiveController
 from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION, MIN_FREE_DISK_BYTES, rss_termination
 from scheduler.native.stop_policy import task_error, stop_on_progress
 from scheduler.native.queue import queue_outcome
-from scheduler.native.resilience import settings, resource_problem as infrastructure_resource_problem
+from scheduler.native.resilience import append_infrastructure_event, settings, resource_problem as infrastructure_resource_problem
 from scheduler.native.sessions import DEFAULT_SESSION
 
 
@@ -82,40 +84,88 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             for node in self.qos.nodes.values():
                 node['resource_paused'] = True
         self.extra_cache_paths = []
-        self.db = sqlite3.connect(self.run / 'state.sqlite', check_same_thread=False)
-        self.db.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT, record TEXT)')
-        self.db.execute('CREATE TABLE IF NOT EXISTS events(id TEXT, state TEXT, timestamp REAL)')
-        self.db.execute('CREATE TABLE IF NOT EXISTS attempts(attempt_id TEXT PRIMARY KEY, job_id TEXT, state TEXT, record TEXT)')
-        self.db.execute('CREATE TABLE IF NOT EXISTS completions(job_id TEXT PRIMARY KEY,attempt_id TEXT,entry_id TEXT,record TEXT)')
-        self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS completion_entry ON completions(entry_id) WHERE entry_id IS NOT NULL')
-        self.db.commit()
-        for name in ('requests', 'jobs', 'cancel'):
-            (self.run / name).mkdir(exist_ok=True)
-        self.init_live(config_path,node_filter,sessions_path)
+        self.db = None
         try:
+            with self.lock:
+                self.db = open_state(self.run / 'state.sqlite', check_same_thread=False)
+                self.write_db(self.init_state_db)
+            for name in ('requests', 'jobs', 'cancel'):
+                (self.run / name).mkdir(exist_ok=True)
+            self.init_live(config_path,node_filter,sessions_path)
             self.recover_run=recover_run
             self.recovery_mode=False
             self.init_handover(handover_token)
             self.claim_generation()
         except BaseException:
-            self.db.close()
+            with self.lock:
+                if self.db is not None:
+                    self.db.close()
             self.identity.close()
             raise
 
-    def state(self, job, state, _transaction=False, **fields):
+    def init_state_db(self):
+        self.db.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT, record TEXT)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS events(id TEXT, state TEXT, timestamp REAL)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS attempts(attempt_id TEXT PRIMARY KEY, job_id TEXT, state TEXT, record TEXT)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS completions(job_id TEXT PRIMARY KEY,attempt_id TEXT,entry_id TEXT,record TEXT)')
+        self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS completion_entry ON completions(entry_id) WHERE entry_id IS NOT NULL')
+
+    def write_db(self, fn, *, deadline=None):
+        with self.lock:
+            return state_transaction(self.db, fn, deadline=deadline)
+
+    def state_rows(self, query, params=()):
+        with self.lock:
+            return retry_locked(lambda: self.db.execute(query, params).fetchall(), db=self.db)
+
+    def export_completions(self):
+        rows = self.state_rows('SELECT job_id,attempt_id,record FROM completions')
+        export_finals(self.run, rows)
+
+    def write_state(self, job):
+        """调用方须持锁，且负责整个事务的提交或回滚。"""
+        record = json.dumps(job)
+        self.db.execute('INSERT OR REPLACE INTO jobs VALUES(?,?,?)', (job['job_id'], job['state'], record))
+        if job.get('attempt_id'):
+            self.db.execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?,?)',
+                            (job['attempt_id'], job['job_id'], job['state'], record))
+        self.db.execute('INSERT INTO events VALUES(?,?,?)', (job['job_id'], job['state'], time.time()))
+
+    def state(self, job, state, **fields):
         with self.lock:
             self.assert_current()
             job.update(fields, state=state)
-            self.db.execute('INSERT OR REPLACE INTO jobs VALUES(?,?,?)',
-                            (job['job_id'], state, json.dumps(job)))
-            if job.get('attempt_id'):
-                self.db.execute('INSERT OR REPLACE INTO attempts VALUES(?,?,?,?)',
-                                (job['attempt_id'], job['job_id'], state, json.dumps(job)))
-            self.db.execute('INSERT INTO events VALUES(?,?,?)', (job['job_id'], state, time.time()))
-            if _transaction:
-                return
-            self.db.commit()
+
+            try:
+                self.write_db(lambda: self.write_state(job))
+            except sqlite3.Error as error:
+                job['state_db_error'] = str(error)
+                self.state_write_failed(job, state, error)
+                return False
             self.export_state(job)
+            return True
+
+    def state_write_failed(self, job, state, error):
+        self.infrastructure_event('state_db_write_failed', job_id=job['job_id'],
+                                  attempt_id=job.get('attempt_id'), state=state, error=str(error))
+
+    def write_completion(self, job):
+        """在调用方的事务内同时登记终态与唯一的结果。"""
+        self.write_state(job)
+        row = (job['job_id'], job.get('attempt_id'), json.dumps(job['result']))
+        self.db.execute('INSERT INTO completions VALUES(?,?,?,?)',
+                        (row[0], row[1], job.get('entry_id') or job.get('manifest', {}).get('entry_id'), row[2]))
+        return row
+
+    def restore_failed_completions(self):
+        for path in (self.run / 'jobs').glob('*/state-db-failure.json'):
+            job = read(path)
+            def persist():
+                if not self.db.execute('SELECT 1 FROM completions WHERE job_id=?', (job['job_id'],)).fetchone():
+                    self.write_completion(job)
+
+            self.write_db(persist)
+            path.unlink()
 
     def export_state(self, job):
         atomic_json(self.run / 'jobs' / job['job_id'] / 'state.json', job)
@@ -126,8 +176,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
         self.assert_current()
         with self.lock:
             record = dict(event=event, timestamp=time.time(), **fields)
-            with (self.run / 'infrastructure-events.jsonl').open('a') as stream:
-                stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+            append_infrastructure_event(self.run, record)
             self.infrastructure_counts[event] = self.infrastructure_counts.get(event, 0) + 1
             atomic_json(self.run / 'infrastructure-summary.json', dict(counts=self.infrastructure_counts,
                         total=sum(self.infrastructure_counts.values()), updated=time.time()))
@@ -177,7 +226,10 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
     def requeue_lost(self, job, error):
         with self.lock:
             old = dict(job)
-            self.state(old, 'LOST', infrastructure_error=str(error))
+            if old.get('state_db_error') or not self.state(old, 'LOST', infrastructure_error=str(error)):
+                job['state_db_error'] = old['state_db_error']
+                self.finish(job, None, release=False)
+                return
             self.retired.append(old)
             progress = self.run / 'jobs' / job['job_id'] / 'progress.json'
             if progress.exists():
@@ -193,7 +245,8 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             for key in ('attempt', 'return_code', 'remote_manifest'):
                 job.pop(key, None)
             self.qos.nodes[old['node']]['execution_paused'] = True
-            self.state(job, 'WAITING')
+            if not self.state(job, 'WAITING'):
+                self.finish(job, None)
             self.changed.set()
 
     def recover_remote(self, job, error):
@@ -348,7 +401,11 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 break
 
     def finish(self, job, result, release=True):
-        # 能释放预约的前置失败／取消已确认没有执行；未知后代的分支显式传release=False。
+        # 能释放预约的前置失败／取消已确认没有执行；未知后代的分支显式传 release=False。
+        # None 表示状态写入已失败，且没有可用于批次停止判断的执行结果。
+        execution_result = result
+        if result is None:
+            result = dict(return_code=125)
         result.setdefault('execution_confirmed', release)
         if self.isolate_task_error(result):
             result['task_error'] = True
@@ -364,6 +421,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             self.infrastructure_event('resource_stop', job_id=job['job_id'], node=job.get('node'),
                                       problem=result['problem'])
         with self.lock:
+            self.assert_current()
             current=self.current_queue_entries()
             manifest = job.get('manifest', {})
             entry_id = job.get('entry_id') or manifest.get('entry_id')
@@ -373,31 +431,63 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 session = entry.get('session', manifest.get('session', session))
             result.setdefault('session', session)
             result.setdefault('node', job.get('node'))
-            previous=self.db.execute('SELECT attempt_id,record FROM completions WHERE job_id=?',(job['job_id'],)).fetchone()
-            stored=self.db.execute('SELECT record FROM jobs WHERE id=?',(job['job_id'],)).fetchone()
-            if stored and json.loads(stored[0]).get('attempt_id') != job.get('attempt_id'):
-                atomic_json(self.run/'jobs'/job['job_id']/'attempts'/job['attempt_id']/'result.json',result)
+            job_id, attempt_id = job['job_id'], job.get('attempt_id')
+            directory = self.run / 'jobs' / job_id
+            current_job = self.jobs.get(job_id)
+            if current_job is not None and current_job.get('attempt_id') != attempt_id:
+                atomic_json(directory / 'attempts' / attempt_id / 'result.json', result)
                 return
-            if previous:
-                export_finals(self.run,self.db,job['job_id'])
+            known = current_job if current_job is not None else job
+            if known.get('state') in FINAL_STATES and known.get('result') is not None:
+                export_finals(self.run, [(job_id, attempt_id, json.dumps(known['result']))])
                 return
-            job['result'] = dict(result)
-            if release:
-                self.qos.release(job['job_id'])
-            if not release:
-                self.qos.nodes[job['node']]['execution_unknown'] = True
-            if not release and result.get('local'):
-                node = self.qos.nodes[job['node']]
-                if node.get('work_dir'):
-                    atomic_json(Path(node['work_dir']) / 'native/local-unknown' / (job['job_id'] + '.json'), result)
-            state = 'UNKNOWN' if not release else 'CANCELLED' if result.get('cancelled') else (
+
+            state_error = job.get('state_db_error')
+            if state_error:
+                result = missing_state_evidence(result, state_error, execution_result=execution_result)
+            state = 'UNKNOWN' if not release else 'CANCELLED' if result.get('cancelled') and not state_error else (
                 'SUCCEEDED' if result['return_code'] == 0 else 'FAILED')
-            with self.db:
-                self.state(job, state, session=result['session'], return_code=result['return_code'], _transaction=True)
-                self.db.execute('INSERT INTO completions VALUES(?,?,?,?)',(job['job_id'],job.get('attempt_id'),
-                    job.get('entry_id') or job.get('manifest',{}).get('entry_id'),json.dumps(result)))
+            completed = dict(job, state=state, result=dict(result), session=result['session'], return_code=result['return_code'])
+
+            def persist():
+                previous = self.db.execute('SELECT job_id,attempt_id,record FROM completions WHERE job_id=?',
+                                           (job_id,)).fetchone()
+                stored = self.db.execute('SELECT record FROM jobs WHERE id=?', (job_id,)).fetchone()
+                if (stored and json.loads(stored[0]).get('attempt_id') != attempt_id
+                        and not (state_error and current_job is job)):
+                    return 'stale', None
+                if previous:
+                    return 'previous', previous
+                return 'completed', self.write_completion(completed)
+
+            status, row = 'unwritten', None
+            if execution_result is not None:
+                try:
+                    status, row = self.write_db(persist)
+                except sqlite3.Error as error:
+                    self.state_write_failed(job, state, error)
+                    result = missing_state_evidence(result, error, execution_result=execution_result)
+                    completed.update(state='FAILED' if release else 'UNKNOWN', result=result, return_code=125)
+            if status == 'unwritten':
+                # 崩溃恢复时先补回 SQLite，避免按旧状态重新派发。
+                atomic_json(directory / 'state-db-failure.json', completed)
+                row = (job_id, attempt_id, json.dumps(result))
+            if status == 'stale':
+                atomic_json(directory / 'attempts' / attempt_id / 'result.json', result)
+                return
+            if status == 'previous':
+                export_finals(self.run, [row])
+                return
+            job.update(completed)
+            if release:
+                self.qos.release(job_id)
+            else:
+                node = self.qos.nodes[job['node']]
+                node['execution_unknown'] = True
+                if result.get('local') and node.get('work_dir'):
+                    atomic_json(Path(node['work_dir']) / 'native/local-unknown' / (job_id + '.json'), result)
             self.export_state(job)
-            export_finals(self.run,self.db,job['job_id'])
+            export_finals(self.run, [row])
             self.write_queue_status(current)
             self.changed.set()
 
@@ -648,7 +738,8 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
     def perform_local(self, job):
         directory = self.run / 'jobs' / job['job_id']
         self.freeze_job_policy(job)
-        self.state(job, 'STARTING', local=True, transferred_bytes=0)
+        if not self.state(job, 'STARTING', local=True, transferred_bytes=0):
+            return self.finish(job, None)
         # proxy 持有原 recipe 的 stdout/stderr 与完整环境；让它直接启动原命令。
         atomic_json(directory / 'local.json', dict(manifest=job['manifest'], node=job['node'],
                                                   job_id=job['job_id'], attempt_id=job['attempt_id'],
@@ -706,16 +797,19 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             return
         try:
             manifest = self.prepare_remote(job['manifest'])
-            self.state(job, 'RESERVED', remote_manifest=manifest)
+            if not self.state(job, 'RESERVED', remote_manifest=manifest):
+                return self.finish(job, None)
         except Exception as error:
             self.finish(job, dict(return_code=125, job_id=job['job_id'], infrastructure_error=str(error)))
             return
         started = False
         try:
-            self.state(job, 'STAGING')
+            if not self.state(job, 'STAGING'):
+                return self.finish(job, None)
             sync = transport.stage(node, self.workspace_id, manifest['generation'], manifest['entries'],
                                    cancelled=lambda: self.cancelled(job))
-            self.state(job, 'STARTING', transferred_bytes=sync['transferred_bytes'])
+            if not self.state(job, 'STARTING', transferred_bytes=sync['transferred_bytes']):
+                return self.finish(job, None)
             if self.cancelled(job):
                 self.finish(job, {'return_code': 130, 'cancelled': True, 'job_id': job['job_id']})
                 return
@@ -773,11 +867,15 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 with self.lock:
                     self.qos.release(job['job_id'])
                     if self.resilience['enabled']:
-                        self.state(dict(job), 'NOT_STARTED', staging_error=str(error))
+                        old = dict(job)
+                        if not self.state(old, 'NOT_STARTED', staging_error=str(error)):
+                            job['state_db_error'] = old['state_db_error']
+                            return self.finish(job, None)
                         self.infrastructure_event('staging_retry', node=node['name'], job_id=job['job_id'],
                                                   attempt_id=job['attempt_id'], error=str(error))
                         job['attempt_id'] = uuid.uuid4().hex
-                    self.state(job, 'WAITING', staging_error=str(error))
+                    if not self.state(job, 'WAITING', staging_error=str(error)):
+                        return self.finish(job, None)
                     self.changed.set()
                 return
             if self.resilience['enabled']:
@@ -818,7 +916,9 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 continue
             job = {'job_id': job_id, 'attempt_id': uuid.uuid4().hex, 'submitted': time.time()}
             self.jobs[job_id] = job
-            self.state(job, 'PREPARING')
+            if not self.state(job, 'PREPARING'):
+                self.finish(job, None)
+                continue
             try:
                 request = json.loads(path.read_text())
                 job['entry_id']=request.get('entry_id')
@@ -832,7 +932,9 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                         self.finish(job, dict(return_code=125, config_error=error, session=session, node=None))
                         continue
                     raise ValueError(f"UNSCHEDULABLE：{manifest['cores']} 核超过所有节点容量")
-                self.state(job, 'WAITING')
+                if not self.state(job, 'WAITING'):
+                    self.finish(job, None)
+                    continue
                 self.poll_queue_policy()
                 self.sync_queue_job(job)
             except Exception as error:
@@ -892,7 +994,9 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                 considered.add(job['job_id'])
                 name = self.qos.reserve(job['job_id'], job['manifest']['cores'], **({'nodes':nodes} if nodes is not None else {}))
                 if name is not None:
-                    self.state(job, 'RESERVED', node=name, session=session)
+                    if not self.state(job, 'RESERVED', node=name, session=session):
+                        self.finish(job, None)
+                        continue
                     thread = threading.Thread(target=self.perform_guarded, args=(job,), name=job['job_id'], daemon=True)
                     self.threads.append(thread)
                     thread.start()
@@ -968,7 +1072,10 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
         if self.handover_released:return
         try:self.assert_current()
         except StaleController:
-            self.db.close();self.identity.close();return
+            with self.lock:
+                self.db.close()
+            self.identity.close()
+            return
         self.stopping = True
         self.resource_stop.set()
         self.node_stop.set()
@@ -999,7 +1106,8 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
             except Exception as error:
                 self.infrastructure_event('owner_release_pending', node=name, error=str(error))
         for thread in [*self.cpu_workers.values(),*self.resource_workers.values()]:thread.join(timeout=6)
-        self.db.close()
+        with self.lock:
+            self.db.close()
         self.identity.close()
 
 

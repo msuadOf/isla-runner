@@ -307,6 +307,8 @@ threshold = max(1, cores // 2)
 
 每轮入口在终端打印 `scheduler/runtime/native/runs/<run-id>/`。其中 `status.json` 为资源与状态摘要，`state.sqlite` 保存任务状态与状态事件，`jobs/<job-id>/` 保存参数和退出证据。本地额外保存启动/完成元数据，不复制产物或日志；远端另保存实时片段、最终 `tail.log` 与产物索引。
 
+状态库统一通过 `open_state` 打开，写连接使用 WAL，所有连接的 `busy_timeout` 为 30 秒；避免直接对 `state.sqlite` 调用 `sqlite3.connect`。
+
 远端任务的数据位于 `<work_dir>/native/`：
 
 ```text
