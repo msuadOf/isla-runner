@@ -49,13 +49,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（3 项）
+### 进行中（4 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| W 增量重写（稀疏重建、子式缓存、精确布尔化简缓存、缓存与守卫解耦等六项）已实现并验收：LOAD 同窗 CPU −44.2%、原生 `Z3_substitute` −97.4%、RSS +8.3%，完成根数持平（均无完整 DAG）。续做：去掉六个配置开关改原生（用户原则：内部优化不加开关），再合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
+| W 增量重写六项改配置开关为原生，再追查剩余 `Z3_simplify`（用户要求：同窗调用数降到基线的 1/10 以上，理想 1%；目前仅 −32%）。原生化完成后合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [增量重写报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
 | V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
 | C2 Carbon 开放式出点子与 insight（读代码、跑短实验；不预设方向，不核实我们已有想法） | agy carbon | `.worktree/isla-carbon-ideas-20261125`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-ideas-2.md`；出来后我对照源码核对再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-ideas-2.md) |
+| LT 长测：当前 isarch 同时跑 2 小时 LOAD（4090，`-T 48`）与 2 小时 STORE（本机 `-T 64`），逐路径超时 7200 秒，要带 Rust 帧的栈采样与本机 perf，看剩余卡点 | Codex gpt-6.2-sol | `.worktree/isla-long-1125-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125.md) |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 
@@ -81,9 +82,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关（LOAD 四臂由 F 在做；STORE 在同等配置下重比，600 秒量级优先本机 `-T 64`） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
-| 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G、阶段 2 `width_closed_continuation`、阶段 3 `incremental_choice_dag`／`coi_query_slicing` | Claude 调度 | 待 R、O 合入后 | P-G 再审查中（R）；阶段 3 开启 RSS +36%、收益小；阶段 2 无可见收益。逐项判断是否能缺省开（遵循“能合并就合并、缺省开”），不能开的写明数据依据。 |
-| 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进，按需采用 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
+| 2 | 在 V、W 合入后再跑一次整体 2 小时 LOAD／STORE（长测 LT 先拿当前基线），逐项对照剩余卡点 | Claude 调度 | 合入后的 Isla `isarch` | 记录完整 DAG、拒绝与各根时间线。 [既有长测](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md) |
+| 3 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2 `width_closed_continuation`、阶段 3 `incremental_choice_dag`／`coi_query_slicing`、P-G | Claude 调度 | 待长测 LT 与 W、V 合入后 | P-G 已无净收益（缺省关）；阶段 3 增量重写后需重测（此前 RSS +36%、收益小）；阶段 2 无可见收益。逐项判断能否缺省开，不能的写明数据依据。 |
+| 4 | 按 Carbon 开放式点子清单（C2 交付后）逐项核对源码，择优派 Codex | Claude | C2 交付后 | 重点：五个长根是否重复同一套地址翻译、第二轮同页翻译复用等由 Carbon 自行提出的方向。 |
+| 5 | 清理已合入的在途工作树：只删 `target` 与源码，保留 `artifacts`（报告里的证据链接） | Claude | 本轮已删约 80 GB 的 `target`；`/data1` 仅余约 30 GB，长测前需再确认 | 遵守：不删 scheduler 队列引用的文件，不动 300G.file（低于 10G 再处理）。 |
+| 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进。 |
 
 ## T2 fuzzing 策略探索
 
