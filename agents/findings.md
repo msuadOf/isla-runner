@@ -3708,3 +3708,5 @@ Isla `ee7db87e` 的范围义务先冻结反例，再在活动臂加断言。内�
 ### P-G 热入口的断言后缀（Isla `ee7db87e` 加独立候选）
 
 原生 `Z3_solver_push` 会先处理已登记断言。B 入口只登记稳定前缀，最后最多 32 条断言与正文缓冲一起随查询发送。约束锥切片、独立查询和模型见证都走含该后缀的公共查询前提。本机 LOAD 的 T32 热入口中位从 5.647 降至 0.352 ms。 [代码与分段数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
+
+合入 Isla `32028a56` 后复验，热入口中位 5.456 → 0.318 ms，同批大冷入口 31.287 → 14.254 ms。 [新版数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)

@@ -1,6 +1,6 @@
 # Rust isarch 测试用例导出与 L1 编译
 
-<!-- 实测汇总 -->
+**已认证 corpus 的正向短测生成 testcase 6 个，交叉编译 6 个（LOAD 3、STORE 3）；emu 到统一出口 0 个（未运行），difftest 差异 0 个（未运行）。** 另外，局部 fixture 正向生成 2 个并各复导一次且逐字节一致；1 个故意使编译器启动失败的用例仍生成源文件，3 条无效输入被拒绝。
 
 ## 历史参考
 
@@ -40,6 +40,23 @@ git diff --check
 
 实现前的局部红测退出 101。当时缺少正式入口且测试尚未正确引用已有 fixture。接通入口后，字节比较仍失败。用 `readelf -aW` 对比确认 ELF 的 FILE 符号包含 GCC 每次生成的随机临时对象名。正式导出加用 `-save-temps=obj -dumpdir ./` 固定对象名，编译后清理中间文件。最终的回归测试比较两次独立导出的整棵目录，包括 ELF、反汇编、元数据和汇总。[红测日志](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/red.log) · [首次字节比较日志](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/green.log) · [最终局部测试日志](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/green-fixed.log)
 
-真实短测用已认证归档的 LOAD 样本 `0,1,4` 和 STORE 样本 `0,1,2`。LOAD 选入一条成功访存，顺序遵循原归档。另从 LOAD、STORE 旧域 `initial-corpus.jsonl` 各取第一条，核对截断标记导致的拒绝。短测使用冻结共同输入域和已有平台配置。[受测输入归档清单](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/smoke/sources.tsv) · [共同输入域](raw/merged-run/input-domain.json) · [本次运行配置](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/smoke/runtime.json)
+| 验证 | 结果 |
+| --- | --- |
+| `cargo test --release --lib fuzz::testcase -j 8` | 退出 0，9 项通过。其中 3 项覆盖新增导出功能。 |
+| `cargo test --release --test testcase_export_cli -j 8` | 退出 0，1 项通过。以实际 `isarch` 二进制调用正式命令，确认它在无 IR 参数时进入导出器，并对不存在的配置返回 1。 |
+| `cargo fmt`、`cargo fmt --check`、`git diff --check` | 均退出 0。 |
+| 已认证 LOAD corpus 的 3 条 CLI 短测 | 退出 0，`generated=3`、`compiled=3`、`rejected=0`。 |
+| 已认证 STORE corpus 的 3 条 CLI 短测 | 退出 0，`generated=3`、`compiled=3`、`rejected=0`。 |
 
-<!-- 实测命令与证据 -->
+正向测试通过与实际命令共用的参数解析和导出入口读取两行 JSONL，生成 LOAD `case-000001-42` 和 STORE `case-000002-7`。两次调用均返回 0，两份汇总均为 `generated=2`、`compiled=2`、`rejected=0`。两份输出目录的文件名和内容逐字节一致。三条拒绝输入覆盖 PTE 字节缺失、整字与保留区相交以及样本缺字段，导出返回 1，无 ELF。编译器启动失败的用例同样返回 1，保留汇编、链接脚本和错误元数据。[第一次导出](../../../../.worktree/isla-testcase-loop-20261124/target/testcase-export-tests/2074327-1795536729493053841-golden/first/summary.json) · [第二次导出](../../../../.worktree/isla-testcase-loop-20261124/target/testcase-export-tests/2074327-1795536729493053841-golden/second/summary.json) · [逐行拒绝](../../../../.worktree/isla-testcase-loop-20261124/target/testcase-export-tests/2074327-1795536729493146445-reject/out/rejected.jsonl) · [编译失败汇总](../../../../.worktree/isla-testcase-loop-20261124/target/testcase-export-tests/2074327-1795536729493017920-compiler/out/summary.json) · [实际 CLI 进程测试](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/cli.log)
+
+正式入口的命令形态如下。输出目录须是新目录。
+
+```sh
+isarch fuzz --fuzz-mode emit-testcase --fuzz-corpus corpus.jsonl \
+  --fuzz-inputs runtime.json --fuzz-output testcase-out
+```
+
+真实短测使用已认证 `executable-corpus.jsonl` 的前三条 LOAD 和前三条 STORE，均沿用冻结共同输入域与已有平台配置。两次正式 CLI 都退出 0，分别生成、编译 3 个 testcase，未发生拒绝或编译失败；输出清单和元数据位于 [LOAD 汇总](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/actual-load/summary.json) 与 [STORE 汇总](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/actual-store/summary.json)。本轮证据覆盖具体构造、RISC-V 交叉编译和静态出口布局；香山 emu 与 difftest 均未运行，不能据此声称已到统一出口或无硬件差异。[预备输入归档清单](../../../../.worktree/isla-testcase-loop-20261124/output-testcase-loop/smoke/sources.tsv) · [冻结共同输入域](raw/merged-run/input-domain.json)
+
+`git diff --stat` 显示现有文件 5 个，新增 141 行、删除 38 行。3 个未暂存的新文件另有 456 行，分别为导出实现、导出单测和 CLI 进程测试。改动留在实施分支的工作树。

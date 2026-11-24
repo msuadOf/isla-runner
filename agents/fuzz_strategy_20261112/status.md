@@ -4,7 +4,7 @@
 
 **4090 两小时 LOAD 仍未生成 DAG。** Isla `f3f3da2e`／T48，逐路径限时放宽到 7200 秒后，`translateDataAddr@6` 的 7 个根全部成功，`vmem_read_addr@149` 剩 5 个长根到限仍在途。已记录 6 条正常终态、0 条错误叶，未发布缓存。 [报告](exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
 
-**P-G B 臂入口候选测得热入口中位 0.352 ms。** T64／600 秒缺省门槛成功根 44 → 47，CPU 为关闭的 1.032 倍，峰值 RSS 为 1.321 倍。候选保留在独立工作树。 [结果](exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
+**P-G B 臂入口候选已基于 `32028a56` 复验。** 合入 isarch `32028a56` 后，候选 `727f2544` 的同线程热入口中位为 0.318 ms，同批大冷入口改善 2.19 倍。T64／600 秒关闭和缺省开启各 47 个成功根，CPU 和峰值 RSS 为关闭的 1.019、1.278 倍。门槛 150 认领 227 次但少 1 个翻译根，沿用 200。 [结果](exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)
 
 **SymBits 原生候选已收束抽象事件并移除开关。** 同机 LOAD／T64／600 秒成功根 46 → 47，CPU 4406.36 → 4197.79 秒，峰值 RSS 9.57 → 10.75 GiB。候选保留在指定工作树。 [实现与验证](exp/fullsym-timeout/iter/result-symbits-native.md#修补与原生化)
 

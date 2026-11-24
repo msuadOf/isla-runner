@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（5 项）
+### 进行中（4 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -59,7 +59,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
-| E P-G 的 B 臂入口压到 1 ms 量级（先分解耗时，再做持久线程 Context、差量后缀、共享不可变前缀；用户要求） | Codex gpt-6.2-sol | `.worktree/isla-pg-entry-20261124` | LOAD 600 秒开/关对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-entry-1ms.md) |
 | V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
 
 **Carbon 瓶颈分析已完成（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md)）：** 守卫切换每秒约 670 次清空缓存，增量后缀命中率 0%（优化 1，已追加给 W）；相邻调用 87–99% 重叠，稀疏重建（优化 2，在 W）；规范 AST 缓存（优化 3，W 第 3 项部分覆盖）；第 2..8 轮标量域丢失（优化 4，交 V）。方案未经源码逐条核对，由各 Codex 任务先核实。
@@ -80,6 +79,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **SymBits 已原生化合入 isarch（`c675f1d0`，无开关）。** 出口收束（抽象事件、寄存器、路径记录发出前收束位宽，缓存版本仍为 7）、异宽位运算统一报错、`sym_bits` 配置旧字段报错。验证：isla-lib 1421 通过、isla 302 通过、Sail I1–I6 18 项加 A23／A24、MRET 通过；LOAD `-T 64` 600 秒对照原型开启侧：成功根 46→47，CPU −4.7%，RSS +12.3%。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
+
+
+**P-G B 臂入口优化已合入 isarch（`f0a1a6e8`，P-G 仍缺省关）：热入口 CPU 中位 5.46→0.32 ms（<100 事件热后缀 4.17→0.24 ms），大冷入口 2.19 倍；但 LOAD `-T 64` 600 秒开启（门槛 200）与关闭相比成功根 47 对 47、CPU 1.019 倍、RSS 1.278 倍，仅 98 次 B 认领，没有加速。** 门槛降到 150 认领增到 227 但少 1 个成功根，沿用 200。P-G 对 LOAD 无净收益的结论不变。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
 
 ### 待办（按顺序）
 

@@ -1,5 +1,7 @@
 # P-G B 臂入口耗时与优化
 
+合入 `isarch@32028a56` 后，候选 `727f2544` 的真实 LOAD 热入口 CPU 中位为 **0.318 ms**，同批大冷入口中位改善 **2.19 倍**。T64／600 秒缺省开启通过，保留门槛 **200**。 [最新复验](#合入-isarch-32028a56-后复验)
+
 ## 基线分解
 
 `perf/pg-entry-20261124` 从 Isla `ee7db87e` 开始。该版本已经有线程池、Context 与 Solver 复用、公共事件前缀回滚和调用点门槛。沿用前轮的冻结 LOAD、默认 tactic、B-retry 和线程 CPU 时钟，在本机以 T32 关闭调用点门槛采集，程序窗口 55 秒、外限 75 秒。生产源码未改，计时点和检查点采集在诊断副本中。沿用 `TracePlan` 导出 12 份真实检查点，再在单线程各冷恢复 24 次。 [前轮方式](result-pg-fix.md#z3-入口搬运原型) · [本轮现场](../../../../../.worktree/isla-pg-entry-20261124/artifacts/baseline-live/) · [隔离复放](../../../../../.worktree/isla-pg-entry-20261124/artifacts/baseline-isolated.log)
@@ -120,3 +122,26 @@ Git 自动合并 `smt.rs`，未产生冲突。上游的 Context 化简缓存、�
 - release 工作区库成功，根库 302 通过，`isla-lib` 1,416 通过、25 忽略及 1 个指定 `i128_to_i64` 跳过项，其余工作区库共 20 通过。 [release](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/rust-release.log)
 - Sail I1–I6 在 B64、B129 的默认、开启和强制并行配置各 36 通过。MRET 冒烟退出 0，产出 2 条。 [开启](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/sail-on.log) · [强制](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/sail-forced.log) · [MRET](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/mret.log)
 - 完整 property 套件仍退出 1，`linearize_slice` 和 `source_region_foreach_match` 在两种位向量实现上各失败一次，与合并前的基线复现一致。 [完整 suite](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/isla-suite.log)
+
+### 合并后 LOAD T64，600 秒
+
+本机用 `727f2544` 的同一 release，按关闭、缺省开启、门槛 150 顺序运行。各场程序窗口 600 秒、外限 620 秒，原有 3,600 秒逐路径限时，仍用冻结 RV64D IR、B-retry 和默认 tactic。六项增量重写走上游缺省开启，SymBits 走上游缺省关闭。未改变其它场景设置。日志及退出统计先存内存盘，再复制到数据盘。 [关闭](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/load-off/summary.json) · [缺省开启](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/load-on/summary.json) · [门槛 150](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/load-on-150/summary.json) · [受测二进制](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/product/isarch)
+
+| 指标 | 关闭 | 开启，缺省 200 | 开启，门槛 150 |
+| --- | ---: | ---: | ---: |
+| 成功根 | 47 | 47 | 46 |
+| 部分提交根 | 2 | 2 | 2 |
+| `translateDataAddr@6` 成功根 | 7 | 7 | 6 |
+| CPU 秒 | 4,304.67 | 4,388.13 | 4,411.28 |
+| 峰值 RSS（GiB） | 9.463 | 12.097 | 11.644 |
+| B 认领 | 0 | 98 | 227 |
+| uptime 前（1／5／15 分钟） | 45.67／33.77／28.13 | 140.93／92.52／55.56 | 58.68／67.20／62.11 |
+| uptime 后（1／5／15 分钟） | 143.01／92.10／55.23 | 58.68／67.20／62.11 | 61.19／65.68／64.13 |
+
+**缺省开启通过全部整窗门槛。** 成功根和 `translateDataAddr@6` 与关闭组一致，CPU 为关闭的 **1.019 倍**，峰值 RSS 为 **1.278 倍**。三场均在约 601–602 秒退出，无 panic，窗口内均未发布完整 DAG。主机负载有波动，实测用于此轮验收。
+
+**沿用门槛 200。** 合并后降到 150 时，B 认领 **98 → 227（+131.6%）**，但少 1 个成功根，差额来自 `translateDataAddr@6`。CPU 和峰值 RSS 分别为关闭的 1.025、1.230 倍。该结果更新上文合并前的 150 建议，不更改源码缺省值。
+
+### 当前交付
+
+源码在候选分支 `perf/pg-entry-20261124@727f2544`，上游基线是 `32028a56`。WIP 与 merge 只在候选分支。根目录 `STATUS.md` 未改。所有本轮 LOAD、探针和回归进程均已退出。 [代码与复验产物](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/)

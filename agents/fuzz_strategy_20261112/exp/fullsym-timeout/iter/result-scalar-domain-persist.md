@@ -38,6 +38,8 @@
 
 以 `32028a56` 为基线。使用同一个基于候选合并提交 `6c4bec2e` 的 release 观测二进制，只有标量持久化开关取值不同。观测版在冻结 IR 的 `sail_mem_read@78` 读长求域入口与出口记时和计数，观测代码只在实验构建目录。复用冻结 RV64D 与 `scenario-B-retry.toml`，本机 `public-Super-Server`、`taskset -c 32-63`、`-T 32`。这组是独立 NUMA 节点的 32 个物理核，启动时另一场已有 LOAD 占用 0–31。每场程序墙钟限时 2400 秒，外限 2460 秒，保留原命令单路径活跃限时 3600 秒。先关闭后开启，逐场收尾后再启动下一场。 [包装器][runner] · [基线参数][baseline-argv]
 
+关闭组的五个长根在 2034.12–2090.14 秒进入第二轮的读长求域，到限仍在其中。按收到入口到 2400 秒计算，每根至少停留 309–365 秒。首轮在同站点每根联合枚举 1 次，完成的调用耗时合计为 78.36–96.73 秒／根。 [最新关闭摘要][latest-baseline] · [最新关闭退出][latest-baseline-exit]
+
 <!-- 最新 LOAD 结果 -->
 
 ### 合并前的历史对照
@@ -90,3 +92,6 @@
 [merge-sail-off]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/sail-false/scenarios.md
 [merge-sail-on]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/sail-true/scenarios.md
 [merge-mret]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/mret/output/log/MRET.log
+
+[latest-baseline]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-32028a56-baseline/summary.json
+[latest-baseline-exit]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-32028a56-baseline/exit.json
