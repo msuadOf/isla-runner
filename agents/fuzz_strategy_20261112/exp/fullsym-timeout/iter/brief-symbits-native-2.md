@@ -14,3 +14,8 @@
 - isla-lib release 全库（已知 `i128_to_i64` 除外）、isla 套件、Sail I1–I6、区域臂测试组、`cargo fmt`、MRET 冒烟。
 - LOAD 本机 `-T 64` 600 秒一场：成功根与 CPU 不劣于原型“开”侧（成功根 46、CPU 约 4406 秒、RSS 约 9.57 GiB 的量级；负载不同请记录 uptime）；日志里没有因收紧错误契约产生的新错误。
 - 报告续写在 `result-symbits-native.md` 新增「修补与原生化」一节，先结论后例子；不 git 提交，不改 STATUS.md，输出放 /data1，不留脱离进程，30 分钟无进展停下写报告。
+
+## 补充（换会话继续）
+- 上一会话被内容过滤打断，请从该工作树现状接着做（先 `git status` 看已有改动，不要丢）。
+- 起点：先在你自己的分支上做 WIP 提交，再 `git merge isarch`（isarch 已含增量重写 `32028a56`，在 `isla-lib/src/smt.rs`、`src/isarch_main.rs`、`src/property.rs` 的 `SolverOptions` 字段处有重叠，两边都保留）。注意增量重写那边的六个配置开关另有任务在改成原生，不要动它们。
+- 这是普通的符号执行器内部重构（位向量表示），与安全攻防无关。
