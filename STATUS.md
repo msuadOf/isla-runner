@@ -29,12 +29,15 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（6 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | F LOAD 上 P-F、P-G 开关 600 秒四臂对照（待办 2 的 LOAD 部分） | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/pfpg600` | 4090 与 Super-Server 各一台顺序跑，不用 preston。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-pfpg-600.md) |
 | G LOAD 长根后段 CPU 采样：弄清约 2800 秒花在有限域投影、定义链、嵌套汇合还是原生 Z3 | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/load-profile` | 程序 3300 秒、外限 3400 秒，4 个 60 秒采样窗，节点优先 4090，由 scheduler 排队。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-read-length-profile.md) |
+| H 阶段 4：嵌套并行放宽（携带 `Def::Assert`）、并行粒度门槛、提交期并行认证 | Codex gpt-6.2-sol | `.worktree/isla-stage4-20261124` | 小夹具不慢于串行 5%，本机 `-T 64` LOAD 600 秒对比并行利用率与完成根数。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage4-nested-parallel.md) |
+| I STORE 600 秒同等配置重比（基线 `42ded6f1` 对 `33d18fcc`，`panic`／`dead` 各一遍，共 4 次） | Codex gpt-6.2-sol | 钉 `public-4090server`，scheduler 排队 | 回答合入后在同等配置下是否变慢，慢在哪。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-600-same-config.md) |
+| J 磁盘清理（`/data1` 约 95%）与 scheduler 主守护排查 | Codex gpt-6.2-sol | 全仓 | 目标可用空间回到 ≥400 GiB；守护“未运行”查因，能安全拉起就拉起。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-infra-cleanup-sched.md) |
 
 ### 待办（按顺序）
 
@@ -44,10 +47,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 3 | 开关缺省开：符号标量统一入口、`partial_commit_prefix`、P-F、P-G 目前都默认关 | Claude 调度 | 待 F 结果 | 按“能合并就合并、缺省开”原则，F 对照（本机或 4090，`-T 64`）无退步即改默认开，并跑整库与 Sail I1–I5；有退步先查原因，不用短测指标直接关。 |
 | 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 | 5 | 阶段 3，实施 `IncrementalChoiceDag` 和根出口相关约束切片 | Claude 排期 | 待派 | 对照原生 Z3 分支查询开销，参照 STORE 末窗 17／21 条活跃栈和早期 LOAD 750 秒后的采样。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [LOAD 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) |
-| 6 | 阶段 4，放宽嵌套并行并实现提交期并行认证 | Claude 排期 | 待派 | 嵌套臂可携带 `Def::Assert`，设置并行粒度门槛，验收每根 427 个错误叶的批量认证。 [计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md) |
 | 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进，按需采用 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 | 8 | 低优先级，修复有状态内存回调在合并时丢失状态 | Claude 排期 | 待派 | 验收合并后的回调状态与逐路径结果一致。 [能力审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md) |
-| 9 | 清理已合入工作树的 `target`，排查 codex-companion 在回合仍在运行时推断完成的问题 | Claude 排期 | 已合入的工作树及父仓 `master` | `/data1` 用量约 95%（11 月 24 日核对），保留证据目录和 scheduler 队列引用文件。状态索引锁与归档已合入，无待办。 [清理依据](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/worktree-cleanup-plan.md) · [状态索引合入记录](docs/RESULTS.md#2026-11-23-codex-companion-状态索引与归档) · [完成推断](tools/codex-companion/scripts/lib/codex.mjs#L383) |
 
 ## T2 fuzzing 策略探索
 
