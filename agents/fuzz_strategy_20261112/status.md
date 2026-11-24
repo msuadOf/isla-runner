@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**原生增量重写已合入本地 isarch `4a98d3ce`。** 合并版的标量上界及可达错误叶回归通过。本机 T64／600 秒 LOAD 结束 49 个根。 [合并验证](exp/fullsym-timeout/iter/result-incremental-rewrite.md#合入-isarch)
+
 **2026-11-25 LOAD / STORE 入口实验结束，产品源码保留基线。** LOAD 合并能共享访存，但页故障路径漏导出 LHU 的 corpus entry。11 个地址分片已证互斥完备，Sv39 最慢片的收益仍待证实。 [实验报告](exp/fullsym-timeout/iter/result-entry-split.md)
 
 **2026-11-25 PMP／PTE 必死错误叶候选已完成性能对照。** Isla `e900dacf` 的隔离候选将本机 T64 的 LOAD／STORE 首轮翻译根提交中位从 54.06／56.02 秒降到约 0.87 秒，两项观测到的 NA4 和 PTE 认证叶均归零。两项仍未生成完整 DAG。 [报告](exp/fullsym-timeout/iter/result-errleaf-pmp.md)
@@ -10,7 +12,7 @@
 
 **2026-11-25 顶层分支已验证见证复用。** 同一条 Sv39 STORE 的入口双侧至少提速 139 倍，原死臂读迹和 Force 夹具通过；完整 LOAD／STORE 未在短窗内发布 DAG。 [报告](exp/fullsym-timeout/iter/result-skip-entry-check.md#保持契约的提速)
 
-**2026-11-25 T1 标量上界短测有局部收益，整配置 LOAD 仍停在读长求域。** 两轮夹具和短测第二轮枚举均由 1→0。整配置两组各五次第二轮求域到限未返回。候选已按要求去掉公开开关，暂缓合入。 [报告](exp/fullsym-timeout/iter/result-scalar-domain-persist.md)
+**2026-11-25 T1 标量上界短测有局部收益，整配置对照停在读长求域。** 两轮夹具和短测第二轮枚举均由 1→0。整配置两组各五次第二轮求域到限未返回。原生实现已在 `isarch`，增量重写合并后夹具复验通过。 [报告](exp/fullsym-timeout/iter/result-scalar-domain-persist.md)
 
 **两小时 LOAD 的五个慢根均已完成末次登记的元数据汇合。** 第二轮 `checked_mem_read@13` 仍在途。第 6600 秒采到表达式化简、引用释放和代入，待在合入版对第二次 RAM 读长成对计时。 [逐根诊断](exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
 

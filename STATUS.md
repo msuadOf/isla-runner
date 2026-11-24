@@ -55,8 +55,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- | --- | --- |
 | W 增量重写原生化与 `Z3_simplify` 剩余调用点：已合入 isarch（`4a98d3ce`）；`Z3_simplify` 同窗 204→约 114 万次（−44%，未达 1/10），首次读绑定仍约 106 万次。收尾核对合入后的测试与长测 | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) |
 | FR 首次读绑定 `Z3_simplify` 降一个数量级（目标 106 万→≤10 万；Astra 独立想办法，Carbon 另有分析，互不影响） | Codex gpt-6.2-astra | `.worktree/isla-first-read-simp-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-first-read-simplify.md) |
-| CF Carbon 创意性分析：首次读绑定为何每次是新表达式、怎样几乎不进 Z3（消费者分类、Rust 侧规范形与批量化） | agy carbon | `.worktree/isla-carbon-simp-20261125`（实验用） | 产出 `agy/carbon-first-read-simplify-1.md`。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-first-read-simplify.md) |
-| CR Carbon 创意性分析：循环多轮相似重复工作（LD／SD 最多 8 轮翻译）、符号下标向量更新的通用表示；并回应“TLB 旁路是否揽走模型职责”（须给先例，否则放弃） | agy carbon | `.worktree/isla-carbon-rounds-20261125`（实验用） | 产出 `agy/carbon-repeat-rounds-1.md`。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-repeat-rounds.md) |
+| OV 符号下标向量的写日志表示 `OverlayVector`（通用，不专为 TLB；Carbon CR 点子 1：向量读写广播造大量 `DefineConst`，第 2 轮 `lookup_TLB` 原生查询 1.74→10.92 秒） | Codex gpt-6.2-astra | `.worktree/isla-overlay-vector-20261125` | 目标符号向量 `DefineConst` 降 10 倍以上。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-overlay-vector.md) |
+| FM 只读函数精确记忆化与循环不变量外提（Carbon CR 点子 3；`pmpReadAddrReg` 重复 90.7%、`_get_Pmpcfg_ent_A` 93.8%）；再评估参数化摘要 | Codex gpt-6.2-astra | `.worktree/isla-fn-memo-20261125` | 目标执行步数大幅下降。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fn-memo.md) |
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；清单已落盘并追加意见，现按清单实现、再复审（用户单独要求的特性） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md) |
 | ES 入口双胞胎合并（保留两个机器字的 corpus entry）与地址分片并行（发布汇总为 schema 7 两份文件，不改读回格式）；Sv39 未结束的片继续再切 | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | [实验报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split-2.md) |
 | LT2 第二轮长测：isarch 含 EL、入口见证复用、整场限时、V、SymBits 原生化（不含 W 最后几轮、PM、ES），同时跑 2 小时 LOAD（4090）与 STORE（本机），到限留 partial 缓存 | Codex gpt-6.2-sol | `.worktree/isla-long-1125b-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125b.md) |
@@ -103,6 +103,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **第一轮长测（`f0a1a6e8`）已完成，均未出完整 DAG 或 partial 缓存（当时无整场限时）：** LOAD 五个访存长根到 7200 秒仍在途（步数 37 万→65–70 万，翻译根 695 秒内结束、上轮 1295 秒；两个短访存根 100／112 秒，上轮 222／228 秒；栈：43 条经 `Z3_simplify`，80 条均含 Rust 帧，代表链 `combined_values → Rewrites::narrow → Z3_simplify`）；STORE 51 成功、1 在途（7130 秒才进 `translateDataAddr@6`）、8 条已检查终态，五次写内存合并因 `StateEffect`（`vmem_write_addr@135`）被拒回普通路径，task 273 三次回到 `translateAddrWithPBMT@13` 各 1710–1991 秒，四窗 89.61% 栈经 `Z3_solver_check_assumptions`（入口分支可行性查询 7 次累计 1388 秒，另一类 14 次累计 1957 秒）。STORE 距完成很近，主要卡在写合并 `StateEffect` 拒绝导致的重复翻译和入口原生查询，后者已由入口见证复用解决。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125.md)
+
+**Carbon CF、CR 分析已出，均已转 Codex／Astra：** CF（首次读绑定化简）——75.1% 由 `DefineConstChild`（内部拼树）触发、40.6% 的原生化简输入输出相同；原型（构造期零 Z3 规范化）在等工作量 Sv39 上全进程 `Z3_simplify` 69,071→14,791（−78.6%），预期完整三层后降到 4.5–9.5 万次，已交 FR 采用；CR（循环多轮与向量）——确认 Isla 里**没有**“替模型旁路 `tlb`”的先例，放弃该方向；主线 P1 `OverlayVector`（交 OV）、P3 精确函数记忆化与 P2 参数化摘要（交 FM）、P6 常量实参特化准入与 `PrimopReset(Uninit)` 事务化（可消除 STORE 5 次 `StateEffect` 拒绝，交 PM）。 [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md) · [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md)
 
 ### 已决定不做（2026-11-25）
 
