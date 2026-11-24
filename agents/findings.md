@@ -1,3 +1,7 @@
+# solve-state 停止时的 Z3 检查和缓存读回（2026-11-25）
+
+在 Isla `f0a1a6e8` 的全符号 LOAD 上，单个分支可行性检查实测可达 169.8 秒。解释器在指令步检查停止，无法及时唤回正在 Z3 内等待的线程。独立候选在探索线程登记活动查询，在独立线程调用 `Z3_interrupt`，收集器继续按原约束验证已交付的路径。含 1 条正常路径的 partial 缓存已通过读回重算和样本后态核对。 [实测与实现](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-graceful-stop.md)
+
 # 顶层合并的入口可行性与执行迹（2026-11-25）
 
 Isla `e900dacf` 的正常合并会保留单侧寄存器读。若提前略过顶层 Jump 的可行性查询，前提蕴含另一侧时，返回值仍可正确，但 `trace().to_vec()` 可多出一条仅在死臂读取的 `ReadReg`。根提交时的错误叶认证覆盖错误任务，普通读事件走另一个出口。Force 动态拒绝会在 `try_region` 内直接退出进程，调用者的 Fork 回退补查无法恢复原正常返回。 [复现与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md)

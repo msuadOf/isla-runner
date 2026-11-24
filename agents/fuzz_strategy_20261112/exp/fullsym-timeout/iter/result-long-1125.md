@@ -4,6 +4,11 @@
 
 LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提前退出，已按相同二进制、场景、节点和预算重跑。Isla `f0a1a6e8` 的 `solve-state` 收到 SIGTERM 时会补写诊断并终止进程，CLI 没有在整场到限时自动发布 partial 缓存的入口。本轮沿用 7200 秒程序限时与逐路径时限，调度外限为 7500 秒。 [简报](brief-long-test-1125.md)
 
+## 采集预检与 STORE 重跑
+
+- 4090 首次 GDB 预检按逻辑路径查找映射，scheduler 以符号链接挂载输入，导致地址匹配失败。修正后用真实路径找到可执行映射，再按 ELF 程序头计算 PIE 加载偏移并加载调试符号。预检返回 0，已有 Rust 帧和源码行号。正式 LOAD 使用这版包装器。 [首次预检][probe-first] · [修正后的 Rust 栈][probe-stack]
+- STORE 首次运行和 LOAD 相隔约 5 秒启动。第 600 秒的 perf 成功记录，但包装器内 `sudo -n chmod` 在 8 秒后抛出异常，触发清理，isarch 在 728.942 秒以 `-9` 退出，scheduler 返回 1。求解日志记录 4 条已检查正常终态。重跑保持同一生产二进制、IR、TOML、argv 和节点，权限处理移到整场退出后，并在 perf 采样窗口后单独触发 GDB。 [首次退出][store-first-exit] · [包装器异常][store-first-console] · [初次统计][store-first-summary]
+
 ## 到限行为与 partial 缓存
 
 - `--timeout 7200s` 限制单条路径的活动墙钟时间。`--on-path-timeout dead` 允许单条路径到限后继续探索。正常执行收尾后，如果还有已判定未完成的路径，manifest 可以是 `completeness: partial`，并保存已完成的路径。 [CLI 路径限时][cli-timeout] · [CLI 路径缓存][cli-cache]
@@ -31,3 +36,8 @@ LOAD 仍在运行。STORE 首次运行在约 729 秒因采集包装器异常提�
 [publish]: ../../../../../.worktree/isla-long-1125-20261125/src/isarch/path_cache/publish.rs#L248
 [probe-r2]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/verify-4090-r2/raw.log
 [config-parser]: ../../../../../.worktree/isla-long-1125-20261125/isla-lib/src/config.rs#L877
+[probe-first]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/verify-4090/stack-verify.log
+[probe-stack]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/verify-4090-r2/stack-verify.log
+[store-first-exit]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store/exit.json
+[store-first-console]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store/scheduler-console.log
+[store-first-summary]: ../../../../../.worktree/isla-long-1125-20261125/artifacts/store/run-summary.json

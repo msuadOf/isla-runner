@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（9 项）
+### 进行中（10 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -60,6 +60,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | CP Carbon 创意性审视 Path Merge 设计（内外层判定、出口汇合组合） | agy carbon | `.worktree/isla-carbon-pm-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-pathmerge-design.md) |
 | SE 顶层 Jump 入口前双侧原生可行性查询：直接跳过会改变外部契约（只有一臂可达时另一臂的读事件进迹；强制合并预算 0 时退出码 86），已停止并恢复基线。事实：同输入两侧规模相同（约 8,400 假设节点），`g` 侧 74.5 秒、`¬g` 侧 0.38 秒（约 198 倍）；历史日志区域外 SMT 占 86.18%／82.22% 已复算确认。续做：保持契约，用并行两侧、见证复用、tactic／参数、增量求解器让这类查询降到 1/10 | Codex gpt-6.2-astra | `.worktree/isla-skip-entry-check-20261125` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-skip-entry-check-2.md) |
 | EL 必死错误叶与 `ArmErrorReplay` 重放放大（Carbon 点子 5：PMP `NA4` 叶、`replaying_arm_entry` 漏设） | Codex gpt-6.2-sol | `.worktree/isla-errleaf-pmp-20261125` | 目标根提交期降到 1/10。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-errleaf-pmp.md) |
+| ES 入口：LH／LHU、LW／LWU 有无符号双胞胎合并（`is_unsigned` 保持符号，共享同一个 `vmem_read`），并对 LD／SD 做完备正交分片（对齐、各 `ctz` 档页内、跨页 7 个具体偏移）让循环次数与位宽具体化、吃满空闲核（Carbon 点子 6，用户觉得有意思、要求做实验） | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | 先短测验证数量级收益再做。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split.md) |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 

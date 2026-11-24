@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**2026-11-25 整场停止已能保留路径缓存。** 本机 300 秒 LOAD 在到限后 6.23 秒发布 partial。 [停止计数与读回](exp/fullsym-timeout/iter/result-graceful-stop.md)
+
 **2026-11-25 顶层区域入口免查已停止。** 候选会改变单边可达输入的寄存器读迹和强制合并错误，已撤回。 [报告](exp/fullsym-timeout/iter/result-skip-entry-check.md)
 
 **2026-11-25 T1 标量上界短测有局部收益，整配置 LOAD 仍停在读长求域。** 两轮夹具和短测第二轮枚举均由 1→0。整配置两组各五次第二轮求域到限未返回。候选已按要求去掉公开开关，暂缓合入。 [报告](exp/fullsym-timeout/iter/result-scalar-domain-persist.md)

@@ -1,5 +1,7 @@
 # solve-state 整场停止与 partial 缓存
 
+**本机 LOAD 在 300 秒到限后 6.23 秒发布了 partial 缓存，9.09 秒后进程以 124 退出。** 这一场已完成的正常终态为 0，7 个未完成项均计入 `ProgramStop`，执行错误为 0。用同一二进制读回两份 bin 分片、重建路径并重算静态事实成功。含正常终态的单线程与多线程夹具均已完成语义抽样。 [计时][accept] · [manifest][accept-manifest] · [读回日志][accept-read]
+
 候选工作树为 `.worktree/isla-graceful-stop-20261125`，基线 Isla `f0a1a6e8`。下面记录的是该工作树的未提交修改。 [简报](brief-graceful-stop.md)
 
 ## 停止时保留哪些路径
@@ -37,6 +39,20 @@ program_timeout = "300s"
 
 上述四次停止均为 partial、执行错误叶 0。每次从 bin 分片读回、重算静态事实、导出一个样本，再以原路径约束执行 `--check-samples`。 [到限样本报告][fixturecheck] · [排队计数][queue]
 
+## 本机验收
+
+LOAD 使用冻结的 RV64D IR（SHA-256 前缀 `94c807fab1ef`）与 `scenario-B-retry.toml`（`3642f7aad24e`）。release 启用 `smt-thread-interrupt`，逐路径限时 7200 秒，整场限时 300 秒，监测外限 340 秒。监测器每 50 毫秒检查 manifest 和进程。第 306.23 秒可见 manifest，第 309.09 秒退出。读回报告记录 `dto_equal=true`，两份空分片均通过校验。 [执行参数][accept-args] · [读回参数][read-args] · [原始计时][accept]
+
+| 检查 | 结果 |
+| --- | --- |
+| `cargo test --release --features smt-thread-interrupt -p isla-lib --lib -- --skip i128_to_i64` | 1425 通过，25 项原有忽略，过滤 1 项已知失败。[日志][lib] |
+| `cargo test --release --features smt-thread-interrupt -p isla --lib` | 302 通过。[日志][isla] |
+| `cargo test --release --features smt-thread-interrupt -p isla --bin isarch` | 26 通过。[日志][cli-tests] |
+| 区域臂组 | 29 通过，1 项原有忽略。[日志][arms] |
+| Sail I1–I6，B64，off／recursive／flat | 18 个组合通过。[逐场语义结果][sail] |
+| `make solve-MRET`，T32，逐路径 30 秒，外限 45 秒 | 退出 0，17.14 秒，正常收尾。[进程记录][mret] |
+| `cargo fmt --all -- --check`、`git diff --check` | 通过。 |
+
 [exec]: ../../../../../.worktree/isla-graceful-stop-20261125/isla-lib/src/executor.rs
 [errors]: ../../../../../.worktree/isla-graceful-stop-20261125/isla-lib/src/executor/region_merge/parallel_errors.rs
 [publish]: ../../../../../.worktree/isla-graceful-stop-20261125/src/isarch/path_cache/publish.rs
@@ -54,3 +70,15 @@ program_timeout = "300s"
 [empty-read]: ../../../../../../../graceful-stop-20261125/load-final/read-empty.log
 [replaced-red]: ../../../../../../../graceful-stop-20261125/load-split/load.log
 [replaced]: ../../../../../../../graceful-stop-20261125/accept-replace/check.json
+
+[accept]: ../../../../../../../graceful-stop-20261125/accept-load/result.json
+[accept-manifest]: ../../../../../../../graceful-stop-20261125/accept-load/cache/LOAD/manifest.json
+[accept-read]: ../../../../../../../graceful-stop-20261125/accept-load/read.log
+[accept-args]: ../../../../../../../graceful-stop-20261125/accept-load/argv.json
+[read-args]: ../../../../../../../graceful-stop-20261125/accept-load/read-argv.json
+[lib]: ../../../../../../../graceful-stop-20261125/lib-accept.log
+[isla]: ../../../../../../../graceful-stop-20261125/isla-accept.log
+[arms]: ../../../../../../../graceful-stop-20261125/arms-accept.log
+[sail]: ../../../../../../../graceful-stop-20261125/sail-accept.md
+[mret]: ../../../../../../../graceful-stop-20261125/mret/output/process/MRET-424798.json
+[cli-tests]: ../../../../../../../graceful-stop-20261125/isarch-cli-accept.log
