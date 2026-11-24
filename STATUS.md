@@ -37,11 +37,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（1 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | M 有限域候选检查改为 Isla 侧直接求值，少走 `Z3_substitute`+`Z3_simplify` | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 依据：四窗栈 90.95% 在这两个 API，集中在 `Rewrites::narrow`、`excludes_branch_candidate`、`Rewrites::simplified`、`AnchorProjection::project_assertion`。验收：差分测试、整库全绿、LOAD 600／STORE 400 秒对比逐根耗时。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-ground-eval.md) · [调用方分析](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md) |
+| N P-G 并行实现审查：LOAD 上并行版 CPU 约 2 倍、完成根更少，用户判断实现可能有缺陷 | Codex gpt-6.2-astra | `.worktree/isla-pg-fix-20261124`（只在有明确小修时建） | 查入口重放成本、B 臂启动次数与嵌套叠乘、锁竞争，用 `perf` 采样证实；能修则修，验收完成根数不低于关闭并行、CPU 不超 1.3 倍。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-overhead-review.md) |
 
 ### 待办（按顺序）
 
