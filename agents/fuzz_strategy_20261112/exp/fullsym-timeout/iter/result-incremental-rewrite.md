@@ -1,5 +1,7 @@
 # LOAD 的增量代入与化简
 
+**LOAD 同墙钟窗口的 CPU 时间下降 44.2%，原生代入下降 97.4%，峰值 RSS 增加 8.3%。两个完成的长根各快约 25 秒，其余五个长根中四个在共同进度窗口里执行步数较少。两侧完成根数相同，均未写出完整 LOAD DAG，整项 LOAD 验收未通过。**
+
 候选位于 Isla 工作树 `perf/incr-rewrite-20261124`，基于 `ee7db87e`。六项改动均有独立 TOML 开关，缺省开启。B 保留复杂残余需要的二次处理，实测原生化简输出可能还会改变结构。候选未提交。
 
 ## 源码核对与实现
@@ -21,10 +23,43 @@
 
 - 六项红测均命中。整式分支／联合候选代入分别为 32／24 次，重复原输入触发 9 次化简，换守卫重做 32 次普通断言判定，窄化后再次处理 8 次，无关谓词仍做 1 次代入。实现后六项通过。量词、菱形共享、父节点恒等替换覆盖后代、撤回后缀再使用同一位置等边界分别在回归中检查。 [红测][red] · [绿测][green]
 - 768 组确定性随机联合断言，开／关两套独立 Context 的结构真值、代入前后恒等性、残余 AST 输出逐项一致。 `isla-lib --release --lib` 通过 1,410 项，25 项忽略，按简报过滤旧失败 `i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。区域臂组通过 29 项，1 项忽略。 [整库][lib] · [区域臂][arms]
+- `isla --release --lib` 首轮通过 295 项，另 7 项缺少独立工作树根目录的 `rv64d.ir`。为测试临时链接同一冻结 IR 后，这 7 项全部通过。`isarch` 二进制测试另通过 26 项。 [整库首轮][isla] · [编码组补测][encdec] · [CLI][isarch-cli]
 - Sail I1–I6 在 B64、T2 下分别跑关闭、递归、平铺合并。六个改写开关全关与全开各通过 18 项。18 份生成路径 JSON 仅排序路径条目后逐项相同。 [关闭][sail-off] · [开启][sail-on] · [逐文件对照][sail-compare]
-- MRET 冒烟使用冻结 RV64D IR，`make solve-MRET THREADS=32 TASTIC=default SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s` 退出 0，产出 2 条用例，错误和未完成路径均为 0。 `cargo fmt --check` 与 `git diff --check` 通过。 [MRET][mret]
+- MRET 冒烟使用冻结 RV64D IR，`make solve-MRET THREADS=32 TASTIC=default SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s` 退出 0，产出 2 条用例，错误和未完成路径均为 0。缓存专用模式补测开关两侧均写出完整、已认证的 MRET DAG。5 个片段和 2 条路径的内容逐项相同。最初两档外限未完成发布，240 秒外限复测分别在约 119 秒和 61 秒发布。`cargo fmt --check` 与 `git diff --check` 通过。 [MRET][mret] · [DAG 比较][mret-dag]
 
 ## LOAD 对照
+
+两场在本机 `public-Super-Server` 顺序运行，绑定物理 CPU 0–31，`-T 32`，程序／外限 1500／1560 秒。逐路径仍用原命令的 `--timeout 3600s`。基线是未修改的 Isla `ee7db87e` release，候选为同一提交加本工作树改动，六项均用缺省开启。两场共用冻结 RV64D IR（Sail 0.20.1／`446fb477`、Sail-RISC-V `2edce019`）、`scenario-B-retry.toml`、Z3 5.4.0 `d6c9b4fbb`。原生 API 用相同的线程局部计数器测量，libz3 比例按 37 Hz 用户态 CPU 采样的叶帧统计。 [执行器][load-run] · [基线 argv][baseline-argv] · [候选 argv][candidate-argv] · [IR 来源](result-load-2h-bincode.md) · [聚合数据][load-summary]
+
+| 量 | 基线 | 候选 |
+| --- | ---: | ---: |
+| 约 420–1420 秒 CPU 时间 | 5,581.0 CPU 秒 | 3,112.1 CPU 秒 |
+| 同窗 libz3 叶帧占比 | 80.55% | 85.69% |
+| 同窗 `Z3_simplify` | 2,172,133 | 1,467,721 |
+| 同窗 `Z3_substitute` | 240,299 | 6,310 |
+| 全场 `Z3_simplify` | 5,208,297 | 4,355,981 |
+| 全场 `Z3_substitute` | 389,449 | 24,017 |
+| 全场 CPU 时间 | 至少 8,723.9 CPU 秒 | 6,380.9 CPU 秒 |
+| 全场采样峰值 RSS | 9.26 GiB | 10.03 GiB |
+| 结束的全部根 | 49（47 成功、2 部分提交） | 49（47 成功、2 部分提交） |
+| 结束的 `vmem_read_addr@149` | 2／7 | 2／7 |
+| 已认证正常终态 | 6 | 6 |
+
+两场默认 tactic 下 `Z3_simplify_ex` 计数均为 0。候选在共同墙钟窗的原生化简下降 32.4%，代入下降 97.4%。libz3 叶帧比例上升，样本数从 164,031 减至 96,500。基线监督器在程序限时后收尾 perf 时超时，退出码和精确峰值未写出。表中以 1473.1 秒的最后一个 `/proc` 采样为基线 CPU 下界，两侧 RSS 均取同口径的采样峰值。基线 perf 数据可正常解码。候选退出 -15，采样器退出 0。两场开始时 1 分钟 load average 分别为 25.41、39.70，运行期间共享主机负载和 I/O 等待不同。 [基线恢复记录][baseline-exit] · [候选退出][candidate-exit] · [基线 uptime][baseline-uptime] · [候选 uptime][candidate-uptime] · [候选结束 uptime][candidate-uptime-after]
+
+下表时间为从进程启动计测的观察时刻，约有 2 秒读日志间隔。步数取各场首个目标根进入后 1000 秒内的末次记录，基线截至 1396.3 秒，候选截至 1370.3 秒。两个完成根的精确用时分别为 107.99 → 82.50 秒和 108.07 → 82.60 秒。 [逐根数据][load-summary]
+
+| 任务 | 进入秒 基线 → 候选 | 结束秒 基线 → 候选 | 根内步数 基线 → 候选 |
+| ---: | --- | --- | ---: |
+| 274 | 612.5 → 616.8 | 在途 | 277,488 → 161,264 |
+| 275 | 560.4 → 521.0 | 在途 | 278,863 → 183,990 |
+| 276 | 396.3 → 378.3 | 504.3 → 460.4 | 45,326 → 45,326 |
+| 277 | 612.5 → 680.8 | 在途 | 277,488 → 121,413 |
+| 278 | 812.6 → 498.6 | 在途 | 183,907 → 263,611 |
+| 279 | 396.3 → 370.3 | 504.3 → 452.4 | 45,326 → 45,326 |
+| 280 | 648.6 → 859.7 | 在途 | 277,232 → 63,945 |
+
+CPU 与采样 RSS 达到预算门槛。现有窗口内确认两个目标根提前收尾，整体根数持平，五个在途根的步数有升有降。完整 LOAD DAG 未产出，完整结构等价和整体推进收益仍无法签收。所有本轮 LOAD、短探针、MRET DAG 和采样进程均已收尾。
 
 
 ### A／B／C 独立短探针
@@ -58,3 +93,16 @@ C 单开直接跳过 4,298 次无关谓词代入，合并组跳过 1,721 次。A
 [short-b]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/probe-b/raw.log
 [short-c]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/probe-c/raw.log
 [short-abc]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/probe-abc/raw.log
+[isla]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/isla-lib-package-release.log
+[encdec]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/isla-encdec-rerun.log
+[isarch-cli]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/isla-release.log
+[mret-dag]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/mret-dag-compare.json
+[load-run]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/run-load.py
+[baseline-argv]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/baseline-long/argv.json
+[candidate-argv]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/candidate-long/argv.json
+[baseline-exit]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/baseline-long/exit.json
+[candidate-exit]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/candidate-long/exit.json
+[baseline-uptime]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/baseline-long/uptime-before
+[candidate-uptime]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/candidate-long/uptime-before
+[candidate-uptime-after]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/candidate-long/uptime-after
+[load-summary]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/load-summary.json

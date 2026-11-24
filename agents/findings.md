@@ -8,6 +8,8 @@ Isla `f3f3da2e` 的 `op_slice` 会对负索引或越界数据补零，所以 `sl
 
 # Z3 原生化简与代入的缓存（2026-11-24）
 
+Z3 `d6c9b4fbb` 的化简输出可以在下一次原生化简中改变结构。8 位探针中第一次化简产生 `(= #xff (bvshl #xfe k!3))`，第二次将等式两边交换。复用精确输入的缓存时可直接返回已完成结果。仅凭某 AST 曾是输出不能判定其结构稳定。 [探针与结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md#源码核对与实现)
+
 Z3 `d6c9b4fbb` 的 C API 每次创建理论改写器或安全代入器，共用 Context 只保留仍存活的等结构 AST。Isla `f3f3da2e` 的 LOAD／T32 七个地址翻译根中，联合候选代入 52,588 次，同根重复 90.25%，完整代入键在测量窗口内重复 0 次，相邻输入的新节点占 2.10%。现有整键缓存之外，仍可复用受影响节点以外的子图。 [源码与计数](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md)
 
 # LOAD 的 Z3 化简与代入调用方（2026-11-24）
@@ -3692,3 +3694,7 @@ B 与普通任务共用全局名额。没有名额也没有同任务帮手时，
 ## 跨内层提交的标量范围事实（2026-11-24）
 
 Isla `ee7db87e` 的范围义务先冻结反例，再在活动臂加断言。内层提交把断言改写为 `g → c`，普通有限域索引不能仅凭它为兄弟臂取得 `c` 的上界。两轮夹具中首臂四值义务为 UNSAT，第二臂仍由 Z3 证实可取 16 字节。首份历史 LOAD 回放的读长定义和原始输入宽度域独立推出读长属于 `{1,2,4,8}`，其余 RAM、翻译、PMP 断言均被移出这条复核查询。冻结 RV64D 的对齐原语是有符号取余和零比较，运行时 `ctz` 按低半块递归。 [源码核对、夹具和 SMT 查询](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md#核实)
+
+### P-G 热入口的断言后缀（Isla `ee7db87e` 加独立候选）
+
+原生 `Z3_solver_push` 会先处理已登记断言。B 入口只登记稳定前缀，最后最多 32 条断言与正文缓冲一起随查询发送。约束锥切片、独立查询和模型见证都走含该后缀的公共查询前提。本机 LOAD 的 T32 热入口中位从 5.647 降至 0.352 ms。 [代码与分段数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)

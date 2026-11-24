@@ -1,6 +1,6 @@
 # 标量候选上界跨内层合并复用
 
-**两轮夹具中，第二轮求域的联合枚举从 1 次降为 0 次，两组逐项得到同样的候选。** 首轮 RAM 臂的四值义务随守卫提交，兄弟臂仍可取 16 字节。候选代码基于 Isla `ee7db87e`，保留在独立工作树，缺省开启。 [红测][red] · [定向回归][green]
+**两轮夹具中，第二轮求域的联合枚举从 1 次降为 0 次，两组的候选值排序后逐项一致。** 首轮 RAM 臂的四值义务随守卫提交，兄弟臂仍可取 16 字节。候选代码基于 Isla `ee7db87e`，保留在独立工作树，缺省开启。 [红测][red] · [定向回归][green]
 
 ## 核实
 
@@ -15,19 +15,28 @@
 
 读取字节数的原语和需要范围的消费重试共用这一上界入口。普通求值及已有精确域仍走原入口。可在 TOML 的 `[execution_limits.path_merge]` 中设 `scalar_domain_persist = false`，或传 `--scalar-domain-persist=false`。 [内存读取原语][primop] · [开关][cli]
 
-与 `isla-incr-rewrite-20261124` 的交叉点是 `prefix_index.rs` 的候选排除、回退和缓存失效，以及 `arithmetic.rs` 的选择图构造及使用。该工作树的 `rewrites.rs` 改写优化与本轮分支独立，本轮沿用现有单锚点判假逻辑。合并时应核对普通断言排除记录的失效水位与 AST 引用持有方。
+与 `isla-incr-rewrite-20261124` 的交叉点是 `prefix_index.rs` 的候选排除、回退和缓存失效，以及 `arithmetic.rs` 的选择图构造。两个候选也都在 `config/path_merge.rs` 增加配置。该工作树的 `rewrites.rs` 改写优化与本轮分支独立，本轮沿用现有单锚点判假逻辑。合并时应核对普通断言排除记录的失效水位与 AST 引用持有方。
 
 ## 验证
 
 两轮夹具在首轮共 1 次联合枚举，开启和关闭时均如此。原先第二轮再枚举 1 次，候选开启后为 0。两个消费点共 0 次原生 Z3 可满足性查询，义务认证和逐值语义核对单独执行。回退和守卫包装都能恢复暂时排除的 16 字节，兄弟臂五个值均有 SAT 见证。 [红测][red] · [定向回归][green]
 
-<!-- 验收结果 -->
+| 项目 | 命令或设置 | 结果 |
+| --- | --- | --- |
+| isla-lib release | `cargo test --offline --locked -j 8 -p isla-lib --release --lib -- --test-threads=8 --skip primop::tests::i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check` | 1405 通过，25 忽略，跳过已知旧失败 1 项。开关关／开的单项日志确认次轮为 1／0 次。 [整库][lib] · [关闭][fixture-off] · [开启][fixture-on] |
+| isla release | `cargo test --offline --locked -j 8 -p isla --release --lib -- --test-threads=8` | 首跑发现工作树缺本地 IR，另修正本轮开关测试对参数和 TOML 小节的预期。接入冻结 IR 后整组 302 通过、1 项旧进程取消测试触及 5 秒断言。该项单独复跑通过，303 项均取得通过记录。 [首跑][isla-first] · [第二次][isla] · [单项][isla-timing] |
+| Sail I1–I6 | Sail 0.20.1，B64，T2。每组运行 off、recursive、flat，TOML 分别设 `scalar_domain_persist=false` 和 `true`。 | 两组各 18 项通过，路径数逐项相同。关闭组首跑 I2 recursive 超过 30 秒外限，随后整组复跑通过。 [首跑][sail-first] · [关闭复跑][sail-off] · [开启][sail-on] |
+| 区域臂 | `cargo test --offline --locked -j 8 -p isla-lib --release --lib region_arm_runtime_tests -- --test-threads=1` | 29 通过，1 忽略。 [日志][arms] |
+| 格式与构建 | `cargo fmt`、`cargo fmt --check`、`git diff --check`。`cargo build --offline --locked --release --features smt-thread-interrupt --bin isarch --bin isla-property -j 12`。 | 通过。 [构建][build] |
+| MRET | 冻结 RV64D，`riscv64_difftest.toml`，`make solve-MRET THREADS=32 TASTIC=default SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s`，独立输出目录，用已构建的 release。 | 退出 0，生成 2 条用例。 [Make][mret-make] · [求解][mret] |
 
 ## LOAD 对照
 
 同一 `ee7db87e` 加本轮修改的 release 二进制，开关为唯一运行参数差异。复用冻结 RV64D 与 `scenario-B-retry.toml`，本机 `public-Super-Server`、`taskset -c 32-63`、`-T 32`。这组是独立 NUMA 节点的 32 个物理核，启动时另一场已有 LOAD 占用 0–31。每场程序墙钟限时 2400 秒，外限 2460 秒，保留原命令单路径活跃限时 3600 秒。先关闭后开启，逐场收尾后再启动下一场。 [包装器][runner] · [基线参数][baseline-argv]
 
-<!-- LOAD 结果 -->
+关闭组已走满程序预算，2402.44 秒完成收尾，进程收到了 TERM。结束根 49 个，其中成功 47 个、部分提交 2 个。CPU 为 10492.18 秒，最后一档最高采样 RSS 为 9.80 GiB。进程已回收。七个目标根中的两个成功结束，五个长根走到了第二轮的页表遍历，止于 `pt_walk@290` 或 `@516`。五个长根均只记录一次目标读长范围检查。
+
+<!-- LOAD 逐根结果 -->
 
 [red]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/two-round-red.log
 [green]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/two-round-green.log
@@ -45,3 +54,21 @@
 [split]: ../../../../../.worktree/isla-load2h-20261124/artifacts/load2h-defchain/rv64d.ir#L58249
 [runner]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/run-load-pair.py
 [baseline-argv]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-baseline/argv.json
+
+[lib]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/isla-lib-release.log
+[fixture-off]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/two-round-release-scope.log
+[fixture-on]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/two-round-release-persist.log
+[isla-first]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/isla-release.log
+[isla]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/isla-release-retry.log
+[isla-timing]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/isla-release-difftest-retry.log
+[sail-first]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/sail-false.log
+[sail-off]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/sail-false-retry/scenarios.md
+[sail-on]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/sail-true/scenarios.md
+[arms]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/region-arms-release.log
+[build]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/build.log
+[mret-make]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/mret-make.log
+[mret]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/mret/output/log/MRET.log
+
+[baseline-summary]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-baseline/summary.json
+[baseline-exit]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-baseline/exit.json
+[baseline-monitor]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-baseline/monitor.jsonl

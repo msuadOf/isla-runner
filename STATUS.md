@@ -56,7 +56,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | R P-G：实验完成。根错误叶并行认证是候选掉根的原因之一（关掉它：CPU 1.00–1.02 倍、成功根 +1／持平，开启时 1.19–1.20 倍、−0／−2）；`Z3_translate` 搬运入口比增量重放快 66%（11 ms 对 32 ms，冷入口）。下一步：把错误叶认证改为缺省串行、候选合入（P-G 缺省关），再评估是否改用 `Z3_translate` 搬运 | Claude 决定 | `.worktree/isla-pg-fix-20261124`（未提交） | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 
 | L 放宽每路径超时（3600→7200 秒）后重跑 2 小时 LOAD，4090 节点 | Codex gpt-6.2-sol | `.worktree/isla-load2h-relaxed-20261124` | 用户同意放宽。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-relaxed.md) |
-| W 长根里代入／化简改成按子图增量（调查 I 已完成：Z3 API 每次调用重新开始、不能增量，但相邻输入约 1.8 万节点只有 0.4–2.5% 是新节点，应由 Isla 做稀疏重建、子式缓存与按输入化简缓存；实现第 1、2、3 项，缺省开） | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | LOAD 1500 秒对照。 [调查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incremental-rewrite.md) |
+| W 增量重写（稀疏重建、子式缓存、精确布尔化简缓存、缓存与守卫解耦等六项）已实现并验收：LOAD 同窗 CPU −44.2%、原生 `Z3_substitute` −97.4%、RSS +8.3%，完成根数持平（均无完整 DAG）。续做：去掉六个配置开关改原生（用户原则：内部优化不加开关），再合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
 
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)

@@ -1,5 +1,7 @@
 # 全符号 LOAD／STORE 当前状态（2026-11-24）
 
+**增量代入和化简候选已完成对照，LOAD 整体验收未通过。** 共同墙钟窗 CPU 下降 44.2%，RSS 采样峰值增加 8.3%。两侧各结束 2 个目标长根，均未写出完整 LOAD DAG。MRET 开关两侧 DAG 逐项一致。 [报告](result-incremental-rewrite.md)
+
 **SymBits 原型已验证，缺省关闭。** Sail `levelMask` 从 4 条路径减到 1 条。LOAD 本机 T64／600 秒成功根 45 → 46，两个目标位置提前约 164 秒，CPU 时间增加 3.6%，峰值 RSS 增加 7.8%。候选保留在独立工作树。 [报告](result-symbits.md)
 
 **P-G 实现与预期模型已逐项核对。** 本机 300 秒强制 A 取回 24,318 次，0 次远端认领。名额 64 有 6,248 次远端认领，7 个翻译根均未跑完正文。 [名额对照和原因分解](result-pg-expected-model-review.md)

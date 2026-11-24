@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**P-G B 臂入口候选测得热入口中位 0.352 ms。** T64／600 秒缺省门槛成功根 44 → 47，CPU 为关闭的 1.032 倍，峰值 RSS 为 1.321 倍。候选保留在独立工作树。 [结果](exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
+
 **SymBits 契约审查已完成，原生化暂停。** A23 的抽象原语实参以新标签进入执行迹和版本 7 缓存段，异宽 B64 原语的错误行为也有差异。等缓存格式和错误契约定案后再改默认值。 [报告](exp/fullsym-timeout/iter/result-symbits-native.md)
 
 **SymBits 原型已验证，缺省关闭。** Sail `levelMask` 从 4 条路径减到 1 条。LOAD 本机 T64／600 秒成功根 45 → 46，两个目标位置提前约 164 秒，CPU 时间增加 3.6%，峰值 RSS 增加 7.8%。候选保留在独立工作树。 [报告](exp/fullsym-timeout/iter/result-symbits.md)

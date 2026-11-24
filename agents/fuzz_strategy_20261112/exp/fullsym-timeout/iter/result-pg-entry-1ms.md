@@ -52,7 +52,7 @@ Sail I6 暴露出 B129 property 程序遗漏有限域选择图和约束锥切片
 | 同一批冷入口 100–1000 事件，单线程 | 5.032／5.213 ms | 3.765／4.463 ms | 72／72 |
 | 同一批冷入口 >1000 事件，单线程 | 31.119／52.731 ms | **15.548／23.636 ms** | 216／216 |
 
-热入口总体中位达到 1 ms 要求。对相同九份大检查点，冷恢复中位改善 **2.00 倍**。现场大热后缀仍昂贵，两版进入的后缀长度和调用点分布有差异，表内不可据此给这些调用点分配加速比。线程 CPU 计时止于入口恢复。正文里仍需实际求解的查询会处理那些后缀，整进程 CPU 在 600 秒实验核对。 [第三版现场分解](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-live-breakdown.txt) · [同检查点冷恢复](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-isolated-breakdown.txt)
+热入口总体中位达到 1 ms 要求。对相同九份大检查点，冷恢复中位改善 **2.00 倍**。现场新建 Context 的大入口中位／P90 从 449.763／784.975 ms 变为 142.666／1,208.140 ms，完整事件数中位从 7,684 增至 11,059。现场两批规模和来源不同，改善倍数按同检查点隔离复放计算。现场大热后缀仍昂贵，两版进入的后缀长度和调用点分布有差异，表内不可据此给这些调用点分配加速比。线程 CPU 计时止于入口恢复。正文里仍需实际求解的查询会处理那些后缀，整进程 CPU 在 600 秒实验核对。 [第三版现场分解](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-live-breakdown.txt) · [同检查点冷恢复](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-isolated-breakdown.txt)
 
 ## 正确性验证
 
@@ -63,3 +63,22 @@ Sail I6 暴露出 B129 property 程序遗漏有限域选择图和约束锥切片
 - Sail I1–I6 的 B64 和 B129 在默认、开启 P-G、强制并行准入三个配置中各 36 项通过。合并模式均与关闭区域合并的可达观测比较，I6 另要求实际发生约束切片。强制配置将最小指令数和 `arm_cost_ratio_percent` 同时设为 0。 [默认](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-sail-default.log) · [开启](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-sail-on.log) · [强制](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-sail-forced.log)
 - Isla 的额外 Ruby property 全套退出 1，332 项通过。B64 和 B129 的两项失败均与原基线一致，因此整套仍有失败。 [完整套件](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-isla-suite.log) · [原基线复现](../../../../../.worktree/isla-pg-entry-20261124/artifacts/baseline-suite-recheck.log)
 - `make -o build-isarch solve-MRET THREADS=32 SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s TASTIC=default Z3_TIMEOUT_IMPL=direct EXECUTION_LIMITS_CONFIG=…` 复用同一 release，退出 0，产出 2 条。 `cargo fmt --all -- --check` 和 `git diff --check` 通过。 [MRET](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-mret.log) · [格式](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-format.exit)
+
+## LOAD T64，600 秒开关对照
+
+两场顺序运行同一份第三版 release，冻结 IR、B-retry、默认 tactic 和 3,600 秒逐路径限时。关闭后开启。开启只设置 `arms_as_tasks = true`，保留调用点门槛缺省 200 与根错误叶串行。程序窗口 600 秒，外限 620 秒。成功根取 TERM 前日志中的 `merge_root_end.outcome=success`，按 attempt 去重。CPU 和峰值 RSS 取同一 LOAD 进程的 `wait4`。 [关闭](../../../../../.worktree/isla-pg-entry-20261124/artifacts/load-off-final/summary.json) · [开启](../../../../../.worktree/isla-pg-entry-20261124/artifacts/load-on-final/summary.json) · [受测二进制](../../../../../.worktree/isla-pg-entry-20261124/artifacts/product/isarch)
+
+| 指标 | 关闭 | 开启 |
+| --- | ---: | ---: |
+| 成功根 | 44 | **47** |
+| 部分提交根 | 2 | 1 |
+| `translateDataAddr@6` 成功根 | 4 | **7** |
+| CPU 秒 | 4,225.72 | 4,362.63 |
+| 峰值 RSS（GiB） | 8.661 | 11.440 |
+| B 认领 | 0 | 67 |
+| uptime 前（1／5／15 分钟） | 41.86, 46.24, 42.26 | 45.82, 50.90, 47.35 |
+| uptime 后（1／5／15 分钟） | 45.82, 50.90, 47.35 | 23.99, 30.66, 38.98 |
+
+整程通过。开启 CPU 为关闭的 **1.032 倍**，峰值 RSS 为 **1.321 倍**。两个进程均在约 601 秒收尾，无 panic。这个共享机窗口的开启组末尾负载下降，单轮对照不能把三根的差额全部归因于补丁。600 秒内两场均未发布完整 DAG。
+
+初次开启样本在数据盘保存证据时遇写入阻塞，运行器外限退出 124，排除该场。正式关闭和复跑的开启组均先把日志和退出统计保存在内存盘，再复制回数据盘。关闭组的运行目录在数据盘，开启的复跑目录在内存盘。两场都以匿名内存文件收集 stdout/stderr。较早的关闭预跑是第一版二进制（46 个成功根，`translateDataAddr@6` 6 个），只留历史对照。 [失效轮](../../../../../.worktree/isla-pg-entry-20261124/artifacts/load-on.log) · [早期关闭](../../../../../.worktree/isla-pg-entry-20261124/artifacts/load-off/summary.json)
