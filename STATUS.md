@@ -38,14 +38,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | G LOAD 长根后段 CPU 采样：弄清约 2800 秒花在有限域投影、定义链、嵌套汇合还是原生 Z3 | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/load-profile` | 程序 3300 秒、外限 3400 秒，4 个 60 秒采样窗，节点优先 4090，由 scheduler 排队。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-read-length-profile.md) |
-| I STORE 600 秒同等配置重比（基线 `42ded6f1` 对 `33d18fcc`，`panic`／`dead` 各一遍，共 4 次） | Codex gpt-6.2-sol | 钉 `public-4090server`，scheduler 排队 | 回答合入后在同等配置下是否变慢，慢在哪。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-600-same-config.md) |
+| K 缺省值改开：符号标量统一入口、P-F（`loop_fold_shapes`、`prefix_compact`）；`partial_commit_prefix`、P-G 仍关 | Codex gpt-6.2-sol | `.worktree/isla-defaults-20261124` | 原因：STORE 同等配置（不带符号标量开关）下当前版约 275 秒耗尽线程栈，调用环 `execute_region→concrete_consumer→retry_region→retry→run_loop`，嵌套 74 层。验收：整库、Sail I1–I5 全绿，默认配置 STORE 400 秒无溢出，LOAD 600 秒不退步。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-defaults-on-1124.md) · [STORE 同等配置重比](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-same-config.md) |
 
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关（LOAD 四臂由 F 在做；STORE 在同等配置下重比，600 秒量级优先本机 `-T 64`） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
-| 3 | 开关缺省开：符号标量统一入口、`partial_commit_prefix`、P-F、P-G 目前都默认关 | Claude 调度 | 待 H、I 结果 | LOAD 600 秒四臂对照已出（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-pfpg-600.md)）：P-F 与基线基本持平，PMP 循环记录从约 20 万降到 648，RSS 略低，**可改默认开**；P-G 单开、双开 600 秒内翻译根 0 个完成（基线 2–7 个），合并尝试只有基线的约 22%，**不能开**，等 H 的粒度门槛修好再测。符号标量入口和 `partial_commit_prefix` 等 I 同等配置结果。改默认后跑整库与 Sail I1–I5。 |
+| 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G | Claude 调度 | 待 K、G 结果 | P-G 等阶段 4 之后实测仍变慢（见阶段 4 报告），保持关；`partial_commit_prefix` 缺 STORE 同等配置数据，K 合入后用默认配置重测再定。 |
 | 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 | 5 | 阶段 3，实施 `IncrementalChoiceDag` 和根出口相关约束切片 | Claude 排期 | 待派 | 对照原生 Z3 分支查询开销，参照 STORE 末窗 17／21 条活跃栈和早期 LOAD 750 秒后的采样。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [LOAD 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) |
 | 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进，按需采用 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
