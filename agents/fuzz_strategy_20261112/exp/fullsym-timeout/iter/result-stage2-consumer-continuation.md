@@ -96,3 +96,19 @@
 [off-sched]: ../../../../../.worktree/isla-stage2-20261124/artifacts/load/off-r2/scheduler-result.json
 [on-sched]: ../../../../../.worktree/isla-stage2-20261124/artifacts/load/on-r2/scheduler-result.json
 [binary]: ../../../../../.worktree/isla-stage2-20261124/artifacts/load/binary-r2.sha256
+
+## 合并 isarch 后
+
+**兼容性复验通过。** `perf/stage2-consumer-cont-20261124` 从 `d861e248` 快进到 `isarch@2437d715792d53ce2a65ca0acffcaaa6a9d68527`。阶段 2 的工作树改动原样恢复，Git 自动合并无冲突。索引无暂存内容，阶段 2 源码和本轮夹具改动均未提交。
+
+`width_closed_continuation`、`incremental_choice_dag` 和 `coi_query_slicing` 缺省关闭。符号标量入口、P-F 和 `finite_domain_ground_eval` 缺省开启。`ImpureMemoryRead` 保留执行读原语前的准入检查和 `StateIncompatible` 归类，全量拒绝原因的六类归类测试通过。
+
+| 验证 | 结果 |
+| --- | --- |
+| 阶段 2 红测 | 用同一测试二进制和测试专用环境变量关闭阶段 2。纯包装夹具在 PC 4 到 PC 7 的汇合记录断言按预期失败，退出 101。 [红测](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/width-closed-red.log) |
+| 阶段 2 绿测与诊断 | 7 项定向测试通过。补充用例在同一诊断进程先跑有状态回调夹具，再跑纯包装夹具。日志有 2 条 `ImpureMemoryRead` 的 `merge_root_end` 拒绝事件和 2 条 `width_closed_continuation` 成功事件。 [定向结果](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/width-closed-green.log) · [同进程日志](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/width-closed-diagnostics.log) |
+| Rust 整库 | `cargo test --release -j 8 -p isla-lib -p isla --no-fail-fast -- --test-threads=6 --skip i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check` 通过。`isla-lib` 1397 项通过、25 项忽略、1 项按要求过滤。`isla` 主库 302 项通过，其余二进制、集成测试和文档测试通过。 [整库日志](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/rust-release.log) |
+| Sail I1–I6 | Sail 0.20.1，B64 的 off、recursive、flat 共 18 项通过。I6 路径数为 2／1／1，两种合并模式各记录 3 次根出口实际切片，每次保留 1 条、切掉 1 条断言。 [Sail 结果](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/sail/scenarios.md) · [I6 递归](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/sail/I6-coi-independent-assertion/B64/recursive.log) · [I6 平铺](../../../../../.worktree/isla-stage2-20261124/artifacts/merge-isarch/sail/I6-coi-independent-assertion/B64/flat.log) |
+| 格式 | `cargo fmt --all`、`cargo fmt --all -- --check` 与 `git diff --check` 通过。 |
+
+Rust 使用 1.93.1、官方 Z3 5.4.0 和工作树已有的冻结 `rv64d.ir` 链接。本轮复验限于功能，LOAD 数据仍对应上面的合并前版本。

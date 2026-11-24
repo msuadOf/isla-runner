@@ -40,6 +40,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **有限域候选直接求值已合入 `isarch`（`finite_domain_ground_eval` 缺省开，失败回退 Z3）。** 合并最新 `isarch`（含阶段 3）后整库 `isla-lib` 1395 通过、`isla` 301 通过，仅已知 `i128_to_i64` 失败；4096 个随机断言差分、阶段 3 开关两种配置下开／关结果逐项一致；Sail I1–I5 共 15 项通过。4090 独占重测 LOAD 600 秒中性（+1.45%，与复测波动同量级）。对长根后段是否有效，需在 2300 秒左右窗口用 perf 对比 `Z3_simplify`／`Z3_substitute` 占比，尚未做。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md)
 
+**阶段 2 已合入 `isarch`（`width_closed_continuation` 缺省关）。** 合并最新 `isarch` 后整库 `isla-lib` 1397 通过、`isla` 302 通过（已知 `i128_to_i64` 已跳过），Sail I1–I6 共 18 项通过。LOAD 600 秒 4090 对照：开关开、关各 33 个根，开启侧只发生 21 次定长汇合，无可见提速；两侧都没走到 `vmem_read_addr@149` 或 `sail_mem_read@78`，所以对原本要对付的那一段尚无数据。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -47,11 +49,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（1 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| O 阶段 2：已实现、整库与 Sail 全过，LOAD 600 秒无可见变化（33 根持平，21 次定长汇合），开关 `width_closed_continuation` 缺省关；现在把最新 `isarch` 合进分支重跑整库，再合入 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 合入后缺省值与阶段 3 一并在待办 3 里定。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md) |
 | R P-G：Astra 审查完成，用户预期模型在“A 取回未领取的 B”路径上成立（名额 1 与关闭持平）；约 30% 下降来自 B 被认领后在私有 Z3 Context 重放入口（名额 64 时 90% CPU）。现在续做：验证候选里缺的 4 个根是否来自并行错误叶认证，并做 `Z3_translate` 搬运对增量重放的耗时原型 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省关。 [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-expected-model-review.md) · [修复报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 
 ### 待办（按顺序）
