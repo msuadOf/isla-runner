@@ -49,37 +49,30 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（4 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| R P-G：实验完成。根错误叶并行认证是候选掉根的原因之一（关掉它：CPU 1.00–1.02 倍、成功根 +1／持平，开启时 1.19–1.20 倍、−0／−2）；`Z3_translate` 搬运入口比增量重放快 66%（11 ms 对 32 ms，冷入口）。下一步：把错误叶认证改为缺省串行、候选合入（P-G 缺省关），再评估是否改用 `Z3_translate` 搬运 | Claude 决定 | `.worktree/isla-pg-fix-20261124`（未提交） | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
-
 | W 增量重写（稀疏重建、子式缓存、精确布尔化简缓存、缓存与守卫解耦等六项）已实现并验收：LOAD 同窗 CPU −44.2%、原生 `Z3_substitute` −97.4%、RSS +8.3%，完成根数持平（均无完整 DAG）。续做：去掉六个配置开关改原生（用户原则：内部优化不加开关），再合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
+| V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
 
+### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
-| V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
 
 **Carbon 瓶颈分析已完成（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md)）：** 守卫切换每秒约 670 次清空缓存，增量后缀命中率 0%（优化 1，已追加给 W）；相邻调用 87–99% 重叠，稀疏重建（优化 2，在 W）；规范 AST 缓存（优化 3，W 第 3 项部分覆盖）；第 2..8 轮标量域丢失（优化 4，交 V）。方案未经源码逐条核对，由各 Codex 任务先核实。
 
-
 **关 SMT 对照已完成：全关 SMT 更差，不是出路。** 600 秒 `-T 64`：真实 check 3,640→0，但 CPU 为默认的 5.77 倍（24,226 对 4,201 秒），翻译根成功 5→2，访存根晚约 184 秒入场且成功 0；全关场叶帧 66.8% 在 libz3、53.3% 的栈经过 `Z3_simplify`，到限驻留 276 条未认证错误候选。关 SMT 后分支剪枝变少、化简照做。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nosmt-load-probe.md)
 
-
 **SymBits 原型已合入 isarch（`sym_bits`，缺省关）。** LOAD `-T 64` 600 秒关/开：首次到达 `translateDataAddr@6` 358→194 秒，成功根 45→46，两个 `vmem_read_addr@149` 根内耗时 116→97、114→100 秒，CPU +3.6%、RSS +7.8%；完整 DAG 均未产出。合并后 isla-lib 1408 通过（已知 `i128_to_i64` 跳过）。缺省开关待与增量重写、标量域保留合并后整体对照。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md)
-
 
 **放宽逐路径超时（7200 秒）后的 2 小时 LOAD 已完成：仍无完整 DAG。** 4090 `-T 48`、Isla `f3f3da2e`：`translateDataAddr@6` 7 个根全成功，`vmem_read_addr@149` 7 个根只成功 2 个（均约 225 秒），其余 5 个到 7200 秒仍在途（已 5700–5940 秒），最近登记位置均为 `MemoryOpResult_add_meta<b>@1 / finish_arrivals`、步数 372,540；无逐路径超时丢弃、无 panic，6 条正常终态未发布缓存（到限未完成）。这版不含增量重写，下一次整体重跑用合入后的 isarch。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
 
 **增量重写已合入 isarch（`32028a56`，六个开关缺省开，改原生进行中）；其余在途工作树已通知合并 isarch。**
 
-
 **长根后段诊断完成：五个长根不是卡死，是第二轮访存里的化简／代入在继续推进。** 五根都走完首轮 RAM 读长（约 1700–1940 秒）、于约 2050–2260 秒进入第二轮，大部分时间花在第二轮的页表遍历（`pt_walk@43`、`add_to_TLB@7`）与权限、PMP 处理；步数 372,540 只是最近一次登记位置（`finish_arrivals` 入口所发布），五次汇合各只用 69–102 ms，不是瓶颈。栈采样 45 份：化简及清理 24、代入 20、锚点投影 1，与增量重写覆盖的操作同类。首轮每根化简占 55–56%（424–444 秒）。建议先用已合入的增量重写测同一段，再验证 V。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
 
-
 **SymBits 已原生化合入 isarch（`c675f1d0`，无开关）。** 出口收束（抽象事件、寄存器、路径记录发出前收束位宽，缓存版本仍为 7）、异宽位运算统一报错、`sym_bits` 配置旧字段报错。验证：isla-lib 1421 通过、isla 302 通过、Sail I1–I6 18 项加 A23／A24、MRET 通过；LOAD `-T 64` 600 秒对照原型开启侧：成功根 46→47，CPU −4.7%，RSS +12.3%。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
-
 
 **P-G B 臂入口优化已合入 isarch（`f0a1a6e8`，P-G 仍缺省关）：热入口 CPU 中位 5.46→0.32 ms（<100 事件热后缀 4.17→0.24 ms），大冷入口 2.19 倍；但 LOAD `-T 64` 600 秒开启（门槛 200）与关闭相比成功根 47 对 47、CPU 1.019 倍、RSS 1.278 倍，仅 98 次 B 认领，没有加速。** 门槛降到 150 认领增到 227 但少 1 个成功根，沿用 200。P-G 对 LOAD 无净收益的结论不变。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
 
