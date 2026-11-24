@@ -7,7 +7,7 @@
 - 臂 2：当前二进制（`.worktree/isla-load2h-20261124/artifacts/load2h-defchain/isarch`，Isla `33d18fcc`）。
 两臂都用基线那轮的命令行参数（照 result-within-clint.md 里的 STORE 基线一节与该目录的 `argv`，同一份 IR、`-T 64`、程序限时 600 秒、外限 660 秒）；其中 `--solver-on-unknown` 两臂都用 `panic` 与 `dead` 各跑一遍（共 4 次），以便把策略因素也分开。部分提交开关两臂都不开（基线没有这些开关；若当前二进制必须显式写才能关，就显式关）。
 
-机器：本机，`-T 64`，四次顺序执行，不同时占用；每次 RSS 上限 64 GiB。记录：600 秒内完成的翻译长根数（`translateAddrWithPBMT@13`）、各根完成时间、`MERGE_STATS` 尝试／成功／拒绝原因计数、峰值 RSS、有无 panic。
+机器：4 次都钉同一台 `public-4090server`（经 scheduler 排队，不用 preston、不用本机——本机同时有别的任务在编译，会干扰计时），`-T 64`，顺序执行，不同时占用；每次 RSS 上限 64 GiB。若 4090 被占用就让 scheduler 排队，等到它空出。记录：600 秒内完成的翻译长根数（`translateAddrWithPBMT@13`）、各根完成时间、`MERGE_STATS` 尝试／成功／拒绝原因计数、峰值 RSS、有无 panic。
 
 报告 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-same-config.md`，先结论后表。结论要回答：合入后在同等配置下是否变慢；若变慢，慢在哪（用日志里的区域计时对比）。
 
