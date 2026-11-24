@@ -1,3 +1,7 @@
+# 顶层合并的入口可行性与执行迹（2026-11-25）
+
+Isla `e900dacf` 的正常合并会保留单侧寄存器读。若提前略过顶层 Jump 的可行性查询，前提蕴含另一侧时，返回值仍可正确，但 `trace().to_vec()` 可多出一条仅在死臂读取的 `ReadReg`。根提交时的错误叶认证覆盖错误任务，普通读事件走另一个出口。Force 动态拒绝会在 `try_region` 内直接退出进程，调用者的 Fork 回退补查无法恢复原正常返回。 [复现与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md)
+
 # LOAD 长根最后登记的汇合位置（2026-11-24）
 
 Isla `f3f3da2e` 会把当前嵌套区域的位置登记到所有受跟踪的祖先。判断汇合是否仍在进行，可核对同一快照的在途区域链和站点成功数差分。五个 LOAD 长根最后都显示 `MemoryOpResult_add_meta<b>@1`，该站点的成功数已由 67 逐次升至 72，每次整个区域只用 69–102 毫秒。 [诊断与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
