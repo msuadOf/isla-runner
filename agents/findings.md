@@ -3710,3 +3710,15 @@ Isla `ee7db87e` 的范围义务先冻结反例，再在活动臂加断言。内�
 原生 `Z3_solver_push` 会先处理已登记断言。B 入口只登记稳定前缀，最后最多 32 条断言与正文缓冲一起随查询发送。约束锥切片、独立查询和模型见证都走含该后缀的公共查询前提。本机 LOAD 的 T32 热入口中位从 5.647 降至 0.352 ms。 [代码与分段数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
 
 合入 Isla `32028a56` 后复验，热入口中位 5.456 → 0.318 ms，同批大冷入口 31.287 → 14.254 ms。 [新版数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)
+
+## 2026-11-25 LOAD 长根瓶颈的已核实事实（T1）
+
+适用 Isla `isarch` 在 `f0a1a6e8` 之前的实现与 Z3 5.4.0（`d6c9b4fbb`）；细节与证据见各报告。
+
+- **Z3 的化简与代入不能跨调用增量。** `Z3_simplify` 每次调用新建 `th_rewriter`，缓存随调用结束释放；`Z3_substitute` 每次新建 `expr_safe_replace`。公共 API 没有跨调用缓存开关。增量只能由 Isla 在外层保存结果、只处理新增子图。 [调查](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md)
+- **LOAD 长根里相邻两次化简／代入的输入约 1.8 万节点，新增只占 0.4%–2.5%。** 完整键重复率 0–13%，故按整表缓存无效，要按子图复用；联合候选代入同根重复 90.25%。增量重写（稀疏重建、子式缓存、精确布尔化简缓存、缓存与守卫解耦）使同窗 CPU −44%、`Z3_substitute` −97%，`Z3_simplify` 仅 −32%（`const_binding.rs:25` 首次取值化简等站点未覆盖）。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md)
+- **`guards_changed`（`smt/finite_domain/prefix_index.rs`）在旧实现里每次进出子臂都清普通断言翻译缓存与纯改写缓存**（Carbon 估计约 670 次／秒，增量后缀命中率 0%），已在增量重写中改为只清守卫层。 [Carbon 分析](fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md)（其中的数字是 Carbon 的实验记录，未逐条复核）
+- **`vmem_read_addr@149` 的长根在第二轮访存（页表遍历、`add_to_TLB`、PMP）里推进，不是卡死。** `finish_arrivals` 入口发布的位置与步数 372,540 只是最近一次登记；Z3 调用内部不推动 IR 步数；五次元数据汇合各 69–102 ms。 [诊断](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
+- **关 SMT（`--no-smt`）更差：** CPU 为默认的 5.77 倍，分支剪枝减少而化简照做（`Z3_simplify` 栈占 53%）。 [对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nosmt-load-probe.md)
+- **P-G 嵌套臂并行在 LOAD 上无加速：** B 臂正文中位约 11 ms，可拆的臂太小，长根内部是串行推演；入口开销（Context 加状态恢复）已从约 5.5 ms 降到 0.32 ms（热入口），但开启后成功根与关闭持平、CPU 1.02 倍、RSS 1.28 倍。 [入口优化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
+- **SymBits 原生化的契约：** Sail／IR 侧不变；变长位向量在抽象事件、寄存器写、路径记录发出前收束为定长值，缓存版本仍为 7；异宽位运算新旧路径统一报错。 [契约审查与原生化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
