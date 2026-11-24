@@ -1,3 +1,7 @@
+# LOAD 长根最后登记的汇合位置（2026-11-24）
+
+Isla `f3f3da2e` 会把当前嵌套区域的位置登记到所有受跟踪的祖先。判断汇合是否仍在进行，可核对同一快照的在途区域链和站点成功数差分。五个 LOAD 长根最后都显示 `MemoryOpResult_add_meta<b>@1`，该站点的成功数已由 67 逐次升至 72，每次整个区域只用 69–102 毫秒。 [诊断与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
+
 # SymBits 可进入路径缓存的抽象事件（2026-11-24）
 
 Isla `41fc84c5` 对寄存器的普通赋值和顶层返回会收束位宽，抽象调用却可直接保留动态实参。迹写出 `(sym-bits …)`，版本 7 缓存段在 JSON 与 bincode 中保留两个符号和容量。具体样本的独立出口用同一求解模型取实际低位。 [抽象原语实例与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)

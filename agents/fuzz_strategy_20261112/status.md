@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**两小时 LOAD 的五个慢根均已完成末次登记的元数据汇合。** 第二轮 `checked_mem_read@13` 仍在途。第 6600 秒采到表达式化简、引用释放和代入，待在合入版对第二次 RAM 读长成对计时。 [逐根诊断](exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
+
 **4090 两小时 LOAD 仍未生成 DAG。** Isla `f3f3da2e`／T48，逐路径限时放宽到 7200 秒后，`translateDataAddr@6` 的 7 个根全部成功，`vmem_read_addr@149` 剩 5 个长根到限仍在途。已记录 6 条正常终态、0 条错误叶，未发布缓存。 [报告](exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
 
 **P-G B 臂入口候选测得热入口中位 0.352 ms。** T64／600 秒缺省门槛成功根 44 → 47，CPU 为关闭的 1.032 倍，峰值 RSS 为 1.321 倍。候选保留在独立工作树。 [结果](exp/fullsym-timeout/iter/result-pg-entry-1ms.md)

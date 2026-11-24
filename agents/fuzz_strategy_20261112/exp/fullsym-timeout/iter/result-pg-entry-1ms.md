@@ -89,6 +89,34 @@ Sail I6 暴露出 B129 property 程序遗漏有限域选择图和约束锥切片
 
 随后同一 release 按 T64／600 秒、外限 620 秒复验 150。成功根仍为 **47**，`translateDataAddr@6` 仍为 **7**。B 认领 **67 → 123（+83.6%）**，导入 65 → 118。CPU **4,360.28 秒**，峰值 RSS **11.807 GiB**，分别为关闭组的 **1.032／1.363 倍**。uptime 的 1／5／15 分钟负载从 17.96／23.25／33.57 到 30.25／26.32／30.12。建议这套 LOAD 配置用 **`arm_cost_ratio_percent = 150`**。此建议覆盖本次单机窗口，三场的共享机负载有差异。源码缺省值为 200。 [150 整窗](../../../../../.worktree/isla-pg-entry-20261124/artifacts/load-150/summary.json)
 
-## 交付
+## 合并前交付状态
 
 源码在 `perf/pg-entry-20261124` 的指定工作树。Git HEAD 仍为 `ee7db87e`，补丁未提交，根目录 `STATUS.md` 未改。计时与回归证据都已保存在数据盘。LOAD 与测试进程均已退出。 [实现补丁](../../../../../.worktree/isla-pg-entry-20261124/artifacts/candidate.patch) · [完整证据](../../../../../.worktree/isla-pg-entry-20261124/artifacts/)
+
+## 合入 isarch `32028a56` 后复验
+
+本轮开发分支是 `perf/pg-entry-20261124`。先按授权提交 WIP `fe99353a`，随后 `git merge isarch` 生成 `727f2544`，第二父提交及本轮上游基线为 **`32028a56`**。合并前数据保留在上文。 [合并后的实现补丁](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/candidate.patch)
+
+Git 自动合并 `smt.rs`，未产生冲突。上游的 Context 化简缓存、参数限制检查、SymBits 及 Solver 配置和本轮的 B 入口原生断言后缀分别保留。普通求解和化简继续使用上游接口，B 恢复时只对其独占的重放断言省去显式化简。工作树中的 `finite_domain/prefix_index.rs`、`finite_domain/rewrites.rs` 与 `32028a56` 逐字一致。B 继续调用上游的前缀索引推入及回滚接口。
+
+### 入口 CPU 复测
+
+控制组是把 `32028a56` 合入原 P-G 起点 `ee7db87e` 得到的树 `e5f1987b`。候选组是 `727f2544`。两侧沿用相同的 T32／55 秒 LOAD 和 75 秒外限，关闭调用点门槛采样真实 B 入口。控制组重新捕获 12 份检查点并分别在两侧隔离复放，各 24 次。每段占比、完整入口大小和后缀事件数仍分档记录。完整入口少于 100 事件的档继续无样本。 [现场分解](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/live-breakdown.txt) · [隔离分解](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/isolated-breakdown.txt)
+
+| CPU 计时 | 控制组中位／P90（ms） | 候选组中位／P90（ms） |
+| --- | ---: | ---: |
+| 热入口全部 | 5.456／392.634 | **0.318／12.717** |
+| 热后缀 <100 事件 | 4.165／9.137 | **0.238／0.391** |
+| 热后缀 100–1000 事件 | 8.761／22.928 | 1.350／2.234 |
+| 热后缀 >1000 事件 | 549.184／827.221 | 428.112／617.521 |
+| 同一批冷入口 100–1000 事件 | 4.955／5.100 | 3.200／3.296 |
+| 同一批冷入口 >1000 事件 | 31.287／56.455 | **14.254／21.761** |
+
+同线程热入口中位 **0.318 ms**，共 6,598 项。复放同一批 9 个大冷入口，中位改善 **2.19 倍**。热 P90 仍受大后缀影响，两侧非配对的真实后缀样本适合看分布。 [原始日志](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/control-live/raw.log) · [候选原始日志](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/merged-live/raw.log)
+
+### 回归
+
+- 把同一入口测试放到控制组，按预期退出 101，观察到 1 个原生作用域，期望为 0。合并候选的同一测试退出 0。区域臂组 29 通过、1 忽略，含关闭／开启 P-G 的逐项合并记录、事件和结果对照。 [红测](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/entry-red.log) · [绿测](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/entry-green.log) · [区域臂组](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/region-arms.log)
+- release 工作区库成功，根库 302 通过，`isla-lib` 1,416 通过、25 忽略及 1 个指定 `i128_to_i64` 跳过项，其余工作区库共 20 通过。 [release](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/rust-release.log)
+- Sail I1–I6 在 B64、B129 的默认、开启和强制并行配置各 36 通过。MRET 冒烟退出 0，产出 2 条。 [开启](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/sail-on.log) · [强制](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/sail-forced.log) · [MRET](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/mret.log)
+- 完整 property 套件仍退出 1，`linearize_slice` 和 `source_region_foreach_match` 在两种位向量实现上各失败一次，与合并前的基线复现一致。 [完整 suite](../../../../../.worktree/isla-pg-entry-20261124/artifacts/merged/logs/isla-suite.log)
