@@ -16,7 +16,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **LOAD、STORE 均未生成完整 DAG。** 合入前的 LOAD 探针卡在 `sail_mem_read@78` 的读长范围证明，65 个上界候选中仍有 36 个越界值无法排除，拒绝原因为 `UnknownFiniteDomain`（该轮 JSON 中写作 `unknown_finite_domain`）。两侧后段部分窗口大量耗时在原生 Z3 分支查询，该 LOAD 探针的 1650–1770 秒末窗仍以有限域推导为主。已决定将同类原语接入统一具体化入口，随推演臂增量维护有限域，结束逐点修补。嵌套局部化面向任意层、任意拒绝原因，各层按同一套规则处理。外层汇合须得到最少路径数。Carbon 的数据总体可信，有疑点可手工抽查。 [LOAD](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md) · [STORE](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-within-clint.md#store-基线) · [Carbon 计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md) · [嵌套核查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nested-localization-review.md)
 
-**合入后两小时 LOAD 的 64 MiB 进程栈复跑已收尾。** Isla `0d6431cc` 在 `public-Super-Server` 运行约 33 分钟后再次发生执行线程栈溢出。两次末次诊断均指向 `add_to_TLB@54` 附近的标量范围检查，各只在日志中保留 6 条已检查正常终态，fuzz loop 尚无本轮 bincode。 [复跑报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
+**2 小时 LOAD 已出 partial bincode 缓存，仍无完整 DAG。** 栈修复（Isla `33d18fcc`）后在 `public-Super-Server` 跑 5927 秒退出（码 1），无栈溢出；缓存含 6 条终态、10 条路径超时丢弃，读回通过。fuzz loop 可先用它做研究。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第三次栈修复后2026-11-24)
 
 **合入后 STORE 600 秒复测已完成（未出完整 DAG）。** Isla `0d6431cc` 在 4090 跑满 600 秒（退出 124），无拒绝、panic 或栈溢出；4 个翻译长根只完成 1 个（合入前基线 4 个，但基线用 `dead` 策略、未开 B-retry 的十项部分提交开关，两轮不严格可比）。末窗热点是错误叶认证里的原生 Z3 检查。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-retest.md)
 
@@ -27,11 +27,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（1 项）
+### 进行中（0 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| C 2 小时 LOAD 重跑（栈修复 `33d18fcc` 已合入 `isarch`）：2026-11-24 10:28 开跑，约 70 分钟已越过原 33 分钟溢出点，尚无新溢出 | Claude 监控 | `.worktree/isla-load2h-20261124/artifacts/load2h-defchain` | `public-Super-Server`，`-T 64`，程序 7200 秒、外限 7500 秒，约 12:30 结束。结束后核对 manifest、读回缓存、抽样 judge，给出路径和读回命令。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md) |
+| （无） | | | |
 
 ### 待办（按顺序）
 
