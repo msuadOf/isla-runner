@@ -1,3 +1,7 @@
+# 符号长度位向量与 Sail 切片边界（2026-11-24）
+
+Isla `f3f3da2e` 的 `op_slice` 会对负索引或越界数据补零，所以 `slice` 的结果容量可以大于源容量。B64 的零长符号扩展也补零。SymBits 候选分别用受限移位和零长符号位表达，逐位宽的独立求解器对照通过。 [源码与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md#实现与源码核对)
+
 # Z3 原生化简与代入的缓存（2026-11-24）
 
 Z3 `d6c9b4fbb` 的 C API 每次创建理论改写器或安全代入器，共用 Context 只保留仍存活的等结构 AST。Isla `f3f3da2e` 的 LOAD／T32 七个地址翻译根中，联合候选代入 52,588 次，同根重复 90.25%，完整代入键在测量窗口内重复 0 次，相邻输入的新节点占 2.10%。现有整键缓存之外，仍可复用受影响节点以外的子图。 [源码与计数](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md)
