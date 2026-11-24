@@ -49,18 +49,20 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（7 项）
+### 进行中（6 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | R P-G：实验完成。根错误叶并行认证是候选掉根的原因之一（关掉它：CPU 1.00–1.02 倍、成功根 +1／持平，开启时 1.19–1.20 倍、−0／−2）；`Z3_translate` 搬运入口比增量重放快 66%（11 ms 对 32 ms，冷入口）。下一步：把错误叶认证改为缺省串行、候选合入（P-G 缺省关），再评估是否改用 `Z3_translate` 搬运 | Claude 决定 | `.worktree/isla-pg-fix-20261124`（未提交） | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 
 | S 路线 A `Val::SymBits` 原型（用户要求试） | Codex gpt-6.2-sol | `.worktree/isla-symbits-20261124` | 开关缺省关；LOAD 600 秒关/开对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-symbits.md) |
-| R2 P-G 收尾：错误叶认证缺省串行已完成并提交（`00d88aa6`）；合入 isarch 时与阶段 3 在 `smt.rs`、`prefix_index.rs` 冲突，Codex 在候选分支里解冲突并回归（P-G 缺省关） | Codex（续 R） | `.worktree/isla-pg-fix-20261124` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-finish.md) |
 | L 放宽每路径超时（3600→7200 秒）后重跑 2 小时 LOAD，4090 节点 | Codex gpt-6.2-sol | `.worktree/isla-load2h-relaxed-20261124` | 用户同意放宽。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-relaxed.md) |
 | N 关 SMT（`--no-smt`）对照：验证“长根瓶颈是 Z3 求解还是 AST 改写”（用户提出） | Codex gpt-6.2-sol | `.worktree/isla-nosmt-probe-20261124` | 本机 `-T 64`，四场 600 秒。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-nosmt-load-probe.md) |
 | C 请 AGY Carbon 梳理长根瓶颈、设计算法优化（只给方案，不实现） | agy carbon | `.worktree/isla-carbon-bottleneck-20261124`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md`；方案对照源码核对后再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-bottleneck.md) |
 | I 查 `Z3_simplify`／`Z3_substitute` 能否增量、我们的调用方式是否让缓存失效（读 Z3 源码加量化，用户要求） | Codex gpt-6.2-sol | `.worktree/isla-simplify-incr-20261124`（临时计数） | 出确定结论。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-simplify-incremental.md) |
+
+
+**P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
 
 ### 待办（按顺序）
 

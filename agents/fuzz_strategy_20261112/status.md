@@ -12,7 +12,7 @@
 
 **有限域候选直接求值已验证。** 本机 T64 的 LOAD 600 秒结束根数 47 → 40，STORE 400 秒两组均结束 28 个根。LOAD 未达到升至 1800 秒采样的条件。 [报告](exp/fullsym-timeout/iter/result-fd-ground-eval.md)
 
-**P-G 候选已将根错误叶改为缺省串行认证。** 历史 LOAD T64／600 秒两轮对照中，串行认证的 CPU 为关闭 P-G 的 1.022／1.002 倍，成功根多 1 个／持平。反序复跑按全部已结束根计仍少 2 个部分提交前缀。区域臂与 isla-lib release 回归通过，已知旧失败除外。P-G 总开关缺省关闭，候选未提交。 [报告](exp/fullsym-timeout/iter/result-pg-finish.md)
+**P-G 候选已在独立工作树解完与 isarch 的合并冲突。** 候选 `00d88aa6` 合入 `f3f3da2e` 的内容，等待提交。阶段 3 双开与 P-G 的交叉回归、Rust 两库（已知旧失败除外）、Sail I1–I6 两组和 MRET 均通过。P-G 总开关缺省关闭，根错误叶缺省串行。 [合并回归](exp/fullsym-timeout/iter/result-pg-merge.md) · [缺省值依据](exp/fullsym-timeout/iter/result-pg-finish.md)
 
 **2026-11-24 T1 LOAD 化简与代入调用方已定位。** 联合候选改写是第三窗最大的一项，分支候选排除占末窗 83.45%。 [离线分析](exp/fullsym-timeout/iter/result-z3-simplify-callers.md)
 
