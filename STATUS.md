@@ -28,6 +28,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **LOAD 长根 CPU 采样已完成：时间在 Z3 化简与代入上，不在求解。** 四个窗口（2300–3300 秒，共 19,606 条栈）叶帧 78%–84% 在 libz3，`Z3_simplify` 占 41%–77%，`Z3_substitute` 占 15%–50%，原生分支查询为 0，已知的有限域投影函数只占 0.1%–4%。这次长根入场比历史晚（约 1027–1333 秒），所以没采到历史上约 2800 秒的“读长后段”本身，采到的是页表遍历、TLB 更新阶段。下一步查谁在调用 `Z3_simplify`／`Z3_substitute`。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md)
 
+**符号标量统一入口与 P-F 已改缺省开并合入 `isarch`。** 整库仅剩已知的 `i128_to_i64` 一项失败，Sail I1–I5 共 15 项通过。默认配置下 STORE 400 秒（Super-Server，B-retry 配置）四个翻译根在约 297–332 秒全部汇合，无栈溢出；LOAD 600 秒七个翻译根全部汇合，与同机基线持平。注意：同一 STORE 同等配置在 4090 上两次约 275 秒耗尽线程栈，那是不带符号标量入口走旧具体化重试路径所致，缺省开启后该路径不再默认触发。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-defaults-on-1124.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -35,19 +37,18 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（1 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | L 谁在调用 `Z3_simplify`／`Z3_substitute`：用已有采样栈找最近的 Isla 调用方，给优化方向 | Codex gpt-6.2-sol | 无（调查） | 依据：采样 4 窗中叶帧 78%–84% 在 libz3，`Z3_simplify` 41%–77%、`Z3_substitute` 15%–50%，原生 `Z3_solver_check*` 为 0。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-z3-simplify-callers.md) · [采样报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md) |
-| K 缺省值改开：符号标量统一入口、P-F（`loop_fold_shapes`、`prefix_compact`）；`partial_commit_prefix`、P-G 仍关 | Codex gpt-6.2-sol | `.worktree/isla-defaults-20261124` | 原因：STORE 同等配置（不带符号标量开关）下当前版约 275 秒耗尽线程栈，调用环 `execute_region→concrete_consumer→retry_region→retry→run_loop`，嵌套 74 层。验收：整库、Sail I1–I5 全绿，默认配置 STORE 400 秒无溢出，LOAD 600 秒不退步。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-defaults-on-1124.md) · [STORE 同等配置重比](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-same-config.md) |
 
 ### 待办（按顺序）
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关（LOAD 四臂由 F 在做；STORE 在同等配置下重比，600 秒量级优先本机 `-T 64`） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
-| 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G | Claude 调度 | 待 K、G 结果 | P-G 等阶段 4 之后实测仍变慢（见阶段 4 报告），保持关；`partial_commit_prefix` 缺 STORE 同等配置数据，K 合入后用默认配置重测再定。 |
+| 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G | Claude 调度 | 待 L 之后 | P-G 阶段 4 后实测仍变慢，保持关；`partial_commit_prefix` 在 B-retry（十项部分提交开关）下 STORE 400 秒四根全部汇合，但缺关闭时的对照，要补 STORE 同配置开／关各一次再定。 |
 | 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 | 5 | 阶段 3，实施 `IncrementalChoiceDag` 和根出口相关约束切片 | Claude 排期 | 待派 | 对照原生 Z3 分支查询开销，参照 STORE 末窗 17／21 条活跃栈和早期 LOAD 750 秒后的采样。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [LOAD 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) |
 | 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进，按需采用 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
