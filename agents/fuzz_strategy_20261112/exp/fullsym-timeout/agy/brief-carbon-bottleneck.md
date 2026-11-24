@@ -14,6 +14,9 @@
 6. P-G（嵌套臂并行）：B 臂正文中位仅约 11 ms，无多少可并行的工作；长根是单臂内部串行推演。
 7. 现有的无 SMT 模式仍用 Z3 AST 构造与化简，不省这类开销；用户另有一场对照实验在跑，你不需要研究关 SMT。
 
+## 需要专门回答的一个问题
+`Z3_simplify`／`Z3_substitute` 的每次调用，输入与上一次推进时的输入有多少重叠？对同一份定义或断言，推进一步后是“全部重做”还是“只处理新增部分”？请用实验量化（相同输入重复次数、新增部分占比、结果能否复用），并判断哪些调用点可以做成增量更新（保存上一轮结果，只处理差量），哪些不能及原因。
+
 ## 你可以做的
 - 读代码定位：上述调用方在每次推进时重复做什么、哪些结果可以缓存、哪些重复可以增量化、哪些化简可由数据结构（如哈希化、结构共享、定义的版本化、改写规则的短路）省掉。重点文件：`isla/isla-lib/src/smt/rewrite.rs`、`smt/finite_domain/*`、`smt/no_smt.rs`（`structural_bool`）、`smt/dependencies.rs`、`smt/coi.rs`、`executor/region_merge/*`、`smt.rs`。
 - 阅读既有记录：`agents/findings.md`、`agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/` 里的 `result-*.md`。注意旧结论要对照当前源码再用。
