@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| M 有限域候选检查改为 Isla 侧直接求值（已实现、整库全绿，**未合入**）：夹具四处检查快 4.4–6.2 倍，但本机 LOAD 600 秒翻译根耗时 +45%、CPU 秒反而更少，疑似被同机并行任务干扰。现在 4090 独占节点上交替 off/on 各两次重测 | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 重测翻译根耗时下降才合入；仍变慢则查原因（直接求值未命中比例等）。 [首轮报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md) · [重测简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-eval-remeasure.md) |
+| M 有限域候选检查直接求值：4090 独占重测中性（LOAD 600 秒 +1.45%，与复测波动同量级），决定合入、缺省开；现在把最新 `isarch`（含阶段 3）合进分支并重跑整库 | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 合入后在后段（2300 秒窗口）做 perf 对比 `Z3_simplify`／`Z3_substitute` 占比，才能验证对长根后段有效。 [首轮报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md) · [重测报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-eval-remeasure.md) |
 | O 阶段 2：`consumer_continuation` 穿过纯包装调用，变长岛后恢复定长汇合 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 红测、整库、Sail I1–I5；LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) |
 | R P-G 按用户预期并行模型再审查：fork 入队、A 拿回未调度的 B、B 在途时 A 挂起让名额、唤醒后合并；查开启并行后下降约 30% 的真正来源，含“线程名额=1”隔离实验 | Codex gpt-6.2-astra | `.worktree/isla-pg-model-20261124`（有明确缺陷时才建） | 名额=1 应与关闭持平；名额 64 时 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-expected-model-review.md) |
 
