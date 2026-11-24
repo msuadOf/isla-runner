@@ -52,7 +52,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | O 阶段 2：已实现、整库与 Sail 全过，LOAD 600 秒无可见变化（33 根持平，21 次定长汇合），开关 `width_closed_continuation` 缺省关；现在把最新 `isarch` 合进分支重跑整库，再合入 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 合入后缺省值与阶段 3 一并在待办 3 里定。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md) |
-| R P-G 按用户预期并行模型再审查：fork 入队、A 拿回未调度的 B、B 在途时 A 挂起让名额、唤醒后合并；查开启并行后下降约 30% 的真正来源，含“线程名额=1”隔离实验 | Codex gpt-6.2-astra | `.worktree/isla-pg-model-20261124`（有明确缺陷时才建） | 名额=1 应与关闭持平；名额 64 时 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-expected-model-review.md) |
+| R P-G：Astra 审查完成，用户预期模型在“A 取回未领取的 B”路径上成立（名额 1 与关闭持平）；约 30% 下降来自 B 被认领后在私有 Z3 Context 重放入口（名额 64 时 90% CPU）。现在续做：验证候选里缺的 4 个根是否来自并行错误叶认证，并做 `Z3_translate` 搬运对增量重放的耗时原型 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省关。 [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-expected-model-review.md) · [修复报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 
 ### 待办（按顺序）
 
