@@ -1,6 +1,6 @@
 ---
 name: use-codex
-description: 调用 Codex（gpt-6.2-sol）做实现、验证或只读调查时使用。给出本项目调用 Codex 的固定命令形态、后台挂载与通知规矩、简报必备条目、resume 规则。每次要启动或续接 Codex 前先读。
+description: 调用 Codex（gpt-6.2-sol）做实现、验证或调查时使用。给出本项目调用 Codex 的固定命令形态、后台挂载与通知规矩、简报必备条目、resume 规则。每次要启动或续接 Codex 前先读。
 ---
 
 # 调用 Codex
@@ -13,7 +13,7 @@ description: 调用 Codex（gpt-6.2-sol）做实现、验证或只读调查时�
 
 ## 登记 Codex 任务（2026-11-19）
 
-先进入任务的工作目录。写入任务使用独立的 `.worktree/`，只读任务加 `--read-only`，并在简报中写清只读范围。简报用绝对路径。
+先进入任务的工作目录。**一律带 `--write`，给 Codex 完整权限（2026-11-24 用户确认），不开只读档，也不在启动参数上限制可写位置**（只读开法会让 `/data1` 变只读，报告落不了盘）。“只读调查”只作简报里的行为约定（写明不改源码、不跑 cargo/isarch、不做 git 写操作），不靠只读开关保证。写代码任务使用独立的 `.worktree/`。简报用绝对路径。
 
 ```bash
 repo=/data1/baiyifan/workplace/isla-runner
