@@ -18,6 +18,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **合入后两小时 LOAD 的 64 MiB 进程栈复跑已收尾。** Isla `0d6431cc` 在 `public-Super-Server` 运行约 33 分钟后再次发生执行线程栈溢出。两次末次诊断均指向 `add_to_TLB@54` 附近的标量范围检查，各只在日志中保留 6 条已检查正常终态，fuzz loop 尚无本轮 bincode。 [复跑报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
 
+**合入后 STORE 600 秒复测已完成（未出完整 DAG）。** Isla `0d6431cc` 在 4090 跑满 600 秒（退出 124），无拒绝、panic 或栈溢出；4 个翻译长根只完成 1 个（合入前基线 4 个，但基线用 `dead` 策略、未开 B-retry 的十项部分提交开关，两轮不严格可比）。末窗热点是错误叶认证里的原生 Z3 检查。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-retest.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -25,12 +27,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（1 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | C 栈溢出修复：根因是 `project_finite_definition` 沿定义链递归（约 199 层，栈上 1494 帧，线程栈 2 MiB），尚无 bincode | Codex gpt-6.2-sol | `perf/stage1b-pe-poison-20261123` | 改为堆上显式栈迭代（不放大栈），先写 5000 层链的红测试到绿；整库全绿，600 秒 LOAD 越过该点。修好后重跑 2 小时 LOAD。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-definition-chain-iterative.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md) |
-| D STORE 600 秒复测（合入 A、B 后，不含栈修复） | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/store600` | `public-4090server`，`-T 64`，程序 600 秒、外限 660 秒。记录是否完整 DAG、拒绝原因与耗时大头。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-600-retest.md) |
 
 ### 待办（按顺序）
 
