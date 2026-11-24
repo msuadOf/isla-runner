@@ -1,3 +1,7 @@
+# SymBits 可进入路径缓存的抽象事件（2026-11-24）
+
+Isla `41fc84c5` 对寄存器的普通赋值和顶层返回会收束位宽，抽象调用却可直接保留动态实参。迹写出 `(sym-bits …)`，版本 7 缓存段在 JSON 与 bincode 中保留两个符号和容量。具体样本的独立出口用同一求解模型取实际低位。 [抽象原语实例与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
+
 # 符号长度位向量与 Sail 切片边界（2026-11-24）
 
 Isla `f3f3da2e` 的 `op_slice` 会对负索引或越界数据补零，所以 `slice` 的结果容量可以大于源容量。B64 的零长符号扩展也补零。SymBits 候选分别用受限移位和零长符号位表达，逐位宽的独立求解器对照通过。 [源码与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md#实现与源码核对)
@@ -3684,3 +3688,7 @@ Isla `d861e248` 的旧延续器由 `IncompatibleState` 触发。不同的原生�
 ### P-G 的名额与未认领取回（Isla `9f4a4c88`）
 
 B 与普通任务共用全局名额。没有名额也没有同任务帮手时，P-G 在捕获检查点前返回串行。A 抢先将 `JoinCell` 从 `Queued` 改为 `Reclaimed` 时，B 使用 A 的原 Solver 和守卫事务，跳过重命名及导入。A 等在途 B 时在任务队列的条件变量上睡眠，保留全局名额，仍可帮做同任务其他 B。本机 LOAD 的 300 秒隔离对照录得 24,318 次强制取回、0 次远端认领和 0 次导入。 [代码位置与对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-expected-model-review.md)
+
+## 跨内层提交的标量范围事实（2026-11-24）
+
+Isla `ee7db87e` 的范围义务先冻结反例，再在活动臂加断言。内层提交把断言改写为 `g → c`，普通有限域索引不能仅凭它为兄弟臂取得 `c` 的上界。两轮夹具中首臂四值义务为 UNSAT，第二臂仍由 Z3 证实可取 16 字节。首份历史 LOAD 回放的读长定义和原始输入宽度域独立推出读长属于 `{1,2,4,8}`，其余 RAM、翻译、PMP 断言均被移出这条复核查询。冻结 RV64D 的对齐原语是有符号取余和零比较，运行时 `ctz` 按低半块递归。 [源码核对、夹具和 SMT 查询](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md#核实)

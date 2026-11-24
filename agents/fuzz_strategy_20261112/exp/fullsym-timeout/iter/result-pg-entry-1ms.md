@@ -30,3 +30,36 @@
 | 现场 | 热 | >1000 | 418 | 0.000/0.000 (0.0%) | 0.000/0.000 (0.0%) | 109.700/244.281 (18.9%) | 27.474/49.973 (4.6%) | 7.021/11.048 (1.1%) | 0.017/0.046 (0.0%) | 455.114/553.723 (73.9%) | 10.461/16.018 (1.6%) | 595.654/862.000 (100.0%) |
 
 现场的短热后缀中位 4.315 ms，断言翻译和化简中位 3.580 ms。现场大冷入口的作用域累计占 66.6%，隔离复放的大冷入口则有 51.9% CPU 花在断言翻译和化简。Solver 创建本身很小。完整入口 100–1000 事件的冷启动中，现场 Context 创建占 50.4%。先从断言处理和作用域入手，复用当前的线程池及有界 Context 回收策略。
+
+## 实施取舍
+
+`ee7db87e` 会为每个缓存入口重放后缀、为每批 32 条断言建一个原生作用域。第一版把断言 AST 直接交给 Z3，并把作用域批次扩大到 128。相同的 9 份大入口冷恢复中位从 31.119 降至 14.764 ms（2.11 倍）。现场短热后缀中位仅从 4.315 降至 4.172 ms，原生作用域的中位从 0.473 升至 3.886 ms。第二版改用 4 条断言的短热作用域，现场短热后缀仍为 4.625 ms，作用域达到 4.333 ms。两版都留作诊断证据。 [第一版现场](../../../../../.worktree/isla-pg-entry-20261124/artifacts/candidate-live-breakdown.txt) · [第一版隔离复放](../../../../../.worktree/isla-pg-entry-20261124/artifacts/candidate-isolated-breakdown.txt) · [第二版现场](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v2-live-breakdown.txt)
+
+原生 `push` 会先处理已经登记的断言。第三版只把一段稳定前缀登记到原生求解器，把剩余断言随每次查询一起提交。超过 32 条查询假设时向稳定前缀推进，留下 16 条。入口变化只在跨过已登记的边界时回滚原生作用域。仍用检查点事件精确恢复绑定、有限域索引和枚举；任一查询均带上完整前缀、后缀和本次查询的条件。用现有独占线程复用 Context 和 Solver，每个固定执行线程最多持有一份可跨任务复用的 B 缓存，空闲 1 秒或领取 128 项后销毁。等待线程临时帮忙使用当次等待内的 Solver。这里的持有数约束针对池中的驻留缓存，运行中的临时分配按执行现场消耗。
+
+未采用跨 Context 的 `Z3_translate`。基线现场的主要开销包括断言解析和原生作用域，不是单独的断言搬运。直接用 A 的原生断言也无法表达嵌套臂的投影及缓冲约束，需要新的同步边界。第三版沿用共享的冻结事件前缀及同线程私有 Z3 对象。
+
+Sail I6 暴露出 B129 property 程序遗漏有限域选择图和约束锥切片的 TOML 接线。B129 用与 B64 相同的配置入口补齐。B64、B129 的 `linearize_slice` 和 `source_region_foreach_match` 在完整 property 套件仍失败。用 `ee7db87e` 的未改 property 入口和同一套 Sail 复现了四个失败。 [I6 红测](../../../../../.worktree/isla-pg-entry-20261124/artifacts/sail-default.log) · [原基线复现](../../../../../.worktree/isla-pg-entry-20261124/artifacts/baseline-suite-recheck.log)
+
+## 入口计时结果
+
+| CPU 计时 | 基线中位／P90 | 第三版中位／P90 | 样本数（基线／第三版） |
+| --- | ---: | ---: | ---: |
+| T32 所有复用 Context 与 Solver 的入口 | 5.647／452.450 ms | **0.352／2.132 ms** | 3,832／5,694 |
+| T32 热后缀 <100 事件 | 4.315／9.787 ms | **0.271／0.481 ms** | 2,429／3,873 |
+| T32 热后缀 100–1000 事件 | 9.463／26.384 ms | 1.618／2.523 ms | 985／1,578 |
+| T32 热后缀 >1000 事件 | 595.654／862.000 ms | 680.087／1,053.679 ms | 418／243 |
+| 同一批冷入口 100–1000 事件，单线程 | 5.032／5.213 ms | 3.765／4.463 ms | 72／72 |
+| 同一批冷入口 >1000 事件，单线程 | 31.119／52.731 ms | **15.548／23.636 ms** | 216／216 |
+
+热入口总体中位达到 1 ms 要求。对相同九份大检查点，冷恢复中位改善 **2.00 倍**。现场大热后缀仍昂贵，两版进入的后缀长度和调用点分布有差异，表内不可据此给这些调用点分配加速比。线程 CPU 计时止于入口恢复。正文里仍需实际求解的查询会处理那些后缀，整进程 CPU 在 600 秒实验核对。 [第三版现场分解](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-live-breakdown.txt) · [同检查点冷恢复](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-isolated-breakdown.txt)
+
+## 正确性验证
+
+受测源码为 `ee7db87e` 加本工作树未提交补丁。冻结 LOAD 与 MRET 复用 defchain 的 RV64D IR，无重新生成。Rust 1.93.1，Z3 5.4.0（`d6c9b4fbb`），Sail 0.20.1。第三版的 release 在本机内存盘编译以避开数据盘写入拥塞，使用三项默认二进制的同一优化构建，`CARGO_PROFILE_RELEASE_DEBUG=0`，结果文件保存在数据盘。 [冻结 IR 来源](result-load-pfpg-600.md#设置和取证) · [补丁](../../../../../.worktree/isla-pg-entry-20261124/artifacts/candidate.patch) · [测试日志](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/)
+
+- TDD 的两次红测分别观察到追加多一个原生作用域，以及短后缀仍被登记到原生作用域。最终用例比较小后缀追加、兄弟入口回滚后的可达性和入口化简调用。区域臂组 29 通过、1 忽略。现有夹具逐项比较 P-G 开关下的合并记录、事件及可达返回值，含两层和三层嵌套断言。 [首轮红测](../../../../../.worktree/isla-pg-entry-20261124/artifacts/red.log) · [第三版红测](../../../../../.worktree/isla-pg-entry-20261124/artifacts/v3-red.log) · [区域臂组](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-region-arms.log)
+- `cargo test --offline --locked --workspace --release --lib --no-fail-fast -- --skip i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check` 退出 0。Isla 根库 302 通过，`isla-lib` 1,404 通过、25 忽略、1 个指定跳过，其他工作区库 20 通过。 [Rust release](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-rust-release.log)
+- Sail I1–I6 的 B64 和 B129 在默认、开启 P-G、强制并行准入三个配置中各 36 项通过。合并模式均与关闭区域合并的可达观测比较，I6 另要求实际发生约束切片。强制配置将最小指令数和 `arm_cost_ratio_percent` 同时设为 0。 [默认](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-sail-default.log) · [开启](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-sail-on.log) · [强制](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-sail-forced.log)
+- Isla 的额外 Ruby property 全套退出 1，332 项通过。B64 和 B129 的两项失败均与原基线一致，因此整套仍有失败。 [完整套件](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-isla-suite.log) · [原基线复现](../../../../../.worktree/isla-pg-entry-20261124/artifacts/baseline-suite-recheck.log)
+- `make -o build-isarch solve-MRET THREADS=32 SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s TASTIC=default Z3_TIMEOUT_IMPL=direct EXECUTION_LIMITS_CONFIG=…` 复用同一 release，退出 0，产出 2 条。 `cargo fmt --all -- --check` 和 `git diff --check` 通过。 [MRET](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-mret.log) · [格式](../../../../../.worktree/isla-pg-entry-20261124/artifacts/final-tests/v3-format.exit)

@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**SymBits 契约审查已完成，原生化暂停。** A23 的抽象原语实参以新标签进入执行迹和版本 7 缓存段，异宽 B64 原语的错误行为也有差异。等缓存格式和错误契约定案后再改默认值。 [报告](exp/fullsym-timeout/iter/result-symbits-native.md)
+
 **SymBits 原型已验证，缺省关闭。** Sail `levelMask` 从 4 条路径减到 1 条。LOAD 本机 T64／600 秒成功根 45 → 46，两个目标位置提前约 164 秒，CPU 时间增加 3.6%，峰值 RSS 增加 7.8%。候选保留在独立工作树。 [报告](exp/fullsym-timeout/iter/result-symbits.md)
 
 **2026-11-24 T1 已查清 Z3 化简与代入的增量边界。** C API 无跨调用结果缓存。LOAD／T32 七个地址翻译根内，联合候选代入同根重复 90.25%，相邻输入的新节点占 2.10%。已定位稀疏代入及化简结果复用的位置。 [报告](exp/fullsym-timeout/iter/result-simplify-incremental.md)
