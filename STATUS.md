@@ -53,7 +53,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| R P-G：Astra 审查完成，用户预期模型在“A 取回未领取的 B”路径上成立（名额 1 与关闭持平）；约 30% 下降来自 B 被认领后在私有 Z3 Context 重放入口（名额 64 时 90% CPU）。现在续做：验证候选里缺的 4 个根是否来自并行错误叶认证，并做 `Z3_translate` 搬运对增量重放的耗时原型 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省关。 [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-expected-model-review.md) · [修复报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
+| R P-G：实验完成。根错误叶并行认证是候选掉根的原因之一（关掉它：CPU 1.00–1.02 倍、成功根 +1／持平，开启时 1.19–1.20 倍、−0／−2）；`Z3_translate` 搬运入口比增量重放快 66%（11 ms 对 32 ms，冷入口）。下一步：把错误叶认证改为缺省串行、候选合入（P-G 缺省关），再评估是否改用 `Z3_translate` 搬运 | Claude 决定 | `.worktree/isla-pg-fix-20261124`（未提交） | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 
 ### 待办（按顺序）
 

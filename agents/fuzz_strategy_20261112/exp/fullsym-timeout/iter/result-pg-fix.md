@@ -207,3 +207,60 @@ Sail 0.20.1 的 I1–I5 常规与强制并行各 15 项通过。强制配置设�
 
 [stage3-repeat]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-load-on-repeat-600/
 [stage3-repeat-pair]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-total-repeat.json
+
+## Astra 审查后
+
+### 根错误叶并行认证
+
+按 [Astra 审查](result-pg-expected-model-review.md) 的建议，只调整根错误叶认证的门槛。六场在本机 `public-Super-Server`（128 个逻辑核）顺序运行，均用同一份候选 release（基于 `231c36c3` 加本报告的增量重放、调用点门槛和缓存回收）、冻结 RV64D IR 和 B-retry 配置，`LOAD -T 64`。正常开启组沿用 `min_error_leaves = 64`、`arm_cost_ratio_percent = 200`。串行认证组保留 B 并行，单独设 `[execution_limits.path_merge.parallel].min_error_leaves = 9223372036854775807`。两轮正常开启观测到的最大并行认证批次均远低于此值。 [运行器][astra-pg-load-run] · [反序复跑][astra-pg-repeat-run] · [候选补丁][stage3-final-patch]
+
+每场程序窗口 600 秒，外限 620 秒。到限先记日志边界再发 TERM，按边界前的根结束事件去重。已结束根包含部分提交前缀，成功根取 `outcome = "success"`。CPU 为进程的用户态加内核态秒数，峰值 RSS 为进程的 `wait4` 统计。 [统计程序][astra-pg-load-summary] · [首轮原始统计][astra-pg-r1] · [反序复跑原始统计][astra-pg-r2]
+
+| 轮次 | 设置 | 已结束／成功根 | `translateDataAddr@6` 成功根 | 并行认证批次 | B 认领 | CPU 秒 | 峰值 RSS（GiB） | uptime 一分钟负载 前 → 后 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 关闭 | 48／46 | 6 | 0 | 0 | 4,275.45 | 8.82 | 21.09 → 19.15 |
+| 1 | 正常开启 | 48／46 | 6 | 13 | 40 | 5,129.19 | 20.64 | 19.15 → 18.37 |
+| 1 | 开启，错误叶串行认证 | 48／47 | 7 | 0 | 52 | 4,369.72 | 15.68 | 17.86 → 15.93 |
+| 2 | 开启，错误叶串行认证 | 47／47 | 7 | 0 | 40 | 4,302.61 | 12.06 | 15.33 → 11.85 |
+| 2 | 正常开启 | 46／45 | 5 | 12 | 44 | 5,106.25 | 24.29 | 11.30 → 12.84 |
+| 2 | 关闭 | 49／47 | 7 | 0 | 0 | 4,292.03 | 8.89 | 12.53 → 12.53 |
+
+**正常开启两轮均通过 CPU 门槛，根数只在首轮持平。** 正常开启分别用关闭组的 1.200／1.190 倍 CPU，成功根差 0／−2 个，全部已结束根差 0／−3 个。串行认证组分别用 1.022／1.002 倍 CPU，成功根比关闭组多 1 个／持平。复跑关闭组另结束了 2 个部分提交前缀，所以按全部已结束根计，串行认证组仍少 2 个。 [六场配置与限时核对][astra-pg-matrix-check] · [首轮][astra-pg-r1] · [复跑][astra-pg-r2]
+
+本机同时有其他任务。首轮各场后台 CPU 中位约 2.03–4.48 核，系统 I/O 全阻塞压力中位约 18.44%–22.22%，诊断副本初次构建与首轮正常开启部分重叠。第二轮反序执行，构建和原型已结束，后台 CPU 中位约 1.60–1.67 核，I/O 全阻塞压力中位约 9.96%–11.89%。两轮方向一致，具体根数仍随运行波动。矩阵保留每场完整的前后 `uptime`。 [首轮负载][astra-pg-r1] · [复跑负载][astra-pg-r2]
+
+两轮关闭并行认证后仍有 52／40 次 B 认领，已完成的并行认证从 13／12 批降到 0。相对同轮正常开启，`translateDataAddr@6` 分别多完成 **1／2 个**，进程少用 **759.47／803.64 CPU 秒**，峰值 RSS 低 **4.96／12.23 GiB**。正常开启的每轮均有 7 批来自上游 `translateAddrWithPBMT@13`，每批 431–443 个错误叶。 [首轮][astra-pg-r1] · [复跑][astra-pg-r2] · [按任务配对的根阶段][astra-pg-phases]
+
+反序复跑里，正常开启的任务 274、277 到 600 秒还没进入各自 `translateDataAddr@6` 的提交阶段。与串行认证组相比，它们进入该根正文晚了 **76／106 秒**，上游 `translateAddrWithPBMT@13` 的提交阶段多用了 **63／40 秒**。到限前的样本分别停在 `pmpAddrMatchType_encdec_backwards@9` 汇合和 `pmpCheck@80` 折叠出口前沿。提交阶段同时计入错误叶认证和其他交付工作，差值可以定位到上游阶段，无法单独作为认证耗时。 [按任务配对的根阶段][astra-pg-phases]
+
+**错误叶并行认证会增加候选的整程 CPU 和峰值 RSS，关闭它对目标根的完成数有可重复的改善。** 旧复跑少 4 个目标根，这次隔离分别挽回 1 个和 2 个，证据不足以归因全部 4 个。旧日志中，缺失的 3 个任务到第 528–570 秒才进入目标根，另 1 个未进入。若继续定位，优先分开记录上游翻译根的正文、错误叶认证与其余提交时间，以及多个根之间的重叠。 [历史阶段][astra-pg-historical] · [按任务配对的根阶段][astra-pg-phases]
+
+### Z3 入口搬运原型
+
+从实际 LOAD 的任务 276 采到 `pmpCheck@83` 的 B 入口。它有 **3,712 个事件、13,538 个 Isla 表达式节点**（按事件累加）、10 个迹段、129 条原生断言、2,516 个绑定、9 个枚举和 5 个原生求解器作用域。采集用诊断版 `-T 32`，关闭调用点耗时门槛以尽早捕获。计时用独占线程，冻结源求解器，每次新建目标 Context，四种方法每轮轮换顺序，各测 **100 次**。Z3 为 5.4.0（`d6c9b4fbb`）。 [入口捕获][astra-pg-capture] · [原型源码][astra-pg-prototype] · [计时命令][astra-pg-translate-run]
+
+| 方法 | 整段线程 CPU 中位数／P90（ms） | 搬运阶段中位数／P90（ms） | 恢复阶段中位数／P90（ms） |
+| --- | ---: | ---: | ---: |
+| 新 Context 用增量恢复循环重放完整入口 | 32.51／33.06 | — | 31.63／32.11 |
+| `Z3_translate` 打包搬运断言，再恢复 Isla 绑定 | **11.07／11.49** | 0.43／0.45 | 9.83／10.16 |
+| `Z3_solver_translate`，再恢复 Isla 绑定和作用域 | 273.04／283.39 | 200.74／207.34 | 71.28／75.26 |
+| 预热到上一个检查点，再恢复后缀（2,953 个事件） | 26.65／27.01 | — | 26.65／27.01 |
+
+前三行整段含目标 Context 创建、求解器及 Isla 状态恢复。热后缀只计恢复后缀，已预热的 759 个事件和 Context 创建在计时之外。采样结束于恢复完成，析构、B 正文和 A/B 协调均在窗外。原型把断言放进一个合取 AST，以一次 `Z3_translate` 搬运共享子表达式，目标端取出各条断言。搬运后登记目标 Context 中的枚举，避免恢复定义时重复声明。重放循环照常恢复绑定、有限域索引和回滚位置。逐条断言、符号绑定及回滚后再恢复的一致性检查在计时之外，结构不同的表达式由独立求解器检查两者不相等为不可满足，检查通过。 [逐次样本][astra-pg-translate-samples] · [分位数汇总][astra-pg-translate-summary] · [一致性检查日志][astra-pg-translate-log]
+
+**`Z3_translate` 把这个冷入口的中位 CPU 降了 66%，约为重放的三分之一。** `Z3_solver_translate` 拷贝出来的 Solver 有 0 个原生作用域，源有 5 个。原型取出复制后的断言，并在目标重新登记 5 个作用域，因此表内含恢复增量回滚能力的代价。该冷入口上的收益适用于需要恢复大量入口事件的场景。产品此前的热入口中位只重放 31 个事件，本轮未测共享源 Context 的同步成本或 LOAD 整程收益。 [分位数汇总][astra-pg-translate-summary]
+
+[astra-pg-load-run]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/run-load.py
+[astra-pg-repeat-run]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/run-second-round.sh
+[astra-pg-load-summary]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/summarize-load.py
+[astra-pg-matrix-check]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/check-load-matrix.py
+[astra-pg-r1]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/matrix-r1.json
+[astra-pg-r2]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/matrix-r2.json
+[astra-pg-phases]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/compare-root-phases.json
+[astra-pg-historical]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/historical-root-phases.json
+[astra-pg-capture]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/entry-capture/exit.json
+[astra-pg-prototype]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/translate-src/isla-lib/src/smt/pg_translation_probe.rs
+[astra-pg-translate-run]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/run-translation.sh
+[astra-pg-translate-samples]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/translate-samples.jsonl
+[astra-pg-translate-summary]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/translation-summary.json
+[astra-pg-translate-log]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/after-astra/translate-run.log
