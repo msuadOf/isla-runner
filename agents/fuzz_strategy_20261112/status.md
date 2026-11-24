@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**2026-11-24 T1 已查清 Z3 化简与代入的增量边界。** C API 无跨调用结果缓存。LOAD／T32 七个地址翻译根内，联合候选代入同根重复 90.25%，相邻输入的新节点占 2.10%。已定位稀疏代入及化简结果复用的位置。 [报告](exp/fullsym-timeout/iter/result-simplify-incremental.md)
+
 **P-G 开销随 B 远端认领增加。** 本机 LOAD T64，A 自取使用原求解器，原版名额 64 时 CPU 为关闭组的 1.995 倍。 [逐项评审](exp/fullsym-timeout/iter/result-pg-expected-model-review.md)
 
 **阶段 2 定长汇合候选已验证，性能目标未达。** 4090／T32／600 秒 LOAD 两侧各汇合 33 个根，其中各有 2 个翻译根。开启侧在 `pt_walk` 记录 21 次定长汇合，守卫值创建数下降 0.50%。两侧均未到达 `vmem_read_addr@149`。开关缺省关闭，候选未提交。 [报告](exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md)

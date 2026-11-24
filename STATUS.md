@@ -59,7 +59,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | L 放宽每路径超时（3600→7200 秒）后重跑 2 小时 LOAD，4090 节点 | Codex gpt-6.2-sol | `.worktree/isla-load2h-relaxed-20261124` | 用户同意放宽。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-relaxed.md) |
 | N 关 SMT（`--no-smt`）对照：验证“长根瓶颈是 Z3 求解还是 AST 改写”（用户提出） | Codex gpt-6.2-sol | `.worktree/isla-nosmt-probe-20261124` | 本机 `-T 64`，四场 600 秒。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-nosmt-load-probe.md) |
 | C 请 AGY Carbon 梳理长根瓶颈、设计算法优化（只给方案，不实现） | agy carbon | `.worktree/isla-carbon-bottleneck-20261124`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-bottleneck-1.md`；方案对照源码核对后再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-bottleneck.md) |
-| I 查 `Z3_simplify`／`Z3_substitute` 能否增量、我们的调用方式是否让缓存失效（读 Z3 源码加量化，用户要求） | Codex gpt-6.2-sol | `.worktree/isla-simplify-incr-20261124`（临时计数） | 出确定结论。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-simplify-incremental.md) |
+| W 长根里代入／化简改成按子图增量（调查 I 已完成：Z3 API 每次调用重新开始、不能增量，但相邻输入约 1.8 万节点只有 0.4–2.5% 是新节点，应由 Isla 做稀疏重建、子式缓存与按输入化简缓存；实现第 1、2、3 项，缺省开） | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | LOAD 1500 秒对照。 [调查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incremental-rewrite.md) |
 
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)

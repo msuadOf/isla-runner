@@ -1,3 +1,7 @@
+# Z3 原生化简与代入的缓存（2026-11-24）
+
+Z3 `d6c9b4fbb` 的 C API 每次创建理论改写器或安全代入器，共用 Context 只保留仍存活的等结构 AST。Isla `f3f3da2e` 的 LOAD／T32 七个地址翻译根中，联合候选代入 52,588 次，同根重复 90.25%，完整代入键在测量窗口内重复 0 次，相邻输入的新节点占 2.10%。现有整键缓存之外，仍可复用受影响节点以外的子图。 [源码与计数](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md)
+
 # LOAD 的 Z3 化简与代入调用方（2026-11-24）
 
 Isla `33d18fcc` 的 T64 LOAD 四窗经 CFI 离线展开，17,832 条化简或代入样本全部恢复到语义调用方。联合候选的 `Rewrites::narrow` 和分支候选的 `excludes_branch_candidate` 分别占 19,606 条有效栈的 34.10% 和 26.42%。前者已有两代改写缓存，后者缓存候选排除状态和已检查断言数，对相关断言仍做整式代入。样本缺输入身份和大小，无法量化相同输入的重复开销。 [证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md)
