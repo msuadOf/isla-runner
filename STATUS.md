@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（6 项）
+### 进行中（7 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -63,6 +63,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
+| E P-G 的 B 臂入口压到 1 ms 量级（先分解耗时，再做持久线程 Context、差量后缀、共享不可变前缀；用户要求） | Codex gpt-6.2-sol | `.worktree/isla-pg-entry-20261124` | LOAD 600 秒开/关对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-entry-1ms.md) |
 
 ### 待办（按顺序）
 
