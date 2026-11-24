@@ -1,6 +1,6 @@
 # P-G 入口重放与执行线程复用
 
-**步骤 2 已实现，LOAD 600 秒总性能验收未通过。** 入口实际重放的事件中位数从 8,054 降至 31，入口 CPU 从 144.85 ms 降至 13.78 ms。600 秒开启并行只成功完成 31 个根，关闭时为 46 个。CPU 为关闭时的 1.55 倍，高于 1.3 倍上限。P-G 缺省关闭。 [总验收](#总验收) · [简报](brief-pg-fix.md) · [历史审查](result-pg-overhead-review.md)
+**续轮已同步 `231c36c3` 并完成自适应派发和缓存回收。LOAD 600 秒 CPU 两轮均达标，成功根数仍未达标。** 开启复跑完成 **43** 个成功根，关闭完成 **47** 个。CPU 为关闭的 **1.200 倍**。与步骤 2 的开启组相比，续轮开启复跑的 B 认领从 23,610 降到 47，峰值 RSS 从 41.90 GiB 降到 18.77 GiB。P-G 缺省关闭。 [续轮实现和验收](#续轮-a-与-b) · [简报](brief-pg-fix.md)
 
 ## 步骤 1
 
@@ -75,6 +75,66 @@ Sail 0.20.1 的 I1–I5 常规与强制并行各 15 项通过。强制配置设�
 
 候选位于原独立工作树，未提交、未合并。
 
+
+## 续轮 A 与 B
+
+### 同步 Isla isarch
+
+候选原来是 `d861e248` 上的未提交改动。先备份这些改动，再用 `git merge --ff-only isarch` 将分支快进到 `231c36c3`。重新应用补丁时三方合并无冲突，保留了上游在远端运行前检查有状态内存读回调的规则。快进没有创建提交。合并后区域臂组 26 通过、1 忽略。工作区 release 库测试中 Isla 根库 301 项通过，执行器库 1,387 项通过、24 项忽略，唯一失败为已知的 `i128_to_i64` 测试。 [合并前补丁][stage3-premerge] · [合并后区域臂][stage3-merge-arms] · [合并后整库][stage3-merge-rust]
+
+### 按调用点自适应派发
+
+调用点是函数和区域入口 PC。首次完成的 B 臂先在本地计一次正文 CPU，未取得样本时继续串行。后续用权重为 1/8 的指数移动平均更新正文、A 侧冻结派发、B 侧入口及清理、A 侧重命名与导入。记录 B 入口时计入冷启动 Context，测正文时扣除同线程帮做的子臂。首次派发以前使用 14 ms 入口及 1 ms 导入的先验。14 ms 取自步骤 2 的 13.78 ms 中位数，1 ms 用来在获得实测导入成本前保留余量。
+
+`[execution_limits.path_merge.parallel].arm_cost_ratio_percent` 缺省为 **200**，预计正文 CPU 严格大于成本合计的 **2 倍**才尝试派发。已有 IR 指令数门槛先判定，两个门槛都设为 0 可强制尝试并行。每线程首次查找某站点时从共享表取引用，后续查询使用线程本地缓存。滑动统计用每站点原子值更新。门槛未通过时直接走原串行路径，省去入口快照和申请线程名额。
+
+红测中，小臂四次都被认领。绿测中小臂四次均串行，大臂夹具在串行样本内加入 100 ms 的受控线程 CPU 工作，首次取样后其余三次均被认领，两个调用点每轮结果都逐项等于串行参照。两个原有强制并行夹具显式关掉新门槛，继续验证义务在 B 实际被导入时仍完整。定向组 27 通过、1 忽略。T32 的 30 秒预探针记录 12,332 次门槛转串行和 13 次认领。正式计时二进制省去逐次转串行日志，避免把日志锁引入热路径。 [红测][stage3-gate-red] · [绿测][stage3-gate-green] · [短探针][stage3-short] · [实现][stage3-cost]
+
+### Context 与 Solver 的驻留内存
+
+先用已同步的步骤 2 代码在本机顺序跑 45 秒 T32、T64，维持旧并行准入。只在诊断副本采样，每份 B 缓存首次完成与随后每 32 个臂时，统计冻结入口事件、原生断言及作用域，并遍历从断言、当前绑定和撤销记录可达的唯一表达式 AST。数据不包含原生求解器内部学习项，也不把函数声明或 sort 计入表达式节点。多份 Context 的 AST 各自计数。全进程 Z3 已分配字节估计使用现有 Z3 API。采样可能漏掉在首次完成前仍处于活动中的 Context，表中缓存数为已采到的下界。
+
+| 45 秒探针 | 旧 T32 | 旧 T64 | 回收后 T64 |
+| --- | ---: | ---: | ---: |
+| 窗口末仍有样本的缓存数 | 41 | 57 | 38 |
+| 每缓存断言中位数 | 141 | 200 | 195.5 |
+| 每缓存 AST 节点中位数 | 6,620 | 14,390 | 14,220 |
+| 窗口末断言总数 | 6,007 | 10,671 | 6,426 |
+| 窗口末可达 AST 总数 | 297,639 | 658,223 | 377,631 |
+| 窗口末 Z3 分配估计（GiB） | 8.63 | 14.93 | 9.08 |
+| 进程峰值 RSS（GiB） | 9.46 | 16.73 | 15.06 |
+| 观察到的缓存销毁 | 9 | 0 | 208 |
+| 一分钟 uptime 负载前／后 | 28.33／33.07 | 33.07／34.68 | 21.13／20.32 |
+
+线程预算翻倍时，样本中的峰值 RSS 增长 1.77 倍，窗口末缓存数增长 1.39 倍，可达 AST 总数增长 2.21 倍。T64 在时窗内推进到更长的入口，所以这一组数据无法把 RSS 对线程数的关系单独拟合为线性。T32 在 32 个物理执行线程采到 41 份活缓存，同一线程最多两份，来自挂起的父臂与独立帮忙求解器。曾测得 41.90 GiB 的旧 600 秒运行中没有逐 Context 样本，不能对该峰值逐字节分账。短窗的 Z3 分配量与 RSS 同量级，旧 T64 采样窗口中无 B 缓存销毁，显示应先释放已空闲的原生求解状态。 [旧 T32][stage3-memory-pre32] · [旧 T64][stage3-memory-pre64] · [统计程序][stage3-memory-summarizer]
+
+池线程空闲 **1 秒**即销毁 B 的 Solver 和 Context，同一 Context 最多领取 **128** 个池任务。等待中临时帮忙的状态仍在该次等待结束时释放。回收以新建 Context 清除原生状态，在被回收后首次领取时完整恢复入口。带回收的 T64 内存探针显式关闭自适应门槛，用来观察回收本身。在同线程配到的 208 次销毁中，全进程 Z3 分配估计在销毁 Solver 与 Context 前后的下降中位数为 **191.7 MiB**。只看 Context 析构调用前后为 **75.4 MiB**。其他线程同期分配和释放会影响估计，因此这些数值不等于单个 Context 的精确字节数。 [回收实现][stage3-worker] · [回收探针][stage3-memory-bounded]
+
+### 续轮 LOAD 600 秒
+
+本机同一个产品二进制，先开启再关闭，各 T64／600 秒，程序／外限 600／620 秒。使用冻结 RV64D IR、B-retry、默认 tactic 和 3,600 秒逐路径限时。根数按 600 秒日志边界去重，CPU 使用整进程用户态与内核态之和。两组均在外限内收到 TERM 并退出，未见 panic 或栈溢出。续轮固定开工时同步的 `231c36c3`。测量进行期间，上游另加入了选择图、约束切片及相关有限域改动，本对照只适用于固定版本。 [开启首轮][stage3-on] · [关闭][stage3-off] · [首轮对照汇总][stage3-pair]
+
+| 项目 | 关闭 | 开启首轮 | 开启复跑 |
+| --- | ---: | ---: | ---: |
+| 已结束／成功根 | 48／47 | 47／45 | 43／43 |
+| `translateAddrWithPBMT@13` 成功根 | 7 | 7 | 7 |
+| `translateDataAddr@6` 成功根 | 7 | 5 | 3 |
+| `vmem_read_addr@149` 成功根 | 2 | 2 | 2 |
+| CPU 秒 | 4,223.30 | 5,247.25 | 5,067.42 |
+| 峰值 RSS（GiB） | 8.75 | 18.90 | 18.77 |
+| B 臂认领／导入／串行重跑 | 0／0／0 | 47／44／3 | 47／44／3 |
+| 一分钟 uptime 负载前／后 | 39.45／12.44 | 10.04／39.45 | 13.68／12.02 |
+| 窗口的一分钟负载中位数 | 13.99 | 28.77 | 13.13 |
+
+开启首轮和复跑 CPU 分别是关闭的 **1.242、1.200 倍**，低于上限 **243.04、422.87 CPU 秒**。成功根分别少 **2、4 个**，按全部已结束根则少 **1、5 个**。复跑与关闭组负载接近，仍未通过根数门槛。复跑同样在外限内收到 TERM 并退出，未见 panic 或栈溢出。 [开启复跑][stage3-repeat] · [复跑对照汇总][stage3-repeat-pair] · [汇总程序][stage3-load-summary]
+
+两次差距都集中在 `translateDataAddr@6`。复跑末次快照显示，任务 277 在该根的 `finish_arrivals`，任务 274 在 `pmpRangeMatch@6` 汇合，任务 278 在执行 `translateDataAddr@21`。下一个可疑点是开启 P-G 后仍独立启用的根错误叶并行认证及地址根汇合成本。两次开启分别完成 12／10 批并行认证，复跑有 7 批各认证 443 个叶、每批分 13 组。认证会另建私有 Context，且不经过 B 臂的自适应门槛。现有数据定位了差距和额外工作，尚无法归因到认证本身。 [复跑根位置和认证批次][stage3-repeat-pair]
+
+
+最终候选再次跑完整工作区 release 库测试。Isla 根库 301 项通过，执行器库 1,388 项通过、24 项忽略，唯一失败仍为约定的 `i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。区域臂定向测试组为 27 项通过、1 项忽略。产品 release 构建与格式检查通过。 [最终整库][stage3-final-rust] · [产品构建][stage3-final-build] · [复现实参][stage3-load-runner] · [最终补丁][stage3-final-patch]
+
+
+
 [patch]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/step1.patch
 [build]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/step1-product-build.log
 [instrument]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/step1-diagnostic.patch
@@ -121,3 +181,29 @@ Sail 0.20.1 的 I1–I5 常规与强制并行各 15 项通过。强制配置设�
 [stage2-rust]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/step2-rust-release.log
 [stage2-rust-rerun]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/step2-rust-ir-rerun.log
 [stage2-build]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/step2-product-build.log
+
+[stage3-premerge]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/pre-stage3.patch
+[stage3-merge-arms]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-merge-arms.log
+[stage3-merge-rust]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-merge-rust.log
+[stage3-gate-red]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-gate-red.log
+[stage3-gate-green]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-gate-final-arms.log
+[stage3-short]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-adaptive-on-30/
+[stage3-worker]: ../../../../../.worktree/isla-pg-fix-20261124/isla-lib/src/executor/arm_workers.rs
+[stage3-cost]: ../../../../../.worktree/isla-pg-fix-20261124/isla-lib/src/executor/arm_cost.rs
+[stage3-memory-pre32]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-memory-pre-t32/memory-summary.json
+[stage3-memory-pre64]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-memory-pre-t64/memory-summary.json
+[stage3-memory-bounded]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-memory-bounded-t64/memory-summary.json
+[stage3-memory-summarizer]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/summarize-stage3-memory.py
+
+[stage3-on]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-load-on-600/
+[stage3-off]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-load-off-600/
+[stage3-pair]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-total.json
+[stage3-load-runner]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/run-stage3-load.py
+[stage3-load-summary]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/summarize-stage3-600.py
+[stage3-final-patch]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-final.patch
+
+[stage3-final-rust]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-final-rust.log
+[stage3-final-build]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-final-build.log
+
+[stage3-repeat]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-load-on-repeat-600/
+[stage3-repeat-pair]: ../../../../../.worktree/isla-pg-fix-20261124/artifacts/stage3-total-repeat.json
