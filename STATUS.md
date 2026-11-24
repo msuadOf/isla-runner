@@ -49,12 +49,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（3 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | W 增量重写（稀疏重建、子式缓存、精确布尔化简缓存、缓存与守卫解耦等六项）已实现并验收：LOAD 同窗 CPU −44.2%、原生 `Z3_substitute` −97.4%、RSS +8.3%，完成根数持平（均无完整 DAG）。续做：去掉六个配置开关改原生（用户原则：内部优化不加开关），再合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
 | V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
+| C2 请 Carbon 核实剩余问题与我的想法（五个长根重复同一套地址翻译→跨根摘要共享；第二轮同页翻译复用；定义膨胀与 COI；后段并行粒度；剩余 `Z3_simplify`），必要时跑短实验 | agy carbon | `.worktree/isla-carbon-problems-20261125`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-problems-ideas-1.md`；核对后再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-problems-ideas.md) |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 
