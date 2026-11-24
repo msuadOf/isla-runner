@@ -291,7 +291,7 @@ class CompletionTests(unittest.TestCase):
     def test_completion_is_unique_and_export_recovers_interruption(self):
         from unittest.mock import patch
         from scheduler.native.controller import Controller
-        from scheduler.native.handover import export_finals, export_driver_result
+        from scheduler.native.handover import export_driver_result
         run=self.base/'run';run.mkdir()
         controller=Controller(run,dict(nodes=[dict(name='lab_local',local=True,cpus=2,priority=1,weight=1)]),self.base)
         try:
@@ -300,7 +300,7 @@ class CompletionTests(unittest.TestCase):
             with patch('scheduler.native.controller.export_finals',side_effect=OSError('模拟 DB 提交后导出中断')):
                 with self.assertRaises(OSError):controller.finish(job,dict(return_code=0))
             self.assertEqual(controller.db.execute('SELECT count(*) FROM completions').fetchone()[0],1)
-            export_finals(run,controller.db)
+            controller.export_completions()
             controller.finish(job,dict(return_code=99))
             self.assertEqual(json.loads((run/'jobs/job/result.json').read_text())['return_code'],0)
             self.assertEqual(controller.db.execute('SELECT count(*) FROM completions').fetchone()[0],1)

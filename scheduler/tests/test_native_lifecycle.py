@@ -20,12 +20,17 @@ from scheduler.native import transport
 
 class WorkerLifecycleTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=SCHEDULER / 'runtime')
+        output = SCHEDULER.parent / 'output'
+        output.mkdir(exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=output)
         self.base = Path(self.tmp.name)
         self.node = dict(name='test', local=True, work_dir=str(self.base / 'node'))
         self.cache = Cache(self.base / 'cache')
         self.supervisor = self.base / 'supervisor.py'
-        shutil.copy2(ROOT / 'isla/scripts/solve_process.py', self.supervisor)
+        source = ROOT / 'isla/scripts/solve_process.py'
+        if not source.exists():
+            source = SCHEDULER.parent.parent.parent / 'isla/scripts/solve_process.py'
+        shutil.copy2(source, self.supervisor)
         self.program = self.base / 'isarch'
         self.program.write_text('#!/usr/bin/env python3\nimport time\nprint("started", flush=True)\ntime.sleep(15)\n')
         self.program.chmod(0o755)

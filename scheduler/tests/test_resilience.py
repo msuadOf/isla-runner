@@ -14,7 +14,9 @@ from scheduler.native import transport
 
 class ResilienceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=SCHEDULER / 'runtime')
+        output = SCHEDULER.parent / 'output'
+        output.mkdir(exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=output)
         self.run = Path(self.tmp.name)
         self.nodes = [dict(name=n, cpus=32, weight=1, priority=p, local=False,
                            work_dir=str(self.run / n)) for n, p in [('bad',100), ('good',50)]]

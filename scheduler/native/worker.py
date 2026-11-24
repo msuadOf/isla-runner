@@ -483,7 +483,10 @@ def resilient_owner(base, request, session_lock):
         except BlockingIOError:
             session = json.loads(session_path.read_text()) if session_path.exists() else {}
             if session.get('session') != request['session']:
-                raise RuntimeError('节点被其他 controller 占用')
+                last = session.get('last')
+                age = f'{max(0, time.monotonic() - last):.1f} 秒' if isinstance(last, (int, float)) else '未知'
+                raise RuntimeError(f"节点被其他 controller 占用（session={session.get('session', '未知')}，"
+                                   f"generation={session.get('generation', '未知')}，距上次心跳 {age}）")
             if request.get('controller_generation',0)<session.get('generation',0):
                 raise RuntimeError('controller 代次已过期')
             if request.get('require_existing') and time.monotonic() - session['last'] >= session['grace_seconds']:

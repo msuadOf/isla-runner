@@ -43,7 +43,7 @@ class ControllerRecovery:
         self.qos.nodes=checkpoint['nodes'];self.dispatch_policy=checkpoint['dispatch_policy']
         self.qos.dispatch_cooldown_seconds=self.dispatch_policy['dispatch_cooldown_seconds']
         for key,value in checkpoint['runtime'].items():setattr(self,key,set(value) if key=='owned_nodes' else value)
-        self.jobs={name:json.loads(value) for name,value in self.db.execute('SELECT id,record FROM jobs')}
+        self.jobs={name:json.loads(value) for name,value in self.state_rows('SELECT id,record FROM jobs')}
         self.qos.leases.clear()
         for node in self.qos.nodes.values():node['reserved']=0
         # 先使旧代次的 launch／续租／cancel／释放全部失效，再查询原 attempt。
@@ -67,7 +67,9 @@ class ControllerRecovery:
             if state=='PREPARING':
                 request=read(self.run/'requests'/(job['job_id']+'.json'))
                 job['manifest']=self.prepare(request);job['entry_id']=request.get('entry_id')
-                self.state(job,'WAITING');continue
+                if not self.state(job, 'WAITING'):
+                    self.finish(job, None)
+                continue
             if state=='WAITING':continue
             if state=='LOST':
                 name=job['node'];cores=job['manifest']['cores']
@@ -80,7 +82,9 @@ class ControllerRecovery:
             self.qos.leases[job['job_id']]=(name,cores);node['reserved']+=cores
             if node.get('local'):
                 if not (directory/'local.json').exists():
-                    self.qos.release(job['job_id']);self.state(job,'WAITING')
+                    self.qos.release(job['job_id'])
+                    if not self.state(job, 'WAITING'):
+                        self.finish(job, None)
                 elif (directory/'local-result.json').exists():
                     result=read(directory/'local-result.json');self.finish(job,result,release=result.get('execution_confirmed',False))
                 else:
@@ -98,14 +102,16 @@ class ControllerRecovery:
                         raise ValueError('原 attempt 已失去租约或缺少退出证据，拒绝无损恢复')
                     self.collect_result(job,result)
                 elif reply.get('unknown'):
-                    self.qos.release(job['job_id']);self.state(job,'WAITING')
+                    self.qos.release(job['job_id'])
+                    if not self.state(job, 'WAITING'):
+                        self.finish(job, None)
                 elif reply.get('worker-error'):
                     raise ValueError('原 attempt 的执行身份无法确认')
                 else:
                     self.state(job, 'RUNNING', last_renewal=renewal_started)
         # LOST 迟到结果仍进入历史；未确认清理的节点保留隔离。
         self.retired=[]
-        for _,record in self.db.execute("SELECT attempt_id,record FROM attempts WHERE state='LOST'"):
+        for record, in self.state_rows("SELECT record FROM attempts WHERE state='LOST'"):
             old=json.loads(record)
             result=read(self.run/'jobs'/old['job_id']/'attempts'/old['attempt_id']/'result.json',{})
             if not result.get('execution_confirmed'):

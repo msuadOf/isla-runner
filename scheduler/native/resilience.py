@@ -1,4 +1,5 @@
 """网络恢复配置；求解参数和资源停止规则不在此处改变。"""
+import json
 import math
 
 DEFAULTS = dict(enabled=True, preflight_attempts=3, preflight_timeout=20,
@@ -32,9 +33,13 @@ def shutdown_timeout(native):
     return max(100, config['grace_seconds'] + 2 * config['rpc_timeout'] + 60) if config['enabled'] else 100
 
 
+def append_infrastructure_event(run, record):
+    with (run / 'infrastructure-events.jsonl').open('a') as stream:
+        stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+
+
 def write_summary(run, return_code):
     """outcomes 只计最终 job；迟到真实错误按 job 去重，LOST 另记基础设施。"""
-    import json
     from scheduler.native.common import atomic_json
     from scheduler.scripts.run_remote import INCOMPLETE_COUNTS, outcome
     outcomes = {}

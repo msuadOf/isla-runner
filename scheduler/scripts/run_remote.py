@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """把直接 isarch 命令交给原生调度器；默认只回传日志、快照及退出摘要。"""
-from contextlib import closing
 import argparse
 import json
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -14,15 +14,14 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scheduler.native.common import ROOT, SCHEDULER, atomic_json, load_config
 from scheduler.native.inputs import describe, options
-from scheduler.native.resilience import shutdown_timeout, write_summary
+from scheduler.native.resilience import append_infrastructure_event, shutdown_timeout, write_summary
 from scheduler.native.hotreload import EventLog, FilePoller
 from scheduler.native.queue import QueueState, initialize_queue
 from scheduler.native.snapshot import freeze_code, snapshot_environment
 from scheduler.native.worker import rss_termination
-from scheduler.native.handover import DriverOwners, export_driver_result, rebuild_driver_results
+from scheduler.native.handover import DriverOwners, export_driver_result, missing_state_evidence, rebuild_driver_results
 from scheduler.native.driver_handover import DriverHandover
 from scheduler.native.durable import GuardianClient, DriverLock, restore_queue
-import sqlite3
 from scheduler.native.stop_policy import INCOMPLETE_COUNTS, PATH_FAILURE_EXIT_CODES, task_error
 from scheduler.native.sessions import DEFAULT_SESSION, session_name, submission_sessions
 
@@ -53,6 +52,12 @@ def wall_timeout(result):
 
 
 def stops_batch(result, continue_on_timeout=False, continue_on_error=False):
+    if result.get('state_db_error'):
+        original = result.get('execution_result')
+        if original is None:
+            return False
+        result = dict(original, outcome=outcome(original),
+                      timed_out=original['return_code'] == 124 and not original.get('cancelled', False))
     if result.get('execution_confirmed') and result.get('config_error'):
         return False
     if continue_on_error and task_error(result):
@@ -98,6 +103,23 @@ def outcome(result):
     if result.get('command_task'):
         return 'finished'
     return summary.get('status') if summary.get('status') in ('finished', 'not-applicable') else 'partial'
+
+
+def record_driver_result(run, job_id, result):
+    try:
+        export_driver_result(run, job_id, result)
+    except sqlite3.Error as error:
+        original = result.get('execution_result') if result.get('state_db_error') else result
+        result = missing_state_evidence(result, error, execution_result=original)
+        result.update(outcome='unknown', timed_out=False)
+        atomic_json(run / 'driver-result-failures' / (job_id + '.json'), result)
+        append_infrastructure_event(run, dict(event='state_db_driver_export_failed', timestamp=time.time(),
+                                             job_id=job_id, entry_id=result['id'], error=str(error)))
+        # 本次 SQLite 不可写，先用上次导出加逐项备份继续提供 results.jsonl。
+        path = run / 'results.jsonl'
+        rows = [(line,) for line in path.read_text().splitlines()] if path.exists() else []
+        rebuild_driver_results(run, rows)
+    return result
 
 
 def main(argv=None):
@@ -279,10 +301,11 @@ def main(argv=None):
     try:
         if resumed:
             clients=owners.clients()
-            with closing(sqlite3.connect(run/'state.sqlite')) as journal, journal:
-                journal.execute('CREATE TABLE IF NOT EXISTS driver_results(job_id TEXT PRIMARY KEY,record TEXT)')
-                done={json.loads(row[0])['id'] for row in journal.execute('SELECT record FROM driver_results')}
-            rebuild_driver_results(run)
+            rows = rebuild_driver_results(run, ensure_table=True)
+            saved_results = [json.loads(record) for record, in rows]
+            done = {result['id'] for result in saved_results}
+            if any(result.get('state_db_error') for result in saved_results):
+                code = 125
             restore_queue(queue,clients,done)
             for name,record in clients.items():
                 if name in done:continue
@@ -389,7 +412,10 @@ def main(argv=None):
                 result.update(id=entry['id'], clause=entry['clause'], outcome=outcome(result),
                               timed_out=result['return_code'] == 124 and not result.get('cancelled', False),
                               client_log=str(directory / 'console.log'))
-                export_driver_result(run,requests[0].stem if len(requests)==1 else 'client-'+str(child.pid),result)
+                job_id = requests[0].stem if len(requests) == 1 else 'client-' + str(child.pid)
+                result = record_driver_result(run, job_id, result)
+                if result.get('state_db_error') and not code:
+                    code = 125
                 save_driver()
                 print(json.dumps(result, ensure_ascii=False), flush=True)
                 if stops_batch(result, args.continue_on_timeout, args.continue_on_error):
@@ -417,7 +443,7 @@ def main(argv=None):
         if controller.poll() not in (None, 0) and not code:
             code = 125
         return 128 + received[0] if received else code
-    except (ValueError, RuntimeError, OSError):
+    except (ValueError, RuntimeError, OSError, sqlite3.Error):
         code = 125
         raise
     finally:
@@ -451,6 +477,6 @@ if __name__ == '__main__':
     sys.modules.setdefault('scheduler.scripts.run_remote',sys.modules[__name__])
     try:
         raise SystemExit(main())
-    except (ValueError, RuntimeError, OSError) as error:
+    except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
         print('scheduler: ' + str(error), file=sys.stderr)
         raise SystemExit(125)
