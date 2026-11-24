@@ -43,7 +43,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| M 有限域候选检查改为 Isla 侧直接求值，少走 `Z3_substitute`+`Z3_simplify` | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 依据：四窗栈 90.95% 在这两个 API，集中在 `Rewrites::narrow`、`excludes_branch_candidate`、`Rewrites::simplified`、`AnchorProjection::project_assertion`。验收：差分测试、整库全绿、LOAD 600／STORE 400 秒对比逐根耗时。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-ground-eval.md) · [调用方分析](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md) |
+| M 有限域候选检查改为 Isla 侧直接求值（已实现、整库全绿，**未合入**）：夹具四处检查快 4.4–6.2 倍，但本机 LOAD 600 秒翻译根耗时 +45%、CPU 秒反而更少，疑似被同机并行任务干扰。现在 4090 独占节点上交替 off/on 各两次重测 | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 重测翻译根耗时下降才合入；仍变慢则查原因（直接求值未命中比例等）。 [首轮报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md) · [重测简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-eval-remeasure.md) |
 | N P-G 修复：入口重放开销（B 重放前缀中位 196 ms，正文 2.9 ms，63.7 倍；重放里 65% 是重复 `Z3_simplify`）。步骤 1 重放不重复首次取值化简；步骤 2 线程复用与增量重放；总验收开启并行 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省保持关，验收通过后复核再改。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-fix.md) · [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md) |
 
 ### 待办（按顺序）
