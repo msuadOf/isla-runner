@@ -51,7 +51,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| O 阶段 2：`consumer_continuation` 穿过纯包装调用，变长岛后恢复定长汇合 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 红测、整库、Sail I1–I5；LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) |
+| O 阶段 2：已实现、整库与 Sail 全过，LOAD 600 秒无可见变化（33 根持平，21 次定长汇合），开关 `width_closed_continuation` 缺省关；现在把最新 `isarch` 合进分支重跑整库，再合入 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 合入后缺省值与阶段 3 一并在待办 3 里定。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md) |
 | R P-G 按用户预期并行模型再审查：fork 入队、A 拿回未调度的 B、B 在途时 A 挂起让名额、唤醒后合并；查开启并行后下降约 30% 的真正来源，含“线程名额=1”隔离实验 | Codex gpt-6.2-astra | `.worktree/isla-pg-model-20261124`（有明确缺陷时才建） | 名额=1 应与关闭持平；名额 64 时 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-expected-model-review.md) |
 
 ### 待办（按顺序）
@@ -59,7 +59,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关（LOAD 四臂由 F 在做；STORE 在同等配置下重比，600 秒量级优先本机 `-T 64`） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
-| 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G | Claude 调度 | 待 L 之后 | P-G 阶段 4 后实测仍变慢，保持关；`partial_commit_prefix` 在 B-retry（十项部分提交开关）下 STORE 400 秒四根全部汇合，但缺关闭时的对照，要补 STORE 同配置开／关各一次再定。 |
+| 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G、阶段 2 `width_closed_continuation`、阶段 3 `incremental_choice_dag`／`coi_query_slicing` | Claude 调度 | 待 R、O 合入后 | P-G 再审查中（R）；阶段 3 开启 RSS +36%、收益小；阶段 2 无可见收益。逐项判断是否能缺省开（遵循“能合并就合并、缺省开”），不能开的写明数据依据。 |
 | 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进，按需采用 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 
 ## T2 fuzzing 策略探索
