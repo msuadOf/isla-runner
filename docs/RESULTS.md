@@ -1,5 +1,117 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-24 LOAD 五个在途根的末段
+
+离线复核 4090／T48、Isla `f3f3da2e` 的两小时 LOAD，五次元数据汇合各用 69–102 毫秒，均已成功。五根到限仍在第二轮 `checked_mem_read@13`。另用合入版 release 在本机 T32 验证显式加载 PIE 符号可以从 Z3 展开到 Rust 调用方，13.60 秒收尾。 [逐根计时与栈](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
+
+## 2026-11-24 LOAD 稀疏代入候选
+
+Isla `ee7db87e` 加未提交候选，本机 LOAD／T32／1500 秒。约 420–1420 秒 CPU 5,581.0 → 3,112.1 秒，`Z3_substitute` 240,299 → 6,310 次，采样峰值 RSS 9.26 → 10.03 GiB。两侧各结束 2 个目标长根和 6 条正常终态，完整 LOAD DAG 未产出。MRET 的 5 个 DAG 片段、2 条路径开关逐项一致。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md)
+
+## 2026-11-25 SymBits 原生候选
+
+Isla `452be3f3` 加工作树修改。A23 的抽象事件和缓存段保留四种定长实参，定长与动态异宽夹具给出同一 Type 错误。Sail I1–I6 通过 18 项，MRET 产出 2 条用例。LOAD 本机 T64／600 秒成功根 47，CPU 4197.79 秒，峰值 RSS 10.75 GiB。 [受测版本、命令与输出](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md#修补与原生化)
+
+## 2026-11-24 SymBits 输出契约
+
+以 Isla `41fc84c5` 审查源码。原型 B64 单线程 A23 小夹具在抽象事件及 bincode 往返后的缓存段中保留 data、len、cap。异宽 `and_bits` 反例从关闭时 4 条完成路径变为开启时 Type 错误、0 条。 [受测版本、命令与输出](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
+
+## 2026-11-24 SymBits 原型
+
+Isla `f3f3da2e` 加独立候选。Rust 整库除已知 `i128_to_i64` 外通过，Sail I1–I6 开关两组各通过 18 项。`levelMask` 开启后 4 → 1 条。LOAD 本机串行 T64／600 秒成功根 45 → 46，两侧各汇合两个 `vmem_read_addr@149` 根，峰值 RSS 8.88 → 9.57 GiB。 [报告和证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md)
+
+## 2026-11-24 LOAD 化简与代入增量调查
+
+Isla `f3f3da2e` 加临时计数，Z3 `d6c9b4fbb`，本机 LOAD／T32，冻结 RV64D 与 B-retry。45 秒窗记录 474,387 次原生调用。长窗在 950.13 秒取够样本退出，七个目标根录得 602,872 次调用。联合候选代入同根重复 90.25%，完整键在有界窗口内重复 0 次。 [运行参数、退出与逐点计数](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md)
+
+## 2026-11-24 P-G 线程名额与 A 自取 B
+
+Isla `9f4a4c88`，本机 T64／300 秒。关闭、强制 A 自取、原版名额 64 的合并尝试依次为 53,535、53,531、13,701。原版名额 64 用了关闭组 1.995 倍 CPU，七个翻译根均未跑完正文。 [分档对照和取证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-expected-model-review.md)
+
+## 2026-11-24 纯包装调用后的定长汇合
+
+Isla `d861e248` 加独立候选。两组织者的定向等价测试通过，Sail I1–I5 共 15 项通过，Rust 整库排除已知的 `i128_to_i64` 失败后通过。4090／T32 的最终关闭和开启各跑 600 秒、退出 124。各汇合 33 个根，其中 2 个为翻译根。开启后记录 21 次定长汇合，创建守卫值 9,779 → 9,730，消费者区域 5,817 → 5,782。两次均未到达 RAM 读取。 [验证与逐根证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage2-consumer-continuation.md)
+
+## 2026-11-24 有限域候选直接求值的 4090 复测
+
+Isla `d861e248` 加同一冻结候选，4090／T64 八场均到限退出 124。LOAD 四场各结束 33 个根，两个可配对翻译根的中位数由 571.12 秒增至 579.41 秒（+1.45%），关闭组两次相差 1.94%。STORE 四场各结束 22 个根，翻译根均到限在途。 [逐根结果和退出凭据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-eval-remeasure.md)
+
+## 2026-11-24 增量选择图与根出口约束切片
+
+Isla `d861e248` 加独立候选。Rust 两库 301／1387 项通过，已知 `i128_to_i64` 失败单列。Sail I1–I5 共 15 项通过，I6 在两种合并策略下实际省略独立断言。4090／T32 四场到限退出 124。STORE 完成根 22 → 22，原生分支检查 37／0.924 秒 → 33／2.285 秒。LOAD 完成根 33 → 34，原生分支检查 52／2.618 秒 → 41／6.843 秒。 [逐根结果与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage3-choicedag-coi.md)
+
+## 2026-11-24 有状态内存读回调的合并准入
+
+Isla `d861e248` 加独立候选。计数夹具先红后绿，递归和平铺组织者各保留两个正确结果，带远程标记的臂在读取前返回相同原因。Rust release 两库只有已知 `i128_to_i64` 失败，Sail I1–I5 的 15 项通过。4090／T32 LOAD 两项各在 600 秒内完成 33 个根，其中各有 2 个翻译根，均到限退出 124。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-memory-callback-state.md)
+
+## 2026-11-24 有限域候选直接求值
+
+Isla `d861e248` 加独立候选。4,096 个差分样本和 Sail I1–I5 通过。本机 T64 的 LOAD 600 秒结束根数 47 → 40，翻译根耗时中位数增加 45.3%。STORE 400 秒两组均结束 28 个根，翻译根耗时中位数下降 5.4%。 四场均到限退出 124，无 panic 或栈溢出。 [逐根结果和调用点耗时](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md)
+
+## 2026-11-24 P-G 合并 isarch 功能回归
+
+候选 `00d88aa6` 合并 `f3f3da2e` 的内容，解冲突结果留在候选分支暂存区。P-G 与阶段 3 同时开启的兄弟臂重放通过。区域臂 29 项，isla-lib 1,403 项（跳过已知旧失败），isla 302 项，Sail I1–I6 两组各 18 项通过。MRET 产出 2 条用例。 [冲突处理与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
+
+## 2026-11-24 P-G 根错误叶缺省串行认证
+
+Isla `231c36c3` 加未提交候选。`min_error_leaves` 缺省升至 `isize::MAX`，可显式设小阈值启用原有认证分批。区域臂 28 项通过，isla-lib release 排除已知 `i128_to_i64` 后 1,389 项通过，MRET 产出 2 条用例。 [收尾与验证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-finish.md)
+
+## 2026-11-24 P-G 自适应派发与缓存回收
+
+Isla `231c36c3` 加独立候选。区域臂 27 项通过，整库唯一失败为已知 `i128_to_i64`。本机 LOAD T64／600 秒，关闭成功 47 根，开启首轮与复跑成功 45／43 根，CPU 比值 1.242／1.200，根数验收未过。两次开启均认领 47 个 B 臂，峰值 RSS 18.90／18.77 GiB。 [复测与内存分账](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md)
+
+## 2026-11-24 P-G 线程复用与入口增量重放
+
+Isla `d861e248` 加独立候选。本机 LOAD T64／120 秒重放事件中位数 8,054 → 31，入口 CPU 中位数 144.85 → 13.78 ms。600 秒开启／关闭成功根为 31／46，翻译根为 0／7，CPU 秒为 6,578.43／4,246.96。总性能未达标。Sail I1–I5 常规与强制并行各 15 项通过，MRET 产出 2 条用例。 [对照、语义回归与原始记录](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md)
+
+## 2026-11-24 P-G 入口重放步骤 1
+
+Isla `d861e248` 加独立候选。长定义链的四条断言逐项等价，化简调用 196 → 4。本机 LOAD T64／120 秒，候选重放 CPU 中位数 144.85 ms，跳过旧断言化简的诊断版 121.22 ms，同版旧绑定化简对照 257.10 ms。性能未达 ≤30 ms，缺省关闭。 [命令、负载与验收边界](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md)
+
+## 2026-11-24 P-G 嵌套 B 的入口重放
+
+Isla `33d18fcc`，本机 T64、全符号 LOAD、B-retry。冻结版长窗的 7,050／8,514 条 CPU 栈在 B 重放，独立短窗为 11,667／12,024。120 秒诊断版的 6,360 次完整 B 执行中，重放／正文 CPU 中位数分别为 196.44／2.90 毫秒。 [运行、退出与修法](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md)
+
+## 2026-11-24 LOAD 化简与代入调用方离线复算
+
+Isla `33d18fcc` 本机 T64／3300 秒的既有四窗，逐条核对 19,606 条有效 CPU 样本，17,832 条化简或代入栈全部归因。联合候选改写占四窗合计 34.10%，分支候选排除占 26.42%。优化收益待测。 [复算命令与逐窗结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-z3-simplify-callers.md)
+
+## 2026-11-24 符号标量统一入口与 P-F 缺省开启
+
+Isla `3db6b6bf` 加独立候选。Rust 整库仅复现已知的 `i128_to_i64` 断言失败，Sail I1–I5 共 15 项通过。本机 T64 的 STORE／LOAD 分别在 400／600 秒到限退出 124，峰值 RSS 4.68／8.23 GiB，各汇合 4／7 个翻译根。LOAD 根数与同机两次基线一致。 [逐根结果与运行口径](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-defaults-on-1124.md)
+
+## 2026-11-24 LOAD 长根 RAM 读长 CPU 采样
+
+Isla `33d18fcc`、冻结 RV64D IR、B-retry、本机 T64、程序／外限 3300／3400 秒。复跑到限退出 124，四个计划窗共 19,606 条有效调用栈，最热叶函数为 19.19%。五个长根均记录首轮范围检查，末窗仍在地址翻译，历史后段第二次检查未采到。 [窗口、函数占比与退出凭据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md)
+
+## 2026-11-24 T1 LOAD bincode 的 fuzz/main 读回探针
+
+指定 `fuzz/main` 二进制在 `public-4090server` T32、程序／外限 120／150 秒下，无法解析 T1 同目录的 `scenario-B-retry.toml`：第 77 行 `senvcfg = "symbolic"` 报 `Invalid token`。`domain_witness` 开关两侧均在缓存读取前退出，未产生守卫类、corpus 或替代见证计数；因此不能把该缓存用于四臂实验。首批还含该二进制不支持的 `--symbolic-scalar-resolver`，移除后仍为同一 TOML 解析错误。 [报告与原始 stderr](../agents/fuzz_strategy_20261112/exp/pagetable-loop/result-probe-load2h.md)
+
+## 2026-11-24 STORE 600 秒同等配置重比
+
+同一 4090、冻结 RV64D IR、T64、600／660 秒限时、64 GiB RSS 上限。Isla `42ded6f1` 的 `dead`／`panic` 两项到限退出 124，`33d18fcc` 两项分别在 280.008／275.566 秒由线程栈溢出中止，退出 134。四场均完成 0／4 个翻译长根，无 OOM 或完整 DAG。 [计数、区域计时与退出凭据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-same-config.md)
+
+## 2026-11-24 阶段 4 嵌套并行与根认证
+
+Isla `8523b83e` 加独立候选。定向测试 30 项通过，Sail I1–I5 常规与强制并行各 15 项通过，`isla` 300 项通过，`isla-lib` 唯一失败为已知的 `i128_to_i64` 断言。小夹具并行开启的墙钟中位数变化为 +0.87%／−3.03%。本机 T64／600 秒关闭并行、原版 P-G、阶段 4 分别完成 44／31／31 个根，无 panic。阶段 4 LOAD 性能验收未通过。 [报告与逐根证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage4-nested-parallel.md)
+
+## 2026-11-24 磁盘清理与 scheduler 主守护恢复
+
+父仓 `814e40e1` 盘点、`229051e1` 恢复主守护。清理 7 个已并入工作树的 Cargo 构建目录，占用 21.54 GiB，清理窗口内 `df` 可用空间净增 12.60 GiB。正规入口启动后，`sched_ctl.py status` 确认 PID `2354647` 运行、无最近错误，旧结果归档，6 项已取消条目保留，两个前台批次继续运行。 [清单、命令与日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-infra-cleanup-sched.md)
+
+## 2026-11-24 LOAD 600 秒 P-F／P-G 对照
+
+Isla `33d18fcc`、冻结 RV64D IR 与 B-retry、T64，程序／调度外限 600／660 秒。Super-Server／4090 两次基线均各完成 7／2 个翻译根，仅 P-F 完成 1 个，P-G 单开和双开均为 0。仅 P-F 将 4090 的 `pmpCheck@80` 日志中返回／继续记录峰值从约 202,230／164,180 降至 648／648。七场确认退出 124，未见 panic 或栈溢出，无完整 DAG。 [结果及证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-pfpg-600.md)
+
+## 2026-11-24 拒绝原因六类统计
+
+Isla `33d18fcc` 加未提交候选。穷举及统计定向 15 项通过，`isla-lib` 1,379 项通过、24 项忽略、唯一失败为已知的 `i128_to_i64` 有限域断言。另有 `isla` 300 项、Sail B64 I1–I5 15 项通过。MRET 本机 T32 退出 0，生产日志含六项开关及 `StateIncompatible: 1`。 [归类、命令与日志](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-reason-category.md)
+
+## 2026-11-24 合入 A、B 后的 STORE 600 秒复测
+
+Isla `0d6431cc`，同两小时 LOAD 的 RV64D IR 与 B-retry，`public-4090server` T64，程序／外限 600／660 秒。scheduler 确认 124。四个翻译长根完成 1 个，3 个到限时仍在提交。区域拒绝 0，未见线程栈溢出，无完整 DAG。498–558 秒中 3,344／4,064 条 CPU 栈经过错误叶认证。 [计数、耗时与基线对比](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-retest.md)
+
 ## 2026-11-24 两小时 LOAD 的 64 MiB 进程栈复跑
 
 复用 Isla `0d6431cc`、同一 IR、配置与 argv，`public-Super-Server` T64，程序／外限 7200／7500 秒、RSS 96 GiB。`/proc` 确认 64 MiB 栈软限和 core 限额为 0。1,957.984 秒再次发生执行线程栈溢出，scheduler 确认退出 134。末次诊断仍对应 `add_to_TLB@54` 附近的标量范围检查，保留 6 条已检查正常终态、0 条错误叶的日志。无 manifest 或 bincode，未读回或进行 judge。 [复跑证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
@@ -1855,3 +1967,11 @@ Isla `fix/z3-link-tests-20261119@49c1c05e` 基于 `92945c96`，构建时核验�
 候选 `.worktree/isla-sample-missing-pre-20261122` 删除普通 judge、带 judge 输出检查和快档分类的完整前态键集预检。缺失字段不再被固定填值，而由路径约束下的完整 SMT 模型补入见证；显式冲突字段仍不接纳。`cargo test -p isla-lib samples` 为 31 passed、0 failed、1 ignored，release 构建通过。long11 B-retry 的缓存读回任务固定 `public-Super-Server`、T32、scheduler 外限 600 秒，但 worker 在启动前返回 `Errno 11`，因此无 `judged.jsonl`、接纳数或不一致数；任务被停止时 node 为 null，不是模型超时。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)
 
 2026-11-23 daemon 重启后，v2 调用点探针正常完成：38 个逐轮互斥记录合计 13.049 秒，`other` 为 13.029 秒（99.8445%），其中 `split_misaligned@pc=11` 为 12.332 秒；没有顶层表达式结构相等命中数据，不能认定可去重或承诺收益。long11 的唯一输入确实缺少 `mip`，回放实际读取／校验缓存后被 scheduler 的 32 GiB RSS 限额终止；`report.json` 缺失、`judged.jsonl` 为 0 字节，故真实缓存接纳结论仍未测。此前 daemon 未执行的记录为历史状态。 [调用点记录](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md) · [样本回放记录](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)
+
+## 2026-11-24 P-G B 臂入口
+
+Isla `ee7db87e` 加未提交候选。真实 LOAD 同线程热入口 CPU 中位 5.647 → 0.352 ms，同批大冷入口 31.119 → 15.548 ms。T64 同二进制 600 秒对照成功根 44 → 47，`translateDataAddr@6` 4 → 7，CPU 和峰值 RSS 分别为关闭的 1.032 和 1.321 倍。区域臂、两库 release 和 Sail I1–I6 通过指定范围，完整 property 套件的两项失败在 B64 和 B129 均由原基线复现。 [证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
+
+## 2026-11-25 P-G B 臂入口合入 isarch 后的复验
+
+合入 isarch `32028a56` 后，候选 `727f2544` 的同线程热入口中位为 0.318 ms，同批大冷入口改善 2.19 倍。T64／600 秒关闭和缺省开启各 47 个成功根，CPU 和峰值 RSS 为关闭的 1.019、1.278 倍。门槛 150 认领 227 次但少 1 个翻译根，沿用 200。 区域臂、release 与 Sail I1–I6 复验通过，完整 property 套件仍有 4 项基线失败。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)
