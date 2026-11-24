@@ -34,6 +34,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **有状态内存回调丢状态已修并合入 `isarch`。** 旧版开启合并时，先读一次的分支和另一分支在同一条读指令后都读到 `0`（普通分叉是 `1` 和 `0`）；现在合并前在读之前拒绝，新拒绝原因 `ImpureMemoryRead` 归状态不兼容。整库只剩已知 `i128_to_i64` 一项失败，Sail I1–I5 共 15 项通过，4090 上 LOAD 600 秒完成根数与基线持平（各 33 个）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-memory-callback-state.md)
 
+**阶段 3 已合入 `isarch`（`incremental_choice_dag`、`coi_query_slicing` 两个开关缺省关）。** 合并最新 `isarch` 后整库 `isla-lib` 1388 通过、`isla` 301 通过，仅已知 `i128_to_i64` 失败；Sail I1–I5 15 项通过，新增 I6（COI 真正切掉断言）通过。4090 对照：LOAD 600 秒完成根 33→34、翻译长根 2→3；STORE 400 秒两组各 22 根持平；原生分支检查次数下降（STORE 37→33），但累计耗时反而升（0.92→2.29 秒），RSS 3.40→4.62 GiB。收益小，缺省值暂不改。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage3-choicedag-coi.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -41,14 +43,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（4 项）
+### 进行中（3 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | M 有限域候选检查改为 Isla 侧直接求值（已实现、整库全绿，**未合入**）：夹具四处检查快 4.4–6.2 倍，但本机 LOAD 600 秒翻译根耗时 +45%、CPU 秒反而更少，疑似被同机并行任务干扰。现在 4090 独占节点上交替 off/on 各两次重测 | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 重测翻译根耗时下降才合入；仍变慢则查原因（直接求值未命中比例等）。 [首轮报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md) · [重测简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-eval-remeasure.md) |
 | N P-G 修复：步骤 1、2 完成（入口重放事件中位数 8054→31，入口 CPU 145→13.8 ms），LOAD 600 秒总验收仍未过（开启 31 根对关闭 46，CPU 1.55 倍，RSS 41.9 对 8.6 GiB；B 正文中位仅 10.8 ms，小臂并行不划算）。步骤 3 做按调用点自适应门槛并查 RSS | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | 先合最新 `isarch`；P-G 缺省保持关。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-fix.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 | O 阶段 2：`consumer_continuation` 穿过纯包装调用，变长岛后恢复定长汇合 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 红测、整库、Sail I1–I5；LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) |
-| P 阶段 3：`IncrementalChoiceDag` 与根出口 COI 切片 | Codex gpt-6.2-sol | `.worktree/isla-stage3-20261124` | 差分测试；STORE 400／LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage3-choicedag-coi.md) |
 
 ### 待办（按顺序）
 
