@@ -32,6 +32,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **P-G 开销审查完成：用户怀疑成立，是实现问题，不是并行本身不划算。** 每个认领 B 的线程在新 Z3 Context 里把 A 已翻译过的前缀整个重做一遍：6,360 次完整 B 的 CPU 中位数，创建 Context 2.83 ms、重放入口 196.44 ms、B 正文 2.90 ms，重放约是正文的 63.7 倍；重放里 65% 是重复的 `Z3_simplify`（旧定义在新绑定上又被当成首次取值再化简一遍）。嵌套时 98.7% 的认领来自另一个 B，公共前缀按层叠乘重复翻译。丢弃的 B 仅占 0.29% CPU，所以不是取消浪费。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md)
 
+**有状态内存回调丢状态已修并合入 `isarch`。** 旧版开启合并时，先读一次的分支和另一分支在同一条读指令后都读到 `0`（普通分叉是 `1` 和 `0`）；现在合并前在读之前拒绝，新拒绝原因 `ImpureMemoryRead` 归状态不兼容。整库只剩已知 `i128_to_i64` 一项失败，Sail I1–I5 共 15 项通过，4090 上 LOAD 600 秒完成根数与基线持平（各 33 个）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-memory-callback-state.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -39,7 +41,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（5 项）
+### 进行中（4 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -47,7 +49,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | N P-G 修复：入口重放开销（B 重放前缀中位 196 ms，正文 2.9 ms，63.7 倍；重放里 65% 是重复 `Z3_simplify`）。步骤 1 重放不重复首次取值化简；步骤 2 线程复用与增量重放；总验收开启并行 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省保持关，验收通过后复核再改。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-fix.md) · [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md) |
 | O 阶段 2：`consumer_continuation` 穿过纯包装调用，变长岛后恢复定长汇合 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 红测、整库、Sail I1–I5；LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) |
 | P 阶段 3：`IncrementalChoiceDag` 与根出口 COI 切片 | Codex gpt-6.2-sol | `.worktree/isla-stage3-20261124` | 差分测试；STORE 400／LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage3-choicedag-coi.md) |
-| Q 有状态内存回调丢状态（原待办 8） | Codex gpt-6.2-sol | `.worktree/isla-memcb-20261124` | 红测复现、统一纯读准入；优先拒绝。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-memory-callback-state.md) |
 
 ### 待办（按顺序）
 
