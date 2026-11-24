@@ -3736,3 +3736,7 @@ Isla `ee7db87e` 的范围义务先冻结反例，再在活动臂加断言。内�
 ## 2026-11-25 错误叶重放与窄切片前态
 
 Isla `e900dacf` 的错误叶批量认证可以在重放前缀时直接使用既有原始 AST 模式。认证仍对每个失败点的完整约束求解。冻结 PMP 前态的排除式带 `G < 1` 析取，只有这个条件能归约为假时才可把 A 切片的 `0b10` 注册为排除值。缓冲断言可带上臂守卫后才发布，不能把其原始形式当成整个前缀的事实。 [源码、红绿测与真实负载](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-pmp.md)
+
+## 2026-11-25 LOAD 编码入口与 corpus 类身份
+
+Isla `e900dacf` 在每个合法编码检查点为执行帧加入口签名前缀。Sv39 的非规范地址使 LH/LHU 在读取数据前返回相同页故障，两个入口的守卫向量均为空，凭不同路径签名各导出一个 corpus entry。改为一个符号布尔入口后，原两份样本均通过合并缓存的 `--check-samples`，而 `class_cap=1` 只导出 LH。旧 `gen` 在终态重新编码，仍能导出两种机器字。 [模型与导出实证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md)

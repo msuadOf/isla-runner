@@ -46,7 +46,7 @@
 | 跨页，`0xffe` | 103.66 | >118.7 | 0.22 | 0.17 |
 | 跨页，`0xfff` | >118.9 | >118.5 | 0.25 | 0.24 |
 
-Bare 单页 LD 各片合计 4.88 CPU 秒，整根 93.80 CPU 秒。SD 各片合计 4.62 CPU 秒，最慢 2.55 墙钟秒。此组去掉了页表遍历，限定了起始物理页，适合定位拆分循环本身的成本。
+单进程整根对比独立进程最慢片，Bare 的 LD 墙钟比为 31.2，SD 在 118.80 秒仍未完成，墙钟比下界为 46.5。Bare 单页 LD 各片合计 4.88 CPU 秒，整根 93.80 CPU 秒。SD 各片合计 4.62 CPU 秒，最慢 2.55 墙钟秒。此组去掉了页表遍历，限定了起始物理页，适合定位拆分循环本身的成本。
 
 Sv39 的 300 秒和 600 秒对照均保留符号页表。600 秒场中，LD 整根还没有记录循环回边，页内奇地址和跨页 `0xff9` 两片各记录了 7 次，均未返回终态。LD 整根、奇地址片、`0xff9` 片的窗口 CPU 分别为 599.65、600.04、598.83 秒，平均各约 1 核；SD 整根与 `0xff9` 片分别为 1276.35、640.96 秒，约 2.14 和 1.07 核。该数据衡量单个选定入口的进度，无法推出完整 LOAD / STORE 并行后的核利用率或最长根加速比。[600 秒原始记录][long] · [汇总][csv]
 
@@ -64,13 +64,43 @@ Sv39 的 300 秒和 600 秒对照均保留符号页表。600 秒场中，LD 整�
 
 直接读取每份 Sample 的 `pre_registers["$instruction"]` 核对符号位。异常路径没有执行 `extend_value`，因此没有新的符号位守卫能把 LH 和 LHU 分成两类。`with_path_root` 原本为两个入口赋予不同签名；合并后，按路径签名与守卫向量取一个代表，只导出 LH。读回器及 judge 均能保留原 LHU 的语义，常规 corpus 导出已经失去生成这个 LHU testcase 的输入。这个反例足以否决直接合并入口。[原 corpus 类目录][both-map] · [合并类目录][pair-map] · [原样本检查][both-check] · [合并样本检查][pair-check] · [交叉校验][cross]
 
-GEN_RESULT
+单独运行旧的 `solve-state` 用例输出，两种入口均生成 LH（`0x00031383`）和 LHU（`0x00035383`），各一条。旧 `gen` 在终态再次运行编码映射，所以这条路径上保留了两个机器字。对该输入，已实际复现的覆盖损失发生在 Rust isarch 的 corpus 导出。这里核对到用例 JSON 的具体编码，未运行 DUT。[原入口 gen][gen-before] · [合并入口 gen][gen-after]
 
 ## 实施边界和复现
 
-- 指定 Isla 分支 `perf/entry-split-20261125`，基线 `e900dacf`。沿用冻结 RV64D IR、官方 Z3 `d6c9b4fbb`、参考脚本的 T64 和求解选项，在本机运行，不绑定 CPU。导出缓存的 manifest 已保存 IR 与配置来源。[冻结参数][argv] · [来源与缓存][manifest]
+- 指定 Isla 分支 `perf/entry-split-20261125`，基线 `e900dacf`。沿用冻结 RV64D IR、官方 Z3 `d6c9b4fbb`、参考脚本的 T64 和求解选项，在本机运行，不绑定 CPU。导出缓存的 manifest 记录的 IR SHA-256 是 `94c807fab1ef35b2e1e5c2a87009c821e8a99123f49ff1a607831c8cb646922f`。[冻结参数][argv] · [来源与缓存][manifest]
 - Sv39 从 `scenario-B-retry.toml` 派生。PMP 条目总数从 64 调到 0、可用数从 32 调到 0，移除针对这些条目的 64 条 NA4 断言；固定 Supervisor、MPRV=0、satp.MODE=8，ASID、PPN 与所有地址位仍为符号。保留九段 PMA、原内存模型和合并策略。双胞胎固定 rs1=x6、rd=x7、imm=0；SD 固定 rs2=x5。Bare 单页另固定 Machine、satp=0 及起始地址高 52 位，起始页为 `0x80000000`。[派生规则][config] · [实际运行脚本][run]
 - 先以旧日志确认计时验收脚本报红，再构建观测版；对齐 LH/LHU 与 LW/LWU 两次合并日志均通过同一检查。构建命令为 `CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --offline --locked --release --features smt-thread-interrupt --bin isarch -j 12`。观测代码已格式化，保存为可逆补丁后从源码树移除。没有新增产品开关。[红测][red] · [检查脚本][check-script] · [补丁][patch]
 - 配置预跑 30/45、90/105 秒，正式短测 120/135 秒，长片依次放宽至 300/315、600/615 秒（程序预算 / 外限）；保留参考命令的逐路径 3600 秒配置。计时场在执行器发出结束戳后就终止进程，退出信号与缓存发布分开记录。对完整缓存的校验场则等待发布。最初 120 秒的读回受阶段日志同步写盘影响而到限；复验只把阶段日志暂存在 memfd，进程退出后写回，缓存与样本仍直接写盘。最终结果以完整认证和校验报告为准。[认证脚本][cert] · [每场证据][artifacts]
 - `SolveBatch` 目前按批顺序调用执行器；删除单批断言不能使 11 片并行。schema 7 的读回器要求每种编码各有且仅有一份固定名的 segments 和 paths 文件，两者都绑定同一批次。现有发布器在全部终态上用一个 `TracePlan` 分配段号、统一校验并最后发布 manifest。各片独立写多个 bin 文件后直接追加 manifest 会被旧读回器拒绝。若继续试验，可让并行片共用初态声明，在发布时统一编号、汇总为旧格式的两份文件。若要求每片独立文件直接列在 manifest，则需要格式决策。[单批与串行调度][exec] · [读回约束][reader] · [发布器][writer]
 - 本轮保留实验补丁和证据，没有把入口合并或调度改动留在产品源码中。继续做语义等价的双胞胎合并，需要在导出时恢复两个原编码域的代表，并同时复核提前返回和成功写回；地址分片可以独立评估。简报中随正式实现触发的两套 Rust 回归、Sail I1–I6、MRET、区域臂组及完整配置的 600 秒改前/改后对照未启动。工作树未提交，根仓 `STATUS.md` 未修改。
+
+[csv]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/measurements.csv
+[cross]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/cross/check.json
+[load]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/sv39/LOAD/raw.log
+[store]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/sv39/STORE/raw.log
+[patch]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/observer.patch
+[both-log]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HBOTH/raw.log
+[run]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/run.py
+[smt]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/partition.smt2
+[smt-log]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/partition.log
+[long]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/sv39-600
+[both-map]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HBOTH/cert-export/corpus/seed-map.json
+[pair-map]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HPAIR/cert-export/corpus/seed-map.json
+[both-check]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HBOTH/cert-check/check.json
+[pair-check]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HPAIR/cert-check/check.json
+[manifest]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HBOTH/cache/LOAD/manifest.json
+[red]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/observer-red.log
+[check-script]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/check-probe.py
+[cert]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/certify.py
+[artifacts]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/.
+[gen-before]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HBOTH/gen-result/output/rv64_zLOAD.json
+[gen-after]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split/noncanonical/HPAIR/gen-result/output/rv64_zLOAD.json
+[reader]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/path_cache.rs#L812
+[writer]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/path_cache/publish.rs#L157
+[enc]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/encoding.rs#L121
+[exec]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec.rs#L1540
+[sail]: ../../../../../sail-riscv/model/extensions/I/base_insts.sail#L271
+[vmem]: ../../../../../sail-riscv/model/sys/vmem_utils.sail#L82
+[argv]: ../../../../../.worktree/isla-load2h-20261124/artifacts/load2h-defchain/argv.json
+[config]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/make-short-config.py
