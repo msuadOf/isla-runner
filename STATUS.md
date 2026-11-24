@@ -54,7 +54,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | W 增量重写六项改配置开关为原生，再追查剩余 `Z3_simplify`（用户要求：同窗调用数降到基线的 1/10 以上，理想 1%；目前仅 −32%）。原生化完成后合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [增量重写报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
-| LT 长测：当前 isarch 同时跑 2 小时 LOAD（4090，`-T 48`）与 2 小时 STORE（本机 `-T 64`），逐路径超时 7200 秒，要带 Rust 帧的栈采样与本机 perf，看剩余卡点 | Codex gpt-6.2-sol | `.worktree/isla-long-1125-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125.md) |
+| LT2 长测第二轮：合入后的 isarch（含 EL、入口见证复用、整场限时、V、SymBits 原生化）同时跑 2 小时 LOAD（4090）与 STORE（本机），带 `--program-timeout` 到限留 partial 缓存 | Codex gpt-6.2-sol | `.worktree/isla-long-1125b-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125b.md) |
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；先落盘清单→改→我检查→复审（用户单独要求的特性，与瓶颈无关） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [前置审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-ideas-review.md) |
 | ES 入口双胞胎合并与地址分片：实验结论——LH+LHU 合并约省一半 CPU（12.05→6.48 秒），但直接合并丢一个 corpus entry（页故障路径上 LH／LHU 无守卫区分）；Bare 单页 LD 分片最慢片比整根快约 31 倍，Sv39 有 5 片到 600 秒仍未结束。续做：合并加导出时恢复两个机器字的 entry，分片并行并在发布时汇总为现有 schema 7 的两份文件，继续切 Sv39 未完成的片 | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | [实验报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split-2.md) |
 
@@ -96,6 +96,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 **整场限时协作停止已合入 isarch（`016918fd`）：** 到限或 SIGTERM 时停止并发布 `completeness: partial` 的 manifest 与 bincode，退出码 124；含正常终态的真实 LOAD 样本核对通过；共享盘 `fsync` 单次约 35 秒，外限需留足（建议程序限时之外 ≥120 秒）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-graceful-stop.md)
 
 **顶层入口可行性查询提速完成（SE，待合入）：** 保持契约，复用已有 SAT 见证（四份见证池，逐项求值完整前提与分支条件，命中免原生求解），同一 Sv39 入口两次检查合计 76.89 秒→至多 0.55 秒（≥139 倍），区域外原生 SMT 累计降到基线 1/40；回归（isla-lib 1425、isla 303、Sail I1–I6、区域臂）通过。注意短窗对照里候选结束根数反而少（LOAD 46→31），因停止规则不同不可直接比，需长测确认。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md)
+
+
+**第一轮长测（`f0a1a6e8`）已完成，均未出完整 DAG 或 partial 缓存（当时无整场限时）：** LOAD 五个访存长根到 7200 秒仍在途（步数 37 万→65–70 万，翻译根 695 秒内结束、上轮 1295 秒；两个短访存根 100／112 秒，上轮 222／228 秒；栈：43 条经 `Z3_simplify`，80 条均含 Rust 帧，代表链 `combined_values → Rewrites::narrow → Z3_simplify`）；STORE 51 成功、1 在途（7130 秒才进 `translateDataAddr@6`）、8 条已检查终态，五次写内存合并因 `StateEffect`（`vmem_write_addr@135`）被拒回普通路径，task 273 三次回到 `translateAddrWithPBMT@13` 各 1710–1991 秒，四窗 89.61% 栈经 `Z3_solver_check_assumptions`（入口分支可行性查询 7 次累计 1388 秒，另一类 14 次累计 1957 秒）。STORE 距完成很近，主要卡在写合并 `StateEffect` 拒绝导致的重复翻译和入口原生查询，后者已由入口见证复用解决。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125.md)
 
 ### 待办（按顺序）
 
