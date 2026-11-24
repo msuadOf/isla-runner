@@ -39,12 +39,15 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（5 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | M 有限域候选检查改为 Isla 侧直接求值（已实现、整库全绿，**未合入**）：夹具四处检查快 4.4–6.2 倍，但本机 LOAD 600 秒翻译根耗时 +45%、CPU 秒反而更少，疑似被同机并行任务干扰。现在 4090 独占节点上交替 off/on 各两次重测 | Codex gpt-6.2-sol | `.worktree/isla-fd-eval-20261124` | 重测翻译根耗时下降才合入；仍变慢则查原因（直接求值未命中比例等）。 [首轮报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fd-ground-eval.md) · [重测简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fd-eval-remeasure.md) |
 | N P-G 修复：入口重放开销（B 重放前缀中位 196 ms，正文 2.9 ms，63.7 倍；重放里 65% 是重复 `Z3_simplify`）。步骤 1 重放不重复首次取值化简；步骤 2 线程复用与增量重放；总验收开启并行 LOAD 600 秒完成根数不低于关闭、CPU ≤1.3 倍 | Codex gpt-6.2-sol | `.worktree/isla-pg-fix-20261124` | P-G 缺省保持关，验收通过后复核再改。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pg-fix.md) · [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-overhead-review.md) |
+| O 阶段 2：`consumer_continuation` 穿过纯包装调用，变长岛后恢复定长汇合 | Codex gpt-6.2-sol | `.worktree/isla-stage2-20261124` | 红测、整库、Sail I1–I5；LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage2-consumer-continuation.md) |
+| P 阶段 3：`IncrementalChoiceDag` 与根出口 COI 切片 | Codex gpt-6.2-sol | `.worktree/isla-stage3-20261124` | 差分测试；STORE 400／LOAD 600 秒对照在 4090 钉点。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stage3-choicedag-coi.md) |
+| Q 有状态内存回调丢状态（原待办 8） | Codex gpt-6.2-sol | `.worktree/isla-memcb-20261124` | 红测复现、统一纯读准入；优先拒绝。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-memory-callback-state.md) |
 
 ### 待办（按顺序）
 
@@ -52,10 +55,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- | --- | --- | --- |
 | 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关（LOAD 四臂由 F 在做；STORE 在同等配置下重比，600 秒量级优先本机 `-T 64`） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
 | 3 | 开关缺省开剩余项：`partial_commit_prefix`、P-G | Claude 调度 | 待 L 之后 | P-G 阶段 4 后实测仍变慢，保持关；`partial_commit_prefix` 在 B-retry（十项部分提交开关）下 STORE 400 秒四根全部汇合，但缺关闭时的对照，要补 STORE 同配置开／关各一次再定。 |
-| 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
-| 5 | 阶段 3，实施 `IncrementalChoiceDag` 和根出口相关约束切片 | Claude 排期 | 待派 | 对照原生 Z3 分支查询开销，参照 STORE 末窗 17／21 条活跃栈和早期 LOAD 750 秒后的采样。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [LOAD 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) |
 | 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进，按需采用 `SymBits` 表示（路线 A）。 [路线 A](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
-| 8 | 低优先级，修复有状态内存回调在合并时丢失状态 | Claude 排期 | 待派 | 验收合并后的回调状态与逐路径结果一致。 [能力审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-review-capability.md) |
 
 ## T2 fuzzing 策略探索
 
