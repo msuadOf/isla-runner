@@ -49,12 +49,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（4 项）
+### 进行中（5 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | W 增量重写六项改配置开关为原生，再追查剩余 `Z3_simplify`（用户要求：同窗调用数降到基线的 1/10 以上，理想 1%；目前仅 −32%）。原生化完成后合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [增量重写报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
-| V 读长符号标量域跨内层合并保留（Carbon 优化 4：`vmem_read_addr@149` 第 2 轮约 2800 秒重算）及位掩码剪枝 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | 先核实因果再做；LOAD 2400 秒对照。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) |
+| V 读长符号标量域跨内层合并保留：夹具上第二轮联合枚举 1→0 次、测试全绿，已合并 `32028a56` 基线（`6c4bec2e`，未并入 isarch）；真实 LOAD 对照仍在跑，2400 秒窗口里五个长根进入第二轮读长求域只停留 ≤365 秒，尚未复现收益。同时去掉它新加的 `scalar_domain_persist` 开关改原生。出报告后由我决定合入 | Codex gpt-6.2-sol | `.worktree/isla-scalar-persist-20261124` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-scalar-domain-persist.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md) |
+| M Astra 审查 Path Merge 是否实现了用户的想法（嵌套互不拖累；同外层项合并、部分合并、最小 Test 数），类似问题是否已解决 | Codex gpt-6.2-astra | 只读 | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-ideas-review.md) |
 | C2 Carbon 开放式出点子与 insight（读代码、跑短实验；不预设方向，不核实我们已有想法） | agy carbon | `.worktree/isla-carbon-ideas-20261125`（实验用） | 产出 `agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-ideas-2.md`；出来后我对照源码核对再派 Codex。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/brief-carbon-ideas-2.md) |
 | LT 长测：当前 isarch 同时跑 2 小时 LOAD（4090，`-T 48`）与 2 小时 STORE（本机 `-T 64`），逐路径超时 7200 秒，要带 Rust 帧的栈采样与本机 perf，看剩余卡点 | Codex gpt-6.2-sol | `.worktree/isla-long-1125-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125.md) |
 
