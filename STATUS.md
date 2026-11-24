@@ -85,6 +85,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 2 | 在 V、W 合入后再跑一次整体 2 小时 LOAD／STORE（长测 LT 先拿当前基线），逐项对照剩余卡点 | Claude 调度 | 合入后的 Isla `isarch` | 记录完整 DAG、拒绝与各根时间线。 [既有长测](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md) |
 | 3 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2 `width_closed_continuation`、阶段 3 `incremental_choice_dag`／`coi_query_slicing`、P-G | Claude 调度 | 待长测 LT 与 W、V 合入后 | P-G 已无净收益（缺省关）；阶段 3 增量重写后需重测（此前 RSS +36%、收益小）；阶段 2 无可见收益。逐项判断能否缺省开，不能的写明数据依据。 |
 | 4 | 按 Carbon 开放式点子清单（C2 交付后）逐项核对源码，择优派 Codex | Claude | C2 交付后 | 重点：五个长根是否重复同一套地址翻译、第二轮同页翻译复用等由 Carbon 自行提出的方向。 |
+| 6 | T2 读回 LOAD 缓存受阻：T2 报告 `fuzz/main` 二进制解析不了 `scenario-B-retry.toml` 第 77 行 `senvcfg = "symbolic"`，且放宽超时那场 2 小时 LOAD 到限没发布缓存。长测 LT 已追加要求：查清到限能否优雅写 partial 缓存、核对当前 isarch 能解析该行、写明 T2 读回所需的二进制与配置对应关系 | Claude（LT 交付后核对） | 见 LT | T2 不需向主 agent 汇报，结果直接写入报告供用户转达。 |
 | 5 | 清理已合入的在途工作树：只删 `target` 与源码，保留 `artifacts`（报告里的证据链接） | Claude | 本轮已删约 80 GB 的 `target`；`/data1` 仅余约 30 GB，长测前需再确认 | 遵守：不删 scheduler 队列引用的文件，不动 300G.file（低于 10G 再处理）。 |
 | 7 | 探针从 1800 秒升至 3600 秒，再推进其余 345 个 clause | Claude 排期 | 待派 | LOAD、STORE 均生成完整 DAG 后推进。 |
 
