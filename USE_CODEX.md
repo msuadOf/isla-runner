@@ -164,10 +164,10 @@ python3 scripts/codex_guard.py --log <日志> -- --fresh --write --model gpt-6.2
 
 ### 启动、重连和控制
 
-从任务工作目录执行。写入任务使用独立工作树，查询任务加 `--read-only`。监督器默认用 `gpt-6.2-sol` 和 `high`，已有会话用 `--resume-thread` 指定线程 ID。
+从任务工作目录执行。一律不加 `--read-only`（2026-11-24 起给完整权限），写代码任务使用独立工作树；查询任务靠简报约定不改源码。监督器默认用 `gpt-6.2-sol` 和 `high`，已有会话用 `--resume-thread` 指定线程 ID。
 
 ```bash
-python3 scripts/codex_supervisor.py start --name demo --brief /path/to/brief.md --read-only
+python3 scripts/codex_supervisor.py start --name demo --brief /path/to/brief.md
 python3 scripts/codex_supervisor.py status
 python3 scripts/codex_supervisor.py wait demo
 python3 scripts/codex_supervisor.py steer demo "只核对日志里的退出码。"
