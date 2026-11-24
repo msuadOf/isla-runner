@@ -40,7 +40,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关 | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
+| 2 | 合入后复测 LOAD、STORE，并在 LOAD 上实测 P-F、P-G 开关（LOAD 四臂由 F 在做；STORE 在同等配置下重比，600 秒量级优先本机 `-T 64`） | Claude 调度 | 合入后的 Isla `isarch` | `-T 64`，LOAD、STORE 各 600 秒，再各 1800 秒，外限预留收尾时间。记录完整 DAG、拒绝和开关对照。 [既有探针](docs/RESULTS.md#2026-11-23-load-ram-读取字节数-1800-秒) |
+| 3 | 开关缺省开：符号标量统一入口、`partial_commit_prefix`、P-F、P-G 目前都默认关 | Claude 调度 | 待 F 结果 | 按“能合并就合并、缺省开”原则，F 对照（本机或 4090，`-T 64`）无退步即改默认开，并跑整库与 Sail I1–I5；有退步先查原因，不用短测指标直接关。 |
 | 4 | 阶段 2，令 `consumer_continuation` 穿过纯包装调用，在变长岛之后恢复定长汇合 | Claude 排期 | 待派 | 依赖 A 的数据，验证变长临时值用完后可回到定长汇合。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-fixedwidth-1.md) |
 | 5 | 阶段 3，实施 `IncrementalChoiceDag` 和根出口相关约束切片 | Claude 排期 | 待派 | 对照原生 Z3 分支查询开销，参照 STORE 末窗 17／21 条活跃栈和早期 LOAD 750 秒后的采样。 [设计](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-generic-1.md) · [LOAD 采样](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-replay.md) |
 | 6 | 阶段 4，放宽嵌套并行并实现提交期并行认证 | Claude 排期 | 待派 | 嵌套臂可携带 `Def::Assert`，设置并行粒度门槛，验收每根 427 个错误叶的批量认证。 [计划](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-algo-1-plan.md) |
