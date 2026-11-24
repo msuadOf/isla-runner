@@ -123,3 +123,33 @@ release 夹具用 Qfaufbv，四场实际运行用 `default` tactic。夹具每�
 [store-on]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/store-400-on/log-summary.json
 [sequence]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/probe-sequence.log
 [comparison]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/probe-comparison.txt
+
+## 合并 isarch 后
+
+`perf/fd-ground-eval-20261124` 已从 `d861e248` 快进到 Isla `isarch` 的 `9f4a4c88a023bd42aa5379adf8d38ecdfe816b21`，再重放直接求值的未提交改动。两处冲突在 `SolverOptions` 和 isarch 配置传递，三个开关均保留。直接求值缺省开启，`incremental_choice_dag` 与 `coi_query_slicing` 缺省关闭。目标版本已含有状态内存读回调的准入拒绝，以及缺省开启的 P-F 和符号标量入口。 [合并工作树][src] · [配置与入口][config] · [isarch 配置传递][cli]
+
+阶段 3 的普通断言和活动守卫仍由 `ScopedRewriteCache::for_assertion` 选取各自缓存。两类缓存调用相同的 `Rewrites::narrow`、`Rewrites::simplified`，并在单锚点投影和逐候选排除处先尝试 Isla 求值。返回 `None` 时走原 Z3 路径。阶段 3 关闭时继续使用原来的共享改写缓存和临时选择图。 [改写缓存][rewrites] · [投影][projection] · [排除][prefix]
+
+4090 复测的两组 LOAD 翻译根中位数差异为 +1.45%，四场各结束 33 个根。按用户决定，以隔离复测为准，前文的本机 +45.3% 保留为历史观测。直接求值缺省开启。本轮验证未安排 LOAD 长跑或计时。 [4090 复测](result-fd-eval-remeasure.md)
+
+合并后的 release 测试二进制跑了以下矩阵。每一行都逐项比较直接求值开启和关闭时的候选顺序、排除结果、单锚点投影和认证状态。联合候选测试还检查连续读取、加活动守卫、再次读取和回滚。两种阶段 3 配置下，开启直接求值均减少了排除夹具的原生代入次数。COI 开启时实际省略独立断言，关闭时由完整前缀查询给出相同的 Unsat。 [开关矩阵与差分日志][merged-ground] · [测试源码][tests]
+
+| `incremental_choice_dag` | `coi_query_slicing` | 直接求值开／关 |
+| --- | --- | --- |
+| 关 | 关 | 候选及认证结果逐项一致 |
+| 开 | 开 | 候选及认证结果逐项一致 |
+
+| 合并后验收 | 结果 |
+| --- | --- |
+| `cargo fmt --all`、`cargo fmt --all -- --check`、`git diff --check` | 通过。 |
+| `cargo test --offline --locked -j 16 --release --no-fail-fast -p isla-lib -p isla --lib` | `isla` 301 项通过。`isla-lib` 1,395 项通过、25 项忽略，唯一失败为既有 `i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。 [整库日志][merged-rust] |
+| `cargo test --offline --locked -j 16 --release -p isla-lib --lib ground_` | 7 项通过。包括 4,096 个随机差分样本、20,000 层定义链、无法求值与重叠代入用例和三个候选循环对照。计时夹具按标记忽略。 [定向日志][merged-ground] |
+| Sail I1–I5 常规配置 | 合并后的 release `isla-property`，B64 的 off／recursive／flat 共 15 项通过，路径数与前次一致。 [逐项结果][merged-sail] |
+| `make -o build-isarch solve-MRET` | T32、程序／外限 30／45 秒，退出 0，生成两条用例。 [求解日志][merged-mret] |
+
+分支与 `isarch` 指向同一提交。直接求值源码和测试保留为工作树改动，未暂存、未创建提交。 [合并工作树][src]
+
+[merged-ground]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/merge-isarch-9f4a4c88/ground-first.log
+[merged-rust]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/merge-isarch-9f4a4c88/rust-release.log
+[merged-sail]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/merge-isarch-9f4a4c88/sail/scenarios.md
+[merged-mret]: ../../../../../.worktree/isla-fd-eval-20261124/artifacts/merge-isarch-9f4a4c88/mret.log
