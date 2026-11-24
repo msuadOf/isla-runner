@@ -26,6 +26,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **阶段 4 已合入（开关缺省关），但 LOAD 上没有净收益。** 小夹具并行准入门槛生效（增幅 +0.87%／−3.03%，均在 5% 内），带一般断言的内臂可并行，根错误叶并行认证夹具通过。本机 `-T 64` LOAD 600 秒：关闭并行完成 44 个根，原版 P-G 和阶段 4 都只完成 31 个；阶段 4 比原版少启动约 41% 的 B 臂，CPU 利用率 18.28% → 20.94%，但都没到 `vmem_read_addr@149`。并行版 CPU 秒是串行版的约 2 倍而进度更少，说明每个并行臂的入口重放开销压过收益。真实 LOAD 错误叶并行认证在窗口内 0 次触发。下一步要么压重放开销，要么放弃嵌套并行路线，等 G 的采样结果决定。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage4-nested-parallel.md)
 
+**LOAD 长根 CPU 采样已完成：时间在 Z3 化简与代入上，不在求解。** 四个窗口（2300–3300 秒，共 19,606 条栈）叶帧 78%–84% 在 libz3，`Z3_simplify` 占 41%–77%，`Z3_substitute` 占 15%–50%，原生分支查询为 0，已知的有限域投影函数只占 0.1%–4%。这次长根入场比历史晚（约 1027–1333 秒），所以没采到历史上约 2800 秒的“读长后段”本身，采到的是页表遍历、TLB 更新阶段。下一步查谁在调用 `Z3_simplify`／`Z3_substitute`。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md)
+
 ### 已合入摘要
 
 - 有限域已有切片、符号长度、零扩展、CLINT 和 RAM 读长优化。 [逐次验证](docs/RESULTS.md#2026-11-23-有限域缓存与超级页切片) · [RAM 读长报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-read-mem-bytes.md)
@@ -37,7 +39,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| G LOAD 长根后段 CPU 采样：弄清约 2800 秒花在有限域投影、定义链、嵌套汇合还是原生 Z3 | Codex gpt-6.2-sol | `.worktree/isla-load2h-20261124/artifacts/load-profile` | 程序 3300 秒、外限 3400 秒，4 个 60 秒采样窗，节点优先 4090，由 scheduler 排队。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-read-length-profile.md) |
+| L 谁在调用 `Z3_simplify`／`Z3_substitute`：用已有采样栈找最近的 Isla 调用方，给优化方向 | Codex gpt-6.2-sol | 无（调查） | 依据：采样 4 窗中叶帧 78%–84% 在 libz3，`Z3_simplify` 41%–77%、`Z3_substitute` 15%–50%，原生 `Z3_solver_check*` 为 0。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-z3-simplify-callers.md) · [采样报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-read-length-profile.md) |
 | K 缺省值改开：符号标量统一入口、P-F（`loop_fold_shapes`、`prefix_compact`）；`partial_commit_prefix`、P-G 仍关 | Codex gpt-6.2-sol | `.worktree/isla-defaults-20261124` | 原因：STORE 同等配置（不带符号标量开关）下当前版约 275 秒耗尽线程栈，调用环 `execute_region→concrete_consumer→retry_region→retry→run_loop`，嵌套 74 层。验收：整库、Sail I1–I5 全绿，默认配置 STORE 400 秒无溢出，LOAD 600 秒不退步。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-defaults-on-1124.md) · [STORE 同等配置重比](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-600-same-config.md) |
 
 ### 待办（按顺序）
