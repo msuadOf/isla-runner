@@ -2,6 +2,10 @@
 
 Isla `41fc84c5` 对寄存器的普通赋值和顶层返回会收束位宽，抽象调用却可直接保留动态实参。迹写出 `(sym-bits …)`，版本 7 缓存段在 JSON 与 bincode 中保留两个符号和容量。具体样本的独立出口用同一求解模型取实际低位。 [抽象原语实例与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
 
+# schema-3 路径缓存与 scheduler 动态库环境（2026-11-24）
+
+当前 `isarch` 的 schema-3 路径缓存只能按 JSON 读回；对该缓存传入 `--path-cache-encoding bin` 会在 `path_cache.rs:898` panic。远端任务也不能把随任务打包的 `lib` 通过 `LD_LIBRARY_PATH` 传给外层 scheduler `timeout`：该程序会加载不兼容的打包 libc 并以 `__tunable_is_initialized` 缺失退出。应保持外层环境干净，只让需要官方 Z3 的被执行程序使用对应 loader。 [复现、修复与完成任务](fuzz_strategy_20261112/exp/pagetable-loop/result-store-and-domain.md#异常修复与完成边界)
+
 # 符号长度位向量与 Sail 切片边界（2026-11-24）
 
 Isla `f3f3da2e` 的 `op_slice` 会对负索引或越界数据补零，所以 `slice` 的结果容量可以大于源容量。B64 的零长符号扩展也补零。SymBits 候选分别用受限移位和零长符号位表达，逐位宽的独立求解器对照通过。 [源码与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md#实现与源码核对)

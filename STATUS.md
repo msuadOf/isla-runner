@@ -49,13 +49,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（7 项）
+### 进行中（6 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | R P-G：实验完成。根错误叶并行认证是候选掉根的原因之一（关掉它：CPU 1.00–1.02 倍、成功根 +1／持平，开启时 1.19–1.20 倍、−0／−2）；`Z3_translate` 搬运入口比增量重放快 66%（11 ms 对 32 ms，冷入口）。下一步：把错误叶认证改为缺省串行、候选合入（P-G 缺省关），再评估是否改用 `Z3_translate` 搬运 | Claude 决定 | `.worktree/isla-pg-fix-20261124`（未提交） | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-fix.md) |
 
-| L 放宽每路径超时（3600→7200 秒）后重跑 2 小时 LOAD，4090 节点 | Codex gpt-6.2-sol | `.worktree/isla-load2h-relaxed-20261124` | 用户同意放宽。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-2h-relaxed.md) |
 | W 增量重写（稀疏重建、子式缓存、精确布尔化简缓存、缓存与守卫解耦等六项）已实现并验收：LOAD 同窗 CPU −44.2%、原生 `Z3_substitute` −97.4%、RSS +8.3%，完成根数持平（均无完整 DAG）。续做：去掉六个配置开关改原生（用户原则：内部优化不加开关），再合入 isarch | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-incr-native.md) |
 
 
@@ -71,6 +70,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | Y SymBits 契约审查已完成：Sail／IR 侧不变，但内部实现有三处影响对外行为（变长值可进抽象事件、迹与缓存；旧读端不认；异宽位运算错误契约有差异）。续做：出口收束、统一错误契约、去掉 `sym_bits` 开关改原生 | Codex gpt-6.2-astra | `.worktree/isla-symbits-native-20261124` | [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-symbits-native-2.md) |
 
 **SymBits 原型已合入 isarch（`sym_bits`，缺省关）。** LOAD `-T 64` 600 秒关/开：首次到达 `translateDataAddr@6` 358→194 秒，成功根 45→46，两个 `vmem_read_addr@149` 根内耗时 116→97、114→100 秒，CPU +3.6%、RSS +7.8%；完整 DAG 均未产出。合并后 isla-lib 1408 通过（已知 `i128_to_i64` 跳过）。缺省开关待与增量重写、标量域保留合并后整体对照。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md)
+
+
+**放宽逐路径超时（7200 秒）后的 2 小时 LOAD 已完成：仍无完整 DAG。** 4090 `-T 48`、Isla `f3f3da2e`：`translateDataAddr@6` 7 个根全成功，`vmem_read_addr@149` 7 个根只成功 2 个（均约 225 秒），其余 5 个到 7200 秒仍在途（已 5700–5940 秒），最近登记位置均为 `MemoryOpResult_add_meta<b>@1 / finish_arrivals`、步数 372,540；无逐路径超时丢弃、无 panic，6 条正常终态未发布缓存（到限未完成）。这版不含增量重写，下一次整体重跑用合入后的 isarch。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
+
+**增量重写已合入 isarch（`32028a56`，六个开关缺省开，改原生进行中）；其余在途工作树已通知合并 isarch。**
 
 ### 待办（按顺序）
 

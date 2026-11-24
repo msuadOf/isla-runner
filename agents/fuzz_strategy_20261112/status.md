@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**4090 两小时 LOAD 仍未生成 DAG。** Isla `f3f3da2e`／T48，逐路径限时放宽到 7200 秒后，`translateDataAddr@6` 的 7 个根全部成功，`vmem_read_addr@149` 剩 5 个长根到限仍在途。已记录 6 条正常终态、0 条错误叶，未发布缓存。 [报告](exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
+
 **P-G B 臂入口候选测得热入口中位 0.352 ms。** T64／600 秒缺省门槛成功根 44 → 47，CPU 为关闭的 1.032 倍，峰值 RSS 为 1.321 倍。候选保留在独立工作树。 [结果](exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
 
 **SymBits 契约审查已完成，原生化暂停。** A23 的抽象原语实参以新标签进入执行迹和版本 7 缓存段，异宽 B64 原语的错误行为也有差异。等缓存格式和错误契约定案后再改默认值。 [报告](exp/fullsym-timeout/iter/result-symbits-native.md)

@@ -73,6 +73,8 @@
 
 - 2026-11-24 T1 LOAD 两小时 bincode 的 `fuzz/main` 读回探针：同目录场景 TOML 在第 77 行 `senvcfg` 即解析失败，未进入缓存读回或导出 corpus，不能接入四臂实验。[结果](fuzz_strategy_20261112/exp/pagetable-loop/result-probe-load2h.md)
 
+- 2026-11-24 STORE 四臂补跑已完整结束：B0／B1／B2／T 均为 200／200；旧域与宽域的 LOAD／STORE 导出在固定 64 类上计数不变，未替换共同域或重跑四臂。[结果](fuzz_strategy_20261112/exp/pagetable-loop/result-store-and-domain.md)
+
 - 2026-11-24 合入后全符号 LOAD 长跑。Isla `0d6431cc` 在 64 MiB 进程栈复跑中再次溢出，两次均在 `add_to_TLB@54` 附近留下范围检查，未发布 bincode。 [实验报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-bincode.md#第二次)
 
 - 2026-11-23 [缺失样例前态寄存器](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-fix.md)：回放输入确实缺少 `mip`；任务已实际启动，但在缓存读回／校验后被 32 GiB RSS 限额终止，judge 输出为 0，仍未取得接纳结论。v2 调用点探针已完成，`other` 占互斥时间 99.8445%。
