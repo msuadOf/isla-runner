@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（9 项）
+### 进行中（8 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -58,7 +58,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | G 整场程序限时与协作停止：到限或收到 SIGTERM 时停止并发布 partial 缓存（长测发现当前整场到限不发布缓存，T2 拿不到 bincode） | Codex gpt-6.2-astra | `.worktree/isla-graceful-stop-20261125` | 红测先行；本机 LOAD 300 秒限时读回验证。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-graceful-stop.md) |
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；先落盘清单→改→我检查→复审（用户单独要求的特性，与瓶颈无关） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [前置审查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-ideas-review.md) |
 | SE 顶层 Jump 入口前双侧原生可行性查询：直接跳过会改变外部契约（只有一臂可达时另一臂的读事件进迹；强制合并预算 0 时退出码 86），已停止并恢复基线。事实：同输入两侧规模相同（约 8,400 假设节点），`g` 侧 74.5 秒、`¬g` 侧 0.38 秒（约 198 倍）；历史日志区域外 SMT 占 86.18%／82.22% 已复算确认。续做：保持契约，用并行两侧、见证复用、tactic／参数、增量求解器让这类查询降到 1/10 | Codex gpt-6.2-astra | `.worktree/isla-skip-entry-check-20261125` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-skip-entry-check-2.md) |
-| EL 必死错误叶与 `ArmErrorReplay` 重放放大（Carbon 点子 5：PMP `NA4` 叶、`replaying_arm_entry` 漏设） | Codex gpt-6.2-sol | `.worktree/isla-errleaf-pmp-20261125` | 目标根提交期降到 1/10。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-errleaf-pmp.md) |
 | ES 入口：LH／LHU、LW／LWU 有无符号双胞胎合并（`is_unsigned` 保持符号，共享同一个 `vmem_read`），并对 LD／SD 做完备正交分片（对齐、各 `ctz` 档页内、跨页 7 个具体偏移）让循环次数与位宽具体化、吃满空闲核（Carbon 点子 6，用户觉得有意思、要求做实验） | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | 先短测验证数量级收益再做。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split.md) |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
@@ -91,6 +90,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **Carbon 的 Path Merge 设计审视已完成（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-pathmerge-design-1.md)），已转给 PM（Astra）核实并纳入：** 孪生商核收缩（10 个到达项 3,616,835 次→19 次规划调用）、RPO 波前队列取消预算也不爆炸、SideExitSink 侧出口弹射（内层失败零外传）、多出口区域后支配点（4,140 处）、全指令虚拟根与跨任务终态商合并（I7、I8 叶数）、偏序 AccessLog、最小叶数运行时证书。PM 的审查清单（`result-merge-complete-list.md`）已落盘，我读过并追加意见：Limit／SemanticPolicy 要给出局部化机制而非保留；跨已发布任务与未来可达性不能停在待决定。 [PM 清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md)
+
+
+**必死错误叶与重放放大已合入 isarch（EL，Carbon 点子 5，已核实）：** 根提交时间 LOAD 54.06→0.87 秒（62 倍）、STORE 56.02→0.87 秒（64 倍）、Sv39 21.61→0.21 秒；PMP `NA4`／PTE 错误叶认证 LOAD 2,688／49→0／0、STORE 1,472／28→0／0；错误叶快照堆峰 −94.6%／−99.8%；进程 RSS −25%／−10%；可达的 `pmpcfg=0x10` 夹具仍得到已认证断言失败叶。整窗成功根 47→45、30→29（共享盘 I/O 等待波动，未完成 DAG）。合并后 isla-lib 全库通过。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-pmp.md)
 
 ### 待办（按顺序）
 

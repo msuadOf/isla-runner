@@ -1,6 +1,8 @@
 # T2 fuzzing 策略：状态摘要
 
-**2026-11-25 整场停止已能保留路径缓存。** 本机 300 秒 LOAD 在到限后 6.23 秒发布 partial。 [停止计数与读回](exp/fullsym-timeout/iter/result-graceful-stop.md)
+**2026-11-25 PMP／PTE 必死错误叶候选已完成性能对照。** Isla `e900dacf` 的隔离候选将本机 T64 的 LOAD／STORE 首轮翻译根提交中位从 54.06／56.02 秒降到约 0.87 秒，两项观测到的 NA4 和 PTE 认证叶均归零。两项仍未生成完整 DAG。 [报告](exp/fullsym-timeout/iter/result-errleaf-pmp.md)
+
+**2026-11-25 T1 整场停止能保存已完成路径。** 非空 LOAD 已通过 bin 读回、静态事实重算和样本检查；300 秒到限后的 20 秒发布门槛在本机复测中仍有超限。 [计时与样本](exp/fullsym-timeout/iter/result-graceful-stop.md)
 
 **2026-11-25 顶层区域入口免查已停止。** 候选会改变单边可达输入的寄存器读迹和强制合并错误，已撤回。 [报告](exp/fullsym-timeout/iter/result-skip-entry-check.md)
 

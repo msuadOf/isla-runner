@@ -2,7 +2,7 @@
 
 **LOAD 同墙钟窗口的 CPU 时间下降 44.2%，原生代入下降 97.4%，峰值 RSS 增加 8.3%。两个完成的长根各快约 25 秒，其余五个长根中四个在共同进度窗口里执行步数较少。两侧完成根数相同，均未写出完整 LOAD DAG，整项 LOAD 验收未通过。**
 
-候选位于 Isla 工作树 `perf/incr-rewrite-20261124`，基于 `ee7db87e`。六项改动均有独立 TOML 开关，缺省开启。B 保留复杂残余需要的二次处理，实测原生化简输出可能还会改变结构。候选未提交。
+候选位于 Isla 工作树 `perf/incr-rewrite-20261124`，基于 `ee7db87e`。第一轮用六个独立 TOML 开关做消融，后续已移除。B 保留复杂残余需要的二次处理，实测原生化简输出可能还会改变结构。候选未提交。 [原生化](#原生化2026-11-25)
 
 ## 源码核对与实现
 
@@ -128,11 +128,97 @@ C 单开直接跳过 4,298 次无关谓词代入，合并组跳过 1,721 次。A
 
 ## Z3_simplify 剩余调用点
 
-本轮使用同一套 `#[track_caller]` 探针重跑 `ee7db87e` 基线、原生化候选和两轮收缩候选。每场用 `-T 32`、本机物理 CPU 0–31、冻结 RV64D IR 与 B-retry 配置。程序／外限为 1500／1560 秒，计数严格截在进程启动后 420–1420 秒。探针在真实 Z3 调用前按源码位置计数，另用线程局部 API 计数交叉核对。Context 内保活 2,048 个 AST 用于识别重复输入，因此重复数是有界窗口的下界。`vmem_read_addr@149` 根内另有单独的逐点表。代码只在临时探针分支中插桩。 [执行器][sites-run] · [探针源码][sites-probe] · [基线逐点][sites-base] · [原生化逐点][sites-native]
+**未达到总调用数降至基线 10% 的目标。** 同窗基线 2,039,386 次，门槛 203,938 次。第二轮降到 1,138,594 次（−44.2%），基线与第二轮均结束 49 个根。加入第三轮后实测 1,246,174 次（−38.9%），该场共享主机负载明显更高，只结束 40 个根。首次读绑定仍有 1,064,969 次进入 Z3，单这一处即超过整个调用预算。 [逐点合表][sites-table] · [运行对照][sites-runs]
+
+本轮沿用 `#[track_caller]` 计数口径重跑 `ee7db87e` 基线、原生化候选和三轮优化候选。每场用 `-T 32`、本机物理 CPU 0–31、冻结 RV64D IR 与 B-retry 配置。程序／外限为 1500／1560 秒，计数严格截在进程启动后 420–1420 秒。探针在真实 Z3 调用前按源码位置计数，另用线程局部 API 计数交叉核对。探针按 2,048 个 AST 的软水位保活近期输入和输出，因此重复数是有限历史内的观测值。保活本身也可能影响 Z3 的引用计数启发式，结构恒等和二次化简比例适用于带探针的运行。`vmem_read_addr@149` 根内另有单独的逐点表。代码只在临时探针分支中插桩。 [执行器][sites-run] · [探针源码][sites-probe] · [基线逐点][sites-base] · [原生化逐点][sites-native]
 
 ### 实施和正确性
 
 1. 数据相等展开的叶端，两个零元枚举构造子直接比较身份。`ConstBinding::ast`、数据相等及隐式扩展检查共用 Context 内的精确小式缓存。表键为原 AST 和参数模式，8,192 对输入及结果保活。只接纳可检查完的 16 节点以内的布尔／BV 式和原子数据项，含 ITE、绑定器或其他不受支持结构的输入继续调用原生化简。第一轮红测原生调用数分别为 2、16、64。初版的 Rust 绑定枚举把现用 Z3 的未解释常量判错，缓存没有接纳含这类变量的小式。第二轮从运行库读取实际声明编号，三个回归均通过。 [红测][sites-red] · [第一轮逐点][sites-first]
-2. 首次读值时可直接计算由已知布尔值或位向量组成的浅层运算。有限域读取已是位向量常量的值时，宽值一次读取整数再恢复低位在前的位序。布尔字面量、反身等号及显式的布尔吸收项直接产生原生同形字面量。宽位向量、字面量和吸收项红测记录 6、2、1 次化简，新路径为 0。有限预算、未识别表达式和未知真值的复杂残余仍走原生入口。二次化简回归将残余与原生第二遍逐项核对，上一轮记录的非不动点反例依然适用。 [字面量红测][sites-lit-red] · [吸收项红测][sites-bool-red] · [最终整库][sites-lib]
+2. 首次读值时可直接计算由已知布尔值或位向量组成的浅层运算。有限域读取已是位向量常量的值时，宽值一次读取整数再恢复低位在前的位序。布尔字面量、反身等号及显式的布尔吸收项直接产生原生同形字面量。宽位向量、字面量和吸收项红测记录 6、2、1 次化简，新路径为 0。有限预算、未识别表达式和未知真值的复杂残余仍走原生入口。二次化简回归将残余与原生第二遍逐项核对，上一轮记录的非不动点反例依然适用。 [字面量红测][sites-lit-red] · [吸收项红测][sites-bool-red] · [第二轮整库][sites-step2-lib]
 
-最终版 `isla-lib` release 通过 1,418 项，25 项忽略，过滤已知 `i128_to_i64` 一项。`isla` 与 `isarch` 分别通过 302、26 项，区域臂通过 29 项、忽略 1 项。Sail I1–I6 共 18 项通过。与原生化起点逐文件比对，16 份导出完全相同，I2 的递归和平铺各有一处析取顺序改变，分别用独立 Z3 检查守卫不等价均为 UNSAT。MRET 冒烟退出 0，产出 2 条用例。补充的最终 MRET DAG 检查中，5 个片段、2 条路径内容与原基线逐项相同。共享盘等待使该补充运行在 manifest 发布前达到 240 秒外限，完整的待发布 manifest 保存在产物目录。 [Isla][sites-isla] · [区域臂][sites-arms] · [Sail][sites-sail] · [守卫差分][sites-sail-compare] · [MRET][sites-mret] · [DAG 补充][sites-dag]
+3. 已知浅层运算移到 `DefineConst` 创建绑定时计算。重放仍持有折叠前 AST，复杂绑定仍在首次消费时走原语改写。`Jump` 的结构判定和两侧可行性判定使用同一个入口。若正反谓词是可独立取真假的布尔原子或简单 BV／布尔等式，可跳过局部化简。两侧仍各自按活动前缀做有限域判定。Context 只在小式缓存中登记经过一次真实原生复验、输出仍等结构的结果，登记和保活随有界缓存同时释放。首次碰到以前的输出，原生复验继续发生。 [Carbon 依据](../agy/carbon-ideas-2.md) · [第三轮红测][sites-carbon-red] · [第三轮绿测][sites-lib]
+
+第二轮 `isla-lib` release 通过 1,418 项，25 项忽略，过滤已知 `i128_to_i64` 一项。`isla` 与 `isarch` 分别通过 302、26 项，区域臂通过 29 项、忽略 1 项。Sail I1–I6 共 18 项通过。与原生化起点逐文件比对，16 份导出完全相同，I2 的递归和平铺各有一处析取顺序改变，分别用独立 Z3 检查守卫不等价均为 UNSAT。MRET 冒烟退出 0，产出 2 条用例。补充的最终 MRET DAG 检查中，5 个片段、2 条路径内容与原基线逐项相同。共享盘等待使该补充运行在 manifest 发布前达到 240 秒外限，完整的待发布 manifest 保存在产物目录。 [Isla][sites-isla] · [区域臂][sites-arms] · [Sail][sites-sail] · [守卫差分][sites-sail-compare] · [MRET][sites-mret] · [DAG 补充][sites-dag]
+
+### 复验不动点及 Jump
+
+在第二轮候选上先取 0–90 秒的抽样。每调用点、每个根约每 127 次取一个原生输出，在同一 Context 和参数下立即再次化简。首次读绑定实际化简 186,991 次，其中 57,218 次输入即输出（30.6%）。其输出再化简时有 6／1,498 次（0.40%）改变。布尔结构入口实际 30,613 次，其中 28,205 次输入即输出（92.1%），再次化简改变为 0／269。分支可行性入口实际 28,837 次，其中 20,494 次输入即输出（71.1%），再次化简改变为 0／254。这组抽样的首次读绑定约占采样化简 CPU 的 45%，版本和调用量与 Carbon 的 `f0a1a6e8` 90 秒实验不同。 [独立逐点抽样][sites-second-pass] · [Carbon 统计](../agy/carbon-ideas-2.md)
+
+`before == after` 也可能随 AST 共享状态改变。同一 Z3 5.4.0 Context 中，对外层 ITE 含两个内层 ITE 的 `extract` 化简，在两个内层 ITE 有额外引用时确实返回原 AST。释放它们的额外引用后，同一输入和参数会把 `extract` 内推到四个叶端。Z3 的 BV `extract` 改写直接检查这两个子项的引用数。全量位图即使避免了 AST ID 重用，也不能覆盖这个条件。Context 中保留的小式复验缓存排除了这类结构。 [反例源码][sites-ref-src] · [反例结果][sites-ref-log]
+
+源码确认 Jump 会在翻译变量时首先读绑定，再通过结构判断检查正侧，进入延后分支时还会检查未命中精确缓存的否定式。正侧的有限域判定不能替代否定式的可行性，空域时两侧均可判死。局部结构判断也不能把任意复杂的未知条件取反后仍假定未知。第三轮只跳过能证明两极都可取的原子形状，或已在 Context 中完成原生复验的同一 AST。
+
+第三轮在全窗抽样了 11,077 个定义绑定，窗口内首次读取 10,901 个（98.4%）。其中 10,615 个在同一个执行线程的 IR 计数刻度内读取，56 个在下一刻度读取。同刻度含一条指令中产生的多个 SMT 定义及回放，Carbon 用创建数和首次读取数的比值也只能说明已读取比例。第三轮短路了 634 次构造期化简，另有 318,262 次首次取值命中精确小式缓存。 [原始寿命计数][sites-carbon-raw] · [第三轮逐点][sites-carbon]
+
+第三轮的正侧结构判定调用从第二轮的 30,599 次降到 7,371 次，其中 2,165 次直接命中已复验的不动点。延后或关闭查询时的分支可行性入口从 28,524 次降到 8,968 次。原子正反侧短路在定向测试生效，本次 LOAD 该分支命中 0 次，负侧仍由原路径判定。绝对调用下降还受该场较少根推进的影响。原生复验总命中 4,176 次。第三轮首次读绑定占采样化简 CPU 的 77.7%，占实际调用数的 85.5%。 [调用点前后][sites-table] · [第三轮逐点][sites-carbon]
+
+### 各轮同窗实际调用
+
+| 版本 | 原生 `Z3_simplify` | 相对基线 | 结束根 | 目标根进入／结束 | 共同窗 CPU 秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ee7db87e` 基线 | 2,039,386 | 100.0% | 49 | 7／2 | 5,483.9 |
+| 原生化 | 1,409,190 | 69.1% | 49 | 7／2 | 3,231.2 |
+| 第一轮（枚举折叠、小式缓存初版） | 1,591,001 | 78.0% | 49 | 7／2 | 4,667.7 |
+| 第二轮（修正小式识别、字面量读取） | 1,138,594 | 55.8% | 49 | 7／2 | 4,101.1 |
+| 第三轮（构造期已知值、复验不动点、Jump） | 1,246,174 | 61.1% | 40 | 2／0 | 2,008.7 |
+
+第一轮 `data_equal` 从原生化的 146,610 次降到 2,328 次，整窗增加主要在首次读取、定义投影和联合候选。第二轮修正后 `data_equal` 为 12 次，定义投影 97,829 → 21,756 次，首次读绑定 828,023 → 723,751 次。第三轮 `data_equal` 原生次数为 0，计到 242,042 次直接折叠。第三轮有 9,900 个原生输出复验，其中 80 次再次化简改变结构。表中次数只含执行本体，独立 C API 计数还含探针复验，且读 `/proc` 有约两秒取样间隔。峰值 RSS 从基线到第三轮依次为 9.57、9.92、11.50、11.32、8.62 GiB。第三轮 1 分钟负载一度超过 190，目标根分别约在第 877 和 1,062 秒进入，均未结束。 [调用点合表][sites-table] · [运行记录及 `uptime`][sites-runs]
+
+### 第三轮剩余的调用点
+
+以下按剩余次数排序。全量来源行号、各轮数据、输入重复和再次化简结果在 TSV 中。第二轮的 `Rewrites::narrow` 仍有 119,221 次、未观测到精确输入重复。第三轮窗口中该调用点为零，与未到达同样的长根推进段一致。 [逐点合表][sites-table] · [第二轮明细][sites-known] · [第三轮明细][sites-carbon]
+
+| 调用点 | 剩余次数 | 继续进入 Z3 的原因 |
+| --- | ---: | --- |
+| `const_binding.rs` 首次读绑定 | 1,064,969 | 1,063,684 个调用超出小式范围，1,285 个合格输入在表中无记录。抽样复验有 58／8,393 次改变。对长定义直接推迟到消费边界会改变 `translate_exp` 用于局部改写和范围判定的操作数结构。 |
+| `smt/arithmetic.rs` 扩展位宽重建 | 75,902 | 当前结构识别需要把重建后的扩展与源 AST 比较。进入原生的输入均超出小式范围，涉及复合位向量操作数。 |
+| `smt.rs` `z3_assert` | 70,348 | 断言提交前仍使用原规范化。观测到 40,229 次同输入，已有复验命中 2,011 次，余下的重复无法直接当作稳定小式。 |
+| `projection.rs` 单锚点投影 | 14,866 | 局部布尔折叠结束后仍是复合残余，无精确输入重复。输出立即再化简有 21／126 次结构变化。 |
+| `dedup.rs` 延后分支可行性 | 8,968 | 作用于分支的复合谓词超出原子规则，未观察到同输入重复。 |
+| `no_smt.rs` 结构布尔入口 | 7,371 | 6,123 个输入曾经是输出，但当前需要第一次判定该精确输入，且没有经过小式不动点复验。 |
+| `rewrite.rs` 符号扩展取符号位 | 1,805 | 构造的 `extract` 要与扩展片段匹配。1,482 次输入重复，现有复验表未收录该次提取。 |
+| `rewrites.rs` 联合候选间的 `simplified` | 1,542 | 复合残余要保留原有第二遍契约，无同输入重复。 |
+| `smt/arithmetic.rs` 二次幂判定 | 178 | 对构造的掩码式取布尔判定，保留现有宽位向量语义。 |
+| `witness_shadow.rs` `prove` | 107 | 见证试验在自己的表达式上执行原规范化。105 次输入重复，未接入该入口的小式专用缓存。 |
+| `finite_domain.rs` 含锚点的分支谓词 | 63 | 必须在实际候选代入后分别判定，无同输入重复。 |
+| `smt.rs` `check_sat_with_strategy` | 26 | 交给分支求解策略前规范化条件，保留原生 AST 形式。 |
+| `finite_domain.rs` 单锚点目标位向量 | 14 | 代入结果还未成为 numeral，继续原生化简后读取结果。 |
+| `finite_domain.rs` 无关谓词一次判定 | 7 | 已省略全部候选代入，仍需首次判断原谓词。 |
+| `finite_domain.rs` 定义投影取值 | 6 | 已知值与小式映射以外的残余仍需原生求值。 |
+| `finite_domain.rs` 派生锚点绑定等号 | 2 | 依赖派生定义的符号等号仍需原生结构判断。 |
+
+第三轮首次读绑定观察到 256,981 次同输入重复，占该站点原生调用的 24.1%。即使其余站点全部降为零，首次读绑定仍至少要省掉 861,031 次，即该站点的 80.9%。可直接复用的浅层值和有限历史内观测到的重复输入离这个幅度仍有差距。现有公共 Z3 API 的化简器每次新建，公开接口未提供复用内部状态的句柄。批量包装会改变引用关系和根的上下文，推迟到消费点则会改变中间操作数结构。两种做法都需要先证明结构敏感的后续判定与现有结果逐项一致。本轮保留已测试的局部折叠、精确小式复用和真实复验，完整 LOAD DAG 仍未产出。
+
+最终第三轮 `isla-lib` release 通过 1,421 项，25 项忽略，过滤已知 `i128_to_i64` 一项。区域臂 29 项通过、1 项忽略。`isla` 库和 `isarch` 分别通过 302 和 26 项。Sail I1–I6 共 18 项通过，两份 I2 守卫文本重排的差异均由独立求解器确认 UNSAT。共享盘上的 Sail 首轮超时，复跑用内存临时目录并将证据复制到 `/data1`。最终 MRET 同样使用内存临时目录，退出 0，输出 2 条用例。格式及空白检查通过。所有受控进程已收尾。候选保留在原独立工作树，未提交。 [Rust][sites-lib] · [Isla][sites-final-isla] · [区域臂][sites-final-arms] · [Sail][sites-final-sail] · [守卫差分][sites-final-sail-compare] · [MRET][sites-final-mret]
+
+[sites-run]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/run-load.py
+[sites-probe]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon_sites.rs
+[sites-base]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-baseline/simplify-sites.tsv
+[sites-native]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-native/simplify-sites.tsv
+[sites-first]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-optimized/simplify-sites.tsv
+[sites-known]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-known/simplify-sites.tsv
+[sites-carbon]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-carbon/simplify-sites.tsv
+[sites-carbon-raw]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-carbon/raw.log
+[sites-table]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/site-comparison.tsv
+[sites-runs]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/site-run-comparison.json
+[sites-second-pass]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sites-second-pass-before/simplify-sites.tsv
+[sites-ref-src]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/refcounts-probe.c
+[sites-ref-log]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/refcounts-probe.log
+[sites-red]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/site-optimization-red.log
+[sites-lit-red]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/literal-red.log
+[sites-bool-red]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/absorber-red.log
+[sites-carbon-red]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon-red.log
+[sites-step2-lib]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/final-reference-lib.log
+[sites-isla]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/final-isla.log
+[sites-arms]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/final-arms.log
+[sites-sail]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/site-optimization-sail.log
+[sites-sail-compare]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sail-final-compare.json
+[sites-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/mret-final/output/log/MRET.log
+[sites-dag]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/mret-dag-final/raw.log
+[sites-lib]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon-lib.log
+[sites-final-isla]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon-isla.log
+[sites-final-arms]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon-arms.log
+[sites-final-sail]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/carbon-sail-retry.log
+[sites-final-sail-compare]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sail-carbon-retry-compare.json
+[sites-final-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/mret-carbon/output/log/MRET.log

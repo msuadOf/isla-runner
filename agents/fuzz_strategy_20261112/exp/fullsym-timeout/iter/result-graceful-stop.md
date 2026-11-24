@@ -1,6 +1,6 @@
 # solve-state 整场停止与 partial 缓存
 
-**本机 LOAD 在 300 秒到限后 6.23 秒发布了 partial 缓存，9.09 秒后进程以 124 退出。** 这一场已完成的正常终态为 0，7 个未完成项均计入 `ProgramStop`，执行错误为 0。用同一二进制读回两份 bin 分片、重建路径并重算静态事实成功。含正常终态的单线程与多线程夹具均已完成语义抽样。 [计时][accept] · [manifest][accept-manifest] · [读回日志][accept-read]
+**整场到限和 SIGINT／SIGTERM 已能发布 partial 缓存，20 秒发布时间未能稳定复现。** 本机 T64 的一次 300 秒 LOAD 在到限后 6.23 秒发布，9.09 秒后退出 124；两次后续 300 秒复测到 340 秒外限仍未发布。另一场真实 LOAD 用 SIGTERM 保留了首条正常终态，最终二进制以 bin 读回、重算静态事实，并用 `--check-samples` 确认 1 个样本被这条路径接纳且后态一致。 [300 秒计时][accept] · [两次复测][repeat]、[最终复测][quiet] · [非空样本报告][final-check]
 
 候选工作树为 `.worktree/isla-graceful-stop-20261125`，基线 Isla `f0a1a6e8`。下面记录的是该工作树的未提交修改。 [简报](brief-graceful-stop.md)
 
@@ -13,6 +13,24 @@
 第一次接入 Z3 中断后，原配置 LOAD 返回 124，7 个执行根连同尚待认证的候选等共登记 139 个未完成项。零终态也成功写出并读回，DTO 重建相同。进程起算第 327.51 秒才看到 manifest，比验收线晚 7.51 秒。单独的分片和目录同步等待相互串行。最终版本在收尾时先刷新各分片，再并发同步各文件、待发布 manifest 和目录，所有同步成功后才重命名；重命名后再次同步目录。 [第一次成功收尾][before-sync] · [空缓存读回][empty-read]
 
 补测曾在长跑期间重新构建同名二进制。运行进程保有旧 inode，来源记录在 Linux 上打开带 `(deleted)` 的路径失败，退出时未发布缓存。最终版本直接从 `/proc/self/exe` 读取实际运行的字节。新增子进程回归在已保留正常终态后删除测试二进制，再发 SIGTERM，能发布并用稳定的同版本二进制读回。 [复现日志][replaced-red] · [回归][replaced]
+
+## 非空 LOAD 与收尾边界
+
+同一冻结 IR、场景和 T64 下，将整场限时放宽至 1200 秒，外限 1240 秒。第 381.12 秒记录首条已认证正常终态后即发 SIGTERM。第 438.55 秒发布 manifest，间隔 57.42 秒，第 442.61 秒退出 124。保留 1 条路径、8 个段和 1024 条合并记录，8 项未完成，执行错误叶为 0。缓存重建得到相同的 DAG。单独导出耗时 276.08 秒，随后 `--check-samples` 用时 253.03 秒。1 个样本被 1 条路径接纳，后态一致，报告标明探索未完成。[样本报告][nonempty-judge] · [计时][nonempty] · [非空缓存][fullmanifest] · [导出日志][witness]
+
+在首条路径完成前到限时，常驻 judge 曾接到空的路径集合并触发断言，复现退出 134。候选已在探索收尾处检查停止原因，跳过尚未开始的 judge 或 fuzz，仍然发布请求的缓存。已有 campaign 在批次边界读取同一停止状态。1 毫秒回归现退出 124。[红测][resident-red] · [复测][resident-green]
+
+这项收尾修正后的原配置 300 秒复跑在 340 秒外限被回收，未生成 manifest。另一次使用仓库默认配置的 LOAD 在外限时只写到 `manifest.pending`，未计为成功发布。前述 6.23 秒是一次满足门槛的实测；含正常终态的 SIGTERM 补测和这次复跑显示收尾用时会波动。 [原配置复跑][repeat] · [默认配置补测][stock]
+
+最终 T64／300 秒复测保留相同 IR、探索配置和逐路径 7200 秒预算，关闭 `--verbose`、`-D s`、内存统计和逐查询诊断，以减少日志写出。记录的探索墙钟为 322.62 秒，7 项未完成。340.24 秒时被外限终止，未发布缓存。共享盘负载高时，读回同一缓存的一项数据校验只用 0.05 秒，相邻阶段日志的墙钟间隔却可达 32 秒，并观察到进程等待 Btrfs 日志同步。时间分布同时涉及探索返回和文件写出，当前证据无法把两次超外限归于同一个函数。 [最终运行参数][quiet-args] · [最终计时][quiet] · [读回阶段][final-read-log]
+
+同盘独立探针向新文件写入 710,000 字节。从启动计，6.66 秒完成 flush，41.63 秒完成文件同步，单次 `fsync` 用时 34.97 秒。60 秒外限前目录同步仍未返回。仅这一次文件同步就超过 20 秒预算。当前发布器保留分片、manifest 与目录的持久化顺序；该负载下无法保证固定发布时间。若要区分执行器与存储各自的上限，可在有独立 I/O 带宽的目标盘复测；若要缩短截止后必须写出的数据量，可单独设计探索期间持续写入已认证的分片。 [探针原始计时][sync-probe]
+
+### 非空缓存的静态事实重算
+
+这条 LOAD 路径有 1024 条合并记录。原分析器将多个后继共用的条件证明复制为表达式树。一次重算达到 19,758,992 KiB 峰值时主动终止。10 层小夹具复现了 7164 个证明节点。修正后用临时求解事务给复合条件命名，让后继共享同一定义；两项唯一性检查结束后回滚临时定义。小夹具用求解器核对共享前后的判定条件等价。 [红测][dag-red] · [读回器实现][facts] · [原重算峰值][old-peak]
+
+最终命令同时指定 `--path-cache-encoding bin --path-cache-recompute-facts --check-samples`。1 条正常路径、8 个段通过重建，静态事实重算用时 75.62 秒。整条读回与抽样命令退出 0，用时 552.01 秒，观测到的进程峰值约 1.00 GiB。样本的接纳路径数和后态一致路径数均为 1，未接纳和不一致列表均为空，报告保留 `completed=false`。 [命令][final-check-args] · [计时][final-read-time] · [抽样][final-check]
 
 ## CLI 规范摘录
 
@@ -45,12 +63,12 @@ LOAD 使用冻结的 RV64D IR（SHA-256 前缀 `94c807fab1ef`）与 `scenario-B-
 
 | 检查 | 结果 |
 | --- | --- |
-| `cargo test --release --features smt-thread-interrupt -p isla-lib --lib -- --skip i128_to_i64` | 1425 通过，25 项原有忽略，过滤 1 项已知失败。[日志][lib] |
+| `cargo test --release --features smt-thread-interrupt -p isla-lib --lib -- --skip i128_to_i64` | 最终版主命令 1424 通过、25 项原有忽略、按子串过滤 3 项。两项同名正常用例单独通过，合计 1426 通过，仅余 1 项已知失败。[全库][final-lib] · [补跑][lib-extra] |
 | `cargo test --release --features smt-thread-interrupt -p isla --lib` | 302 通过。[日志][isla] |
 | `cargo test --release --features smt-thread-interrupt -p isla --bin isarch` | 26 通过。[日志][cli-tests] |
-| 区域臂组 | 29 通过，1 项原有忽略。[日志][arms] |
-| Sail I1–I6，B64，off／recursive／flat | 18 个组合通过。[逐场语义结果][sail] |
-| `make solve-MRET`，T32，逐路径 30 秒，外限 45 秒 | 退出 0，17.14 秒，正常收尾。[进程记录][mret] |
+| 区域臂组 | 原定向组 29 通过、1 项原有忽略；最终版按 `region_arm` 匹配的 34 项通过、1 项忽略。[定向组][arms] · [最终版][final-arms] |
+| Sail I1–I6，B64，off／recursive／flat | 18 个组合通过。最终版 I4 递归在 30 秒外限超时，单独以 120 秒外限复测三种模式全部通过。[18 项][sail] · [最终首测][final-sail] · [I4 复测][i4] |
+| `make solve-MRET`，T32 | 初版按 30／45 秒预算在 17.14 秒正常退出。最终版短预算触发逐路径超时，第二次触及 150 秒外限；逐路径 120 秒、外限 240 秒复验用时 119.10 秒，退出 0，生成 2 条用例。[初版][mret] · [短预算][mret-short] · [最终版][mret-release] |
 | `cargo fmt --all -- --check`、`git diff --check` | 通过。 |
 
 [exec]: ../../../../../.worktree/isla-graceful-stop-20261125/isla-lib/src/executor.rs
@@ -82,3 +100,29 @@ LOAD 使用冻结的 RV64D IR（SHA-256 前缀 `94c807fab1ef`）与 `scenario-B-
 [sail]: ../../../../../../../graceful-stop-20261125/sail-accept.md
 [mret]: ../../../../../../../graceful-stop-20261125/mret/output/process/MRET-424798.json
 [cli-tests]: ../../../../../../../graceful-stop-20261125/isarch-cli-accept.log
+[nonempty]: ../../../../../../../graceful-stop-20261125/sample-load/result.json
+[fullmanifest]: ../../../../../../../graceful-stop-20261125/sample-load/cache/LOAD/manifest.json
+[witness]: ../../../../../../../graceful-stop-20261125/sample-load/export-long-result.json
+[repeat]: ../../../../../../../graceful-stop-20261125/verify-load/result.json
+[stock]: ../../../../../../../graceful-stop-20261125/stock-load/result.json
+[resident-red]: ../../../../../../../graceful-stop-20261125/red-resident.log
+[resident-green]: ../../../../../../../graceful-stop-20261125/resident-verify/early-resident.log
+[nonempty-judge]: ../../../../../../../graceful-stop-20261125/sample-load/check.json
+
+[quiet]: ../../../../../../../graceful-stop-20261125/final-load/result.json
+[quiet-args]: ../../../../../../../graceful-stop-20261125/final-load/argv.json
+[final-check]: ../../../../../../../graceful-stop-20261125/sample-load/check-facts.json
+[final-check-args]: ../../../../../../../graceful-stop-20261125/sample-load/check-facts-argv.json
+[final-read-log]: ../../../../../../../graceful-stop-20261125/sample-load/check-facts.log
+[final-read-time]: ../../../../../../../graceful-stop-20261125/sample-load/check-facts-result.json
+[dag-red]: ../../../../../../../graceful-stop-20261125/facts-sharing-red.log
+[facts]: ../../../../../.worktree/isla-graceful-stop-20261125/isla-lib/src/executor/sample_fast.rs
+[old-peak]: ../../../../../../../graceful-stop-20261125/sample-load/facts-peak.txt
+[final-lib]: ../../../../../../../graceful-stop-20261125/lib-sharing.log
+[lib-extra]: ../../../../../../../graceful-stop-20261125/lib-extra.log
+[final-arms]: ../../../../../../../graceful-stop-20261125/arms-release.log
+[final-sail]: ../../../../../../../graceful-stop-20261125/sail-release.log
+[i4]: ../../../../../../../graceful-stop-20261125/sail-i4-release.log
+[mret-short]: ../../../../../../../graceful-stop-20261125/mret-30s-timeout.log
+[mret-release]: ../../../../../../../graceful-stop-20261125/mret/output/process/MRET-1395199.json
+[sync-probe]: ../../../../../../../graceful-stop-20261125/sync-probe/time.jsonl

@@ -1,6 +1,6 @@
 # solve-state 停止时的 Z3 检查和缓存读回（2026-11-25）
 
-在 Isla `f0a1a6e8` 的全符号 LOAD 上，单个分支可行性检查实测可达 169.8 秒。解释器在指令步检查停止，无法及时唤回正在 Z3 内等待的线程。独立候选在探索线程登记活动查询，在独立线程调用 `Z3_interrupt`，收集器继续按原约束验证已交付的路径。含 1 条正常路径的 partial 缓存已通过读回重算和样本后态核对。 [实测与实现](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-graceful-stop.md)
+在 Isla `f0a1a6e8` 的全符号 LOAD 上，单个分支可行性检查实测可达 169.8 秒。解释器在指令步检查停止，无法及时唤回正在 Z3 内等待的线程。独立候选在探索线程登记活动查询，在独立线程调用 `Z3_interrupt`，收集器继续按原约束验证已交付的路径。真实 LOAD 的 1 条正常路径、8 个段、1024 条合并记录已通过读回重算和样本后态核对。多个后继共享同一条件证明时，在临时事务中给复合式命名可保留共享关系，重算后回滚该事务。 [实测与实现](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-graceful-stop.md)
 
 # 顶层合并的入口可行性与执行迹（2026-11-25）
 
@@ -25,6 +25,8 @@ Isla `41fc84c5` 对寄存器的普通赋值和顶层返回会收束位宽，抽�
 Isla `f3f3da2e` 的 `op_slice` 会对负索引或越界数据补零，所以 `slice` 的结果容量可以大于源容量。B64 的零长符号扩展也补零。SymBits 候选分别用受限移位和零长符号位表达，逐位宽的独立求解器对照通过。 [源码与验证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md#实现与源码核对)
 
 # Z3 原生化简与代入的缓存（2026-11-24）
+
+同一 Z3 `d6c9b4fbb` Context 和参数下，`extract` 对两个内层 ITE 均有额外引用的外层 ITE 化简时可原样返回。释放这两个额外引用后，同一输入会把 `extract` 内推到四个叶端。`bv_rewriter::mk_extract` 依据内层 ITE 引用数选择方向，纯输入 AST 身份不足以证明一般结构的不动点。 [源码反例与取证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md#复验不动点及-jump)
 
 Z3 `d6c9b4fbb` 的化简输出可以在下一次原生化简中改变结构。8 位探针中第一次化简产生 `(= #xff (bvshl #xfe k!3))`，第二次将等式两边交换。复用精确输入的缓存时可直接返回已完成结果。仅凭某 AST 曾是输出不能判定其结构稳定。 [探针与结果](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md#源码核对与实现)
 
@@ -3730,3 +3732,7 @@ Isla `ee7db87e` 的范围义务先冻结反例，再在活动臂加断言。内�
 - **关 SMT（`--no-smt`）更差：** CPU 为默认的 5.77 倍，分支剪枝减少而化简照做（`Z3_simplify` 栈占 53%）。 [对照](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nosmt-load-probe.md)
 - **P-G 嵌套臂并行在 LOAD 上无加速：** B 臂正文中位约 11 ms，可拆的臂太小，长根内部是串行推演；入口开销（Context 加状态恢复）已从约 5.5 ms 降到 0.32 ms（热入口），但开启后成功根与关闭持平、CPU 1.02 倍、RSS 1.28 倍。 [入口优化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
 - **SymBits 原生化的契约：** Sail／IR 侧不变；变长位向量在抽象事件、寄存器写、路径记录发出前收束为定长值，缓存版本仍为 7；异宽位运算新旧路径统一报错。 [契约审查与原生化](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
+
+## 2026-11-25 错误叶重放与窄切片前态
+
+Isla `e900dacf` 的错误叶批量认证可以在重放前缀时直接使用既有原始 AST 模式。认证仍对每个失败点的完整约束求解。冻结 PMP 前态的排除式带 `G < 1` 析取，只有这个条件能归约为假时才可把 A 切片的 `0b10` 注册为排除值。缓冲断言可带上臂守卫后才发布，不能把其原始形式当成整个前缀的事实。 [源码、红绿测与真实负载](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-pmp.md)
