@@ -106,3 +106,22 @@ C 单开直接跳过 4,298 次无关谓词代入，合并组跳过 1,721 次。A
 [candidate-uptime]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/candidate-long/uptime-before
 [candidate-uptime-after]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/candidate-long/uptime-after
 [load-summary]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/load-summary.json
+
+## 原生化（2026-11-25）
+
+六项优化成为 Isla 原生行为。配置结构、求解选项传递及使用说明已移除六个字段。旧 TOML 的每个字段无论设为 `true` 或 `false` 都由现有未知字段检查拒绝。上文的开关表和探针对照记录的是上一轮候选。保留原工作树 `perf/incr-rewrite-20261124` 与 `ee7db87e` 基线，未提交。 [原生化简报](brief-incr-native.md) · [配置红测][native-red] · [配置绿测][native-lib]
+
+测试通过原生整式代入和未缓存的结构判定建立参照。768 组随机断言逐项校验结构真值及代入前后恒等性。独立 Context 中 Z3 有时会交换析取项的顺序，遇到结构差异时另建求解器，验证残余不等价为 UNSAT。其余回归保留原生调用次数的断言，普通前缀回退仍检查候选复活。子图表 65,536 条、结构布尔判定表 16,384 条、普通缓存 32,768 引用软水位沿用原值。 [Rust 整库][native-lib]
+
+`isla-lib --release --lib` 通过 1,411 项，25 项忽略，过滤已知 `i128_to_i64` 失败用例一项。区域臂组通过 29 项、忽略 1 项。`isla` 库与 `isarch` 二进制套件分别通过 302 和 26 项。Sail 0.20.1 I1–I6 的关闭、递归和平铺合并共通过 18 项。MRET 使用冻结 RV64D IR，`make solve-MRET THREADS=32 TASTIC=default SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s` 退出 0，生成 2 条用例。`cargo fmt --check` 与 `git diff --check` 通过。 [区域臂][native-arms] · [Isla 套件][native-isla] · [Sail][native-sail] · [MRET][native-mret]
+
+本机 LOAD 以 `-T 64` 固定物理 CPU 0–63，沿用冻结 IR、`scenario-B-retry.toml`、默认 tactic 及逐路径 3600 秒，程序／外限 600／635 秒。38 个根进入、37 个成功结束，数量与历史同机 T64／600 秒的 45–46 个成功根同量级。本场未进入 `vmem_read_addr@149`，到限收尾，未观察到 panic、栈溢出或 Z3 化简错误。共用主机负载在测量期间一度超过 140，本场无严格同机对照。 [运行摘要][native-t64] · [退出记录][native-t64-exit] · [同机历史](result-symbits.md#load-探针)
+
+[native-red]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/config-red.log
+[native-lib]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/isla-lib-release-retry.log
+[native-arms]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/region-arms.log
+[native-isla]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/isla-release.log
+[native-sail]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/sail.log
+[native-mret]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/mret/output/log/MRET.log
+[native-t64]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/load-t64-600/summary.json
+[native-t64-exit]: ../../../../../.worktree/isla-incr-rewrite-20261124/artifacts/native/load-t64-600/exit.json

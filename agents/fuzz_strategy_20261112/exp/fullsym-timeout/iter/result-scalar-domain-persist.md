@@ -21,7 +21,7 @@
 
 ## 验证
 
-以下先列合并前完整验证。合并后的同项复验随新对照记录。
+在 `6c4bec2e` 上复验通过。两轮夹具关／开仍分别得到第二轮 1／0 次联合枚举。isla-lib release 1417 通过、25 忽略、按简报跳过已知旧失败 1 项。isla release 303 通过。区域臂 29 通过、1 忽略。Sail I1–I6 两组各 18 项通过，MRET 生成 2 条用例。合并前后沿用下表命令和测试设置。 [isla-lib][merge-lib] · [isla][merge-isla] · [区域臂][merge-arms] · [Sail 关][merge-sail-off] · [Sail 开][merge-sail-on] · [MRET][merge-mret]
 
 两轮夹具在首轮共 1 次联合枚举，开启和关闭时均如此。原先第二轮再枚举 1 次，候选开启后为 0。两个消费点共 0 次原生 Z3 可满足性查询，义务认证和逐值语义核对单独执行。回退和守卫包装都能恢复暂时排除的 16 字节，兄弟臂五个值均有 SAT 见证。 [红测][red] · [定向回归][green]
 
@@ -85,3 +85,8 @@
 [merge-lib]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/isla-lib.log
 [load-probe]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/install-load-observer.py
 [old-candidate-exit]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/load-candidate/exit.json
+
+[merge-isla]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/isla.log
+[merge-sail-off]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/sail-false/scenarios.md
+[merge-sail-on]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/sail-true/scenarios.md
+[merge-mret]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/mret/output/log/MRET.log

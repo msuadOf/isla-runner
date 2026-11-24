@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（6 项）
+### 进行中（5 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -67,7 +67,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **关 SMT 对照已完成：全关 SMT 更差，不是出路。** 600 秒 `-T 64`：真实 check 3,640→0，但 CPU 为默认的 5.77 倍（24,226 对 4,201 秒），翻译根成功 5→2，访存根晚约 184 秒入场且成功 0；全关场叶帧 66.8% 在 libz3、53.3% 的栈经过 `Z3_simplify`，到限驻留 276 条未认证错误候选。关 SMT 后分支剪枝变少、化简照做。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-nosmt-load-probe.md)
 
-| Y SymBits 契约审查已完成：Sail／IR 侧不变，但内部实现有三处影响对外行为（变长值可进抽象事件、迹与缓存；旧读端不认；异宽位运算错误契约有差异）。续做：出口收束、统一错误契约、去掉 `sym_bits` 开关改原生 | Codex gpt-6.2-astra | `.worktree/isla-symbits-native-20261124` | [审查报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-symbits-native-2.md) |
 
 **SymBits 原型已合入 isarch（`sym_bits`，缺省关）。** LOAD `-T 64` 600 秒关/开：首次到达 `translateDataAddr@6` 358→194 秒，成功根 45→46，两个 `vmem_read_addr@149` 根内耗时 116→97、114→100 秒，CPU +3.6%、RSS +7.8%；完整 DAG 均未产出。合并后 isla-lib 1408 通过（已知 `i128_to_i64` 跳过）。缺省开关待与增量重写、标量域保留合并后整体对照。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits.md)
 
@@ -78,6 +77,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 
 **长根后段诊断完成：五个长根不是卡死，是第二轮访存里的化简／代入在继续推进。** 五根都走完首轮 RAM 读长（约 1700–1940 秒）、于约 2050–2260 秒进入第二轮，大部分时间花在第二轮的页表遍历（`pt_walk@43`、`add_to_TLB@7`）与权限、PMP 处理；步数 372,540 只是最近一次登记位置（`finish_arrivals` 入口所发布），五次汇合各只用 69–102 ms，不是瓶颈。栈采样 45 份：化简及清理 24、代入 20、锚点投影 1，与增量重写覆盖的操作同类。首轮每根化简占 55–56%（424–444 秒）。建议先用已合入的增量重写测同一段，再验证 V。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
+
+
+**SymBits 已原生化合入 isarch（`c675f1d0`，无开关）。** 出口收束（抽象事件、寄存器、路径记录发出前收束位宽，缓存版本仍为 7）、异宽位运算统一报错、`sym_bits` 配置旧字段报错。验证：isla-lib 1421 通过、isla 302 通过、Sail I1–I6 18 项加 A23／A24、MRET 通过；LOAD `-T 64` 600 秒对照原型开启侧：成功根 46→47，CPU −4.7%，RSS +12.3%。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
 
 ### 待办（按顺序）
 

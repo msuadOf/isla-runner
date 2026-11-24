@@ -1,5 +1,7 @@
 # SymBits 契约审查（2026-11-24）
 
+11 月 25 日续测已完成。[修补与原生化](#修补与原生化)
+
 **SymBits 继续缺省关闭。** Sail 模型和 Jib IR 可以原样使用。Isla 的抽象调用却能把变长位向量直接写进公开执行迹和路径缓存。旧读端与原型都声明支持缓存版本 7，旧读端不认识这个值。另有一例相同 IR 在开关两侧分别成功和报错。按简报在契约审查结束，原生化和第二步验收未启动。 [简报](brief-symbits-native.md)
 
 ## 在同一份 IR 上观察到什么
@@ -78,3 +80,64 @@ python3 "$A/run-observer.py"
 [probe]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/contract/probe-on.log
 [err-off]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/contract/unequal-off.log
 [err-on]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/contract/unequal-on.log
+
+## 修补与原生化
+
+**指定工作树的 SymBits 原生化和简报验收均已完成。** 本机 LOAD 成功根 46 → 47，CPU 4406.36 → 4197.79 秒，峰值 RSS 9.57 → 10.75 GiB。Isla 已移除 `sym_bits` 开关。A23 仍能用一条路径计算四种页表掩码。在掩码处加入抽象原语后，执行器按实际位宽交付四个结果，缓存版本保持 7。旧配置显式写 `sym_bits = true` 或 `false` 均报未知字段。Sail 模型、补丁、生成脚本和冻结 IR 沿用审查时的版本。 [运行值说明][native-model] · [Sail 场景][native-sail]
+
+### 出口和错误契约
+
+| 输入或出口 | 候选的可观察结果 |
+| --- | --- |
+| A23 的 `audit_observe(levelMask)` | 空值以原有的 `#x` 和 `Bits(len=0)` 写出。其余三条路径的执行迹实参是定长 SMT 符号，缓存段经过 bincode 往返后使用原有的 `Symbolic` 标签。按各路径的求解模型取值，分别是 9、18、27 个 1。四个输入层级均保留。 [原型红测][on] · [候选观察器输出][native-observed] |
+| `and_bits(levelMask, 0b0)` | 动态掩码和改成定长掩码的反例均退出 3，完成 0 条路径。两个日志相同，错误为 `Type("and_bits 的长度或范围无效", …)`。普通 `and/or/xor_bits`、`add/sub_bits`、`eq/neq_bits` 对定长和动态输入均检查实际位宽。通用相等沿用异宽返回 false 的约定。 [动态输入][native-unequal] · [定长输入][native-fixed] |
+| 抽象调用、寄存器和路径记录 | 抽象原语、抽象函数和普通调用的抽象停止点在发事件前递归收束。结构、向量、列表和构造子中的动态载荷也按活动守卫处理。原语直接写寄存器时保存已求出的结果，宽度重试只续做写入。区域汇合若会把动态载荷写进寄存器，沿已有分离或重放路径交付定长状态。这使后续读事件、路径前后态和 manifest 前态能继续使用原值格式。 [边界夹具][native-bound] |
+| 缓存和样本 | 缓存写端递归拒绝漏出的动态值。读端保留原型标签用于诊断，按当前缓存段的声明检查数据位宽等于容量、长度位宽等于 128，发现原型值即 panic。正常 v7 值仍用原标签。样本的嵌套返回值从同一最终求解模型具体化，property 的观测值在输出处检查位宽已收束。 [缓存校验][native-validate] · [样本反例][native-sample-red] |
+
+### 受测版本与复核
+
+接手续跑时，工作树已经有 WIP 提交 `961c6ea8`，并在 `452be3f3` 合并了简报指定的 `isarch@32028a56`。本次在该合并点和既有未提交修改上继续，保留增量重写的六项配置。测试使用 Rust 1.93.1、官方 Z3 5.4.0（`d6c9b4fbb`）、Sail 0.20.1（`446fb477`）和 B64。128/129 位转换夹具使用 B129。实际 LOAD 参数和配置单独保存在运行目录。 [LOAD 参数][native-argv] · [LOAD 配置][native-load-config]
+
+- Sail I1–I6 在关闭区域合并、递归、平铺三种模式共通过 18 项。A23 三种模式各一条路径，新增抽象场景 A24 各四条。运行命令使用 `test/path-merge/run_scenarios.py --path-merge-filter '^(I[1-6]-|A2[34]-)' --property-bin-dir target/release --plugin ../../isla/isla-sail/plugin.cmxs`。 [逐场景结果][native-sail]
+- 冻结 RV64D 的 MRET 使用同一构建的 isarch，T32、单路径 30 秒、外限 45 秒，退出 0，产出 2 条用例。命令为 `make -o build-isarch solve-MRET THREADS=32 SOLVE_TIMEOUT=30s OUTER_TIMEOUT=45s EXECUTION_LIMITS_CONFIG=artifacts/native/mret.toml`。 [MRET 输出][native-mret]
+- 抽象事件夹具从指定工作树执行 `python3 artifacts/native/observe-boundary.py`。观察器只读取完成路径的真实检查点，分别核对四个求解模型见证、执行迹和往返后的缓存段。这里直接检验到缓存段；整套跨版本 LOAD 缓存的旧二进制回读没有单独实测。 [观察器][native-observer]
+- release 命令为 `cargo test --release -j 8 -p isla-lib -p isla --no-fail-fast -- --test-threads=6 --skip i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`，退出 0。isla-lib 主套件通过 1421 项，25 项按原标记忽略，1 项按简报排除。isla 主套件通过 302 项，集成测试和文档测试均通过。29 组原语在 0、1、2、3 位分别与定长参照比较，116 个差异查询均为 UNSAT。另验证负长、过短扩展、越界端点及 128/129 位有符号和无符号转换。 [全库日志][native-rust] · [等价与边界断言][native-eq]
+- `region_arm_` 匹配的 34 项常规测试通过，唯一默认忽略的嵌套区域墙钟夹具也单独运行通过。最后四项回归中，三项改为按实际出口宽度检查结果，并在独立求解器中排除其他数据值。推演拒绝夹具改用没有结构容量上界的输入，确认一元原语仍会在分叉前拒绝推演。 [四项回归][native-retry] · [区域臂][native-arms] · [嵌套区域][native-wall]
+- `cargo fmt`、`cargo fmt --check`、`git diff 32028a56 --check` 通过。候选留在指定工作树，本轮未新增提交，未改根目录 `STATUS.md`。LOAD 包装器、求解器和测试进程均已退出。
+
+### LOAD 本机 600 秒
+
+两项验收指标均达到原型开启侧的水平。两场使用同一冻结 RV64D IR、同一 B-retry 配置（候选删除旧字段）、T64、600 秒程序窗口和 620 秒外限。候选直接在本机使用原型的限时与采样脚本。逐路径限时仍为 3600 秒。以下根数只统计窗口内的根结束事件。 [候选统计][native-load] · [原型统计](../../../../../.worktree/isla-symbits-20261124/artifacts/symbits/symbits-load-600-on-serial/summary.json)
+
+| 指标 | 原型开启 | 原生候选 |
+| --- | ---: | ---: |
+| 开始／结束／成功根 | 52／48／46 | 53／48／47 |
+| 部分提交根 | 2 | 1 |
+| CPU 秒 | 4406.36 | 4197.79（−4.7%） |
+| 峰值 RSS | 9.57 GiB | 10.75 GiB（+12.3%） |
+| `translateDataAddr@6` 首次到达／成功根 | 194.09 秒／6 | 254.15 秒／7 |
+| `vmem_read_addr@149` 首次到达／成功根 | 208.09 秒／2 | 310.19 秒／2 |
+| 运行中 1 分钟负载中位数 | 29.14 | 60.33 |
+
+候选开始时的 `uptime` 为 20 天 4:35，负载 83.70／96.56／65.13，结束时为 20 天 4:45，负载 81.75／70.66／64.19。release 套件构建与此次 LOAD 部分重叠。两场共享机负载和 Isla 基线均有差别，表中变化只描述本次对照。两场都在窗口结束后退出 124，未产出完整 DAG。候选包装器在 601.94 秒回收子进程，两份日志均未出现此次收紧的范围／位宽错误、路径执行失败或 panic。 [候选日志][native-raw] · [退出与资源记录][native-exit]
+
+[native-model]: ../../../../../.worktree/isla-symbits-native-20261124/specs/data-model.md
+[native-observer]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/observe-boundary.py
+[native-observed]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/observed.log
+[native-unequal]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/unequal.log
+[native-fixed]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/unequal-fixed.log
+[native-bound]: ../../../../../.worktree/isla-symbits-native-20261124/isla-lib/src/executor/tests/region_consumer_tests.rs
+[native-validate]: ../../../../../.worktree/isla-symbits-native-20261124/isla-lib/src/executor/path_cache/validate.rs
+[native-sample-red]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/sample-red.log
+[native-sail]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/sail.md
+[native-mret]: ../../../../../.worktree/isla-symbits-native-20261124/output/log/MRET.log
+[native-argv]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/load/argv.json
+[native-load-config]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/load/scenario.toml
+[native-load]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/load/summary.json
+[native-raw]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/load/raw.log
+[native-exit]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/load/exit.json
+[native-rust]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/rust-final.log
+[native-eq]: ../../../../../.worktree/isla-symbits-native-20261124/isla-lib/src/primop/sym_bits/tests.rs
+[native-retry]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/retry-final.log
+[native-arms]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/region-arms.log
+[native-wall]: ../../../../../.worktree/isla-symbits-native-20261124/artifacts/native/region-arm-wall.log

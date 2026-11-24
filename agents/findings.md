@@ -6,6 +6,8 @@ Isla `f3f3da2e` 会把当前嵌套区域的位置登记到所有受跟踪的祖�
 
 Isla `41fc84c5` 对寄存器的普通赋值和顶层返回会收束位宽，抽象调用却可直接保留动态实参。迹写出 `(sym-bits …)`，版本 7 缓存段在 JSON 与 bincode 中保留两个符号和容量。具体样本的独立出口用同一求解模型取实际低位。 [抽象原语实例与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md)
 
+在原生候选 `452be3f3` 加工作树修改上，同一抽象原语的四条路径分别保留空位向量和三个定长符号。对 9、18、27 位的三个符号取模型，均为相应宽度的全 1。v7 缓存段只使用既有标签。 [修补与实测](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-symbits-native.md#修补与原生化)
+
 # schema-3 路径缓存与 scheduler 动态库环境（2026-11-24）
 
 当前 `isarch` 的 schema-3 路径缓存只能按 JSON 读回；对该缓存传入 `--path-cache-encoding bin` 会在 `path_cache.rs:898` panic。远端任务也不能把随任务打包的 `lib` 通过 `LD_LIBRARY_PATH` 传给外层 scheduler `timeout`：该程序会加载不兼容的打包 libc 并以 `__tunable_is_initialized` 缺失退出。应保持外层环境干净，只让需要官方 Z3 的被执行程序使用对应 loader。 [复现、修复与完成任务](fuzz_strategy_20261112/exp/pagetable-loop/result-store-and-domain.md#异常修复与完成边界)
