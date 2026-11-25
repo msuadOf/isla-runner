@@ -55,9 +55,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- | --- | --- |
 | OV 符号下标向量的写日志表示 `OverlayVector`（通用，不专为 TLB；Carbon CR 点子 1：向量读写广播造大量 `DefineConst`，第 2 轮 `lookup_TLB` 原生查询 1.74→10.92 秒） | Codex gpt-6.2-astra | `.worktree/isla-overlay-vector-20261125` | 目标符号向量 `DefineConst` 降 10 倍以上。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-overlay-vector.md) |
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；清单已落盘并追加意见，现按清单实现、再复审（用户单独要求的特性） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md) |
+| PM 复审：Astra 独立复审 `perf/merge-complete-20261125`（9 个提交，STORE `@135` 拒绝清零，整场性能未签收），复审后修复、我核对、再复审直至干净 | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete-review.md) |
 | SS 整场限时停止要能打断 `Z3_simplify`／子图代入（LT2 的 LOAD 到限后 5 个长读根困在化简里，600 秒收尾窗没停下，没发布 partial 缓存）；停止后 STORE 28 秒内已能发布 | Codex gpt-6.2-astra | `.worktree/isla-stop-simplify-20261125` | 红绿测试加 LOAD `--program-timeout 600s` 实测发布 partial、退出 124。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stop-simplify.md) |
 | FD 有限域联合候选收窄（26.2 万次）与定义投影（21.0 万次）的 `Z3_simplify` 降一个数量级（目标合计 ≤5 万） | Codex gpt-6.2-astra | `.worktree/isla-finite-domain-calls-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-finite-domain-calls.md) |
-| QD STORE 里 `vmem_utils.sail:243:9` 的带假设检查（14 次累计 25,195 秒、最长 6926 秒）是什么、能否在通用层降低（只读调查加短实验） | Codex gpt-6.2-astra | — | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-query-243.md) |
+| UW 枚举解包复用刚断言的标签条件，省掉 `243:9` 冗余的带假设检查（QD 结论：那笔 6925.6 秒查询实为“已进 Ok 分支，能否非 Ok”；复现上 Z3 19.96 秒、直接比较化简条件 0.012 秒；按日志估算该位置耗时可降约 22.6 倍） | Codex gpt-6.2-astra | `.worktree/isla-unwrap-reuse-20261125` | [调查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-query-243.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-unwrap-reuse.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
