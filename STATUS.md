@@ -49,12 +49,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（4 项）
+### 进行中（3 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | PM Path Merge 补完（用户单独要求的特性）：两轮复审意见已全部修复（最终 `0fd5e0fc`，STORE 600 秒成功根 29→30、LOAD 40→41）；现并入最新 `isarch` 后 STORE 1800 秒对照仍明显落后（成功根 81→32、正常终态 16→1，写根 274／275 到限仍在译址内），已派 Astra 逐根对比并二分定位变慢的提交，不合入 | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete-slowdown.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md) |
-| OV2 寄存器值里的向量保留写日志，不在发布处展开 64 槽（OV 延伸；目标第二对检查的 AST 节点和 Z3 墙钟降到 1/3 以下） | Codex gpt-6.2-astra | `.worktree/isla-overlay-reg-20261126` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-overlay-register.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
@@ -63,6 +62,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - UW 已合入（`8a78be14`）：STORE 第 243 行带假设检查 8→0 次，该站累计原生查询耗时 1140.64→129.31 线程秒（1/8.82）；本机 T64、600 秒窗成功根 41→63，已认证正常终态均为 5 条，整窗 CPU 低约 11.8%；四个路径的语义对照一致。完整 DAG 仍未生成；外取 I7/I8 合并路径数有 8 项与基线相同的失败（早于本改动）。
 - SS 已合入（`c06bd9a4`，已并入 FR、FD）：整场到限会打断 `Z3_simplify`／子图代入并丢弃未完成结果；900 秒 LOAD 实测到限后 11 秒发布 partial manifest（6 条正常终态、5 条 `ProgramStop`）。取栈发现旧版阻塞的是持锁向 stderr 写诊断（btrfs 写入慢），已改为内存拼好再写、到限跳过明细。合并后复验一次 82 秒、一次卡在文件系统同步，磁盘恢复后需再复验 60 秒门槛。
 - 内存与 OV 后续调查已完成（[RSS](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-rss-growth.md)、[OV 查询](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov-second-query.md)）：OV 只让送给 Z3 的公式少了 6.6% 节点，因为寄存器写发布时写日志又被展开成 64 槽；已派 `perf/overlay-reg-20261126` 让寄存器值里的向量保留写日志。
+- OV2 已合入（`832598ef`）：寄存器发布后执行帧保留向量写日志，固定 LD 第二轮两次符号读定义 256→8（32×），90 秒窗向量定义总数 414→166；600 秒本机 T64 STORE 成功根 51→58、LOAD 33 持平；语义等价测试（跨函数读、回滚、最后写优先、汇合后）通过。**未达目标：** 第二对 Z3 查询不同 AST 节点只少 7%，Z3 内部墙钟反而 8.66→14.89 秒（复测 14.46），单点变慢，原因待查（共享前缀只编译一次的方向见 OV 查询报告）。
 
 **FM 函数记忆化：不合入主线。** 真实 LOAD 短窗查表 5,895 次仅命中 14 次，省 34 步（0.0107%），夹具里的收益没带到真实路径（实参、读足迹随路径变化）；保守实现通过 27 项 Sail、独立 Z3 对照、Rust 套件，留在私有分支 `perf/fn-memo-20261125`（3 个提交）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fn-memo.md)
 
