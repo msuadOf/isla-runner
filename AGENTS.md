@@ -89,7 +89,7 @@ CPU fuzzing 的全流程（探索、corpus、变异、judge、testcase 生成、
 **分工**
 - Claude 负责架构设计、方案取舍和与用户沟通，并把 Codex 的回复翻译成人话（先说结论，再给例子和影响，见 [GPT_SAY.md](GPT_SAY.md)）。
 - 调用 Codex 的具体做法（调用链路、指令模板、监控与取消、已踩过的坑）见 [USE_CODEX.md](USE_CODEX.md)。
-- Codex 所在 worktree 的 perf/* 分支是其私有分支，可自行 git commit（按功能拆成清晰、好 review 的中文提交）；不得合并或改动 isarch、不改 STATUS.md、不 push、不改子模块指针；合入 isarch 由 Claude 核对后做（2026-11-25 用户确认）。
+- Codex 所在 worktree 的 perf/* 分支是其私有分支，可自行 git commit，但不要随便提交：取得阶段性成果后再提交，按功能拆成清晰、好 review 的中文提交；不得合并或改动 isarch、不改 STATUS.md、不 push、不改子模块指针；合入 isarch 由 Claude 核对后做（2026-11-25 用户确认）。
 - 绝大部分代码实现、测试、审查交给 Codex；这样也能降低 Claude 的消耗。普通任务用 gpt-6.2-sol high；所有评审（每块独立评审、方案评审、代码 review 等）统一用 gpt-6.2-sol high（2026-11-05 用户确认，取代此前"high 或 xhigh"的写法）。
 
 **派任务**

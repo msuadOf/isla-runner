@@ -49,12 +49,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（7 项）
+### 进行中（6 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | W 增量重写原生化与 `Z3_simplify` 剩余调用点：已合入 isarch（`4a98d3ce`）；`Z3_simplify` 同窗 204→约 114 万次（−44%，未达 1/10），首次读绑定仍约 106 万次。收尾核对合入后的测试与长测 | Codex gpt-6.2-sol | `.worktree/isla-incr-rewrite-20261124` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md) |
-| FR 首次读绑定 `Z3_simplify` 降一个数量级（目标 106 万→≤10 万；Astra 独立想办法，Carbon 另有分析，互不影响） | Codex gpt-6.2-astra | `.worktree/isla-first-read-simp-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-first-read-simplify.md) |
 | OV 符号下标向量的写日志表示 `OverlayVector`（通用，不专为 TLB；Carbon CR 点子 1：向量读写广播造大量 `DefineConst`，第 2 轮 `lookup_TLB` 原生查询 1.74→10.92 秒） | Codex gpt-6.2-astra | `.worktree/isla-overlay-vector-20261125` | 目标符号向量 `DefineConst` 降 10 倍以上。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-overlay-vector.md) |
 | FM 只读函数精确记忆化与循环不变量外提（Carbon CR 点子 3；`pmpReadAddrReg` 重复 90.7%、`_get_Pmpcfg_ent_A` 93.8%）；再评估参数化摘要 | Codex gpt-6.2-astra | `.worktree/isla-fn-memo-20261125` | 目标执行步数大幅下降。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fn-memo.md) |
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；清单已落盘并追加意见，现按清单实现、再复审（用户单独要求的特性） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md) |
@@ -62,6 +61,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
+
+**FR 已合入 isarch（4 个提交）：首次读绑定 `Z3_simplify` 24.2 万→7.3 万（−69.9%），同窗总化简 95.6 万→73.9 万（−22.7%），未达 1/10；本机 T64／600 秒两场都成功 47 个根，CPU 与基线持平（3946→4099 秒，在噪声内）。** 剩余最大两处：有限域联合候选收窄 262,324 次、定义投影取位向量 209,693 次（合计 65.8%），列为后续。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-first-read-simplify.md)
 
 **ES 已合入 isarch：只保留共享访存（LH/LHU、LW/LWU 合用入口，导出时恢复两个机器字，corpus 覆盖逐类一致，缓存格式不变，Sv39 下 CPU −14%／−26%）；地址分片在完整前态下退化（CPU 2.86／3.97 倍、已检查终态变 0），不合入，证据保留。** [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md)
 
