@@ -59,10 +59,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | FM 只读函数精确记忆化与循环不变量外提（Carbon CR 点子 3；`pmpReadAddrReg` 重复 90.7%、`_get_Pmpcfg_ent_A` 93.8%）；再评估参数化摘要 | Codex gpt-6.2-astra | `.worktree/isla-fn-memo-20261125` | 目标执行步数大幅下降。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-fn-memo.md) |
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；清单已落盘并追加意见，现按清单实现、再复审（用户单独要求的特性） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md) |
 | ES 入口双胞胎合并（保留两个机器字的 corpus entry）与地址分片并行（发布汇总为 schema 7 两份文件，不改读回格式）；Sv39 未结束的片继续再切 | Codex gpt-6.2-astra | `.worktree/isla-entry-split-20261125` | [实验报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md) · [续做简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-entry-split-2.md) |
-| LT2 第二轮长测：isarch 含 EL、入口见证复用、整场限时、V、SymBits 原生化（不含 W 最后几轮、PM、ES），同时跑 2 小时 LOAD（4090）与 STORE（本机），到限留 partial 缓存 | Codex gpt-6.2-sol | `.worktree/isla-long-1125b-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-long-test-1125b.md) |
+| SS 整场限时停止要能打断 `Z3_simplify`／子图代入（LT2 的 LOAD 到限后 5 个长读根困在化简里，600 秒收尾窗没停下，没发布 partial 缓存）；停止后 STORE 28 秒内已能发布 | Codex gpt-6.2-astra | `.worktree/isla-stop-simplify-20261125` | 红绿测试加 LOAD `--program-timeout 600s` 实测发布 partial、退出 124。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stop-simplify.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
+
+**LT2 第二轮长测完成（isarch `4a98d3ce`，[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125b.md)）：** STORE 28 秒内发布 partial 缓存（13 终态，3 样本核对通过），task 273 三次页表翻译重入 1710–1992→179–195 秒（约 1/10），带假设检查占比 89.6%→63.7%；仍有 9 个写内存根因 `StateEffect` 被拒，`vmem_utils.sail:243:9` 一笔查询 6926 秒。LOAD 终态仍 6 条、5 个长读根停在 `finish_arrivals` 里的 `Rewrites::narrow`／`Z3_simplify`，整场限时没能打断，未发布缓存（已派 SS）。峰值 RSS LOAD 14.9、STORE 24.8 GiB。
 
 **P-G 已合入 isarch（`ee7db87e`，开关 `arms_as_tasks` 缺省关，根错误叶认证缺省串行）。** 合并后 isla-lib 1403 通过、isla 302 通过（已知 `i128_to_i64` 跳过）、Sail I1–I6 两组各 18 项通过、MRET 冒烟通过。LOAD 上没有净加速（成功根 +1／持平，CPU 1.00–1.02 倍），暂不缺省开。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-merge.md)
 

@@ -1,3 +1,7 @@
+# Z3 化简与整场停止的中断边界（2026-11-25）
+
+Isla `4a98d3ce` 在 `solver_check` 内为原生 SAT 检查登记活动上下文。整场停止的中断线程遍历该登记。`Ast::simplify_native` 直接调用 `Z3_simplify`。4090 T48 LOAD 的五个长读根在最后一档 GDB 仍落在有限域化简或子图代入，7800 秒外限内未进入缓存写出。该栈距整场触发停止还有 600 秒，收尾期间实际阻塞位置未采到。 [采样、源码与退出记录](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125b.md#栈与目录大小)
+
 # `solve-state` 整场停止与缓存发布（2026-11-25）
 
 Isla `f0a1a6e8` 的合并诊断收到 SIGTERM 时补写快照，再恢复原动作并重新投递。`solve-state` 的路径缓存写入口位于探索与 ExecuteAs 续执行收尾之后。协作停止在 `1978d0b0` 合入，经 `--program-timeout` 或 `[run_control].program_timeout` 可走 partial 发布流程。 [实测与源码](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125.md#到限行为与-partial-缓存)
@@ -3746,3 +3750,5 @@ Isla `e900dacf` 的错误叶批量认证可以在重放前缀时直接使用既�
 ## 2026-11-25 LOAD 编码入口与 corpus 类身份
 
 Isla `e900dacf` 在每个合法编码检查点为执行帧加入口签名前缀。Sv39 的非规范地址使 LH/LHU 在读取数据前返回相同页故障，两个入口的守卫向量均为空，凭不同路径签名各导出一个 corpus entry。改为一个符号布尔入口后，原两份样本均通过合并缓存的 `--check-samples`，而 `class_cap=1` 只导出 LH。旧 `gen` 在终态重新编码，仍能导出两种机器字。 [模型与导出实证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md)
+
+第二轮产品候选验证，共同初态下的分片可作为同一执行器的入口任务调度。现有 schema 7 发布器按真实检查点父链统一分段，允许两个兄弟分片各自在同一局部符号编号上声明不同类型。实测 Bare LD、SD 的 11 个分片均可由 `e900dacf` 读回，新增的七个跨页类可逐样本映射回原整根的守卫类。 [证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md#产品实现)

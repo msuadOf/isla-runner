@@ -104,3 +104,114 @@ Sv39 的 300 秒和 600 秒对照均保留符号页表。600 秒场中，LD 整�
 [vmem]: ../../../../../sail-riscv/model/sys/vmem_utils.sail#L82
 [argv]: ../../../../../.worktree/isla-load2h-20261124/artifacts/load2h-defchain/argv.json
 [config]: ../../../../../.worktree/isla-scalar-persist-20261124/artifacts/merge-32028a56/make-short-config.py
+
+## 产品实现
+
+**两对 LOAD 已各自共享一次访存，提前页故障仍导出两个原机器字。Bare 单页 LD、SD 的探索分别快 27.3 倍和 84.7 倍。完整符号前态下出现退化：600 秒内，LOAD、STORE 的 CPU 分别增至基线的 2.86、3.97 倍，已检查终态从 4、3 个都降到 0。** 缩小 Sv39 的 LD、SD 分别完成 6/11、4/11 片，最长片的完整耗时仍未知。
+
+本节的交付版本为独立工作树内的 `e900dacf` 加未提交修改，产品二进制 Build ID 为 `96a861e8b5336441e58990a46fe2e74f84ef5b31`。前文的“保留基线”对应第一轮直接合并的实验。`perf/candidate-*` 和 `perf/final-*` 对应两个中间构建，本节产品数值来自 `perf/product-*`。对照基线从干净的 `e900dacf` 单独构建。
+
+### 入口和外部契约
+
+- **共享读和恢复位置。** 从真实编码映射的检查点中识别 LH/LHU、LW/LWU。将各自守卫和机器字表达式投影到共同初态，分别固定符号位，证明操作数的可行域相同、两个机器字只差第 14 位。符号位在访存期间保持自由，读返回后、执行扩展前恢复各自的签名和约束。共享阶段的分叉同步推进两个旧签名；提前结束的路径按仍可满足的符号位恢复。证不出等价时沿用原入口。LD 和 STORE 没有可配对的无符号编码。[入口识别][prod-entry] · [恢复与收集][prod-exec]
+- **地址和调度。** 仅用前态已有的寄存器绑定计算 64 位有效地址 `X(rs1) + sign_extend(imm12)`，x0 恒为零。2、4、8 字节分别有 3、6、11 个规范分片。以八字节为例，对齐一片、页内非对齐三片、跨页七片。官方 Z3 对三个宽度分别证明并集覆盖全域、每片可满足，3、15、55 对交集均不可满足。已受前态限制时剔除不可满足的片；若只有一片可行，沿用旧签名和原检查点，避免把恒真的地址约束加入后续求解。一个外层求解批的所有片共用初态、线程池和收集器。有限选样配额或控制流预算保留旧入口，避免改变按签名选样和扣除预算的结果。[分片实现][prod-shards] · [独立 SMT 证明][prod-proof]
+- **缓存发布。** 现有发布器已能将一批内各终态的父链纳入同一张 `TracePlan`。调整任务的创建和收集位置后，每种编码格式仍各写一份 segments 和 paths，最后发布一份 manifest。显式配置的多批可有不同 Target 前态，继续要求每份缓存只关联一个外层批；违反时由 CLI 报错并返回失败。未新增开关，schema 版本和读回格式保持 7。[发布代码][writer] · [读回器][reader] · [兼容性验收][prod-cache]
+
+### 提前返回、成功写回与 gen
+
+以同一冻结 RV64D 的执行体为准，夹具只收窄正向编码映射中的操作数取值，使两个编码都真实可行。非规范地址 `0x0000008000000000` 使 LH/LHU 和 LW/LWU 都触发页故障。每组只派发一个标有共享编码的任务，仍从空守卫向量下的两个旧路径签名各导出一个 corpus entry。半字为 `0x00031383`、`0x00035383`，字为 `0x00032383`、`0x00036383`。Bare 成功写回时也逐类相同。将读取值的最高位置 1 后，LH/LW 的 x7 分别为 `0xffffffffffff8000`、`0xffffffff80000000`，LHU/LWU 分别为 `0x8000`、`0x80000000`。固定地址 SD 仍为一个旧签名，写回八个字节。五组均核对了 `seed-map.json`、实际机器字、逐样本双向 judge 和旧 `gen` 的输出。[功能验收和夹具][prod-qa]
+
+此前两个中间版本分别暴露了统计器把恢复编码当成 Sail 分叉、模型识别未处理断言改写的问题。前者已区分续执行和真实分叉，后者验证原生断言处理块的控制流后才允许共享。功能验收同时检查实际 `ENTRY_TASK` 和输出，两份样本也可能来自两个独立入口。[中间版本和最终验收][prod-qa]
+
+### 对齐 Sv39 的双胞胎 CPU
+
+冻结执行体中，原来耗时长的 LH、LHU、LW、LWU、LD 五个编码域只需三个独立访存前缀。LB 和 LBU 仍各自执行。下表是对齐 Sv39 的实测秒数，单根取有符号指令，同场旧双根及产品共享根均覆盖两种编码。旧双根和共享根均产生 4 个终态。执行路径 CPU 在同一任务中取终态累计 CPU 最大值，避免多算共用前缀；整进程 CPU 另计所有线程、编码规划、认证和缓存发布。[产品与对齐基线][prod-cpu]
+
+| CPU 口径 | LH 单根 | LH/LHU 旧双根 | LH/LHU 产品 | LW 单根 | LW/LWU 旧双根 | LW/LWU 产品 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 执行路径 CPU 秒 | 5.80 | 8.23 | 7.05 | 4.99 | 7.14 | 5.26 |
+| 整进程 CPU 秒 | 8.02 | 11.75 | 11.30 | 7.27 | 10.57 | 10.01 |
+| 探索墙钟秒 | 6.28 | 6.30 | 7.86 | 5.45 | 5.66 | 6.08 |
+
+按执行路径 CPU，半字和字的共享根是单条的 1.22、1.05 倍，比旧双根分别节省 14%、26%。整进程 CPU 节省约 4%、5%。此前构建在重负载窗口和单独对照窗口的测量也有差异，同一构建的 LH/LHU 路径 CPU 从 7.25 秒到 5.04 秒。机器共享、缓存同步写盘，保留各组原始数值；这些结果支持共用一次读，未得到整进程 CPU 减半的结果。[前一构建的两组对照][prod-qa]
+
+### 分片后的 corpus 类
+
+固定 Bare 单页 LD 和 SD 各做了一次新旧缓存交叉读回。两种指令各从旧整根导出 5 个 corpus entry，新入口各导出 12 个。新样本在新旧缓存均为 12/12 接纳且后态一致，旧样本在新缓存为 5/5。逐个样本投回旧缓存后，命中的签名与守卫向量集合恰好是原来的 5 类。新增的七个代表来自七个跨页偏移。双格式发布各有 25 个段、11 条终态，共用的第 2 号段有 11 个子段，旧二进制通过 `--path-cache-crosscheck`。[LD 类映射][prod-class-ld] · [SD 类映射][prod-class-sd] · [发布和交叉接纳记录][prod-cache]
+
+### 单进程 T64 的性能与完整性
+
+在本机使用冻结 RV64D、官方 Z3 `d6c9b4fbb`。大场复用完整 `scenario-B-retry.toml`，自由选取指令操作数和前态。每场探索进程的程序预算为 600 秒，外限 615 秒，逐路径限时沿用 3600 秒。平均核数为所有线程的 CPU 秒除以总墙钟秒。共享机负载、尤其是阶段日志同步写盘，会影响总墙钟。[运行脚本和参数][prod-run] · [逐场汇总][prod-summary]
+
+| 完整前态指标 | LOAD 基线 | LOAD 产品 | STORE 基线 | STORE 产品 |
+| --- | ---: | ---: | ---: | ---: |
+| 物理入口 | 7 | 22 | 4 | 21 |
+| 成功区域根 | 47 | 88 | 30 | 110 |
+| 已检查终态 | 4 | 0 | 3 | 0 |
+| CPU 秒 | 4,346.55 | 12,411.09 | 3,015.15 | 11,982.65 |
+| 平均核数 | 7.23 | 20.57 | 5.02 | 19.81 |
+| 峰值 RSS（GiB） | 10.64 | 21.53 | 6.22 | 21.83 |
+| 总墙钟秒 | 601.53 | 603.26 | 600.93 | 604.88 |
+
+完整前态四场都到时间上限，没有 manifest。表中的区域根只表示某个 IR 区域完成一次合并，一个指令入口可经过许多次。产品 LOAD 的 22 个任务来自半字共享读 3 片、字共享读 6 片、LD 11 片及两个字节读，STORE 为 1+3+6+11 片。分片在地址翻译前入队，`translateAddrWithPBMT@13` 成功次数由 7、4 增至 22、21。每片在进入非对齐循环前先重复执行翻译与 PMP；投入的核数增加，窗口内的整条指令进度反而下降。此处按简报保留原生分片调度，并记录这个代价。[产品 LOAD 明细][prod-full-ld] · [产品 STORE 明细][prod-full-sd]
+
+| Bare 单页，整根 → 同进程 11 片 | LD | SD |
+| --- | ---: | ---: |
+| 探索墙钟秒 | 65.96 → 2.41 | 194.07 → 2.29 |
+| 含初始化和缓存发布的总墙钟秒 | 119.03 → 44.70 | 243.10 → 43.70 |
+| 全进程 CPU 秒 | 91.26 → 7.20 | 279.52 → 6.84 |
+| 完整片数 | 11/11 | 11/11 |
+
+两个产品 Bare 场均退出 0 并发布完整 schema 7。前一中间版本的两场总墙钟分别为 59.38、59.40 秒，首版均为 221.65 秒；三轮候选的探索均在约 2.2–2.4 秒内结束。在这台共享机上，探索提速和包含发布的整场提速应分别使用。[产品 LD][prod-bare-ld] · [产品 SD][prod-bare-sd] · [前两轮同配置][prod-perf]
+
+### Sv39 未完成的分片
+
+固定 Supervisor、Sv39 和访存指令，PMP 条目数降到 0，地址、ASID、PPN、页表保留符号。600 秒内，基线 LD、SD 分别有 0、9 个已检查终态，产品分别有 6、37 个。两组均未发布完整 DAG。下表按每个入口所有返回分支的份额求和，1 表示该片全部返回。[产品 LD 分片][prod-sv-ld] · [产品 SD 分片][prod-sv-sd]
+
+| 起始地址 | LD 返回份额 | SD 返回份额 |
+| --- | ---: | ---: |
+| 对齐 | 1 | 1 |
+| 页内低三位 100 | 1 | 1 |
+| 页内低两位 10 | 1 | 7/8 |
+| 页内奇地址 | 0 | 7/8 |
+| 跨页 0xff9 | 0 | 7/8 |
+| 跨页 0xffa | 1 | 1 |
+| 跨页 0xffb | 0 | 7/8 |
+| 跨页 0xffc | 1 | 1 |
+| 跨页 0xffd | 0 | 15/16 |
+| 跨页 0xffe | 1 | 7/8 |
+| 跨页 0xfff | 0 | 15/16 |
+
+LD 页内奇地址和四个跨页奇偏移的最后登记点均在八次单字节访问的出口合并，记录 130,315 步。SD 返回了部分终态，未完成片的剩余分支仍跨过时间上限。[逐片位置][prod-sv-ld] · [前两版的观测][prod-perf]
+
+进一步在同一原片上做 T32、30/45 秒及 120/135 秒对照。仅固定根页表 PPN 低位或将整个 PPN 固定在可读 RAM，LD 五个长片仍受出口合并限制。将页内奇地址、`0xff9` 的 `x6[17:12]` 固定为 0 后，SD 分别在 63.67、64.34 秒完成；另外三个跨页奇偏移仍到限。六位同时进入 TLB 槽和最低层 PTE 索引，结果只覆盖槽值 0。根 PPN 固定到 PMA 拒绝区可在约 3 秒完成故障路径。Sv39 初始页表级别恒为 2，实际叶级别在读取 PTE 后才确定，因此未把页表级别或某个 VPN 值写成新的入口限制。[二次切分的逐场输入和结果][prod-perf]
+
+
+### 回归、版本与交付
+
+产品版按 TDD 复现了提前返回丢编码、入口签名、地址域分片、单片复用原检查点、有限预算保留原入口等问题。模型或预算不满足条件、`--no-smt` 模式、非 RV64 入口均保留原执行方式。库测试还覆盖符号位只剩单一取值时剔除不可达的一支，以及兄弟片局部同号符号的缓存读回。[红测与黑盒命令][prod-qa] · [预算红测][prod-red] · [预算绿测][prod-green] · [分片测试源码][prod-shards]
+
+release 构建使用 `--offline --locked --features smt-thread-interrupt`。最终回归中，`isla-lib` 1,430 项通过，25 项按原配置忽略，依简报跳过 1 项已知 `i128_to_i64`；`isla` 库 312 项、`isarch` 26 项通过，集成测试和文档测试通过。Sail I1–I6 的三个模式共 18/18 通过，MRET 生成 2 条用例，区域臂组 29 项通过、1 项忽略。`cargo fmt --all -- --check` 与 `git diff --check` 通过。代码保存在指定工作树，未提交，未改根仓 `STATUS.md`。[最终回归目录][prod-reg] · [构建记录][prod-build]
+
+[prod-entry]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec/entry.rs
+[prod-exec]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec.rs
+[prod-shards]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec/address_shards.rs
+[prod-proof]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/shards/proof-official-summary.txt
+[prod-cache]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/cache/result.md
+[prod-class-ld]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/cache/product/classes/LD/class-map.json
+[prod-class-sd]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/cache/product/classes/SD/class-map.json
+[prod-perf]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/report.md
+[prod-qa]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/qa/README.md
+[prod-cpu]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/qa/product-aligned-comparison.json
+[prod-run]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-run.sh
+[prod-summary]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-summary.log
+[prod-full-ld]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-full/LOAD/summary.json
+[prod-full-sd]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-full/STORE/summary.json
+[prod-bare-ld]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-bare/LD/summary.json
+[prod-bare-sd]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-bare/SD/summary.json
+[prod-sv-ld]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-sv39/LD/shards.tsv
+[prod-sv-sd]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/perf/product-sv39/SD/shards.tsv
+[prod-reg]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/qa/regression-product/
+[prod-build]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/integration/single-shard-build.log
+[prod-red]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/integration/budget-red.log
+[prod-green]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/integration/budget-green.log
