@@ -49,11 +49,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（4 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| PM Path Merge 补完（用户单独要求的特性）：两轮复审意见已全部修复（最终 `0fd5e0fc`，STORE 600 秒成功根 29→30、LOAD 40→41）；现并入最新 `isarch`（7 个文件冲突）、复跑全套测试与 STORE/LOAD 600 秒对照，我核对后合入 | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete-rebase.md) · [复审二](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-review-2.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md) |
+| PM Path Merge 补完（用户单独要求的特性）：两轮复审意见已全部修复（最终 `0fd5e0fc`，STORE 600 秒成功根 29→30、LOAD 40→41）；现并入最新 `isarch` 后 STORE 1800 秒对照仍明显落后（成功根 81→32、正常终态 16→1，写根 274／275 到限仍在译址内），已派 Astra 逐根对比并二分定位变慢的提交，不合入 | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete-slowdown.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md) |
+| OV2 寄存器值里的向量保留写日志，不在发布处展开 64 槽（OV 延伸；目标第二对检查的 AST 节点和 Z3 墙钟降到 1/3 以下） | Codex gpt-6.2-astra | `.worktree/isla-overlay-reg-20261126` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-overlay-register.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
@@ -61,6 +62,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - FD 已合入（`fb1bd1f5`）：LOAD 热点窗口联合收窄加定义投影调用 320,414→145,815（−54.5%，未达 ≤5 万）；整条 LOAD 600 秒 CPU +2.2%、后段 RSS +1.56 GiB，尚未见整体提速；功能验收全过。反例：同一表达式释放引用后可由未知变具体值，故只缓存可独立证明的结果。
 - UW 已合入（`8a78be14`）：STORE 第 243 行带假设检查 8→0 次，该站累计原生查询耗时 1140.64→129.31 线程秒（1/8.82）；本机 T64、600 秒窗成功根 41→63，已认证正常终态均为 5 条，整窗 CPU 低约 11.8%；四个路径的语义对照一致。完整 DAG 仍未生成；外取 I7/I8 合并路径数有 8 项与基线相同的失败（早于本改动）。
 - SS 已合入（`c06bd9a4`，已并入 FR、FD）：整场到限会打断 `Z3_simplify`／子图代入并丢弃未完成结果；900 秒 LOAD 实测到限后 11 秒发布 partial manifest（6 条正常终态、5 条 `ProgramStop`）。取栈发现旧版阻塞的是持锁向 stderr 写诊断（btrfs 写入慢），已改为内存拼好再写、到限跳过明细。合并后复验一次 82 秒、一次卡在文件系统同步，磁盘恢复后需再复验 60 秒门槛。
+- 内存与 OV 后续调查已完成（[RSS](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-rss-growth.md)、[OV 查询](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov-second-query.md)）：OV 只让送给 Z3 的公式少了 6.6% 节点，因为寄存器写发布时写日志又被展开成 64 槽；已派 `perf/overlay-reg-20261126` 让寄存器值里的向量保留写日志。
 
 **FM 函数记忆化：不合入主线。** 真实 LOAD 短窗查表 5,895 次仅命中 14 次，省 34 步（0.0107%），夹具里的收益没带到真实路径（实参、读足迹随路径变化）；保守实现通过 27 项 Sail、独立 Z3 对照、Rust 套件，留在私有分支 `perf/fn-memo-20261125`（3 个提交）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fn-memo.md)
 
@@ -120,8 +122,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 1 | LOAD 瓶颈（LT2 已定位）：5 个 `vmem_read_addr@149` 根卡在 `finish_arrivals` 的 `Rewrites::narrow`／`Z3_simplify`；RSS 峰值 LOAD 14.9、STORE 24.8 GiB 持续上涨。FD、PM、OV 合入后用栈与 perf 复核 | Claude | FD、PM、OV | 记录五个长读根能否收尾。 |
-| 2 | PM 合入后再跑一次整体 2 小时 LOAD／STORE（W、FR、ES、OV、FD、UW、SS 已在主线） | Claude 调度 | 合入后的 `isarch` | 同 LT2；用 sol 跑，不用 Astra；合入前问用户确认。 |
+| 1 | LOAD 瓶颈（LT2 已定位）：5 个 `vmem_read_addr@149` 根卡在 `finish_arrivals` 的 `Rewrites::narrow`／`Z3_simplify`。RSS 已查清：STORE 增长约 97% 来自 Z3 位爆破与内部化（LT2 后段 17→24.8 GiB 正是第 243 行五笔长解包查询在途，UW 已消掉这类查询，待整场复测验证），LOAD 后段趋稳在 14.9 GiB。FD、PM、OV 合入后用栈与 perf 复核 | Claude | PM | 记录五个长读根能否收尾；整场复测里再核 STORE RSS。 |
+| 2 | PM 合入后再跑一次整体 2 小时 LOAD／STORE（W、FR、ES、OV、FD、UW、SS 已在主线） | Claude 调度 | 合入后的 `isarch` | 同 LT2；用 sol 跑，不用 Astra；不必再问用户，核对无误直接跑。 |
 | 3 | Carbon 的 CR、CF 交付后，对照源码核对，择优派 Codex／Astra（循环轮间相似工作的通用消解、符号下标向量更新的通用表示等） | Claude | CR、CF 交付后 | 要有数量级目标。 |
 | 4 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2、阶段 3、P-G（P-G 无净收益，缺省关）；各 `partial_commit_*` 可能随 PM 的“内层失败互不传播”被取代 | Claude 调度 | 待 PM、LT2 | 逐项判断，不能开的写明依据。 |
 | 5 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts` 证据；不删 scheduler 队列引用的文件；`/data1` 约 86 GB，低于 10 GB 才动 `300G.file` | Claude | 周期性 | 工作树数量约 109，已合入的在每轮合入后清理 `target`。 |
