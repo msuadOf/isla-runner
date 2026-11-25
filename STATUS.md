@@ -56,12 +56,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | PM Path Merge 补完（Astra）：去掉所有预算限制、内外层失败互不传播（含限额、语义策略类）、叶数最小性保证；清单已落盘并追加意见，现按清单实现、再复审（用户单独要求的特性） | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete.md) · [清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete-list.md) |
 | PM 复审：Astra 独立复审 `perf/merge-complete-20261125`（9 个提交，STORE `@135` 拒绝清零，整场性能未签收），复审后修复、我核对、再复审直至干净 | Codex gpt-6.2-astra | `.worktree/isla-merge-complete-20261125` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-merge-complete-review.md) | 【复审结论：暂缓合入，已复现正常路径丢失；修复轮进行中】
 | SS 整场限时停止要能打断 `Z3_simplify`／子图代入（LT2 的 LOAD 到限后 5 个长读根困在化简里，600 秒收尾窗没停下，没发布 partial 缓存）；停止后 STORE 28 秒内已能发布 | Codex gpt-6.2-astra | `.worktree/isla-stop-simplify-20261125` | 红绿测试加 LOAD `--program-timeout 600s` 实测发布 partial、退出 124。 [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-stop-simplify.md) | 【第一轮：600 秒场通过，900 秒场到外限未发布 manifest，已派第二轮定位】
-| UW 枚举解包复用刚断言的标签条件，省掉 `243:9` 冗余的带假设检查（QD 结论：那笔 6925.6 秒查询实为“已进 Ok 分支，能否非 Ok”；复现上 Z3 19.96 秒、直接比较化简条件 0.012 秒；按日志估算该位置耗时可降约 22.6 倍） | Codex gpt-6.2-astra | `.worktree/isla-unwrap-reuse-20261125` | [调查](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-query-243.md) · [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-unwrap-reuse.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
 - OV 已合入（`0cf0ad42`）：LOAD 向量 `DefineConst` 7,559→414、STORE 3,781→851，通用，不专为 TLB；第二次原生查询没提速（8.25→9.74 秒）原因未明。
 - FD 已合入（`fb1bd1f5`）：LOAD 热点窗口联合收窄加定义投影调用 320,414→145,815（−54.5%，未达 ≤5 万）；整条 LOAD 600 秒 CPU +2.2%、后段 RSS +1.56 GiB，尚未见整体提速；功能验收全过。反例：同一表达式释放引用后可由未知变具体值，故只缓存可独立证明的结果。
+- UW 已合入（`8a78be14`）：STORE 第 243 行带假设检查 8→0 次，该站累计原生查询耗时 1140.64→129.31 线程秒（1/8.82）；本机 T64、600 秒窗成功根 41→63，已认证正常终态均为 5 条，整窗 CPU 低约 11.8%；四个路径的语义对照一致。完整 DAG 仍未生成；外取 I7/I8 合并路径数有 8 项与基线相同的失败（早于本改动）。
 
 **FM 函数记忆化：不合入主线。** 真实 LOAD 短窗查表 5,895 次仅命中 14 次，省 34 步（0.0107%），夹具里的收益没带到真实路径（实参、读足迹随路径变化）；保守实现通过 27 项 Sail、独立 Z3 对照、Rust 套件，留在私有分支 `perf/fn-memo-20261125`（3 个提交）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fn-memo.md)
 
