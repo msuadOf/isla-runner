@@ -43,6 +43,8 @@
 
 manifest 记录 `completeness: partial`、6 条正常终态路径、1 个段；到限后 7.10 秒首次可见正式 `manifest.json`，程序第 7207.56 秒主动退出 124。scheduler 确认任务以 `timeout` 结束、未发信号、`oom_killed` 为 false，memory guard 记录 `oom` 与 `oom_kill` 均为 0。
 
+读回用同一 `isarch@e80727c4` 二进制执行 `--path-cache-read`：退出码 0，`cache_manifest` 0.60 秒、`cache_read_bin` 0.14 秒读入 6 条路径 21 个段、`cache_validate` 0.08 秒、`dto_rebuild` 0.50 秒且 `dto_equal=true`。与主线那轮相比，manifest 的 `path_signatures`、`normal_paths`、`execution_error_paths`、`completeness`、`certification`、`category_counts` 全部相同——即合入后发布的路径与主线逐签名一致，本轮优化没有改变已发布路径的内容，只推进仍在途的长根。
+
 ## 受测版本与口径
 
 - 合入版本 `e80727c40e80c18105a0dba2253fc02ad28b8308`，是 `f0d13cf2..e80727c4` 的快进（四个提交：`0de37342` 选择图证明候选上界可表示、`50b10cac` 独立析取项见证跳过整组投影、`35e64943` 延迟事务出口检查未决窄化、`e80727c4` 深定义链栈深保护）。二进制 build-id `4b069a5c780a6761fb77fb4b78e52f4d86ceb9bf`，与合入前 600 秒复测、486 格 Sail 所用为同一次构建。
