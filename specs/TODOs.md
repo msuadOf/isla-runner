@@ -1,5 +1,7 @@
 ## 2026-11-24 全符号 T1 当前状态
 
+**STORE 写根仍待提速。** 私有提交 `1ffb6e09` 在三个共有译址根上追回基线，三个长写根在 1800 秒内仍未走完。LOAD 成功根 33／33，候选未在外限内发布缓存。 [逐根定位与验收](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-store-变慢的逐根定位与修复验收)
+
 **LOAD 末段待量第二次 RAM 读长。** 五个长根末次标出的元数据汇合都已返回。本机 T32 短探针已验证带符号栈，下一步在合入版按读长入口和出口测墙钟及联合枚举次数。 [诊断与观测方案](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
 
 **逐路径限时放宽至 7200 秒后，LOAD 在 4090／T48 仍未生成 DAG。** 程序限时到达时，`vmem_read_addr@149` 还有 5 个长根在途。日志记录 6 条正常终态、0 条错误叶，未观察到逐路径超时丢弃。未发布 manifest，读回和抽样缺少缓存输入。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md)

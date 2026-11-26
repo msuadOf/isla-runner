@@ -1,5 +1,7 @@
 # RESULTS — 验证与历史证据索引
 
+2026-11-26 旧 PM 的 81 个基线成功根已逐根对账；四项优化后，本机 T64 STORE 1800 秒基线／候选为 82／32 个成功根、16／1 条正常终态。LOAD 600 秒为 33／33 个根、6／3 条终态，候选触及收尾外限。 [逐根定位与验收](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-store-变慢的逐根定位与修复验收)
+
 ## 2026-11-24 LOAD 五个在途根的末段
 
 离线复核 4090／T48、Isla `f3f3da2e` 的两小时 LOAD，五次元数据汇合各用 69–102 毫秒，均已成功。五根到限仍在第二轮 `checked_mem_read@13`。另用合入版 release 在本机 T32 验证显式加载 PIE 符号可以从 Z3 展开到 Rust 调用方，13.60 秒收尾。 [逐根计时与栈](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)

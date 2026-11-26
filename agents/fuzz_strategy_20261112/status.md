@@ -1,5 +1,7 @@
 # T2 fuzzing 策略：状态摘要
 
+**2026-11-26 STORE 慢根已定位，整场性能仍未达标。** 首个 PM 提交放行了三个长期在途的写根。私有分支四项优化追回共有译址根耗时，1800 秒仍只交付 1 条正常终态，基线交付 16 条。 [逐根定位与验收](exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-store-变慢的逐根定位与修复验收)
+
 **2026-11-25 合入版两小时长测已收尾。** Isla `4a98d3ce`。本机 T64 STORE 到限后约 28 秒发布 partial，保留 13 条正常终态，3 份样本后态核对通过，读回静态事实重算到限。4090 T48 LOAD 自动重跑满两小时，6 条正常终态、5 个读根在途，7800 秒外限内无缓存。 [报告](exp/fullsym-timeout/iter/result-long-1125b.md)
 
 **原生增量重写已合入本地 isarch `4a98d3ce`。** 合并版的标量上界及可达错误叶回归通过。本机 T64／600 秒 LOAD 结束 49 个根。 [合并验证](exp/fullsym-timeout/iter/result-incremental-rewrite.md#合入-isarch)
