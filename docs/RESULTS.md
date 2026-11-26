@@ -2061,3 +2061,7 @@ Codex sol high 审查 `perf/load-long-root-20261126` 四个提交，三处"充�
 ### 2026-11-27 合入后 2 小时 LOAD 长跑（`e80727c4`，完成性无改善）
 
 4090 T64、`--program-timeout 7200`，与主线 `f0d13cf2` 同节点同 loader 并列。**仍未生成完整 DAG，完成性与主线完全相同**：33 成功根、2 部分提交前缀、6 条已认证正常终态、3 个 `vmem_read_addr@149` 长根到限仍在途，退出码 124、无 panic／栈溢出、memory guard 记录 oom 为 0。净收益在资源与推进深度：峰值 RSS 17.02 对 18.53 GiB（−8.1%），到限后 7.10 对 8.32 秒发布 partial 缓存；三个长根在同一 7200 秒里推得更远（task 274 853,791→1,006,377 步，task 278 1,006,034→1,326,857 步且末次登记 age 仅 54.7 秒）。缓存读回退出码 0、`dto_equal=true`，manifest 的 `path_signatures`／`normal_paths`／`execution_error_paths`／`completeness`／`certification`／`category_counts` 与主线全部相同。末段瓶颈仍是 `concrete_length → proven_symbolic_i128_in_scope`。 [逐根对照与口径](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge2h-1127.md)
+
+### 2026-11-27 合入后 2 小时 STORE 长跑（`e80727c4`，与主线逐项相同）
+
+本机 T64、`--program-timeout 7200`，与主线 `f0d13cf2` 同节点并列。跑满 7216.11 秒、退出码 124、无 panic／栈溢出／逐路径超时丢弃。**完成性与主线完全一致**：141 成功根、13 拒绝、3 部分提交前缀、23 条已认证正常终态、6 条 `ProgramStop`，仍未生成完整 DAG。manifest 的 `path_signatures`／`normal_paths`／`execution_error_paths`／`model_exception_paths`／`completeness`／`certification`／`category_counts`／`stop_reason` 与主线全部相同，读回 `dto_equal=true`（23 路径 65 段，4.66 秒）。唯一差异是资源：峰值 RSS 21.00 对 21.27 GiB。LOAD 长根优化的四个提交只改整数窄化、读长投影与延迟出口检查路径，对 STORE 无影响，与预期相符。 [逐项对照](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge2h-store-1127.md)
