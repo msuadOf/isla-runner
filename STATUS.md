@@ -66,6 +66,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 - OV2 后续已合入（isla `f0d13cf2`）：写日志符号下标读时把最低位单独比较、高位另比，固定 LD 第二对 Z3 查询 14.89→4.48／6.77 秒（均低于 OV2 前的 8.66 秒；历史 14 秒未稳定复现）；本机 T64、600 秒 LOAD 33→33、STORE 58→59；语义等价与随机下标测试通过。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
 
+- 当前主线（无 PM，`isarch@f0d13cf2`）整体 2 小时长跑完成，**两场均未出完整 DAG，但没有 panic／栈溢出，整场到限后 8～9 秒发布 partial 缓存（60 秒门槛达成）**：LOAD 33 个成功根、6 条正常终态，3 个 `vmem_read_addr@149` 根在途（已运行 6425～6890 秒，IR 步数 85 万～100 万）；STORE 141 个成功根、23 条正常终态，独立根全部结束，仅剩 6 条普通路径（task 273／274／275 共 6 项）被整场停止；STORE RSS 30 分钟 9.1 GiB→90 分钟 20.3 GiB，峰值 21.3 GiB，前段增长仍在。首轮误用逐路径限时 3600 秒（`dead`）不算数，已改为 7200 秒重跑。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-2h-mainline-1126.md)
+
 **FM 函数记忆化：不合入主线。** 真实 LOAD 短窗查表 5,895 次仅命中 14 次，省 34 步（0.0107%），夹具里的收益没带到真实路径（实参、读足迹随路径变化）；保守实现通过 27 项 Sail、独立 Z3 对照、Rust 套件，留在私有分支 `perf/fn-memo-20261125`（3 个提交）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fn-memo.md)
 
 **FR 已合入 isarch（4 个提交）：首次读绑定 `Z3_simplify` 24.2 万→7.3 万（−69.9%），同窗总化简 95.6 万→73.9 万（−22.7%），未达 1/10；本机 T64／600 秒两场都成功 47 个根，CPU 与基线持平（3946→4099 秒，在噪声内）。** 剩余最大两处：有限域联合候选收窄 262,324 次、定义投影取位向量 209,693 次（合计 65.8%），列为后续。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-first-read-simplify.md)
