@@ -3816,3 +3816,11 @@ Codex sol high 审查 `perf/load-long-root-20261126` 的四个提交，三处"�
 | `Rewrites::simplified` | 3,538 | 33.7 | 58 | 61× |
 
 单次中位耗时：`other` 7.4–8.7 ms、`project_assertion` 12.4–13.6 ms、`project_finite_definition` 0.96 ms。也就是说**调用次数的大头在 `project_finite_definition`（70%），耗时的大头在 `other` 与 `project_assertion`（77%）**。`seen_addresses` 只统计采到的不同 AST 地址，且每站点独立计数，不能直接当作"不同符号数"，但 61×–445× 的差距说明重复确实存在。缓存若只放在"证不出唯一"的返回点，挡不住 `project_finite_definition` 那 27.7 万次调用；要压次数，缓存得放在 `resolve_scalar_in_scope` 入口或更高。 [分账数据](../../.worktree/isla-load-long-20261126/artifacts/exit3600/costs.json)
+
+### 更正：`concrete_length` 的真实入口调用数远低于采样外推（2026-11-27）
+
+此前依据 `artifacts/exit3600/costs.json` 说"`proven_symbolic_i128_in_scope` 393,267 次、重复度 61×–445×"，**这个数字是 Z3 原生操作的采样外推，不是入口调用数**。探针 `7370912b` 直接计量入口：600 秒窗 100 次、1800 秒窗 129 次；按同一有限域索引内的 `(sym, site, domains 世代)` 计，`distinct_keys` 等于总调用，`repeat_calls` 与 `negative_repeat_calls` 均为 **0**。忽略索引身份和世代后，600 秒有 20 个 `(sym, site)` 组、1800 秒 26 个组，相同符号号表面上重问 80／103 次，但每一换索引或世代就须重新证明，不能缓存。
+
+结论：**按 `(sym, site, 世代)` 的负缓存可省 0 次调用（0%），暂不值得实现。** 一次入口调用内部包含候选枚举和多次下层化简，所以"调用少"不等于"耗时少"——1367 秒的成本仍在那 129 次入口内部。方向应改为减少**每次入口内部的投影工作**：优先在 `project_finite_values` 用已有的纯 Rust 候选求值与活动守卫更早判假必死候选，减少为必死候选展开 `project_finite_definition` 定义链的次数；并分别统计每个入口展开的定义数和断言投影数来验证。
+
+探针两场行为与基线一致（33 成功根、2 部分提交、6 已认证终态、路径签名相同，逐根差异 0），库测试 1474 项通过，MRET 冒烟与格式检查通过。 [完整报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-concrete-length-probe.md)
