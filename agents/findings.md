@@ -3803,3 +3803,16 @@ Codex sol high 审查 `perf/load-long-root-20261126` 的四个提交，三处"�
 关键分支在 primop.rs:1476-1482：`region_queries_deferred() && (symbolic_scalar_resolver || Bounded)` 时直接 `return Ok(None)`，注释说明多值上界在延迟事务里取不到模型、无法证唯一。于是 `concrete_length` 抛 `ExecError::SymbolicNatural`，该根无法收尾——这正是三个长根停在原地的直接原因。非延迟路径才走 `check_sat` + 取模型 + `check_sat_with(Neq)` 两步证唯一。
 
 3600 秒窗三根合计分账（`artifacts/exit3600/costs.json`）：`proven_symbolic_i128_in_scope` 393,267 次、1367.3 秒，占 45.5%，远超读长 34,038 次/325.1 秒（10.8%）；同符号被反复询问而 `seen_addresses` 仅 128–138，重复度极高。其内部 `project_finite_definition` 101,931 次/98 秒、`AnchorProjection::project_assertion` 约 3.4 万次/463 秒。末段 730 份 perf 样本里 `finite_domain` 帧占比从入场段 82/553 升到 379–423/730，而 `Z3_simplify` 叶帧从 402 降到 75–83，说明末段已由"化简"转为"有限域投影/枚举"主导。这是整数窄化与读长优化生效后才暴露的下一层，不是同一瓶颈。优先方向是给"多值上界证不出唯一"的失败结论加缓存（结论只依赖有限域集合与延迟状态，不依赖引用计数）。 [定位与数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
+
+### `proven_symbolic_i128_in_scope` 的分站点重复度（2026-11-27）
+
+3600 秒窗三根合计（`artifacts/exit3600/costs.json`），该消费者共 393,267 次估计调用、1367.3 秒，占全部消费者 3008.3 秒的 45.5%。按调用站点拆分后，重复度差异很大：
+
+| 站点 | 估计调用 | 估计秒 | seen_addresses | 重复度 |
+| --- | ---: | ---: | ---: | ---: |
+| `project_finite_definition` | 277,062 | 279.1 | 622 | 445× |
+| `other` | 78,080 | 591.4 | 402 | 194× |
+| `AnchorProjection::project_assertion` | 34,587 | 463.1 | 567 | 61× |
+| `Rewrites::simplified` | 3,538 | 33.7 | 58 | 61× |
+
+单次中位耗时：`other` 7.4–8.7 ms、`project_assertion` 12.4–13.6 ms、`project_finite_definition` 0.96 ms。也就是说**调用次数的大头在 `project_finite_definition`（70%），耗时的大头在 `other` 与 `project_assertion`（77%）**。`seen_addresses` 只统计采到的不同 AST 地址，且每站点独立计数，不能直接当作"不同符号数"，但 61×–445× 的差距说明重复确实存在。缓存若只放在"证不出唯一"的返回点，挡不住 `project_finite_definition` 那 27.7 万次调用；要压次数，缓存得放在 `resolve_scalar_in_scope` 入口或更高。 [分账数据](../../.worktree/isla-load-long-20261126/artifacts/exit3600/costs.json)
