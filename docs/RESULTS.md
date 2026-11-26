@@ -2057,3 +2057,7 @@ PM `1ffb6e09` 对主线 `f0d13cf2`，冻结 RV64D IR 与逐字节相同场景，
 ### 2026-11-27 LOAD 长根优化审查与合入前复测（已合入 `e80727c4`）
 
 Codex sol high 审查 `perf/load-long-root-20261126` 四个提交，三处"充分条件"均判定可靠，另发现一处可复现崩溃：`0de37342` 的选择图入口在窄化检查前递归展开深定义链，256 KiB 线程栈上 SIGABRT（栈在 `Graph::build_definition`）。修复 `e80727c4` 在构图前用 `exp_stats` 保守估计每条引用链的栈深，超过 `SCALAR_PROOF_DEPTH=128` 只放弃本次可选证明；补了 5000 层逐次加一的深定义链回归，修复前崩溃、修复后通过。库测试 1473 通过、27 忽略、1 过滤。合入前补测本机 T64、600 秒同窗（同一冻结 IR、场景与探针）：根结果与基点完全一致（33 成功根、2 部分提交、6 条已认证正常路径、0 错误），峰值 RSS 7.00 对基点 6.76 GiB；task 275 同墙钟步数 365,109→631,483、到 365k 里程碑 173.6→158.7 秒，task 274／278 到 365k 分别 201.3／176.7 秒，均不劣于修复前候选。486 格 Sail、484 份路径 JSON、MRET 与修复前候选零差异（472 PASS、8 FAIL、6 TODO，8 格为 I7/I8 既有失败）。合入为 `f0d13cf2..e80727c4` 快进，无合并提交。 [审查报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root-review.md) · [候选报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
+
+### 2026-11-27 合入后 2 小时 LOAD 长跑（`e80727c4`）
+
+4090 T64、`--program-timeout 7200`，与主线 `f0d13cf2` 同节点同 loader 并列。仍无完整 DAG，但三个 `vmem_read_addr@149` 长根全部达到 100 万 IR 步以上：task 274 853,791→1,006,377（+18%）、task 275 1,006,034→1,006,265、task 278 1,006,034→1,326,857（+32%，末次登记 age 仅 54.7 秒仍在活跃推进）。根结果与主线完全一致（33 成功根、2 部分提交前缀、6 条已认证正常终态、0 错误），两个短读根各 44,486 步成功。峰值 RSS 17.02 对主线 18.53 GiB，到限后 7.10 秒发布 partial 缓存。退出码 124、无 panic／栈溢出、memory guard 记录 oom 为 0。 [逐根对照与口径](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge2h-1127.md)
