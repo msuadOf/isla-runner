@@ -1,3 +1,7 @@
+# 绑定的分步化简会改变结构布尔判定（2026-11-25）
+
+Z3 5.4.0 下，8 位 `p = (a-b == a+3)` 与 `q = (b == 253)` 逻辑等价。经 Isla 的 `define_const` 和 `branch_structural_bool`，先化简子绑定会判出 `p == q` 为真，整式合并化简只能得到未知。只比较逻辑等价性会漏掉结构消费者的行为变化。 [最小例与 Rust 入口](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-first-read-simplify.md#为什么不能合并所有中间读)
+
 # Z3 化简与整场停止的中断边界（2026-11-25）
 
 Isla `4a98d3ce` 在 `solver_check` 内为原生 SAT 检查登记活动上下文。整场停止的中断线程遍历该登记。`Ast::simplify_native` 直接调用 `Z3_simplify`。4090 T48 LOAD 的五个长读根在最后一档 GDB 仍落在有限域化简或子图代入，7800 秒外限内未进入缓存写出。该栈距整场触发停止还有 600 秒，收尾期间实际阻塞位置未采到。 [采样、源码与退出记录](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125b.md#栈与目录大小)
@@ -3753,8 +3757,49 @@ Isla `e900dacf` 在每个合法编码检查点为执行帧加入口签名前缀�
 
 第二轮产品候选验证，共同初态下的分片可作为同一执行器的入口任务调度。现有 schema 7 发布器按真实检查点父链统一分段，允许两个兄弟分片各自在同一局部符号编号上声明不同类型。实测 Bare LD、SD 的 11 个分片均可由 `e900dacf` 读回，新增的七个跨页类可逐样本映射回原整根的守卫类。 [证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md#产品实现)
 
-固定 LD 的第二对事务查询中，OV2 把 127 个六位下标与常量的等式换成一个下标间等式。相同四份公式只交换相邻前提的安装顺序，第二对传播数从 1,485 万增至 3,235 万，两侧模型均满足原始 245 条断言。[公式、调用栈与重放](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
+
+## 符号下标向量与错误叶的寄存器写（2026-11-25）
+
+Isla `4a98d3ce` 的 64 槽相同向量在符号读时仍为 63 个候选下标分别定义相等谓词。保留写日志可省去这些定义，但在错误叶认证前发布寄存器写会重新支付逐槽展开成本。Sv39、PMP=0 的 LD 短窗观察到 4 次各 704 个定义的错误叶展开。四个逻辑臂之间前一叶的临时定义已回滚，即使写日志相等也不能复用其符号编号。候选在保留错误叶时用该叶自己的快照生成写事件，并保持投影前缀、写事件、活动断言的次序和周期计数。[夹具及探针证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-overlay-vector.md)
+
+## STORE 第 243 行的七个分叉前缀（2026-11-25）
+
+Isla 的 schema 7 缓存在已发布终态的父链中保留分叉前的标签定义。从两小时 STORE 的 42 个段中，可以按第 239 行的源码范围、分叉守卫符号和紧随其后的路径断言，定位七个不同的父段。即使成功臂在程序截止时仍在求解，已完成的兄弟臂也足以恢复同一个分叉前缀，用于复核标签蕴含。活动求解器的搜索历史没有写入缓存。[复核方法](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unwrap-reuse.md)
+
+### 2026-11-25 有限域投影的未知值受引用计数影响
+
+同一 Context、定义和赋值下，嵌套 ITE 的切片可随内层 ITE 引用释放，从未知变成具体位向量。联合包装共享表达式也可使单根的布尔字面量变成符号等式。缓存未知投影需要证明输入能产生两个不同的值，或具备其他不依赖引用状态的证据。 [报告与证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-finite-domain-calls.md)
+
+Isla 私有候选 `789f0760` 把寄存器事件已展开的槽随当前执行值保存，符号下标读仍访问写日志。固定 LD 的下一轮两次读从 256 降至 8 个定义，第二对查询仍有 245 条断言，AST 由 6,115 降至 5,676 个。 [实测与检查点语义](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-overlay-register.md)
 
 # 独立合并根的身份和 STORE 写根准入（2026-11-26）
 
 独立根的 attempt 编号在每个进程内分配。跨运行核对需要同时匹配任务、完整调用栈、函数、PC 和同一位置的出现次序。外层准入改变后，同一内层调用可以从独立根变为外层事务的一部分。把 `0aab0113` 单独并到 `c06bd9a4` 后，STORE 的 task 276 在 `vmem_write_addr@106` 从准入拒绝变为成功，原先单独计数的内层根随之减少。衡量整场进度时需同时数已认证正常终态。 [逐根与单提交证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#81-个成功根的去向)
+
+2026-11-26 验收口径更正。上段末句已由用户修订。独立完成根数、整场完整 DAG 及在途根龄衡量完成性。同一根分别比较根内执行、义务认证、出口认证和汇合后的叶数，逐输入核对语义。汇合可以减少已认证正常终态总数，该总数不参与性能与覆盖判定。
+
+独立根最近一次 `merge_inflight.current` 可能已过时。`sample_age_seconds` 表示距离最近指令或汇合采样的间隔。同一任务在数百秒内重复显示同一个 PC 时，需以独立阶段计时或线程栈定位 Rust 调用。STORE 的 task 273 停留在 `vmem_write_addr@166` 的采样位置时，实时计时显示一个整数窄化范围判定连续运行超过 300 秒。冻结延迟义务的前提可以共享定义并按缓冲回滚撤销；128 项义务的定义树在 `f77b6924` 从 17,152 个节点降至 1,150 个，另一臂上的反例仍可检出。 [本轮代码和实验](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-非写根第二轮)
+
+在延迟区域查询、允许范围义务且启用 SMT 的事务中，整数窄化可以在原到达前提上认证可表示性。`96c9722a` 的乘积溢出反例在可达时为 Sat，排除该输入后为 Unsat；STORE task 275 的前五次窄化累计 319.280→0.075 秒。求具体位长仍须得到唯一长度或按守卫重试。最终 STORE 短窗的 19 个路径代入工作线程样本全都来自求长度。LOAD 短窗按 Rust 线程号与根执行阶段核对，task 276／277 的 8／9 个根内样本中各有 7 个在求长度。 [实验边界和源调用链](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-非写根第二轮)
+
+固定 LD 的第二对事务查询中，OV2 把 127 个六位下标与常量的等式换成一个下标间等式。相同四份公式只交换相邻前提的安装顺序，第二对传播数从 1,485 万增至 3,235 万，两侧模型均满足原始 245 条断言。[公式、调用栈与重放](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
+
+### 主线 LOAD 长根的整数窄化与求具体位宽（2026-11-26）
+
+主线 `f0d13cf2` 的 `vmem_read_addr@149` 中，`scalar_domain_within_i64` 和 RAM 读字节数分别通过联合候选收窄与单候选断言投影调用原生化简。单条断言若有独立析取项的具体见证，它对任一锚点候选都无法单独判假，其他路径约束仍须检查。`35e64943` 在支持延迟范围证明的事务出口检查窄化反例后，第二段停顿的 15 份定点栈全部进入 `sym_bits::concrete_length`，其中 9 份正在投影有限域定义。该边界需要唯一位宽。 [代码、对照和反例](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
+
+### LOAD 长根候选的审查结论（2026-11-27）
+
+Codex sol high 审查 `perf/load-long-root-20261126` 的四个提交，三处"充分条件"均判定可靠，但发现一处可复现崩溃：`0de37342` 新增的选择图入口在窄化检查前递归展开深定义链，在 256 KiB 线程栈上 SIGABRT（调用栈在 `Graph::build_definition`）。修复 `e80727c4` 在递归构图前用 `exp_stats` 保守估计每条引用链的栈深，超过 `SCALAR_PROOF_DEPTH=128` 只放弃本次快速证明，退回原有限域推导或区域出口检查；补了 5000 层逐次加一的深定义链回归，256 KiB 栈下修复前崩溃、修复后通过。
+
+审查同时确认：选择图遍历对当前前缀的任意 SMT 模型是可靠超集（忽略输入间相关性只增加组合，空候选意味着约束已排空）；预算 512 用尽时回调和 `visit` 一同返回 false 表示未证成；独立析取项见证只在期望为真时向 OR 传播、期望为假时向 AND 传播，且 `affected` 由 `contains_anchor` 后序遍历登记，只用于单条断言的候选排除不合取；延迟出口检查在最外层义务所有者调用 `check_deferred_assertions` 时对冻结的溢出反例给出 Unsat 才继续认证。
+
+遗留待验：修复后的 LOAD 长根耗时未复测。深度回退若在真实长根里频繁触发，1.7–1.9 倍的加速可能被抵消，因此合入前需用同一冻结 IR 与探针重跑 600 秒窗对比 `Z3_simplify` 次数与长根步数。 [审查报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root-review.md)
+
+### LOAD 末段新瓶颈：`concrete_length` 求唯一位宽（2026-11-27）
+
+`sym_bits::concrete_length` 的 "length" 是 Sail 变长位向量的符号长度（`len`，非访存字节数），调用链 `concrete_length`（primop/sym_bits.rs:7）→ `concretize_proven_i128`（primop.rs:182）→ `proven_symbolic_i128_in_scope`（primop.rs:1443）→ `resolve_scalar_in_scope`（scalar.rs:556）→ `project_finite_definition`（finite_domain.rs:654）。`primop_util.rs:105` 是另一调用方。
+
+关键分支在 primop.rs:1476-1482：`region_queries_deferred() && (symbolic_scalar_resolver || Bounded)` 时直接 `return Ok(None)`，注释说明多值上界在延迟事务里取不到模型、无法证唯一。于是 `concrete_length` 抛 `ExecError::SymbolicNatural`，该根无法收尾——这正是三个长根停在原地的直接原因。非延迟路径才走 `check_sat` + 取模型 + `check_sat_with(Neq)` 两步证唯一。
+
+3600 秒窗三根合计分账（`artifacts/exit3600/costs.json`）：`proven_symbolic_i128_in_scope` 393,267 次、1367.3 秒，占 45.5%，远超读长 34,038 次/325.1 秒（10.8%）；同符号被反复询问而 `seen_addresses` 仅 128–138，重复度极高。其内部 `project_finite_definition` 101,931 次/98 秒、`AnchorProjection::project_assertion` 约 3.4 万次/463 秒。末段 730 份 perf 样本里 `finite_domain` 帧占比从入场段 82/553 升到 379–423/730，而 `Z3_simplify` 叶帧从 402 降到 75–83，说明末段已由"化简"转为"有限域投影/枚举"主导。这是整数窄化与读长优化生效后才暴露的下一层，不是同一瓶颈。优先方向是给"多值上界证不出唯一"的失败结论加缓存（结论只依赖有限域集合与延迟状态，不依赖引用计数）。 [定位与数据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
