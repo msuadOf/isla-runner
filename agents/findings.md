@@ -3752,3 +3752,5 @@ Isla `e900dacf` 的错误叶批量认证可以在重放前缀时直接使用既�
 Isla `e900dacf` 在每个合法编码检查点为执行帧加入口签名前缀。Sv39 的非规范地址使 LH/LHU 在读取数据前返回相同页故障，两个入口的守卫向量均为空，凭不同路径签名各导出一个 corpus entry。改为一个符号布尔入口后，原两份样本均通过合并缓存的 `--check-samples`，而 `class_cap=1` 只导出 LH。旧 `gen` 在终态重新编码，仍能导出两种机器字。 [模型与导出实证](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md)
 
 第二轮产品候选验证，共同初态下的分片可作为同一执行器的入口任务调度。现有 schema 7 发布器按真实检查点父链统一分段，允许两个兄弟分片各自在同一局部符号编号上声明不同类型。实测 Bare LD、SD 的 11 个分片均可由 `e900dacf` 读回，新增的七个跨页类可逐样本映射回原整根的守卫类。 [证据](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md#产品实现)
+
+固定 LD 的第二对事务查询中，OV2 把 127 个六位下标与常量的等式换成一个下标间等式。相同四份公式只交换相邻前提的安装顺序，第二对传播数从 1,485 万增至 3,235 万，两侧模型均满足原始 245 条断言。[公式、调用栈与重放](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)

@@ -1,0 +1,900 @@
+{
+  "commits": {
+    "pre": "c06bd9a4",
+    "ov2": "832598ef",
+    "candidate": "4150a70f"
+  },
+  "z3": "5.4.0 d6c9b4fbb",
+  "short_window": {
+    "program_s": 90,
+    "outer_s": 115,
+    "threads": 64,
+    "opcode": "0x00033383",
+    "ast_per_query": {
+      "pre": 6115,
+      "ov2": 5676,
+      "candidate": 5685
+    },
+    "measurements": {
+      "historic-run-base": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 6.512943,
+            "cpu": 6.490216,
+            "before_bool": 473122.0,
+            "before_clause": 1616488.0,
+            "decisions": 189205.0,
+            "conflicts": 1223.0,
+            "propagations": 20253006.0,
+            "rlimit-count": 25065540.0,
+            "bv-bit2core": 705359.0,
+            "added-eqs": 183722.0,
+            "mk-bool-var": 29330.0,
+            "mk-clause": 24177.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 2.143816,
+            "cpu": 2.140335,
+            "before_bool": 502497.0,
+            "before_clause": 1640805.0,
+            "decisions": 46775.0,
+            "conflicts": 364.0,
+            "propagations": 8039229.0,
+            "rlimit-count": 9248755.0,
+            "bv-bit2core": 176750.0,
+            "added-eqs": 49922.0,
+            "mk-bool-var": 11082.0,
+            "mk-clause": 10252.0
+          }
+        ],
+        "total": {
+          "wall": 8.656759,
+          "cpu": 8.630551,
+          "decisions": 235980.0,
+          "conflicts": 1587.0,
+          "propagations": 28292235.0,
+          "rlimit-count": 34314295.0,
+          "bv-bit2core": 882109.0,
+          "added-eqs": 233644.0,
+          "mk-bool-var": 40412.0,
+          "mk-clause": 34429.0
+        }
+      },
+      "historic-run-candidate": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 9.13322,
+            "cpu": 9.116259,
+            "before_bool": 472187.0,
+            "before_clause": 1604910.0,
+            "decisions": 143662.0,
+            "conflicts": 1172.0,
+            "propagations": 16118433.0,
+            "rlimit-count": 18519656.0,
+            "bv-bit2core": 237073.0,
+            "added-eqs": 72611.0,
+            "mk-bool-var": 22545.0,
+            "mk-clause": 42567.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 5.752955,
+            "cpu": 5.742232,
+            "before_bool": 494753.0,
+            "before_clause": 1647545.0,
+            "decisions": 46993.0,
+            "conflicts": 365.0,
+            "propagations": 10089160.0,
+            "rlimit-count": 11456702.0,
+            "bv-bit2core": 222466.0,
+            "added-eqs": 54966.0,
+            "mk-bool-var": 27171.0,
+            "mk-clause": 44537.0
+          }
+        ],
+        "total": {
+          "wall": 14.886175,
+          "cpu": 14.858491,
+          "decisions": 190655.0,
+          "conflicts": 1537.0,
+          "propagations": 26207593.0,
+          "rlimit-count": 29976358.0,
+          "bv-bit2core": 459539.0,
+          "added-eqs": 127577.0,
+          "mk-bool-var": 49716.0,
+          "mk-clause": 87104.0
+        }
+      },
+      "historic-repeat-base": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 2.796536,
+            "cpu": 2.791604,
+            "before_bool": 475096.0,
+            "before_clause": 1621256.0,
+            "decisions": 123041.0,
+            "conflicts": 412.0,
+            "propagations": 8841152.0,
+            "rlimit-count": 10706932.0,
+            "bv-bit2core": 160302.0,
+            "added-eqs": 46814.0,
+            "mk-bool-var": 18715.0,
+            "mk-clause": 42503.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 7.282142,
+            "cpu": 7.269316,
+            "before_bool": 493812.0,
+            "before_clause": 1663763.0,
+            "decisions": 91014.0,
+            "conflicts": 592.0,
+            "propagations": 20202985.0,
+            "rlimit-count": 22737395.0,
+            "bv-bit2core": 426641.0,
+            "added-eqs": 99706.0,
+            "mk-bool-var": 79660.0,
+            "mk-clause": 157645.0
+          }
+        ],
+        "total": {
+          "wall": 10.078678,
+          "cpu": 10.06092,
+          "decisions": 214055.0,
+          "conflicts": 1004.0,
+          "propagations": 29044137.0,
+          "rlimit-count": 33444327.0,
+          "bv-bit2core": 586943.0,
+          "added-eqs": 146520.0,
+          "mk-bool-var": 98375.0,
+          "mk-clause": 200148.0
+        }
+      },
+      "historic-repeat-candidate": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 10.57364,
+            "cpu": 10.537279,
+            "before_bool": 478332.0,
+            "before_clause": 1615494.0,
+            "decisions": 119073.0,
+            "conflicts": 1169.0,
+            "propagations": 21186916.0,
+            "rlimit-count": 24079485.0,
+            "bv-bit2core": 407344.0,
+            "added-eqs": 110086.0,
+            "mk-bool-var": 25942.0,
+            "mk-clause": 32278.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 3.884972,
+            "cpu": 3.878153,
+            "before_bool": 504300.0,
+            "before_clause": 1647844.0,
+            "decisions": 32986.0,
+            "conflicts": 274.0,
+            "propagations": 8247780.0,
+            "rlimit-count": 9220493.0,
+            "bv-bit2core": 160966.0,
+            "added-eqs": 38514.0,
+            "mk-bool-var": 21929.0,
+            "mk-clause": 32319.0
+          }
+        ],
+        "total": {
+          "wall": 14.458612,
+          "cpu": 14.415432,
+          "decisions": 152059.0,
+          "conflicts": 1443.0,
+          "propagations": 29434696.0,
+          "rlimit-count": 33299978.0,
+          "bv-bit2core": 568310.0,
+          "added-eqs": 148600.0,
+          "mk-bool-var": 47871.0,
+          "mk-clause": 64597.0
+        }
+      },
+      "repeat-lowbit": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 4.080529,
+            "cpu": 4.074179,
+            "before_bool": 487804.0,
+            "before_clause": 1645531.0,
+            "decisions": 80267.0,
+            "conflicts": 592.0,
+            "propagations": 15008964.0,
+            "rlimit-count": 16787626.0,
+            "bv-bit2core": 229679.0,
+            "added-eqs": 65163.0,
+            "mk-bool-var": 11262.0,
+            "mk-clause": 17093.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 2.687342,
+            "cpu": 2.683373,
+            "before_bool": 499068.0,
+            "before_clause": 1662624.0,
+            "decisions": 59913.0,
+            "conflicts": 456.0,
+            "propagations": 8663504.0,
+            "rlimit-count": 9911639.0,
+            "bv-bit2core": 155850.0,
+            "added-eqs": 41701.0,
+            "mk-bool-var": 18574.0,
+            "mk-clause": 33074.0
+          }
+        ],
+        "total": {
+          "wall": 6.767871,
+          "cpu": 6.757552,
+          "decisions": 140180.0,
+          "conflicts": 1048.0,
+          "propagations": 23672468.0,
+          "rlimit-count": 26699265.0,
+          "bv-bit2core": 385529.0,
+          "added-eqs": 106864.0,
+          "mk-bool-var": 29836.0,
+          "mk-clause": 50167.0
+        }
+      },
+      "repeat-lowbit-again": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 3.521024,
+            "cpu": 3.516122,
+            "before_bool": 484773.0,
+            "before_clause": 1637506.0,
+            "decisions": 85015.0,
+            "conflicts": 638.0,
+            "propagations": 10595410.0,
+            "rlimit-count": 12300675.0,
+            "bv-bit2core": 216545.0,
+            "added-eqs": 53335.0,
+            "mk-bool-var": 23443.0,
+            "mk-clause": 41335.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 0.959875,
+            "cpu": 0.958075,
+            "before_bool": 508220.0,
+            "before_clause": 1678853.0,
+            "decisions": 28949.0,
+            "conflicts": 80.0,
+            "propagations": 3010390.0,
+            "rlimit-count": 3562577.0,
+            "bv-bit2core": 64446.0,
+            "added-eqs": 16948.0,
+            "mk-bool-var": 11828.0,
+            "mk-clause": 18974.0
+          }
+        ],
+        "total": {
+          "wall": 4.480899,
+          "cpu": 4.474197,
+          "decisions": 113964.0,
+          "conflicts": 718.0,
+          "propagations": 13605800.0,
+          "rlimit-count": 15863252.0,
+          "bv-bit2core": 280991.0,
+          "added-eqs": 70283.0,
+          "mk-bool-var": 35271.0,
+          "mk-clause": 60309.0
+        }
+      },
+      "repeat-ov2": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 4.878125,
+            "cpu": 4.869427,
+            "before_bool": 475465.0,
+            "before_clause": 1614802.0,
+            "decisions": 125813.0,
+            "conflicts": 1051.0,
+            "propagations": 16040768.0,
+            "rlimit-count": 18862442.0,
+            "bv-bit2core": 388667.0,
+            "added-eqs": 91768.0,
+            "mk-bool-var": 54626.0,
+            "mk-clause": 122653.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 1.866105,
+            "cpu": 1.859244,
+            "before_bool": 530113.0,
+            "before_clause": 1737523.0,
+            "decisions": 28133.0,
+            "conflicts": 225.0,
+            "propagations": 5970226.0,
+            "rlimit-count": 6621893.0,
+            "bv-bit2core": 93634.0,
+            "added-eqs": 23057.0,
+            "mk-bool-var": 26264.0,
+            "mk-clause": 50496.0
+          }
+        ],
+        "total": {
+          "wall": 6.74423,
+          "cpu": 6.728671,
+          "decisions": 153946.0,
+          "conflicts": 1276.0,
+          "propagations": 22010994.0,
+          "rlimit-count": 25484335.0,
+          "bv-bit2core": 482301.0,
+          "added-eqs": 114825.0,
+          "mk-bool-var": 80890.0,
+          "mk-clause": 173149.0
+        }
+      },
+      "repeat-ov2-again": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 7.85454,
+            "cpu": 7.842694,
+            "before_bool": 483547.0,
+            "before_clause": 1631429.0,
+            "decisions": 129014.0,
+            "conflicts": 1429.0,
+            "propagations": 28189040.0,
+            "rlimit-count": 31979497.0,
+            "bv-bit2core": 615063.0,
+            "added-eqs": 150112.0,
+            "mk-bool-var": 53240.0,
+            "mk-clause": 84168.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 0.222078,
+            "cpu": 0.221774,
+            "before_bool": 536825.0,
+            "before_clause": 1715721.0,
+            "decisions": 7619.0,
+            "conflicts": 13.0,
+            "propagations": 668736.0,
+            "rlimit-count": 814097.0,
+            "bv-bit2core": 13810.0,
+            "added-eqs": 4219.0,
+            "mk-bool-var": 1904.0,
+            "mk-clause": 2642.0
+          }
+        ],
+        "total": {
+          "wall": 8.076618,
+          "cpu": 8.064468,
+          "decisions": 136633.0,
+          "conflicts": 1442.0,
+          "propagations": 28857776.0,
+          "rlimit-count": 32793594.0,
+          "bv-bit2core": 628873.0,
+          "added-eqs": 154331.0,
+          "mk-bool-var": 55144.0,
+          "mk-clause": 86810.0
+        }
+      },
+      "repeat-ov2-profile": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 5.427517,
+            "cpu": 5.419766,
+            "before_bool": 471145.0,
+            "before_clause": 1601807.0,
+            "decisions": 132966.0,
+            "conflicts": 1160.0,
+            "propagations": 18705977.0,
+            "rlimit-count": 22287952.0,
+            "bv-bit2core": 600728.0,
+            "added-eqs": 135811.0,
+            "mk-bool-var": 51089.0,
+            "mk-clause": 96216.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 2.367013,
+            "cpu": 2.363552,
+            "before_bool": 522263.0,
+            "before_clause": 1698131.0,
+            "decisions": 34344.0,
+            "conflicts": 389.0,
+            "propagations": 8296432.0,
+            "rlimit-count": 9254748.0,
+            "bv-bit2core": 152636.0,
+            "added-eqs": 37645.0,
+            "mk-bool-var": 9822.0,
+            "mk-clause": 6996.0
+          }
+        ],
+        "total": {
+          "wall": 7.79453,
+          "cpu": 7.783318,
+          "decisions": 167310.0,
+          "conflicts": 1549.0,
+          "propagations": 27002409.0,
+          "rlimit-count": 31542700.0,
+          "bv-bit2core": 753364.0,
+          "added-eqs": 173456.0,
+          "mk-bool-var": 60911.0,
+          "mk-clause": 103212.0
+        }
+      },
+      "repeat-pre": {
+        "queries": [
+          {
+            "q": 3,
+            "result": 1,
+            "wall": 7.776183,
+            "cpu": 7.757912,
+            "before_bool": 488350.0,
+            "before_clause": 1659332.0,
+            "decisions": 178344.0,
+            "conflicts": 1269.0,
+            "propagations": 22994482.0,
+            "rlimit-count": 26855196.0,
+            "bv-bit2core": 518530.0,
+            "added-eqs": 135260.0,
+            "mk-bool-var": 72946.0,
+            "mk-clause": 148769.0
+          },
+          {
+            "q": 4,
+            "result": 1,
+            "wall": 2.764325,
+            "cpu": 2.758577,
+            "before_bool": 561324.0,
+            "before_clause": 1808201.0,
+            "decisions": 32529.0,
+            "conflicts": 439.0,
+            "propagations": 8379278.0,
+            "rlimit-count": 10008730.0,
+            "bv-bit2core": 332388.0,
+            "added-eqs": 88836.0,
+            "mk-bool-var": 31031.0,
+            "mk-clause": 39672.0
+          }
+        ],
+        "total": {
+          "wall": 10.540508,
+          "cpu": 10.516489,
+          "decisions": 210873.0,
+          "conflicts": 1708.0,
+          "propagations": 31373760.0,
+          "rlimit-count": 36863926.0,
+          "bv-bit2core": 850918.0,
+          "added-eqs": 224096.0,
+          "mk-bool-var": 103977.0,
+          "mk-clause": 188441.0
+        }
+      }
+    }
+  },
+  "cold_cli_seconds": {
+    "pre": {
+      "default": [
+        1.18,
+        1.21
+      ],
+      "simplify": [
+        2.12,
+        2.28
+      ],
+      "solve-eqs": [
+        6.14,
+        2.91
+      ],
+      "preprocess": [
+        0.28,
+        0.25
+      ]
+    },
+    "ov2": {
+      "default": [
+        1.36,
+        1.46
+      ],
+      "simplify": [
+        2.55,
+        1.93
+      ],
+      "solve-eqs": [
+        1.0,
+        1.32
+      ],
+      "preprocess": [
+        0.26,
+        0.26
+      ]
+    },
+    "lowbit": {
+      "default": [
+        1.34,
+        1.83
+      ],
+      "simplify": [
+        3.23,
+        2.08
+      ],
+      "solve-eqs": [
+        2.86,
+        2.44
+      ],
+      "preprocess": [
+        0.27,
+        0.27
+      ]
+    }
+  },
+  "ov2_cpu_samples": {
+    "q03": {
+      "samples": 541,
+      "phase": {
+        "other_search": 15,
+        "bounded_search": 525,
+        "other": 1
+      },
+      "search_subset": {
+        "bcp": 225,
+        "other_propagate": 226
+      },
+      "tops": [
+        [
+          "smt::context::bcp()",
+          199
+        ],
+        [
+          "smt::relevancy_propagator_imp::assign_eh(expr*, bool)",
+          104
+        ],
+        [
+          "smt::and_relevancy_eh::operator()(smt::relevancy_propagator&)",
+          29
+        ],
+        [
+          "smt::context::assign_core(sat::literal, smt::b_justification, bool)",
+          24
+        ],
+        [
+          "(anonymous namespace)::act_case_split_queue::next_case_split(unsigned int&, lbool&)",
+          18
+        ],
+        [
+          "smt::conflict_resolution::implied_by_marked(sat::literal)",
+          17
+        ],
+        [
+          "(anonymous namespace)::act_case_split_queue::unassign_var_eh(unsigned int)",
+          15
+        ],
+        [
+          "smt::relevancy_propagator_imp::mark_as_relevant(expr*)",
+          13
+        ],
+        [
+          "smt::conflict_resolution::process_antecedent_for_minimization(sat::literal)",
+          12
+        ],
+        [
+          "smt::context::relevant_eh(expr*)",
+          11
+        ],
+        [
+          "smt::context::propagate()",
+          8
+        ],
+        [
+          "smt::context::log_stats()",
+          7
+        ]
+      ]
+    },
+    "q04": {
+      "samples": 236,
+      "phase": {
+        "other_search": 3,
+        "bounded_search": 233
+      },
+      "search_subset": {
+        "other_propagate": 97,
+        "bcp": 119
+      },
+      "tops": [
+        [
+          "smt::context::bcp()",
+          103
+        ],
+        [
+          "smt::relevancy_propagator_imp::assign_eh(expr*, bool)",
+          45
+        ],
+        [
+          "smt::context::assign_core(sat::literal, smt::b_justification, bool)",
+          14
+        ],
+        [
+          "smt::and_relevancy_eh::operator()(smt::relevancy_propagator&)",
+          12
+        ],
+        [
+          "smt::relevancy_propagator_imp::mark_as_relevant(expr*)",
+          7
+        ],
+        [
+          "(anonymous namespace)::act_case_split_queue::next_case_split(unsigned int&, lbool&)",
+          6
+        ],
+        [
+          "(anonymous namespace)::act_case_split_queue::unassign_var_eh(unsigned int)",
+          5
+        ],
+        [
+          "smt::context::log_stats()",
+          4
+        ],
+        [
+          "smt::context::find_assignment(expr*) const",
+          4
+        ],
+        [
+          "smt::context::relevant_eh(expr*)",
+          4
+        ],
+        [
+          "smt::relevancy_propagator_imp::propagate()",
+          4
+        ],
+        [
+          "smt::theory_bv::assign_eh(unsigned int, bool)",
+          3
+        ]
+      ]
+    }
+  },
+  "long_window": {
+    "threads": 64,
+    "program_s": 600,
+    "hard_timeout_s": 620,
+    "scheduler_timeout_s": 680,
+    "results": {
+      "LOAD": {
+        "baseline": {
+          "commit": "789f076044fc9c963a6eee7a26e84257ba32871f",
+          "starts": 37,
+          "outcomes": {
+            "success": 33,
+            "partial_commit_prefix": 2
+          },
+          "in_flight": 2,
+          "scheduler_confirmed": true
+        },
+        "at_600": {
+          "starts": 38,
+          "outcomes": {
+            "success": 33,
+            "partial_commit_prefix": 2
+          },
+          "in_flight": 3
+        },
+        "after_exit": {
+          "starts": 38,
+          "outcomes": {
+            "success": 33,
+            "partial_commit_prefix": 2
+          },
+          "in_flight": 3
+        },
+        "snapshot_s": 600.0002783760428,
+        "solver_exit_s": 604.4547506170347,
+        "timeout_exit_s": 604.4561828852165,
+        "pids": {
+          "solver": 1369622,
+          "timeout": 1369621
+        },
+        "scheduler": {
+          "id": "ov2_z3_lsb_LOAD_20261126",
+          "return_code": 125,
+          "execution_confirmed": false,
+          "infrastructure_error": "proxy 缺少最终证据"
+        },
+        "panics": 0
+      },
+      "STORE": {
+        "baseline": {
+          "commit": "789f076044fc9c963a6eee7a26e84257ba32871f",
+          "starts": 64,
+          "outcomes": {
+            "success": 58,
+            "rejected": 5,
+            "partial_commit_prefix": 1
+          },
+          "in_flight": 0,
+          "scheduler_confirmed": true
+        },
+        "at_600": {
+          "starts": 66,
+          "outcomes": {
+            "success": 59,
+            "rejected": 5,
+            "partial_commit_prefix": 2
+          },
+          "in_flight": 0
+        },
+        "after_exit": {
+          "starts": 66,
+          "outcomes": {
+            "success": 59,
+            "rejected": 5,
+            "partial_commit_prefix": 2
+          },
+          "in_flight": 0
+        },
+        "snapshot_s": 600.0004955399781,
+        "solver_exit_s": 603.880521035986,
+        "timeout_exit_s": 603.8817361111287,
+        "pids": {
+          "solver": 1370502,
+          "timeout": 1370501
+        },
+        "scheduler": {
+          "id": "ov2_z3_lsb_STORE_20261126",
+          "return_code": 125,
+          "execution_confirmed": false,
+          "infrastructure_error": "proxy 缺少最终证据"
+        },
+        "panics": 0
+      }
+    }
+  },
+  "incremental_replay": {
+    "controlled-ov2-enumerate": [
+      {
+        "setup_s": 0.55697,
+        "check_s": 4.71932,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.0123236,
+        "check_s": 4.64775,
+        "validated_roots": 245
+      }
+    ],
+    "controlled-ov2-original": [
+      {
+        "setup_s": 0.557783,
+        "check_s": 5.01932,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.0213068,
+        "check_s": 0.710324,
+        "validated_roots": 245
+      }
+    ],
+    "controlled-ov2-split1": [
+      {
+        "setup_s": 0.482193,
+        "check_s": 2.11459,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.0119007,
+        "check_s": 3.07789,
+        "validated_roots": 245
+      }
+    ],
+    "controlled-pre-original": [
+      {
+        "setup_s": 0.596872,
+        "check_s": 6.2105,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.0175112,
+        "check_s": 8.14577,
+        "validated_roots": 245
+      }
+    ],
+    "order-original": [
+      {
+        "setup_s": 0.480279,
+        "check_s": 3.27579,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.016521,
+        "check_s": 0.515882,
+        "validated_roots": 245
+      }
+    ],
+    "order-permuted": [
+      {
+        "setup_s": 0.440364,
+        "check_s": 6.86684,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.0368862,
+        "check_s": 5.94572,
+        "validated_roots": 245
+      }
+    ],
+    "order-split1": [
+      {
+        "setup_s": 0.474827,
+        "check_s": 2.05347,
+        "validated_roots": 245
+      },
+      {
+        "setup_s": 0.013551,
+        "check_s": 2.92253,
+        "validated_roots": 245
+      }
+    ]
+  },
+  "validation": {
+    "isla_lib": {
+      "passed": 1469,
+      "ignored": 27,
+      "skipped": [
+        "i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check"
+      ]
+    },
+    "isla_lib_target": 306,
+    "isarch_target": 26,
+    "review_integration": 38,
+    "smt_contract": 1,
+    "path_merge_per_width": {
+      "pass": 234,
+      "todo": 3
+    },
+    "sail_property_per_width": {
+      "pass": 166,
+      "failed": [
+        "linearize_slice.unsat.sail",
+        "source_region_foreach_match.unsat.sail"
+      ]
+    },
+    "extra_sail_paths_off_recursive_flat": {
+      "I7": [
+        2,
+        2,
+        2
+      ],
+      "I8": [
+        4,
+        4,
+        4
+      ]
+    },
+    "mret_cases": 2
+  }
+}

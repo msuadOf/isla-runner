@@ -1975,3 +1975,7 @@ Isla `ee7db87e` 加未提交候选。真实 LOAD 同线程热入口 CPU 中位 5
 ## 2026-11-25 P-G B 臂入口合入 isarch 后的复验
 
 合入 isarch `32028a56` 后，候选 `727f2544` 的同线程热入口中位为 0.318 ms，同批大冷入口改善 2.19 倍。T64／600 秒关闭和缺省开启各 47 个成功根，CPU 和峰值 RSS 为关闭的 1.019、1.278 倍。门槛 150 认领 227 次但少 1 个翻译根，沿用 200。 区域臂、release 与 Sail I1–I6 复验通过，完整 property 套件仍有 4 项基线失败。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)
+
+### 2026-11-26 OV2 写日志下标比较与 Z3 搜索
+
+`832598ef` 对 `4150a70f`，T64 固定 LD 第二对 6.74／8.08 → 6.77／4.48 秒。600 秒成功根 LOAD 33 → 33、STORE 58 → 59；scheduler 代理返回 125，两场按进程确认退出。[版本、语义和证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)

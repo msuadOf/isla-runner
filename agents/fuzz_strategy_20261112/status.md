@@ -378,3 +378,7 @@ Isla `perf/union-width-20261119@ba5c8309` 已交付不同位宽的位向量与�
 ## 切片端点的有限域组合枚举
 
 Isla `perf/slice-endpoints-20261119@a0f5d447` 已交付。E4 与 G1–G3 在 B64／B129 均合为 1 条，PMP=2 两输入签收通过。原 IR 无 SMT 两档的 `pt_walk` 第 88 行枚举终止为 0，下一处为 `read_mem` 的请求长度，完整翻译仍待验。 [报告](exp/fullsym-timeout/iter/result.md#切片端点的有限域组合枚举)
+
+### OV2 写日志符号下标比较
+
+私有候选 `4150a70f` 的固定 LD 第二对为 6.77、4.48 秒。600 秒 LOAD／STORE 成功根 33／59，OV2 同窗 33／58。两场已用本机进程确认退出。[取证与验收](exp/fullsym-timeout/iter/result-ov2-z3-slow.md)

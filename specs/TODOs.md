@@ -986,3 +986,5 @@ Isla `fix/z3-link-tests-20261119@49c1c05e` 基于 `92945c96`，构建时核验�
 2026-11-24 P-G B 臂入口候选已测得 0.352 ms 热入口中位，T64／600 秒缺省门槛通过成功根、CPU 和 RSS 三项。独立工作树未提交。完整 property 套件有 4 个基线也失败的执行项，完整 LOAD DAG 未签收。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md)
 
 2026-11-25 P-G B 臂入口复验完成。合入 isarch `32028a56` 后，候选 `727f2544` 的同线程热入口中位为 0.318 ms，同批大冷入口改善 2.19 倍。T64／600 秒关闭和缺省开启各 47 个成功根，CPU 和峰值 RSS 为关闭的 1.019、1.278 倍。门槛 150 认领 227 次但少 1 个翻译根，沿用 200。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)
+
+OV2 写日志下标比较已交付私有候选 `4150a70f`。固定 LD 两次达到 8.66 秒门槛，长窗 LOAD／STORE 成功根 33／59；历史 14 秒回归未稳定复现。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
