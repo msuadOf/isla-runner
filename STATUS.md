@@ -49,7 +49,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（3 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -60,9 +60,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - OV 已合入（`0cf0ad42`）：LOAD 向量 `DefineConst` 7,559→414、STORE 3,781→851，通用，不专为 TLB；第二次原生查询没提速（8.25→9.74 秒）原因未明。
 - FD 已合入（`fb1bd1f5`）：LOAD 热点窗口联合收窄加定义投影调用 320,414→145,815（−54.5%，未达 ≤5 万）；整条 LOAD 600 秒 CPU +2.2%、后段 RSS +1.56 GiB，尚未见整体提速；功能验收全过。反例：同一表达式释放引用后可由未知变具体值，故只缓存可独立证明的结果。
 - UW 已合入（`8a78be14`）：STORE 第 243 行带假设检查 8→0 次，该站累计原生查询耗时 1140.64→129.31 线程秒（1/8.82）；本机 T64、600 秒窗成功根 41→63，已认证正常终态均为 5 条，整窗 CPU 低约 11.8%；四个路径的语义对照一致。完整 DAG 仍未生成；外取 I7/I8 合并路径数有 8 项与基线相同的失败（早于本改动）。
-- SS 已合入（`c06bd9a4`，已并入 FR、FD）：整场到限会打断 `Z3_simplify`／子图代入并丢弃未完成结果；900 秒 LOAD 实测到限后 11 秒发布 partial manifest（6 条正常终态、5 条 `ProgramStop`）。取栈发现旧版阻塞的是持锁向 stderr 写诊断（btrfs 写入慢），已改为内存拼好再写、到限跳过明细。合并后复验一次 82 秒、一次卡在文件系统同步，磁盘恢复后需再复验 60 秒门槛。
+- SS 已合入（`c06bd9a4`，已并入 FR、FD）：整场到限会打断 `Z3_simplify`／子图代入并丢弃未完成结果；900 秒 LOAD 实测到限后 11 秒发布 partial manifest（6 条正常终态、5 条 `ProgramStop`）。取栈发现旧版阻塞的是持锁向 stderr 写诊断（btrfs 写入慢），已改为内存拼好再写、到限跳过明细。合并后复验一次 82 秒、一次卡在文件系统同步，磁盘恢复后复验（`832598ef`，四场 LOAD／STORE 300 秒到限）均在 60 秒内发布，最慢 59.50 秒（余量很小，约 58.9 秒等执行线程收尾，具体线程未捕获），缓存读回通过，[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ss-gate-recheck.md)。
 - 内存与 OV 后续调查已完成（[RSS](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-rss-growth.md)、[OV 查询](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov-second-query.md)）：OV 只让送给 Z3 的公式少了 6.6% 节点，因为寄存器写发布时写日志又被展开成 64 槽；已派 `perf/overlay-reg-20261126` 让寄存器值里的向量保留写日志。
 - OV2 已合入（`832598ef`）：寄存器发布后执行帧保留向量写日志，固定 LD 第二轮两次符号读定义 256→8（32×），90 秒窗向量定义总数 414→166；600 秒本机 T64 STORE 成功根 51→58、LOAD 33 持平；语义等价测试（跨函数读、回滚、最后写优先、汇合后）通过。**未达目标：** 第二对 Z3 查询不同 AST 节点只少 7%，Z3 内部墙钟反而 8.66→14.89 秒（复测 14.46），单点变慢，原因待查（共享前缀只编译一次的方向见 OV 查询报告）。
+
+- OV2 后续已合入（isla `f0d13cf2`）：写日志符号下标读时把最低位单独比较、高位另比，固定 LD 第二对 Z3 查询 14.89→4.48／6.77 秒（均低于 OV2 前的 8.66 秒；历史 14 秒未稳定复现）；本机 T64、600 秒 LOAD 33→33、STORE 58→59；语义等价与随机下标测试通过。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
 
 **FM 函数记忆化：不合入主线。** 真实 LOAD 短窗查表 5,895 次仅命中 14 次，省 34 步（0.0107%），夹具里的收益没带到真实路径（实参、读足迹随路径变化）；保守实现通过 27 项 Sail、独立 Z3 对照、Rust 套件，留在私有分支 `perf/fn-memo-20261125`（3 个提交）。 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-fn-memo.md)
 
