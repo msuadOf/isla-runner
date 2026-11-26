@@ -206,3 +206,10 @@ python3 scripts/run_detached.py wait /path/to/output/demo
 这些入口依赖本机 systemd 用户服务和 `Linger=yes`。断开终端或 Claude 会话保留服务，整机重启后 Codex 可用同名 `start` 接管登记，已经中断的实验进程须按实验自身的恢复方式处理。
 
 Claude 合入时可在 `AGENTS.md` 的实验规矩中补充一句。2026-11-19 起 Codex 实验在本机直接运行，经监督器或 `run_detached.py` 登记的任务可脱离会话，Codex 在当前回合等待并核对退出记录。
+
+## 2026-11-26 使用教训（摘要）
+
+- 判活看日志修改时间和进程，不凭印象；超过 30 分钟无输出视为卡死，`cancel` 后用明确 thread id（在原 app-server 的套接字上）`--resume-thread`，并手动 kill 被取消任务遗留的 guard／companion 进程。
+- 回合可能在 scheduler 实验仍在跑时结束（如返回 125 但进程活着）：收到完成通知先看日志末尾和 `pgrep`，有在途实验就 resume 让它等到结果。
+- 简报里的实验参数要对着目标写，不得沿用对照命令：2 小时目标曾误沿用 `--timeout 3600s --on-path-timeout dead`，首轮作废。
+- 复杂 Astra 任务要在简报里写总时长上限和阶段性提交，到点先交报告。
