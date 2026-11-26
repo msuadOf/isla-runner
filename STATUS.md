@@ -129,7 +129,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
-| 1 | LOAD 长根下一层：合入后末段瓶颈已定位为 `concrete_length → proven_symbolic_i128_in_scope`（3600 秒窗 393,267 次、1367 秒、占 45.5%；延迟事务里多值上界取不到模型、无法证唯一，直接 `return Ok(None)` 后根无法收尾）。优先方向是给"多值上界证不出唯一"的失败结论加缓存（同符号被反复询问而 `seen_addresses` 仅 128–138，重复度极高，且结论不依赖引用计数） | Claude 定方案，Codex 实施 | 新分支 | 要有数量级目标；先在同一动态根上量重复度再动手。 |
+| 1 | LOAD 长根下一层：末段瓶颈 `concrete_length → proven_symbolic_i128_in_scope`（3600 秒窗 393,267 次、1367 秒、占 45.5%）。只读调查确认负缓存可行（`resolve_scalar_in_scope` 不依赖引用计数，`arm_facts` 已是增量缓存故重复不在那一层，引用计数风险只在 `project_finite_definition` 的正缓存且已有 `varies()` 守着）。分站点重复度 61×–445×：调用量大头在 `project_finite_definition`（27.7 万次、70%），耗时大头在 `other` 与 `project_assertion`（77%）。已派 Codex 加一次性计数器量"同 `(sym, site, 世代)` 重复度"，据此决定做负缓存还是压 `project_finite_definition` 调用量 | Claude 定方案，Codex 实施 | `isarch-tip-2h-20261127`（= `isarch@e80727c4`） | 要有数量级目标；缓存只省推导、不省出口认证。 |
 | 2 | 整体 2 小时并列：PM 定不合入，只跑无 PM 主线。合入后一轮 LOAD 已完成（`e80727c4`）：**完成性与主线完全相同**（33 成功根、6 已认证终态、3 个长根到限仍在途），净收益只在资源（峰值 RSS 17.02 对 18.53 GiB、发布快 1.2 秒）和推进深度（三个长根同一 7200 秒里走得更远）。STORE 场在本机跑（约 06:25 结束），出来后与主线 141／23 并列 | Claude 调度 | `isarch@e80727c4` | STORE 结果核对无误直接记，不必再问用户。 |
 | 3 | Carbon 的 CR、CF 交付后，对照源码核对，择优派 Codex／Astra（循环轮间相似工作的通用消解、符号下标向量更新的通用表示等） | Claude | CR、CF 交付后 | 要有数量级目标。 |
 | 4 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2、阶段 3、P-G（P-G 无净收益，缺省关）；PM 既不合入，`partial_commit_*` 不因其被取代，逐项按实测判断 | Claude 调度 | 待 LT2 | 逐项判断，不能开的写明依据。 |
