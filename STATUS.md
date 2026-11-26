@@ -53,7 +53,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| PM Path Merge 补完（用户单独要求的特性）：第一轮变慢定位已修 4 处开销（写根 39.97→23.52 秒，共有译址根追回基线），但本机 T64、1800 秒 STORE 成功根仍 82→32、正常终态 16→1（LOAD 600 秒 33／33）；写根放行由 `0aab0113` 引起（去预算拒绝的本意，不退回），非写根退化在 PM 第 1～7 个提交间，另有 3 个长写根未进出口认证。第二轮 Astra 已派（补第 4～6 个提交缺参后二分、修退化、拆长写根耗时，总时长上限 4 小时）；同时 sol 在 PM 分支 `1ffb6e09` 上跑整体 2 小时 LOAD／STORE，看是否出完整 DAG。不合入 | Codex gpt-6.2-astra／sol | `.worktree/isla-merge-complete-20261125`；`.worktree/isla-pm2h-20261126` | [第二轮简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pm-nonwrite-regress.md) · [2 小时简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pm-2h.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md) |
+| PM Path Merge 补完（用户单独要求的特性）：第一轮变慢定位已修 4 处开销（写根 39.97→23.52 秒，共有译址根追回基线），但本机 T64、1800 秒 STORE 成功根仍 82→32（LOAD 600 秒 33／33；终态数不作判据，汇合越好终态越少）；写根放行由 `0aab0113` 引起（去预算拒绝的本意，不退回），非写根退化在 PM 第 1～7 个提交间，另有 3 个长写根未进出口认证。第二轮 Astra 已派（补第 4～6 个提交缺参后二分、修退化、拆长写根耗时，总时长上限 4 小时）；同时 sol 在 PM 分支 `1ffb6e09` 上跑整体 2 小时 LOAD／STORE，看是否出完整 DAG。不合入 | Codex gpt-6.2-astra／sol | `.worktree/isla-merge-complete-20261125`；`.worktree/isla-pm2h-20261126` | [第二轮简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pm-nonwrite-regress.md) · [2 小时简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pm-2h.md) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
