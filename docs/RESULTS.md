@@ -2065,3 +2065,7 @@ Codex sol high 审查 `perf/load-long-root-20261126` 四个提交，三处"充�
 ### 2026-11-27 合入后 2 小时 STORE 长跑（`e80727c4`，与主线逐项相同）
 
 本机 T64、`--program-timeout 7200`，与主线 `f0d13cf2` 同节点并列。跑满 7216.11 秒、退出码 124、无 panic／栈溢出／逐路径超时丢弃。**完成性与主线完全一致**：141 成功根、13 拒绝、3 部分提交前缀、23 条已认证正常终态、6 条 `ProgramStop`，仍未生成完整 DAG。manifest 的 `path_signatures`／`normal_paths`／`execution_error_paths`／`model_exception_paths`／`completeness`／`certification`／`category_counts`／`stop_reason` 与主线全部相同，读回 `dto_equal=true`（23 路径 65 段，4.66 秒）。唯一差异是资源：峰值 RSS 21.00 对 21.27 GiB。LOAD 长根优化的四个提交只改整数窄化、读长投影与延迟出口检查路径，对 STORE 无影响，与预期相符。 [逐项对照](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge2h-store-1127.md)
+
+### 2026-11-27 `concrete_length` 入口重复度实测（负缓存不可行）
+
+探针 `7370912b` 在 `proven_symbolic_i128_in_scope` 入口加只读计数器，本机 T64 复跑 600 与 1800 秒 LOAD 窗。**更正此前的采样外推口径**：历史 `costs.json` 的 393,267 次／1367 秒是以该栈帧归因的 Z3 原生操作外推，不是入口调用数；直接计量为 600 秒 100 次、1800 秒 129 次。按同一有限域索引内的 `(sym, site, domains 世代)` 计，`distinct_keys` 等于总调用，`repeat_calls` 与 `negative_repeat_calls` 均为 0，忽略索引身份和世代后才有 20／26 个 `(sym, site)` 组（相同符号号表面重问 80／103 次，但每换索引或世代须重新证明）。按该键的负缓存预计节省 0 次调用（0.00%），暂不实现。两场行为与基线一致（33 成功根、2 部分提交、6 已认证终态、路径签名相同、逐根差异 0），库测试 1474 项通过、MRET 与格式检查通过。下一步改为减少每次入口内部的投影工作。 [完整报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-concrete-length-probe.md)
