@@ -130,7 +130,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
 | 1 | LOAD 长根下一层：合入后末段瓶颈已定位为 `concrete_length → proven_symbolic_i128_in_scope`（3600 秒窗 393,267 次、1367 秒、占 45.5%；延迟事务里多值上界取不到模型、无法证唯一，直接 `return Ok(None)` 后根无法收尾）。优先方向是给"多值上界证不出唯一"的失败结论加缓存（同符号被反复询问而 `seen_addresses` 仅 128–138，重复度极高，且结论不依赖引用计数） | Claude 定方案，Codex 实施 | 新分支 | 要有数量级目标；先在同一动态根上量重复度再动手。 |
-| 2 | 整体 2 小时并列：PM 定不合入，只跑无 PM 主线。主线 `f0d13cf2` 已跑完（LOAD 33／6、3 个长根在途；STORE 141／23、剩 6 条路径）。LOAD 优化已合入（`e80727c4`），用新 `isarch` 再跑一次 LOAD／STORE 2 小时确认长根进展 | Claude 调度 | 合入后的 `isarch` | 同 LT2；用 sol 跑，不用 Astra；不必再问用户，核对无误直接跑。 |
+| 2 | 整体 2 小时并列：PM 定不合入，只跑无 PM 主线。LOAD 优化已合入（`e80727c4`），2026-11-27 02:12 已派两场 2 小时长跑（LOAD 在 4090、STORE 在本机，各 `-T 64`、`--program-timeout 7200`、外限 7500 秒，产物在 `.worktree/isla-load-long-20261126/artifacts/merge2h-{load,store}`），与主线 `f0d13cf2` 一轮（LOAD 33／6、3 个长根在途；STORE 141／23、剩 6 条路径）并列 | Claude 调度 | `isarch@e80727c4` | 同 LT2；结果出来核对无误直接记，不必再问用户。 |
 | 3 | Carbon 的 CR、CF 交付后，对照源码核对，择优派 Codex／Astra（循环轮间相似工作的通用消解、符号下标向量更新的通用表示等） | Claude | CR、CF 交付后 | 要有数量级目标。 |
 | 4 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2、阶段 3、P-G（P-G 无净收益，缺省关）；PM 既不合入，`partial_commit_*` 不因其被取代，逐项按实测判断 | Claude 调度 | 待 LT2 | 逐项判断，不能开的写明依据。 |
 | 5 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts` 证据；不删 scheduler 队列引用的文件；`/data1` 约 86 GB，低于 10 GB 才动 `300G.file` | Claude | 周期性 | 工作树数量约 109，已合入的在每轮合入后清理 `target`。 |
