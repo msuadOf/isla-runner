@@ -49,11 +49,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 拒绝原因和部分提交开关已细分。 [逐次验证](docs/RESULTS.md#2026-11-23-isla-z3-失败原因细分) · [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unknown-split.md)
 - P-F 循环折叠与历史释放、P-G 嵌套臂递归并行已经合入，开关默认关闭。 [P-F 验证](docs/RESULTS.md#2026-11-23-p-f-循环折叠与历史释放) · [P-G 验证](docs/RESULTS.md#2026-11-23-p-g-嵌套臂递归并行) · [P-F 报告](.worktree/isla-loop-shapes-20261123/result-loop-shapes.md) · [P-G 报告](.worktree/isla-nested-parallel-20261123/result-nested-parallel.md)
 
-### 进行中（2 项）
+### 进行中（3 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | PM Path Merge 补完（用户单独要求的特性）：第二轮定稿 `96c9722a`（6 个提交，Rust 全库 1517 通过，Sail 486 格与基线一致）。局部收益：task 275 整数窄化前五次累计 319.3→0.075 秒；逐根叶数与基线完全持平（STORE 30 个共有成功根、LOAD 33 个均 1／1）。**但仍未达标：** 本机 T64、1800 秒 STORE 独立成功根 81→32，三个长写根（已跑 1486／1646／1742 秒）未进出口认证；LOAD 600 秒成功根 33／33，但两个慢读根 10.5／10.7→121.7／127.8 秒，候选到 700 秒外限仍未发布缓存；热点是求具体位长（读根、写根早段均采到）。终态数不作判据。PM 分支 `1ffb6e09` 的整体 2 小时 LOAD／STORE（sol）仍在跑，STORE 19:03 起、约 21:05 结束，结果决定下一步。不合入 | Codex gpt-6.2-sol（2 小时长跑） | `.worktree/isla-merge-complete-20261125`；`.worktree/isla-pm2h-20261126` | [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md) · [2 小时简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pm-2h.md) |
+| LOAD 长根（主线，无 PM）：3 个 `vmem_read_addr@149` 根 2 小时到限仍在途（已运行 6425～6890 秒、85 万～100 万步），采样定位耗时来源并做通用优化，目标根内耗时降一个量级；总时长上限 4 小时 | Codex gpt-6.2-astra | `.worktree/isla-load-long-20261126`（`perf/load-long-root-20261126`） | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-load-long-root.md) |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 近期完成要点（2026-11-24 至 25，只留结论，细节见各报告）
@@ -127,7 +128,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 顺序 | 内容 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- | --- |
 | 1 | LOAD 瓶颈（LT2 已定位）：5 个 `vmem_read_addr@149` 根卡在 `finish_arrivals` 的 `Rewrites::narrow`／`Z3_simplify`。RSS 已查清：STORE 增长约 97% 来自 Z3 位爆破与内部化（LT2 后段 17→24.8 GiB 正是第 243 行五笔长解包查询在途，UW 已消掉这类查询，待整场复测验证），LOAD 后段趋稳在 14.9 GiB。FD、PM、OV 合入后用栈与 perf 复核 | Claude | PM | 记录五个长读根能否收尾；整场复测里再核 STORE RSS。 |
-| 2 | PM 合入后再跑一次整体 2 小时 LOAD／STORE（W、FR、ES、OV、FD、UW、SS 已在主线） | Claude 调度 | 合入后的 `isarch` | 同 LT2；用 sol 跑，不用 Astra；不必再问用户，核对无误直接跑。 |
+| 2 | 无 PM 的主线 2 小时 LOAD／STORE 已跑完（LOAD 33／6、3 个长根在途；STORE 141／23、剩 6 条路径，见近期完成要点）；PM 合入后再跑一次带 PM 的并列 | Claude 调度 | 合入后的 `isarch` | 同 LT2；用 sol 跑，不用 Astra；不必再问用户，核对无误直接跑。 |
 | 3 | Carbon 的 CR、CF 交付后，对照源码核对，择优派 Codex／Astra（循环轮间相似工作的通用消解、符号下标向量更新的通用表示等） | Claude | CR、CF 交付后 | 要有数量级目标。 |
 | 4 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2、阶段 3、P-G（P-G 无净收益，缺省关）；各 `partial_commit_*` 可能随 PM 的“内层失败互不传播”被取代 | Claude 调度 | 待 PM、LT2 | 逐项判断，不能开的写明依据。 |
 | 5 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts` 证据；不删 scheduler 队列引用的文件；`/data1` 约 86 GB，低于 10 GB 才动 `300G.file` | Claude | 周期性 | 工作树数量约 109，已合入的在每轮合入后清理 `target`。 |
