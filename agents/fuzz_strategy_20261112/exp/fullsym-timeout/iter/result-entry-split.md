@@ -195,7 +195,7 @@ release 构建使用 `--offline --locked --features smt-thread-interrupt`。最�
 
 [prod-entry]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec/entry.rs
 [prod-exec]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec.rs
-[prod-shards]: ../../../../../.worktree/isla-entry-split-20261125/src/isarch/exec/address_shards.rs
+[prod-shards]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/address_shards.rs
 [prod-proof]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/shards/proof-official-summary.txt
 [prod-cache]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/cache/result.md
 [prod-class-ld]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/cache/product/classes/LD/class-map.json
@@ -215,3 +215,38 @@ release 构建使用 `--offline --locked --features smt-thread-interrupt`。最�
 [prod-build]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/integration/single-shard-build.log
 [prod-red]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/integration/budget-red.log
 [prod-green]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-2/integration/budget-green.log
+
+## 最终保留共享访存入口
+
+**LH/LHU、LW/LWU 各共用一次访存，地址分片已从产品代码移除。** 在冻结 RV64D、自由操作数的入口短测中，LOAD 实际调度 5 个入口，其中 2 个共享；STORE 调度原有的 4 个编码入口。页故障和成功写回时，每对 LOAD 仍各导出两个机器字，路径签名、守卫向量和样本数逐类与基线一致。[入口计数][shared-count] · [逐场输出][shared-fixtures]
+
+地址分片在 Bare 单页减少了拆解非对齐访问的耗时，但会让完整符号前态在每片上重做地址翻译和 PMP 检查。第二轮 T64、600 秒对照中，LOAD、STORE 的 CPU 分别增至基线的 2.86、3.97 倍，已检查终态从 4、3 个均降为 0。这组数据决定移除入口分片。第三轮只验证入口和语义，前述长场计时仍归属第二轮版本。[第二轮完整对照][prod-summary]
+
+### 最终改动清单
+
+| 位置 | 第三轮交付状态 |
+| --- | --- |
+| `src/isarch/exec.rs`、`src/isarch/exec/entry.rs` | 验证两种编码只差符号位且操作数可行域相同后，共享访存；每个计划入口直接提交一个任务。有限预算或无法证明配对时沿用原编码入口。删除按有效地址计算、筛选、并行提交分片的产品模块。 |
+| `isla-lib/src/executor.rs`、`executor/frame.rs`、`executor/execution_limits.rs`、`executor/stats.rs` | 保留共享阶段的双签名递推、恢复两种编码的续执行和统计处理。恢复基线的入口签名算法，删除地址片编号和按片统计返回份额的日志。 |
+| `isla-lib/src/smt.rs`、`isla-lib/src/ir/regions.rs` | 保留共享读所用的编码域证明、符号位可达性检查及 IR 操作数检查。提前终结时按可达的原编码身份收集。 |
+| 缓存、配置和测试 | 恢复原有单批缓存约束。`src/isarch/path_cache*` 与基线一致，继续使用 schema 7。没有增加配置字段或开关。移除仅用于地址分片的规划、编号和兄弟片缓存测试，保留共享读的编码域、固定编码、有限预算、签名和可达性测试。 |
+
+第二轮实验数据、二进制、SMT 证明和逐片记录均保留；原分片模块及其单测已归档，旧报告链接指向归档副本。[分片源码与单测][prod-shards] · [原兄弟片缓存测试][shared-archive] · [原始测试结果][prod-perf]
+
+### 第三轮验证
+
+受测版本为 Isla `e900dacf` 加本轮工作树改动，release Build ID 为 `8f19b26668cc2459ab5037f7ae1a3b7595ed6967`，Z3 为 `d6c9b4fbb`。[构建日志][shared-build]
+
+- **入口与导出。** 同一计数检查先在第二轮日志得到 LOAD 22、STORE 21，本轮在本机 T64、30 秒预算／45 秒外限得到 5、4。Sv39 非规范地址页故障和 Bare 成功写回分别覆盖两对 LOAD，另用一组 SD 核对写回。五组共 9 个 corpus entry，新旧缓存双向 `--check-samples` 均接纳且后态一致；高位置 1 的四条 LOAD 样本通过符号／零扩展检查。旧 `gen` 每个预期机器字各输出一次。[旧版计数红测][shared-red] · [本轮计数][shared-count] · [语义验收日志][shared-blackbox]
+- **回归。** `cargo fmt --all`、格式检查与 `git diff --check` 通过。`isla-lib` 单元测试 1,429 项通过、25 项既有忽略，按简报跳过已知的 `i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`，同包集成与文档测试通过。isarch 共享读规划及有限预算定向测试 3 项通过。Sail I1–I6 的 off、recursive、flat 三种模式 18/18 通过，`make solve-MRET` 生成 2 条用例。[Rust 全库][shared-lib] · [共享入口测试][shared-tests] · [Sail][shared-sail] · [MRET][shared-mret]
+
+[shared-count]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/entries-green.log
+[shared-fixtures]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/fixtures/
+[shared-archive]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/sibling-shards-test.patch
+[shared-build]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/build.log
+[shared-red]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/entries-red.log
+[shared-blackbox]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/fixtures.log
+[shared-lib]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/isla-lib.log
+[shared-tests]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/entry-tests.log
+[shared-sail]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/sail/scenarios.md
+[shared-mret]: ../../../../../.worktree/isla-entry-split-20261125/artifacts/entry-split-3/mret/output/rv64_zMRET.json

@@ -1,12 +1,16 @@
 # T2 fuzzing 策略：状态摘要
 
-**2026-11-26 STORE 慢根已定位，整场性能仍未达标。** 首个 PM 提交放行了三个长期在途的写根。私有分支四项优化追回共有译址根耗时，1800 秒仍只交付 1 条正常终态，基线交付 16 条。 [逐根定位与验收](exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-store-变慢的逐根定位与修复验收)
+**2026-11-26 STORE 的三个长写根仍未进入出口认证。** 私有提交 `96c9722a` 与基线同窗，STORE 完成 81／32 个独立根，LOAD 完成 33／33 个。STORE 的 30 对、LOAD 的 33 对共有成功根均为 1／1 叶，LOAD 的两个共有前缀均为 2／2 叶。两个 LOAD 读根根内耗时从约 11 秒升至 122、128 秒，候选触及发布外限。两个读根各有 7 个根内采样在求具体位长。 [第二轮逐根验收](exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-非写根第二轮)
+
+**2026-11-25 枚举解包守卫复用（`a73e2dcb`，已合入 isarch）。** STORE 第 243 行带假设检查 8→0，整窗成功根 41→63，两侧均留下 4 项未完成。 [验证报告](exp/fullsym-timeout/iter/result-unwrap-reuse.md)
+
+**2026-11-25 首次读绑定化简。** 三层候选完成功能回归，同窗总数 739,003 次，超过 203,938 次上限。首次读占剩余 72,842 次。 [结果](exp/fullsym-timeout/iter/result-first-read-simplify.md)
 
 **2026-11-25 合入版两小时长测已收尾。** Isla `4a98d3ce`。本机 T64 STORE 到限后约 28 秒发布 partial，保留 13 条正常终态，3 份样本后态核对通过，读回静态事实重算到限。4090 T48 LOAD 自动重跑满两小时，6 条正常终态、5 个读根在途，7800 秒外限内无缓存。 [报告](exp/fullsym-timeout/iter/result-long-1125b.md)
 
 **原生增量重写已合入本地 isarch `4a98d3ce`。** 合并版的标量上界及可达错误叶回归通过。本机 T64／600 秒 LOAD 结束 49 个根。 [合并验证](exp/fullsym-timeout/iter/result-incremental-rewrite.md#合入-isarch)
 
-**2026-11-25 LOAD / STORE 入口优化已在独立工作树实现。** 两对 LOAD 共享访存，仍能按原守卫类导出两种机器字。Bare 的地址分片加快探索，完整前态的 600 秒对照消耗更多 CPU，零个已检查终态。 [产品实现与对照](exp/fullsym-timeout/iter/result-entry-split.md#产品实现)
+**2026-11-25 独立工作树仅保留 LOAD 共享访存入口。** 两对 LOAD 各用一个入口，页故障和成功写回均保留两个原编码。完整前态的代价已在第二轮量化，地址分片已移除。 [验收记录](exp/fullsym-timeout/iter/result-entry-split.md#最终保留共享访存入口)
 
 **2026-11-25 PMP／PTE 必死错误叶候选已完成性能对照。** Isla `e900dacf` 的隔离候选将本机 T64 的 LOAD／STORE 首轮翻译根提交中位从 54.06／56.02 秒降到约 0.87 秒，两项观测到的 NA4 和 PTE 认证叶均归零。两项仍未生成完整 DAG。 [报告](exp/fullsym-timeout/iter/result-errleaf-pmp.md)
 
@@ -381,6 +385,18 @@ Isla `perf/union-width-20261119@ba5c8309` 已交付不同位宽的位向量与�
 
 Isla `perf/slice-endpoints-20261119@a0f5d447` 已交付。E4 与 G1–G3 在 B64／B129 均合为 1 条，PMP=2 两输入签收通过。原 IR 无 SMT 两档的 `pt_walk` 第 88 行枚举终止为 0，下一处为 `read_mem` 的请求长度，完整翻译仍待验。 [报告](exp/fullsym-timeout/iter/result.md#切片端点的有限域组合枚举)
 
+### 2026-11-25 有限域联合收窄与定义投影
+
+候选 `8bfefb88` 功能验收通过，已合入 isarch。T64 后段两处 320,414→145,815，下降 54.5%，尚超 5 万次目标 95,815 次。 [报告与证据](exp/fullsym-timeout/iter/result-finite-domain-calls.md)
+
+### 2026-11-26 寄存器发布后保留向量写日志
+
+候选 `1335a546` 已完成同窗对照，已合入 isarch（OV2）。第二轮两读定义减少 32 倍，整对 Z3 查询未达三分之一目标。 [报告与证据](exp/fullsym-timeout/iter/result-overlay-register.md)
+
 ### OV2 写日志符号下标比较
 
 私有候选 `4150a70f` 的固定 LD 第二对为 6.77、4.48 秒。600 秒 LOAD／STORE 成功根 33／59，OV2 同窗 33／58。两场已用本机进程确认退出。[取证与验收](exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
+
+### 2026-11-26 主线 LOAD 三个长根
+
+候选 `35e64943`（已合入 isarch `e80727c4`）已完成 600、1800、3600 秒同机对照，逐根保住 33 个成功根。一小时内三个长根均越过 100 万步，仍在途。后段共同卡在求符号位向量的具体长度。 [报告与证据](exp/fullsym-timeout/iter/result-load-long-root.md)

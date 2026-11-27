@@ -1,5 +1,38 @@
 # 只读函数调用的精确记忆化
 
+**P3 通过语义验收，真实 LOAD 未达到提速目标。** 基线 `4a98d3ce`，私有分支 `perf/fn-memo-20261125`。测试提交 `d56ae1ef`，实现提交 `a057f856`，实验结论提交 `d03b8476`。普通 Sail 夹具把函数体入口从 5 次降到 2 次，实际全量 LOAD 只命中 14 次，省下 34 步。保留私有分支供审查；现有数据不能支持将它用于主线提速。
+
+## 真实路径
+
+所有运行均在本机、不绑核、`-T 64`，使用官方 Z3 5.4.0 `d6c9b4fbb` 和冻结 B-retry 配置。短窗程序／外限为 90／110 秒；表中步数是实际派发的 IR 指令。`DefineConst` 和 `Z3_simplify` 是全进程计数。基线与候选的统计都保留冻结配置中的区域诊断。 [基线快照](../../../../../.worktree/isla-fn-memo-20261125/artifacts/probe/baseline-summary.json) · [候选快照](../../../../../.worktree/isla-fn-memo-20261125/artifacts/probe/candidate-summary.json)
+
+| 90 秒窗口 | IR 步数（基线 → 候选） | DefineConst | Z3_simplify | 命中／查表 | 命中省去的步数占比 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 全量 LOAD | 1,800,852 → 319,122 | 628,519 → 51,744 | 602,928 → 69,151 | 14 / 5,895 | 34 / 319,156 = 0.0107% |
+| LD、Sv39、PMP16 | 222,371 → 53,579 | 54,073 → 13,914 | 108,663 → 14,936 | 66 / 1,014 | 134 / 53,713 = 0.2495% |
+
+分母把实际跳过的正文步数加回候选实际步数。全量候选执行了 12,604 次有定义的函数调用。基线与候选在固定时间内分别成功结束 41 和 25 个根，其中翻译根分别成功 7 和 0 个。相同的单条 LD 翻译根可直接对照：45,818 → 45,800 步，省 18 步（0.039%）。全量候选的窗口步数少了 82.3%，但完成的工作也少，不能当作加速；去掉命中计数输出后仍只成功 25 个根。共享机负载会影响墙钟和窗口进度。 [关计数复测](../../../../../.worktree/isla-fn-memo-20261125/artifacts/probe/lockoff-summary.json)
+
+**getter 为什么零命中。** `_get_Pmpcfg_ent_A` 只从参数取位，区域准入要求动态全局读足迹为空。首轮短窗有 1,357 次调用，1,341 次查表。追加的全量定点窗口又观察到 1,302 次查表，1,302 次遇到空表，1,302 次正常算完并入表，随后进入 `run_loop` 时清掉了全部 1,302 条。该窗口没有条目因为容量、声明重绑或事务回滚被清除，也没有一次查到旧条目后因实参或读足迹不等而拒绝。30 秒探针尚未到达 getter，归因取 90 秒窗口。 [逐原因计数](../../../../../.worktree/isla-fn-memo-20261125/artifacts/probe/memo-getter-full-load-90s/probe.json)
+
+追加探针用 `Val::is_symbolic` 递归检查入参。1,424/1,424 次 getter 计算的参数含有符号，全部成功入表，全部由下一次 `run_loop` 入口重置清除。符号参数可以通过准入。此次空表发生在比较实参和足迹之前，因此扩大容量或弱化参数相等判断都不能纠正这批未命中。 [符号实参实测](../../../../../.worktree/isla-fn-memo-20261125/artifacts/probe/memo-getter-symbolic-full-load/probe.json)
+
+在一小时定向调查中另写了最小候选。它尝试让同一求解器在任务、SharedState 和有效事务编号均一致时，跨 `run_loop` 入口保留已完成条目；未返回的观察仍取消，事务回滚及符号重绑仍清表。该试验在限时内完成补丁和探针接入，release 构建到依赖编译时到限终止，未运行候选二进制。现有统计也没有比较相邻 getter 的事务编号，所以这份改动能保住多少条目仍未知。验收及分支提交均归于原有的保守实现。 [定向修改](../../../../../.worktree/isla-fn-memo-20261125/artifacts/getter-followup/candidate-module.patch) · [入口修改](../../../../../.worktree/isla-fn-memo-20261125/artifacts/getter-followup/candidate-tracked.patch) · [停止时的构建记录](../../../../../.worktree/isla-fn-memo-20261125/artifacts/getter-followup/build.log)
+
+| 600 秒，不加命中探针 | 启动／结束根（基线 → 候选） | 已认证正常终态 | 退出（基线 → 候选） |
+| --- | --- | --- | --- |
+| LOAD | 35/29 → 53/51；候选 47 成功、1 次部分提交、3 次整场停止拒绝 | 0 → 1 | 137 → 137，均触及外限 |
+| STORE | 26/22 → 34/34；候选 30 成功、4 次区域状态效应拒绝 | 0 → 3 | 137 → 124，候选发布 partial |
+
+逐路径限时 3,600 秒，整场 600 秒，外限 635 秒并给终止信号 3 秒收尾。四场均未见 panic 或栈溢出。长窗结束的根数未退步，STORE 四次拒绝位于 `vmem_write_addr@106`；基线 600 秒内未到此处，其错误行为的逐输入对照由夹具及回归覆盖，长窗自身不能证明所有错误路径等价。STORE 的 partial manifest 记录 3 条正常路径、0 条执行错误；两条指令均未产出完整 DAG。 [运行脚本](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/run.py) · [基线 LOAD](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/baseline-LOAD/summary.json) · [候选 LOAD](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/final-LOAD/summary.json) · [基线 STORE](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/baseline-STORE/summary.json) · [候选 STORE](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/final-STORE/summary.json)
+
+## 准入和语义验证
+
+普通执行按函数和完整实参的结构相等查表，再比较实际读取的寄存器与 let 的当前值。稳定值本身作为版本见证，无关写入允许命中；命中仍求值调用方实参、登记有序寄存器读、赋值到调用点。静态效应沿调用图传播，执行时遇到自由符号初始化、分叉、查询或额外义务会放弃本次观察。内存读、设备访问均执行原路径。区域仅复用同一保存点内无全局读的纯直线叶子，有限区域步数预算、远端臂、逐指令检查点等仍执行原路径。公开指令迹和显式调用探针需要函数正文时也照常执行。 [实现](../../../../../.worktree/isla-fn-memo-20261125/isla-lib/src/executor/function_memo.rs) · [独立审查及修复](../../../../../.worktree/isla-fn-memo-20261125/artifacts/review.md)
+
+- **Rust、格式。** 红测先复现同参调用返回不同的符号编号。四项定向绿测覆盖足迹失效、fresh 符号、真实区域与预算。release `isla-lib` 1,447 通过、26 忽略、已知 i128 项过滤 1。区域臂 29 通过、1 忽略。`isla` 完整套件 371 通过，含库 303、isarch 26。首次有 7 个测试缺工作目录的 `rv64d.ir`，补上指向冻结 IR 的链接后全套通过。`cargo fmt --all -- --check`、`git diff --check` 通过。 [命令](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/cargo-command.sh) · [红测](../../../../../.worktree/isla-fn-memo-20261125/artifacts/rust/red.log) · [绿测](../../../../../.worktree/isla-fn-memo-20261125/artifacts/rust/green.log) · [库](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/final-lib.log) · [区域臂](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/final-arms.log) · [isla](../../../../../.worktree/isla-fn-memo-20261125/artifacts/accept/final-isla.log)
+- **Sail、独立 Z3、MRET。** I1–I6 及三个新夹具在关闭、递归和平铺模式共 27/27。B13 五次寄存器读均保留，写入相关寄存器后重算，解释步数 170 → 146；B14 实际合并时函数体 4 → 2 次，122 → 106 步；C15 两写三读均按序，函数体 3 → 3 次。对导出的路径公式分别查询反例，B13/B14/C15 的 56/32/8 个允许输入全数覆盖，均无反例。MRET 以冻结 IR、T32、逐路径 30 秒／外限 45 秒退出 0，产出 2 条用例。 [Sail](../../../../../.worktree/isla-fn-memo-20261125/artifacts/sail/final.md) · [Z3](../../../../../.worktree/isla-fn-memo-20261125/artifacts/sail/final-z3.log) · [MRET](../../../../../.worktree/isla-fn-memo-20261125/artifacts/sail/mret-final/make.log)
+
 ## 实验依据和计数口径
 
 Carbon 的“精确重复”是同一任务、同一函数的参数指纹、首见的寄存器读值指纹和所观察到的 RAM 版本重复。它说明哪些调用值得检查。参数里相同的符号编号可能来自不同的推演臂；实际复用还需证明符号定义仍有效、守卫和读事件可以保留。单参模板记录屏蔽任一参数后其余指纹相同，包含所有参数完全相同的情况，也未验证被屏蔽参数之间有固定差值。其步数包含子调用，把多层函数的步数相加会重复计数。 [Carbon 探针](../../../../../.worktree/isla-carbon-rounds-20261125/isla-lib/src/carbon_rounds_probe.rs) · [原报告](../agy/carbon-repeat-rounds-1.md)

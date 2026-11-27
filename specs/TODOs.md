@@ -1,12 +1,36 @@
 ## 2026-11-24 全符号 T1 当前状态
 
-**STORE 写根仍待提速。** 私有提交 `1ffb6e09` 在三个共有译址根上追回基线，三个长写根在 1800 秒内仍未走完。LOAD 成功根 33／33，候选未在外限内发布缓存。 [逐根定位与验收](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-store-变慢的逐根定位与修复验收)
+**STORE 写根与 LOAD 读根仍待提速。** 私有提交 `96c9722a` 的 STORE 同根前五次整数窄化从 319.280 秒降至 0.075 秒，三个写根仍未完成；1800 秒独立成功根为基线 81、候选 32。LOAD 600 秒成功根 33／33，候选仍在发布前触及外限。共有根及共有前缀逐根叶数持平。两个慢读根及写根早段均采到求具体位长。 [逐根、叶数与语义验收](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-非写根第二轮)
+
+枚举解包守卫复用 `a73e2dcb` 已验证并合入 isarch（2026-11-28 核对）。STORE 第 243 行在线 4/4、原场回放 7/7 命中。外取 Sail I7／I8 的路径数仍有 8 项基线失败。 [验证报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unwrap-reuse.md)
+
+**首次读绑定候选未达到总调用目标。** T32 同窗首次读 241,928→72,842 次，全进程同窗 955,733→739,003 次。剩余最多的是联合候选收窄和定义投影。候选 `79ff2411` 已合入 isarch（FR）。 [实测与反例](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-first-read-simplify.md)
+
+**2026-11-25 合入版两小时长测已收尾。** Isla `4a98d3ce`。本机 T64 STORE 到限后约 28 秒发布 partial，保留 13 条正常终态，3 份样本后态核对通过，读回静态事实重算到限。4090 T48 LOAD 自动重跑满两小时，6 条正常终态、5 个读根在途，7800 秒外限内无缓存。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125b.md)
+
+**2026-11-25 LOAD／STORE 全符号长跑已结束。** Isla `f0a1a6e8` 两项均跑满 7200 秒，正常终态 6／8，完整 DAG 和 partial 均未发布。冻结版本的 SIGTERM 只补诊断。整场限时选项在两项退出后合入 `1978d0b0`，合入版长跑缓存待验证。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125.md)
+
+**LOAD 共享访存入口已验收。** LH/LHU、LW/LWU 各自共享一次读并保留两个编码代表。地址分片已移除，STORE 恢复原有 4 个入口。 [最终改动与回归](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-entry-split.md#最终保留共享访存入口)
+
+**2026-11-25 PMP／PTE 必死错误叶候选已完成性能对照。** Isla `e900dacf` 的隔离候选将本机 T64 的 LOAD／STORE 首轮翻译根提交中位从 54.06／56.02 秒降到约 0.87 秒，两项观测到的 NA4 和 PTE 认证叶均归零。两项仍未生成完整 DAG。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-errleaf-pmp.md)
+
+**整场停止后的 20 秒发布门槛仍待解决。** 最终本机 T64／300 秒 LOAD 到限后 52.30 秒发布，正常退出流程返回 124。独立探针单次文件同步用时 34.97 秒。非空 LOAD 的静态事实重算与抽样通过。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-graceful-stop.md)
+
+**顶层区域跳过入口查询已按契约条件停止。** 双臂夹具原生查询 2→0，普通回退补查通过。单边可达时迹新增死臂读，Force 可由正常返回变为退出 86。已撤回候选。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md)
+
+**入口见证复用已完成定点验收。** Sv39 STORE 双侧检查从 76.892 秒降至至多 0.551 秒。完整 LOAD／STORE 在限时内结束的根较少，整指令收益尚未证实。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-skip-entry-check.md#保持契约的提速)
+
+**标量候选上界原生实现已在 isarch。** 基于 Isla `32028a56` 的缩小 Sv39 LOAD 对照在五个第二轮读点跳过联合枚举，求域中位 11.98→5.28 秒，120 秒内总 CPU 增加 4.1%。整配置 T32／2400 秒两组在该读点均未返回。增量重写合并后两轮夹具复验通过。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-scalar-domain-persist.md)
 
 **LOAD 末段待量第二次 RAM 读长。** 五个长根末次标出的元数据汇合都已返回。本机 T32 短探针已验证带符号栈，下一步在合入版按读长入口和出口测墙钟及联合枚举次数。 [诊断与观测方案](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-late-roots-diagnosis.md)
 
 **逐路径限时放宽至 7200 秒后，LOAD 在 4090／T48 仍未生成 DAG。** 程序限时到达时，`vmem_read_addr@149` 还有 5 个长根在途。日志记录 6 条正常终态、0 条错误叶，未观察到逐路径超时丢弃。未发布 manifest，读回和抽样缺少缓存输入。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-2h-relaxed.md)
 
 **LOAD 稀疏代入候选已完成对照。** 本机 T32／1500 秒两侧各结束 2 个目标长根，候选的共同窗口 CPU 下降 44.2%，采样峰值 RSS 增加 8.3%。目标根整体推进及完整 DAG 等价未签收。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md)
+
+**原生增量重写及化简优化已合入本地 isarch `4a98d3ce`。** 六个旧字段报未知字段，Rust、Sail I1–I6 和 MRET 通过。简报指定合并版在本机 T64／600 秒 LOAD 结束 49 个根，未见 panic。 [合并验证](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md#合入-isarch)
+
+**Z3 化简调用点收缩未达到总量 10% 目标。** 同窗基线 2,039,386 次，第二轮 1,138,594 次，均结束 49 个根。第三轮 1,246,174 次、结束 40 个根，首次读绑定仍有 1,064,969 次。运行中观察到同一 AST 会随子图引用状态变化而获得不同的原生化简结构。 [逐轮结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-incremental-rewrite.md#z3_simplify-剩余调用点)
 
 **LOAD 化简与代入的增量调查已完成。** Z3 的 C API 每次新建改写器。LOAD／T32 长根的联合代入有 90.25% 同根重复，有界窗口内完整键重复 0 次。优先验证子图复用，保持活跃前缀的候选失效条件。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-simplify-incremental.md)
 
@@ -989,4 +1013,14 @@ Isla `fix/z3-link-tests-20261119@49c1c05e` 基于 `92945c96`，构建时核验�
 
 2026-11-25 P-G B 臂入口复验完成。合入 isarch `32028a56` 后，候选 `727f2544` 的同线程热入口中位为 0.318 ms，同批大冷入口改善 2.19 倍。T64／600 秒关闭和缺省开启各 47 个成功根，CPU 和峰值 RSS 为关闭的 1.019、1.278 倍。门槛 150 认领 227 次但少 1 个翻译根，沿用 200。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-pg-entry-1ms.md#合入-isarch-32028a56-后复验)
 
+### 2026-11-25 有限域两处化简仍高于 5 万次
+
+候选 `8bfefb88`（已合入 isarch）已完成 Rust、Sail I1–I6、MRET 和本机同窗对照。后段两处 145,815 次，其中联合收窄 80,027 次、定义投影 65,788 次。后续优化须保留引用计数反例的结构判定。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-finite-domain-calls.md)
+
+寄存器向量写日志 `1335a546` 已完成验证并合入 isarch（OV2）。局部读开销下降，第二对查询未达三分之一目标。600 秒同窗内，STORE 成功根 51 → 58，LOAD 33 → 33。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-overlay-register.md)
+
 OV2 写日志下标比较已交付私有候选 `4150a70f`。固定 LD 两次达到 8.66 秒门槛，长窗 LOAD／STORE 成功根 33／59；历史 14 秒回归未稳定复现。[结果](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-ov2-z3-slow.md)
+
+### 2026-11-26 主线 LOAD 长根
+
+`35e64943`（已合入 isarch `e80727c4`）完成全部回归和本机一小时对照。task 275、278 到 100 万步的根内耗时分别改善 1.7、1.9 倍。三个根尚未完成，后续热点为具体位宽的唯一值证明。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
