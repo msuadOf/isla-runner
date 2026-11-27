@@ -25,10 +25,12 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（1 项）
+### 进行中（3 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
+| 第 1 项第一步：LOAD 每次具体化入口内部的墙钟与分解（600 秒，必要时 1800 秒） | Codex sol high，job `task-mwz85mn0-0muzv4`（线程 `01a21df0-f692-7a51-a62a-016f124ddbae`） | `.worktree/isla-load-long-20261126`，`probe/concrete-length-20261127` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-concrete-length-inner.md)；交 `result-concrete-length-inner.md` 后由 Claude 定方案。 |
+| 第 2 项第一步：STORE 写根卡点定位（只读已有 2 小时日志） | Codex sol high，job `task-mwz85mop-aon6rb`（线程 `01a21df0-f701-77c2-9cb5-69b381cf1c5d`） | 只读，产物在 `.worktree/isla-load-long-20261126/artifacts/store-write-root-locate/` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-write-root-locate.md)；交 `result-store-write-root-locate.md`。 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 已决定不做
