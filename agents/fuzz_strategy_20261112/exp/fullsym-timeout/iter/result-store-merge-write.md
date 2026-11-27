@@ -45,7 +45,7 @@ Sail 中 `bytes > 0`，该子访问切片从 `8 * offset * bytes` 到 `8 * (offs
 
 ## 修法 2 的实现与测量
 
-功能提交为 `b92d363b`，父提交为 `c21020be`。私有分支顶端保留重放后的诊断提交 `7ee2f031`。回归和同窗的候选二进制直接从功能提交构建，基线使用同一个 Z3 安装及 `smt-thread-interrupt` 构建 `c21020be`。初次恢复时已核对 scheduler 队列与运行目录，1800 秒任务此前尚未派发。编译配额不足时，清理本轮基线工作树的可重建调试产物后重试。 [候选构建](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/feature-build.log) · [基线构建](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/baseline-c210-build.log)
+功能提交为 `b92d363b`，父提交为 `c21020be`。私有分支顶端保留重放后的诊断提交 `7ee2f031`。回归和同窗的候选二进制直接从功能提交构建，STORE 两组都使用同一个 Z3 安装及 `smt-thread-interrupt` 构建。初次恢复时已核对 scheduler 队列与运行目录，1800 秒任务此前尚未派发。编译配额不足时，清理本轮基线工作树的可重建调试产物后重试。 [候选构建](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/feature-build.log) · [基线构建](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/baseline-c210-build.log)
 
 遵循 Astra 评审第 1.1 节，普通指令拒绝和操作数重试拒绝在转换成前缀切点前共用一个窄接口。它要求当前指令仍在独立候选片段入口，活动 owner 与完整守卫同属于该片段保存点，失败指令至多新增纯定义。先用结构证据，其后调用统一候选检查。证实不可达后，只清除当前指令保存点及该继续片段。较早的安全义务有可达反例或无法确认时，保留原拒绝交给既有流程，以防祖先随后无继续片段时回滚掉旧义务。无法确认片段归属、无 SMT、强制或限额出口维持既有处置。 [Astra 评审](../../../../path_merge_calibration_20261128/plan-review-astra.md#11-的反例与可实现的边界) · [入口校验](../../../../../.worktree/isla-store-merge-write-20261128/isla-lib/src/smt/transaction.rs) · [拒绝处理](../../../../../.worktree/isla-store-merge-write-20261128/isla-lib/src/executor/region_merge/prefix_commit.rs)
 
@@ -53,5 +53,126 @@ Sail 中 `bytes > 0`，该子访问切片从 `8 * offset * bytes` 到 `8 * (offs
 | --- | --- |
 | TDD | 旧版将零位不可达夹具保留为 3 叶，目标为 1 叶。收窄版 3 个测试通过，覆盖可达正宽、上界含零而完整前提排除零、真实可达零宽、较早可达的延后断言反例，以及已经写 RAM 的兄弟片段。逐输入核对返回结果和实际写宽。 [红测](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/scoped-red.log) · [绿测](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/scoped-green.log) |
 | 格式与 Rust | `cargo fmt --check` 和 `git diff --check` 通过。isla-lib 1478 通过、0 失败、27 忽略，精确过滤既有失败 `primop::tests::i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。isla 套件退出 0，其主库 306 项通过。为编码回环测试在两份专用工作树链接冻结的 `rv64d.ir`。 [isla-lib](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/isla-lib.log) · [isla 套件](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/isla.log) |
-| Sail I1–I8 | B64／B129 各跑 off、recursive、flat。两组均为 44 项通过、4 项 I8 形状失败。I8 在两种位宽的两种合并模式中均为预期 2 叶、实际 4 叶。 [基线](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-A.log) · [候选](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-B.log) · [路径比较](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-comparison.json) |
+| Sail I1–I8 | B64／B129 各跑 off、recursive、flat。两组均为 44 项通过、4 项 I8 形状失败。I8 在两种位宽的两种合并模式中均为预期 2 叶、实际 4 叶。48 份路径 JSON 在按路径重排后逐字段一致。 [基线](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-A.log) · [候选](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-B.log) · [路径比较](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-comparison.json) |
 | MRET | `make -o build-isarch solve-MRET -j 8 THREADS=8` 使用已构建的候选二进制。退出 0，生成 2 条用例，错误和未完成路径均为 0。 [MRET 结果](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/mret/rv64_zMRET.json) |
+
+首次实际运行两组于 04:10:03 同窗启动。约 1523 秒时，scheduler 写入状态文件遇到磁盘配额错误并退出。候选收到 SIGTERM 后开始发布部分缓存，写二进制条目时也触发配额错误。两版均无可读缓存清单。中途日志保留了三次回收和 SD、SW、SH 的区域汇合证据。复跑继续使用同一对冻结二进制，临时目录指向 `/data1/baiyifan/tmp-codex`，已清理本任务的可重建编译产物。 [中断证据](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800/scheduler-retry.log) · [中断窗口统计](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800/summary.json)
+
+### STORE 1800 秒同窗
+
+基线与候选在 `public-Super-Server` 随同一个 scheduler 预约启动，各用 `-T 64`。包装器的启动记录相差 0.212 毫秒。逐路径和程序限时均为 1800 秒，外限 1890 秒。首个调度器因磁盘配额在排队阶段退出，经核对两版均尚未启动。清理本轮的可重建调试产物后重新派发。 [A 命令](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/command.json) · [B 命令](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/command.json) · [预约与退出](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/scheduler-retry/results.jsonl)
+
+| 指标 | A 基线 | B 候选 |
+| --- | ---: | ---: |
+| 整场墙钟秒 | 1805.062 | 1805.204 |
+| 成功根 | 84 | 86 |
+| 未完成路径 | 7 | 3 |
+| 原生 Z3 检查次数 | 223 | 187 |
+| 原生 Z3 检查累计秒 | 7704.073 | 5562.554 |
+| 拒绝前片段检查次数 | 0 | 3 |
+| 不可达片段回收次数 | 0 | 3 |
+| 拒绝前片段检查累计秒 | 0.000 | 60.222 |
+| 其中原生检查次数 | 0 | 6 |
+| 其中原生检查累计秒 | 0.000 | 8.866 |
+| 分叉总数 | 21 | 14 |
+| 推演拒绝总数 | 25 | 26 |
+| 发布叶数 | 16 | 12 |
+
+原生秒数按日志中已完成的 `CheckSat` 与 `CheckSatAssuming` 累加。片段检查时间还含结构判定与安全义务确认。成功根按 `merge_root_end.outcome=success` 计。 [A 日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/raw.log) · [B 日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/raw.log) · [结构化汇总](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/summary.json)
+
+| 原六个拒绝键 | A 基线 | B 候选 |
+| --- | ---: | ---: |
+| `vmem_write_addr@106 → vmem_write_addr@135`（`StateEffect`） | 4 | 4 |
+| `sail_mem_write@44 → sail_mem_write@44`（`RetryOperand`） | 6 | 12 |
+| `clint_store@454 → clint_store@454`（`RetryOperand`） | 5 | 3 |
+| `checked_mem_write@6 → sail_mem_write@44`（`StateEffect`） | 3 | 0 |
+| `checked_mem_write@13 → sail_mem_write@44`（`StateEffect`） | 3 | 0 |
+| `vmem_write_addr@218 → vmem_write_addr@135`（`StateEffect`） | 3 | 4 |
+
+A 另记录 `translateAddrWithPBMT@13 → translateAddrWithPBMT@13` 的 `ProgramStopped` 1 次。B 另记录 `vmem_write_addr@291 → vmem_write_addr@135` 的 `StateEffect` 3 次。
+
+| 分叉函数与源码位置 | A 基线 | B 候选 |
+| --- | ---: | ---: |
+| `checked_mem_write` · `sys/mem.sail 287:4 - 287:11` | 3 | 0 |
+| `checked_mem_write` · `sys/mem.sail 289:6 - 294:7` | 3 | 0 |
+| `sail_mem_write` · `/home/baiyifan/.opam/default/bin/../share/sail/lib/concurrency_interface/read_write_v1.sail 241:20 - 241:68` | 5 | 0 |
+| `vmem_write_addr` · `sys/vmem_utils.sail 234:2 - 277:18` | 0 | 3 |
+| `vmem_write_addr` · `sys/vmem_utils.sail 239:6 - 239:15` | 4 | 4 |
+| `vmem_write_addr` · `sys/vmem_utils.sail 264:14 - 264:20` | 3 | 4 |
+| `width_enc_forwards` · `1524:0 - 0:0` | 1 | 1 |
+| `width_enc_forwards` · `1533:0 - 0:0` | 1 | 1 |
+| `width_enc_forwards` · `1542:0 - 0:0` | 1 | 1 |
+
+| task 的 `checked_mem_write@6` 结果 | A 基线 | B 候选 |
+| --- | --- | --- |
+| 273 SD | `partial_commit_prefix` · 11.33 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/raw.log#L94090) | `success` · 55.10 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/raw.log#L91470) |
+| 274 SW | `partial_commit_prefix` · 11.19 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/raw.log#L91769) | `success` · 56.25 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/raw.log#L92049) |
+| 275 SH | `partial_commit_prefix` · 11.48 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/raw.log#L94068) | `success` · 51.97 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/raw.log#L93690) |
+| 276 SB | `success` · 14.35 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/raw.log#L85297) | `success` · 13.58 秒 · [日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/raw.log#L90240) |
+
+| task | A 基线叶数 | B 候选叶数 |
+| --- | ---: | ---: |
+| 273 SD | 5 | 3 |
+| 274 SW | 5 | 3 |
+| 275 SH | 3 | 3 |
+| 276 SB | 3 | 3 |
+
+两组发布缓存的路径段和共享段均解码至文件末尾。逐叶的异常号和 `mtval` 取自访存异常载荷。每个写事件列出地址和宽度，有守卫的事件仅在守卫为真时提交。CLINT 列给出符号前后态不同的寄存器，样本列另给已导出输入的实际值变化。样本列中的三项数字依次是接纳、一致与不一致的路径数。
+
+**A** 导出 13/16 份代表样本，13 份经 `--check-samples` 接纳且一致。 [缓存清单](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/cache/STORE/manifest.json) · [逐叶提取](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/cache-leaves.json)
+
+| 叶／task | 返回 | 异常号 | `mtval` | RAM 写事件 | CLINT 符号后态可能变化 | 样本 |
+| --- | --- | --- | --- | --- | --- | --- |
+| L01／273 SD | `Retire_Success` | — | — | `v48244` ×1／8 B | 无 | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L01/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L01/check.json) |
+| L05／273 SD | `Memory_Exception` | 7 | `v765` | 0 | mtime、mtimecmp、mip | 7／`0x0000000000000080`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L05/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L05/check.json) |
+| L06／273 SD | `Memory_Exception` | 6/7/15 | `v765` | 0 | 无 | 15／`0xdd00027fff4443fd`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L06/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L06/check.json) |
+| L09／273 SD | `Retire_Success` | — | — | 0 | mtime、mtimecmp、mip | `Retire_Success`，CLINT mip，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L09/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L09/check.json) |
+| L11／273 SD | `Memory_Exception` | 7 | `v765` | 0 | 无 | 导出到限，无完整样本，退出码 137，310.1 秒 · [读回结果](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L11/exit.json) |
+| L02／274 SW | `Memory_Exception` | 7 | `v765` | 0 | mtime、mtimecmp、mip | 7／`0x00000000380004a8`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L02/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L02/check.json) |
+| L04／274 SW | `Memory_Exception` | 6/7/15 | `v765` | 0 | 无 | 15／`0x6802107f8fed1e1f`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L04/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L04/check.json) |
+| L13／274 SW | `Memory_Exception` | 7 | `v765` | 0 | 无 | 导出到限，无完整样本，退出码 137，310.1 秒 · [读回结果](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L13/exit.json) |
+| L15／274 SW | `Retire_Success` | — | — | `v48246` ×1／4 B | 无 | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L15/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L15/check.json) |
+| L16／274 SW | `Retire_Success` | — | — | 0 | mtime、mtimecmp、mip | `Retire_Success`，CLINT mtime，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L16/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L16/check.json) |
+| L10／275 SH | `Retire_Success` | — | — | `v48236` ×1／2 B | 无 | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L10/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L10/check.json) |
+| L12／275 SH | `Memory_Exception` | 7 | `v755` | 0 | 无 | 导出到限，无完整样本，退出码 137，310.2 秒 · [读回结果](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L12/exit.json) |
+| L14／275 SH | `Memory_Exception` | 6/7/15 | `v755` | 0 | 无 | 7／`0x0000000000000231`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L14/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L14/check.json) |
+| L03／276 SB | `Memory_Exception` | 7 | `v468` | `v41052` ×1／1 B（守卫） | mtimecmp、mip | 7／`0x01ffaa901bffffff`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L03/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L03/check.json) |
+| L07／276 SB | `Memory_Exception` | 7/15 | `v468` | 0 | 无 | 15／`0x8f070060003ff010`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L07/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L07/check.json) |
+| L08／276 SB | `Retire_Success` | — | — | `v41052` ×1／1 B（守卫） | mtimecmp、mip | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-readback/L08/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/leaf-check/L08/check.json) |
+
+**B** 导出 11/12 份代表样本，11 份经 `--check-samples` 接纳且一致。 [缓存清单](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/cache/STORE/manifest.json) · [逐叶提取](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/cache-leaves.json)
+
+| 叶／task | 返回 | 异常号 | `mtval` | RAM 写事件 | CLINT 符号后态可能变化 | 样本 |
+| --- | --- | --- | --- | --- | --- | --- |
+| L03／273 SD | `Memory_Exception` | 6/7/15 | `v765` | 0 | 无 | 15／`0xdd00027fff4443fd`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L03/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L03/check.json) |
+| L04／273 SD | `Retire_Success` | — | — | `v48240` ×1／8 B（守卫），`v48240` ×1／4 B（守卫），`v48240` ×1／2 B（守卫），`v48240` ×1／1 B（守卫） | mtime、mtimecmp、mip | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L04/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L04/check.json) |
+| L09／273 SD | `Memory_Exception` | 7 | `v765` | `v48240` ×1／8 B（守卫），`v48240` ×1／4 B（守卫），`v48240` ×1／2 B（守卫），`v48240` ×1／1 B（守卫） | mtime、mtimecmp、mip | 7／`0x0120007fc0003008`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L09/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L09/check.json) |
+| L02／274 SW | `Memory_Exception` | 6/7/15 | `v765` | 0 | 无 | 15／`0x6802107f8fed1e1f`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L02/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L02/check.json) |
+| L08／274 SW | `Retire_Success` | — | — | `v48240` ×1／4 B（守卫），`v48240` ×1／8 B（守卫），`v48240` ×1／2 B（守卫），`v48240` ×1／1 B（守卫） | mtime、mtimecmp、mip | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L08/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L08/check.json) |
+| L12／274 SW | `Memory_Exception` | 7 | `v765` | `v48240` ×1／4 B（守卫），`v48240` ×1／8 B（守卫），`v48240` ×1／2 B（守卫），`v48240` ×1／1 B（守卫） | mtime、mtimecmp、mip | 导出到限，无完整样本，退出码 137，310.1 秒 · [读回结果](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L12/exit.json) |
+| L07／275 SH | `Retire_Success` | — | — | `v48230` ×1／2 B（守卫），`v48230` ×1／8 B（守卫），`v48230` ×1／4 B（守卫），`v48230` ×1／1 B（守卫） | mtime、mtimecmp、mip | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L07/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L07/check.json) |
+| L10／275 SH | `Memory_Exception` | 7 | `v755` | `v48230` ×1／2 B（守卫），`v48230` ×1／8 B（守卫），`v48230` ×1／4 B（守卫），`v48230` ×1／1 B（守卫） | mtime、mtimecmp、mip | 7／`0x0101114080000bc8`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L10/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L10/check.json) |
+| L11／275 SH | `Memory_Exception` | 6/7/15 | `v755` | 0 | 无 | 7／`0x0000000000000231`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L11/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L11/check.json) |
+| L01／276 SB | `Memory_Exception` | 7 | `v468` | `v41052` ×1／1 B（守卫） | mtimecmp、mip | 7／`0x01ffaa901bffffff`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L01/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L01/check.json) |
+| L05／276 SB | `Memory_Exception` | 7/15 | `v468` | 0 | 无 | 15／`0x8f070060003ff010`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L05/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L05/check.json) |
+| L06／276 SB | `Retire_Success` | — | — | `v41052` ×1／1 B（守卫） | mtimecmp、mip | `Retire_Success`，CLINT 无，一致 · [样本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-readback/L06/sample.jsonl) · [复核](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/leaf-check/L06/check.json) |
+
+### 逐叶样本复核
+
+第一次样本预约在创建运行目录时触发磁盘配额，样本进程尚未启动。为减少磁盘占用，无损归档本任务两份旧二进制，待本机节点释放后重新预约。逐叶复制原缓存条目和父段链，只重编号引用。每次最多并行两个 `-T 64` 进程，单叶缓存置于 `/data1/baiyifan/tmp-codex`，该叶的导出与复核结束后释放。选取每叶首个完整样本，导出限时 300 秒，`--check-samples` 限时 180 秒，均使用该版冻结二进制。 [首次提交](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/samples-scheduler.log) · [任务和环境](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/samples-task.json) · [逐叶执行脚本](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/check-inventory.py)
+
+| 样本指标 | A 基线 | B 候选 |
+| --- | ---: | ---: |
+| 发布叶 | 16 | 12 |
+| 有读回退出记录 | 16 | 12 |
+| 完整样本 | 13 | 11 |
+| 有复核判定 | 13 | 11 |
+| 复核接纳 | 13 | 11 |
+| 复核接纳且一致 | 13 | 11 |
+| 有不一致的样本 | 0 | 0 |
+| 无完整样本 | 3 | 1 |
+| 已导出但无复核判定 | 0 | 0 |
+
+scheduler 确认样本批次退出，耗时 3017.2 秒，退出码 0。两组缓存均为 1800 秒到限时的部分发布，样本复核覆盖表中记录的具体输入。 [scheduler 退出](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/samples-scheduler-retry/results.jsonl) [逐组退出](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/samples-exit.json) · [A 样本日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/samples.log) · [B 样本日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/samples.log)
+
+候选回收 3 个不可达继续片段。SD、SW、SH 在目标写入区域均完成汇合，两个指向 RAM 写的拒绝键各由 3 次降至 0 次。整场未完成路径由 7 降至 3，原生 Z3 累计秒下降 27.8%。总推演拒绝由 25 增至 26，其中 `sail_mem_write@44` 的 `RetryOperand` 由 6 增至 12。
