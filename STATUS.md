@@ -25,7 +25,7 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（5 项）
+### 进行中（6 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | 第 2 项第二步：区域外普通检查使用 SAT 见证池（诊断 sat／unsat 分布 + 候选），STORE 1200 秒对照 | Codex sol high，job `task-mwz96poz-ujd591`（线程 `01a21e0b-5db4-7181-b8bb-81bc65014917`） | `.worktree/isla-store-witness-20261128`，`perf/store-witness-20261128` | 依据：[我的分析](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/analysis-store-bottleneck-1128.md)（第一步定位已交 [报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-write-root-locate.md)）；[简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-witness-depth0.md)。 |
 | 第 3 项：剩余开关缺省开。对照已交（[报告](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-defaults-on.md)，[我的判断](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/analysis-defaults-on-1128.md)）：A、B 组合入（B 按“能合并就合并”），正在收尾测试失败；C 组不合入（非合并能力、无收益证据） | Codex sol high（续接线程 `01a21df4-f5b9-71b2-8202-c4d005ff547f`） | `.worktree/isla-defaults-on-20261128`，A 组新分支 `perf/defaults-a-20261128` | A、B 组收尾通过后由 Claude 合入 isarch。 |
 | 第 2 项 S2：区域内写宽局部具体化后 RAM 写不再被拒（先审方案、定位拒绝点，再修，STORE 1800 秒对照） | Codex sol high，job `task-mwzbu1k2-jxeoek`（线程 `01a21e4f-3b9b-7001-9134-56f2e492d0b1`） | `.worktree/isla-store-merge-write-20261128`，`perf/store-merge-write-20261128` | 依据：[逐叶清单](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-store-leaf-inventory.md)与[我的分析](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/analysis-store-bottleneck-1128.md)：SB 已合到 3 片叶，SD／SW／SH 因子访问宽为符号被拆出重复叶；[简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-merge-write.md)。 |
+| path merge 能力校准：Claude 审架构、写 Sail 回归测试草稿与方案；Astra 并行只读审查（job `task-mwzcgfyi-1mcfun`，线程 `01a21e5f-2e0c-7522-9eab-8d49d9060aa1`），之后方案交 Astra review、Codex 接入执行 | Claude 主导 | 审查只读主线 `isarch@e80727c4` | [Astra 简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-pm-arch-review-astra.md)；交 `result-pm-arch-review-astra.md`。 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 已决定不做
