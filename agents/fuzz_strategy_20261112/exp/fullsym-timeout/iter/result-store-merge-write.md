@@ -42,3 +42,16 @@ Sail 中 `bytes > 0`，该子访问切片从 `8 * offset * bytes` 到 `8 * (offs
 2. 在零位候选进入 RAM 写前单独判定该臂。先走现有结构判定，仍不确定时复用统一的求解入口。判死的臂可回收，仍可达的零宽写沿用现有拒绝。这个方案处理范围更窄，代价是可能在延后查询区域引入一次提前检查。
 
 取得 SB、SW、SD 全部证据后，经 scheduler 提前取消。监督器在 870.32 秒确认退出，调度结果为 `cancelled`、退出码 143，已核对 isarch 进程退出。按简报停在第二步，功能红测、功能回归、1800 秒基线／候选对照和新样本复核均未启动。 [scheduler 退出证据](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/diagnosis/scheduler/results.jsonl)
+
+## 修法 2 的实现与测量
+
+功能提交为 `b92d363b`，父提交为 `c21020be`。私有分支顶端保留重放后的诊断提交 `7ee2f031`。回归和同窗的候选二进制直接从功能提交构建，基线使用同一个 Z3 安装及 `smt-thread-interrupt` 构建 `c21020be`。初次恢复时已核对 scheduler 队列与运行目录，1800 秒任务此前尚未派发。编译配额不足时，清理本轮基线工作树的可重建调试产物后重试。 [候选构建](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/feature-build.log) · [基线构建](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/baseline-c210-build.log)
+
+遵循 Astra 评审第 1.1 节，普通指令拒绝和操作数重试拒绝在转换成前缀切点前共用一个窄接口。它要求当前指令仍在独立候选片段入口，活动 owner 与完整守卫同属于该片段保存点，失败指令至多新增纯定义。先用结构证据，其后调用统一候选检查。证实不可达后，只清除当前指令保存点及该继续片段。较早的安全义务有可达反例或无法确认时，保留原拒绝交给既有流程，以防祖先随后无继续片段时回滚掉旧义务。无法确认片段归属、无 SMT、强制或限额出口维持既有处置。 [Astra 评审](../../../../path_merge_calibration_20261128/plan-review-astra.md#11-的反例与可实现的边界) · [入口校验](../../../../../.worktree/isla-store-merge-write-20261128/isla-lib/src/smt/transaction.rs) · [拒绝处理](../../../../../.worktree/isla-store-merge-write-20261128/isla-lib/src/executor/region_merge/prefix_commit.rs)
+
+| 回归 | 结果 |
+| --- | --- |
+| TDD | 旧版将零位不可达夹具保留为 3 叶，目标为 1 叶。收窄版 3 个测试通过，覆盖可达正宽、上界含零而完整前提排除零、真实可达零宽、较早可达的延后断言反例，以及已经写 RAM 的兄弟片段。逐输入核对返回结果和实际写宽。 [红测](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/scoped-red.log) · [绿测](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/scoped-green.log) |
+| 格式与 Rust | `cargo fmt --check` 和 `git diff --check` 通过。isla-lib 1478 通过、0 失败、27 忽略，精确过滤既有失败 `primop::tests::i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。isla 套件退出 0，其主库 306 项通过。为编码回环测试在两份专用工作树链接冻结的 `rv64d.ir`。 [isla-lib](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/isla-lib.log) · [isla 套件](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/isla.log) |
+| Sail I1–I8 | B64／B129 各跑 off、recursive、flat。两组均为 44 项通过、4 项 I8 形状失败。I8 在两种位宽的两种合并模式中均为预期 2 叶、实际 4 叶。 [基线](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-A.log) · [候选](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-B.log) · [路径比较](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/sail-comparison.json) |
+| MRET | `make -o build-isarch solve-MRET -j 8 THREADS=8` 使用已构建的候选二进制。退出 0，生成 2 条用例，错误和未完成路径均为 0。 [MRET 结果](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/regression/mret/rv64_zMRET.json) |
