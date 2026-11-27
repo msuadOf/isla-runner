@@ -109,3 +109,58 @@ MRET 两轮试跑均显示 A 开启时样例次序与路径签名互换，非法
 [perf-results]: ../../../../../.worktree/isla-defaults-on-20261128/artifacts/defaults-on/scheduler-run/results.jsonl
 [readback-results]: ../../../../../.worktree/isla-defaults-on-20261128/artifacts/defaults-on/readback-scheduler-run/results.jsonl
 [summary]: ../../../../../.worktree/isla-defaults-on-20261128/artifacts/defaults-on/summary.txt
+
+## A、B 组合入准备
+
+按后续决定，在 `perf/defaults-a-20261128` 准备开启 A 组十项部分提交与 B 组定长汇合续接。分支基点为 `6a35b1b3`，B 组摘取提交为 `82ef8bad`，回归夹具提交为 `acbe29d7`。C 组提交 `4a4388b9` 仍在原实验分支，本分支的增量选择图和约束依赖切片均沿用缺省关闭。
+
+### 七项回归及处理
+
+A+B 修订前的 `isla-lib` 全库复现原来的 7 项失败，未出现新增 B 组失败。修订后的全库 1,474 项通过、0 失败，原有 27 项忽略，仅过滤指定的 `i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check`。新增一个显式关闭操作数部分提交的用例，用于保留原来的拒绝断言。[修订前][ab-prep-red] · [修订后][ab-prep-green]
+
+| 用例 | 处理与验证 |
+| --- | --- |
+| `verified_prefix_requires_master_and_the_specific_reason_category` | 测试初始配置显式关闭十项部分提交，再逐项开启总开关与拒绝类别，保留原判定矩阵。 |
+| `unknown_z3_nested_arm_keeps_root_and_survivor` | 独立测试进程关闭 `partial_commit_unknown_z3`。保留仅余一条返回 `false` 的路径、根仍合并、丢弃一条未判定路径的断言。 |
+| `unknown_z3_nested_arm_panics_in_both_organizers` | 独立测试进程关闭同一选项。保留两种组织方式触发分支可行性 panic、丢弃路径数仍为 0 的断言。 |
+| `region_merge_policy_inheritance_and_global_off` | 独立测试进程关闭 `partial_commit_control`。保留局部 `off` 的 3 条路径，以及继承和强制模式各 1 条路径。 |
+| `prefix_disabled_by_default_replays_the_root` | 改名为 `prefix_replays_the_root_when_disabled`，显式关闭 `partial_commit_prefix`，保留整根重放断言。 |
+| `region_util_depth_above_sixteen_keeps_all_input_behavior` | 验收新的单路径结果。普通执行始终为 41 条路径，合并后为 1 条。缺省、16、32、64、−1 模式的记录最大深度依次为 40、16、32、40、40。Z3 核对输入覆盖和返回值等价均通过，说明父区继续汇合可减少路径且遵守深度上限。[逐模式结果][ab-prep-depth] |
+| `symbolic_finite_domain_region_preserves_retry_and_rollback` | 使用生产区域入口建立带守卫的祖先逻辑臂。缺省开启时校验两个互补片段、各自逻辑臂和完整守卫。显式关闭时保留 `RetryOperand` 拒绝断言。两种模式均保留有限域、唯一值、回滚和零查询断言。[定向回归][ab-prep-retry] |
+
+### 祖先逻辑臂不变量
+
+原夹具手工写入 `RegionExecution` 后直接重试，缺少的祖先逻辑臂在真实执行到达分片入口时不可达。沿调用链核对如下。
+
+- `region_merge.rs:598–621` 的分片入口取父臂，用它分配互补子臂。`region_merge.rs:652–664` 的操作数重试与 `region_merge.rs:993–1017` 的内层拒绝均使用该入口。长度与具体值重试分别在 `symbolic_length.rs:898–910`、`concrete_values.rs:192–200` 检查当前区域执行状态后进入分片。
+- `region_merge.rs:1190–1266` 先建立区域入口帧和访问记录。常规区域在 `region_merge.rs:1491–1526` 分配逻辑臂、建立带守卫的保存点并激活该臂。循环组织在 `region_merge.rs:2139–2152` 做同样的分配和激活。`region_engine.rs:26–40` 在构造可执行臂时写入 `region_arm`。普通调用和汇合恢复分别在 `frame.rs:771–778`、`region_engine.rs:626–635` 同时传递区域状态和臂归属。
+- 定长汇合续接在 `region_merge/consumer_continuation/width_closed.rs:355–366` 继承并要求到达项已有逻辑臂，激活后才推进。消费者续接的临时聚合帧带着待交付片段进入组织器（`region_merge/consumer_continuation.rs:98–114`）。执行循环在解释指令前先挂起该帧（`executor.rs:2460–2462`），组织器再按每个片段的逻辑臂继续（`region_merge.rs:1295–1317`）。根交付仅在外层区域状态为空时清除逻辑臂（`region_merge/delivery.rs:66–89`）。
+- 两份 2 小时历史场景的十项 A 配置均为 `true`，文件哈希与历史缓存清单一致。LOAD 和 STORE 分别在 7,207.56 秒和 7,216.11 秒主动到限，日志均未出现该 panic。此次修订复用了 `prepare_region_base`、`branch_arm` 和求解器逻辑臂作用域，原不变量检查保持生效。[LOAD 长跑][ab-prep-long-load] · [STORE 长跑][ab-prep-long-store]
+
+### MRET 守卫类与样例
+
+基点 `e80727c4` 和 A+B 使用同一冻结 IR、ISA 配置及 Z3。两份路径缓存都完整，各有两条路径。按返回值配对，从检查点重建路径断言和带父臂条件的规范守卫，用 Z3 分别核对路径断言的异或、五个对应规范守卫的异或，均为 UNSAT。穷举五位守卫的 32 种向量后，两边得到相同集合。[守卫类汇总][ab-prep-guards] · [Z3 判定记录][ab-prep-z3]
+
+| 返回值 | 基点路径签名 | A+B 路径签名 | 两边的可行规范守卫类 | Make 样例 `vl` |
+| --- | ---: | ---: | --- | --- |
+| `Illegal_Instruction` | 10451216379200822465 | 16294208416658607535 | 空向量 | 15 → 0 |
+| `Retire_Success` | 16294208416658607535 | 10451216379200822465 | `00111`、`10110`、`11000` | 15 → 15 |
+
+普通 Make 输出有每条样例的 102 项展示前态与后态。原生 JSONL 导出会另取求解模型，因此使用同版本、同签名的原生样例作为带类型的框架，将 Make 的这 102 项前后态逐字段写入检查输入，其余带类型字段沿用导出值。四份这样转换的 Make 样例与四份原生样例一起交给两个版本的 `--check-samples`，两边均为 8/8 样例唯一接纳、0 不一致，而且 judge 对每份样例都确认守卫与后态唯一。基点的非法指令 `vl=15` 和候选的 `vl=0` 均可被对侧同一守卫类接纳。路径签名随拆分方向或发布组次序推进（`executor.rs:2861–2883`、`region_merge/delivery.rs:85–96`），这里签名互换未改变守卫划分。所见样例值差异是对同一可行域选择了不同的求解模型。[检查输入索引][ab-prep-samples] · [基点接纳报告][ab-prep-judge-base] · [候选接纳报告][ab-prep-judge-ab]
+
+`cargo fmt --check`、`git diff --check` 均通过。`isla` 套件 372 项通过、0 失败。独立工作树执行 `make -j1 solve-MRET THREADS=64 TASTIC=default SOLVE_TIMEOUT=60s OUTER_TIMEOUT=75s` 退出 0，状态 `finished`，未完成路径为 0，产出两条样例。最终冒烟的样例及摘要与双向检查时的候选 Make 输出逐字段一致。[isla 全量日志][ab-prep-isla] · [Make 日志][ab-prep-make] · [最终 MRET 输出][ab-prep-mret]
+
+[ab-prep-red]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/regression/lib-red.log
+[ab-prep-green]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/regression/lib-green.log
+[ab-prep-depth]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/regression/depth-modes.log
+[ab-prep-retry]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/regression/finite-target.log
+[ab-prep-long-load]: ../../../../../.worktree/isla-load-long-20261126/artifacts/merge2h-load/exit.json
+[ab-prep-long-store]: ../../../../../.worktree/isla-load-long-20261126/artifacts/merge2h-store/exit.json
+[ab-prep-guards]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/mret-guards-comparison.json
+[ab-prep-z3]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/mret-guards-z3.log
+[ab-prep-samples]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/mret-check-input-index.json
+[ab-prep-judge-base]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/mret-check-baseline/report.json
+[ab-prep-judge-ab]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/mret-check-candidate/report.json
+[ab-prep-isla]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/regression/isla.log
+[ab-prep-make]: ../../../../../.worktree/isla-defaults-a-20261128/artifacts/defaults-ab/regression/mret-make-final.log
+[ab-prep-mret]: ../../../../../.worktree/isla-defaults-a-20261128/output/rv64_zMRET.json
