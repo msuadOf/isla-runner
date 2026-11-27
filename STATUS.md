@@ -25,12 +25,13 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（3 项）
+### 进行中（4 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | 第 1 项第一步：LOAD 每次具体化入口内部的墙钟与分解（600 秒，必要时 1800 秒） | Codex sol high，job `task-mwz85mn0-0muzv4`（线程 `01a21df0-f692-7a51-a62a-016f124ddbae`） | `.worktree/isla-load-long-20261126`，`probe/concrete-length-20261127` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-concrete-length-inner.md)；交 `result-concrete-length-inner.md` 后由 Claude 定方案。 |
 | 第 2 项第一步：STORE 写根卡点定位（只读已有 2 小时日志） | Codex sol high，job `task-mwz85mop-aon6rb`（线程 `01a21df0-f701-77c2-9cb5-69b381cf1c5d`） | 只读，产物在 `.worktree/isla-load-long-20261126/artifacts/store-write-root-locate/` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-store-write-root-locate.md)；交 `result-store-write-root-locate.md`。 |
+| 第 3 项：剩余开关改缺省开（十项 `partial_commit_*`、阶段 2、阶段 3；P-G 保持关），4 臂 × LOAD／STORE 600 秒对照 | Codex sol high，job `task-mwz8b8pg-rhjiei`（线程 `01a21df4-f5b9-71b2-8202-c4d005ff547f`） | `.worktree/isla-defaults-on-20261128`，`perf/defaults-on-20261128` | [简报](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/brief-defaults-on.md)；能开的直接合入，拿不准的带数据问用户。 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml`（当前 isarch 能解析第 77 行 `senvcfg = "symbolic"`） | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 已决定不做
@@ -45,8 +46,8 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | --- | --- | --- | --- | --- |
 | 1 | **LOAD 长根末段：压每次入口内部的投影工作。** 先测量，不动手：从 task 274／275／278 固定根进场（前缀回放或固定根探针，不从整场起跑），1–2 分钟一档，记录每次 `concrete_length` 入口的墙钟分布、所属 sym／site、候选数、展开的定义数和断言投影数，找出占时间大头的少数几次入口。再按数据定方案：`project_finite_values` 里用已有纯 Rust 候选求值与活动守卫先判掉必死候选，或 Carbon P5 的依赖锥切片 | Claude 定方案，Codex（sol high）实施 | `probe/concrete-length-20261127`（`.worktree/isla-load-long-20261126`，观测补丁 `7370912b`，基线 `e80727c4`） | 目标：大头入口的墙钟降到 1/10。验收看三个长根的单根墙钟及能否在 2 小时内完成；展开数只作诊断。 |
 | 2 | **STORE 写根（新增）。** 第一步不花机时：从主线 `f0d13cf2`／`e80727c4` 与 PM `1ffb6e09` 三场 2 小时的现有日志和内存快照，取出 6 条 `ProgramStop` 路径与 PM 3 个写根的最后位置、栈和耗时分布，确认退回逐路径推演后慢在哪、`clint_store` 内部慢在哪。第二步从 task 273 写根固定根进场，1–2 分钟一档采栈。候选方向：Carbon P6（实参常量特化区域准入）消 `StateEffect`，配合写根内部 `clint_store` 的提速；PM 分支 `perf/merge-complete-20261125` 已有让写根通过 @135 准入的实现（拒绝 19→0），可作起点，只取准入部分 | Claude 定方案，Codex（sol high）实施 | 待开（基线 `e80727c4`） | 先交定位报告，再定方案；目标是 6 条路径或写根在 2 小时内走完。 |
-| 3 | 开关缺省开剩余项：`partial_commit_prefix`、阶段 2（`width_closed_continuation`）、阶段 3（`incremental_choice_dag`、`coi_query_slicing`）；P-G 无净收益，保持关 | Claude 调度 | 随时可做 | 逐项本机 T64／600 秒对照；按完成性与墙钟判断，不能开的写明依据。 |
-| 4 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts` 证据；不删 scheduler 队列引用的文件；`/data1` 可用约 249 GB，低于 10 GB 才动 `300G.file` | Claude | 周期性 | isla 工作树 144 个，已合入的在每轮合入后清理。 |
+| 3 | （已派，见进行中）开关缺省开剩余项：`partial_commit_prefix`、阶段 2（`width_closed_continuation`）、阶段 3（`incremental_choice_dag`、`coi_query_slicing`）；P-G 无净收益，保持关 | Claude 调度 | 随时可做 | 逐项本机 T64／600 秒对照；按完成性与墙钟判断，不能开的写明依据。 |
+| 4 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts` 证据；不删 scheduler 队列引用的文件；`/data1` 可用约 249 GB，低于 10 GB 才动 `300G.file` | Claude | 周期性 | isla 工作树 145 个；11-28 已删 `isla-ss-gate`、`isla-long2h` 的 `target`，其余大块 `target` 属 PM 分支（STORE 项要参考）。 |
 | 5 | 探针升至 3600 秒、推进其余 345 个 clause | Claude 排期 | LOAD、STORE 均出完整 DAG 后 | — |
 
 ## T2 fuzzing 策略探索
