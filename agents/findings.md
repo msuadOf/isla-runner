@@ -3849,3 +3849,7 @@ Isla 基点 `9b21fb84` 的 H5 段数有 1、2、4 三种，二位输入 1 与 3 
 ## 继续帧的两层 RAM 选边（2026-11-28）
 
 冻结 SD (4,2) 在 vmem_write_addr@218 成功分支的第一条指令 @231 已持有两层汇合数组。基线现场两层都有汇合标记，子绑定均匹配。原生结构只推出内层 B=false，外层 A 未匹配，阻断了从当前 RAM 向下选边。候选将定义时的标签关系随绑定保存，使 @231、@234 及第二段首个 Select 使用真实写入版本。L7 的前轮成功条件与读等式在此修复后仍共同增长。 [现场与逐段数据](path_merge_calibration_20261128/result-merge-select-impl.md)
+
+## 无 H 平台的 MRET 前态域（2026-11-29）
+
+Isla `5a800d56` 的 MRET 编码回环会在 LPAD 操作码比较前检查 Zicfilp 守卫。自定义无 H 平台漏掉 `cur_privilege` 白名单时，虚拟特权级可触发 Sail `get_xLPE` 内部错误。漏掉 MPP 约束会另留一条未完成路径，此时 Make 仍可能退出 0。默认 TOML 同时约束两项。 [对照与配置](path_merge_calibration_20261128/result-mret-hypervisor.md)

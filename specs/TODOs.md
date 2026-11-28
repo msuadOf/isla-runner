@@ -1036,3 +1036,5 @@ OV2 写日志下标比较已交付私有候选 `4150a70f`。固定 LD 两次达�
 `35e64943`（已合入 isarch `e80727c4`）完成全部回归和本机一小时对照。task 275、278 到 100 万步的根内耗时分别改善 1.7、1.9 倍。三个根尚未完成，后续热点为具体位宽的唯一值证明。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
 
 **2026-11-28 继续帧汇合选边与守卫公因子**。私有分支 `perf/merge-select-20261128` 提交 `e3933650`、`e23fd022`。固定 SD (4,2) 的第二段首读使用首段实际写版本，L6／L7 读时已定引用均为 0。L7 守卫与 SD 逐段 PMP 的 1.5 倍门槛仍未达，SD 第三、第四段写侧待验。 [报告](../agents/path_merge_calibration_20261128/result-merge-select-impl.md)
+
+**2026-11-29 MRET 冒烟报错已定位。** `5a800d56` 默认配置验收通过。旧报错由定向 STORE TOML 用于自由前态触发，补齐两项前态约束后新旧 IR 均完成。 [结果](../agents/path_merge_calibration_20261128/result-mret-hypervisor.md)
