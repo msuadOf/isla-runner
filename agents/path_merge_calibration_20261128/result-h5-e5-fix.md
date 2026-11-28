@@ -41,3 +41,27 @@ H5 和 E5 在 B64、B129 的长跑递归和平铺策略下均交付 1 条路径�
 ## 遗留问题
 
 本轮功能验收通过，性能验收未签收。STORE 同窗回退，LOAD 基点终态统计不齐且候选成功根减少 12。后续优化点是 `pmpCheck@80` 上先用现有前缀与守卫证明继续侧，减少对完整 SMT 查询的需求，再按相同窗口验证。三个功能提交位于本地私有分支，临时探针只保留在证据目录。按简报保留工作树的未跟踪 `rv64d.ir` 链接。没有更新 isarch 分支、父仓库状态文件或子模块指针，也没有推送。
+
+## A+C 消融
+
+**去掉 B 后，H5 和 E5 的四个长跑合并格仍各交付 1 条路径。** H5 的结果优于简报预期。A 单独使用时仍超时，加入 C 后的完整矩阵与上一轮 A＋B＋C 在状态和路径数上逐格一致。STORE 的正常终态恢复到同窗基点水平，成功根仍少 12。LOAD 重跑的成功根持平，候选少发布 1 条正常终态。两组短测仍有回退指标。
+
+### 版本与功能验收
+
+- 在独立工作树 `isla-h5-e5-ac-20261128` 的本地分支 `perf/h5-e5-ac-20261128` 从 `a2cecf68` 依次 cherry-pick A 和 C，得到 `6a96fd7f`、`df4dcb99`，两次均无冲突。与 `20b62254` 的差异和 B 的补丁指纹一致。原修复工作树保持原分支和版本。 [源码核对](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/source-provenance.txt)
+- `make -C isla test-path-merge` 在指向独立工作树的本地父目录运行，退出 0。88 个场景、1,056 格共 1,020 PASS、24 XFAIL、12 TODO。与基点相比，只有 H5 长跑 B64／B129 的递归和平铺四格由 FAIL 转为 PASS。E5 去掉覆盖后仍各 1 条，原生检查由每格 7 次降为 3 次。H5 四格各 4 次。B15、C15、I8 的 XFAIL 和 D2 的 TODO 与基点一致。 [全矩阵](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/matrix/results.json) · [逐格对照](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/matrix-comparison.json)
+- `cargo fmt --check` 通过。`cargo test -p isla-lib -- --skip i128_to_i64 --test-threads=16` 通过 1,560 项，27 项既有忽略、3 项由命令过滤。 `cargo test -p isla -- --test-threads=8` 通过 372 项。 `make -o build-isarch solve-MRET -j 8 THREADS=8` 退出 0，生成 2 条用例。 [格式](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/fmt.log) · [isla-lib](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/isla-lib.log) · [isla](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/isla.log) · [MRET](../../.worktree/isla-h5-e5-ac-20261128/output/log/MRET.log)
+
+### 300 秒同窗短测
+
+沿用上一轮冻结的 `merge2h-store`、`merge2h-load` 输入、`a2cecf68` release 制品、原有诊断和 `-T 64`。每组基点和候选在本机 scheduler 同一预约内起跑。每次程序限时 300 秒。LOAD 首轮两侧均未在 360 秒外限内发布缓存，因此按简报用 420 秒外限重跑两侧。 [360 秒批次与校验值](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/short-360/provenance.sha256) · [420 秒批次与校验值](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/short-420/provenance.sha256)
+
+| 指令和外限 | 成功根 | 未完成路径 | 已发布正常终态 | 原生 Z3 检查次数 | 原生查询累计秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| STORE，360 秒 | 47 → 35 | 6 → 4 | 1 → 1 | 82 → 68 | 1,054.958 → 950.216 |
+| LOAD，360 秒 | 33 → 33 | 两侧无终值 | 两侧未发布 | 94 → 93（周期） | 658.023 → 695.646（周期） |
+| LOAD，420 秒 | 33 → 33 | 6 → 5 | 1 → 0 | 97 → 92 | 1,081.338 → 981.289 |
+
+- STORE 基点和候选起跑相差 0.619 毫秒，分别在 303.302、302.858 秒退出 124，均发布部分缓存。原生查询少 14 次，累计少 104.742 秒。相对各自同窗基点，上轮 A＋B＋C 的成功根少 28，本轮 A＋C 少 12。各窗口独立运行。 [360 秒统计](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/short-360/comparison.json)
+- LOAD 首轮起跑相差 0.032 毫秒。两侧在 360 秒收到 TERM，约 372.6 秒退出。表中原生查询为各自最后一次周期快照。到程序限时前，两侧逐查询日志均记录 94 次，累计时间为 658.023 → 697.692 秒。 [360 秒调度结果](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/short-360/scheduler/queue-status.json)
+- LOAD 重跑起跑相差 0.057 毫秒，两侧分别在 303.706、303.656 秒退出 124，均发布部分缓存。原生查询少 5 次，累计少 100.049 秒。两版各有 33 个成功根，正常终态由 1 条降为 0。三项 scheduler 作业均确认执行并已回收。 [420 秒统计](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/short-420/comparison.json) · [420 秒调度结果](../../.worktree/isla-h5-e5-ac-20261128/artifacts/h5-e5-ac/short-420/scheduler/queue-status.json)
