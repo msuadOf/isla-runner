@@ -72,3 +72,18 @@ A 的 L04 是 SD 的成功返回叶，L09 和 L12 分别是 SD 和 SW 的访存�
 
 - 目标静态误拒已消除，STORE 固定时间窗的发布叶降为 1。SD、SW、SH 的 `vmem_write_addr@106` 循环推进与局部折叠问题仍待定位。候选对 `@218`、`@291` 的实际到达与交付尚无同等覆盖数据。
 - 基线 L04、L09、L12 缺少可复核的具体样本。后续可复用已生成的单叶重试清单。 [重试清单](../../.worktree/isla-s1-effect-defer-20261128/artifacts/store-pair/sample-retry/batch.json)
+
+## `$27` 修复
+
+生产分支 `perf/s1-effect-defer-20261128` 在 `71ffd582` 之后增加单独提交 `438662e3`。被调函数的两条前沿都到达 `End` 时，退出状态只合并 `RETURN`，并从结果帧移除其余局部绑定。分组下界也只考虑此时可读取的返回槽。解释器随后从调用栈恢复调用者的变量。顶层完成帧的绑定另有收集器读取，保留其原有出口处理。 [状态比较](../../.worktree/isla-s1-effect-defer-20261128/isla-lib/src/executor/region_engine.rs#L857) · [分组下界](../../.worktree/isla-s1-effect-defer-20261128/isla-lib/src/executor/region_engine/join_groups.rs#L271) · [函数返回](../../.worktree/isla-s1-effect-defer-20261128/isla-lib/src/executor.rs#L3667)
+
+新增红测先折叠两条具体索引均为 0 的退出前沿，再将缺槽结果与 `Guarded(0,1)` 折叠。修复前第二次留下两组，修复后只保留一组和原返回槽。位于仍将读取该索引的非 `End` PC 时，`Missing / Guarded` 仍返回 `IncompatibleState`。初次将清理扩到顶层时有 10 项库回归报告终态变量缺失，按收集器读取契约收窄后恢复。 [红测](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/end-red.log) · [测试源码](../../.worktree/isla-s1-effect-defer-20261128/isla-lib/src/executor/tests/region_join_plan_tests.rs#L493) · [收窄前回归](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/isla-lib.log)
+
+| 验收 | 结果 |
+| --- | --- |
+| `cargo fmt --check` 和提交差异检查 | 通过 |
+| S1 约定的 `isla-lib` 全库命令 | 1,501 项单测、57 项集成与文档测试通过。27 项忽略，`i128_to_i64` 过滤 3 项。 [日志](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/isla-lib-final.log) |
+| 无过滤 `isla-lib` 全量 | 1,503 项单测通过，1 项既有的 `i128_to_i64_uses_known_arithmetic_domain_without_a_solver_check` 失败，27 项忽略。 [无过滤日志](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/isla-lib-unfiltered.log) · [71ffd582 复现](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/base-i128.log) |
+| `make -C isla test-path-merge` | B64、B129 的缺省和长跑共 1,056 格，与 S1 候选逐格一致。1,024 PASS、16 XFAIL、12 TODO、4 FAIL。命令因相同的四个 H5 长跑格达到 30 秒外限而退出 2。 [逐格对照](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/matrix-comparison.json) · [矩阵日志](../../.worktree/isla-s1-effect-defer-20261128/artifacts/s1-next/matrix-final.log) |
+
+固定 SD 根的两个 600 秒修复后窗口均清除了原 `$27` 局部折叠拒绝。关闭逐次 DAG 观察的轻量档第二次写值比修复前早 31.42 秒，仍在 CLINT 指令内达到根时限。 [化简诊断与固定根对照](result-s1-simplify.md)
