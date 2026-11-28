@@ -14,7 +14,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**LOAD、STORE 均未生成完整 DAG（主线 `isarch@e80727c4`，2026-11-27 两场 2 小时）。** 两场都跑满 7200 秒、退出 124，无 panic、栈溢出或逐路径超时丢弃，到限后 14 秒内发布 partial 缓存，读回 `dto_equal=true`。完成性与合入前的主线 `f0d13cf2` 完全相同：
+**S1＋合并条件选边已合入 isarch `381ea4c4`（11-28；`@135` 误拒归零、C15 转 PASS，矩阵其余格不变）。** **LOAD、STORE 均未生成完整 DAG（主线 `isarch@e80727c4`，2026-11-27 两场 2 小时）。** 两场都跑满 7200 秒、退出 124，无 panic、栈溢出或逐路径超时丢弃，到限后 14 秒内发布 partial 缓存，读回 `dto_equal=true`。完成性与合入前的主线 `f0d13cf2` 完全相同：
 
 | 项 | 成功根 | 已认证正常终态 | 没走完的部分 | 卡在哪 |
 | --- | ---: | ---: | --- | --- |
@@ -25,13 +25,12 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（6 项）
+### 进行中（5 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| **S1＋合并条件选边并入 isarch 的合并准备**：S1 消掉 `@135` 误拒 11→0、C15 转 PASS、逐叶样本一致；选边通用且语义保持。按“能合并就合并”合入；放行后写根跑得慢是循环能力要修的下一个问题，不是不合的理由（成功根、叶数的减少不作判据，11-28 用户再次纠正） | Codex sol high，监督器任务 `s1-merge-prep` | `.worktree/isla-s1-effect-defer-20261128`，`perf/s1-merge-isarch-20261128` | [简报](agents/path_merge_calibration_20261128/brief-s1-merge-prep.md)；合 isarch 最新、全矩阵逐格对照、库测试、MRET 冒烟；通过后 Claude 合入 isarch |
 | **循环能力定义与回归（新增，11-28 用户要求）**：用“循环展开”视角定义能力——循环控制变量不合并（入口按值拆开、出口再合并），被写数据照常合并，已定合并条件收回，后轮守卫不随轮数增长，次数为无界符号的循环识别并报告。Claude 写了能力定义 R1–R10 与 L1–L9 Sail 草稿；Astra 评审定义准确完整、草稿是否匹配，再补完观测字段并跑通（可交 sol 子代理），能力未满足的标 xfail | Codex astra high，监督器任务 `loop-capability`（总时长上限 3 小时） | `.worktree/isla-loop-capability-20261128`（Astra 开），`perf/loop-capability-tests-20261128` | [能力定义](agents/path_merge_calibration_20261128/loop-capability/capability.md) · [简报](agents/path_merge_calibration_20261128/brief-loop-capability-astra.md)；交 `result-loop-capability.md`。之后由 Claude 定实现方案、派 sol 修“汇合时一视同仁”（入口拆分＋条件收回在后续汇合不被合回） |
-| **出口义务重放（原待办 2，提前并行）**：根出口义务检查用 `from_checkpoint` 从头重放整条迹，(2,4) 重放 119.6 秒、检查只 5.9 秒。先测 `bad` 依赖锥覆盖多少事件，再优先做依赖锥切片（复用 `coi_query_slicing` 的锥计算），不行再复用已建求解器；目标重放降一个数量级 | Codex sol high，任务 `obligation-replay` | `.worktree/isla-obligation-replay-20261128`（基于 S1 选边分支） | [简报](agents/path_merge_calibration_20261128/brief-obligation-replay.md)；S1 合入后 Claude 变基 |
+| **出口义务重放（原待办 2，提前并行）**：根出口义务检查用 `from_checkpoint` 从头重放整条迹，(2,4) 重放 119.6 秒、检查只 5.9 秒。先测 `bad` 依赖锥覆盖多少事件，再优先做依赖锥切片（复用 `coi_query_slicing` 的锥计算），不行再复用已建求解器；目标重放降一个数量级 | Codex sol high，任务 `obligation-replay` | `.worktree/isla-obligation-replay-20261128`（基于 S1 选边分支，S1 已合入 isarch `381ea4c4`） | [简报](agents/path_merge_calibration_20261128/brief-obligation-replay.md)；交付后变基到 isarch |
 | **配置单份定义（方案 4.2）**：TOML、`RegionOptions::from_config`、isarch 命令行三处映射改由同一份定义驱动；已缺省开且证等价的开关原生化并删字段（旧字段报错），依赖非缺省值的保留；`incremental_choice_dag`、`coi_query_slicing` 只盘点 | Codex sol high，任务 `config-single-def` | `.worktree/isla-config-single-def-20261128` | [简报](agents/path_merge_calibration_20261128/brief-config-single-def.md) |
 | **T3 候选统一审查并移植到 isarch**：先把未提交改动按功能提交保全，审查问题同轮修复，再移植到 isarch 最新，本机与 4090 各 5 份实机对照 | Codex sol high，任务 `t3-review-port` | `.worktree/isla-testcase-port-20261128` | [简报](agents/rust_testcase_20261112/brief-codex-review-port.md)；通过后 Claude 合入 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml` | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
