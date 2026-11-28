@@ -176,3 +176,7 @@ A 另记录 `translateAddrWithPBMT@13 → translateAddrWithPBMT@13` 的 `Program
 scheduler 确认样本批次退出，耗时 3017.2 秒，退出码 0。两组缓存均为 1800 秒到限时的部分发布，样本复核覆盖表中记录的具体输入。 [scheduler 退出](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/samples-scheduler-retry/results.jsonl) [逐组退出](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/samples-exit.json) · [A 样本日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/A/samples.log) · [B 样本日志](../../../../../.worktree/isla-store-merge-write-20261128/artifacts/store-merge-write/method-2/store-1800-final/B/samples.log)
 
 候选回收 3 个不可达继续片段。SD、SW、SH 在目标写入区域均完成汇合，两个指向 RAM 写的拒绝键各由 3 次降至 0 次。整场未完成路径由 7 降至 3，原生 Z3 累计秒下降 27.8%。总推演拒绝由 25 增至 26，其中 `sail_mem_write@44` 的 `RetryOperand` 由 6 增至 12。
+
+### Claude 复核：`sail_mem_write@44` 的 `RetryOperand` “6→12”（2026-11-28）
+
+按 `merge_value_reject` 逐事件去重计数（`store-1800-final/{A,B}/raw.log`），`sail_mem_write`（来源 `checked_mem_write@13`）的 `RetryOperand` 为 A 3 次、B 3 次，`clint_store@38` 各 3 次；全部是 `local_arm_rejected`，即区域内局部重试臂的正常具体化步骤（符号写宽拆成 8／4／2／1 字节带守卫写），所在根在 B 中均汇合成功。上表“原六个拒绝键”的 6→12 来自快照累计口径，不代表拒绝增多。
