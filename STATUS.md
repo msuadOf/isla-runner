@@ -42,7 +42,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | L14 延后区域有限递归收敛（原长跑信号 11） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-tests-integrate.md) |
 | 修片在循环内 `@106` 被提前汇合（误删 `$42`、段数合回） | 已合入 isarch `9287f43d`（L15 12 格 PASS） | [修复](agents/path_merge_calibration_20261128/result-loop-split-pending.md) |
 | L14 修复让真实译址慢 10 倍以上 | 已合入 isarch `9287f43d`：递归按有限控制值拆片、拆不了才查询；SD 首段前两笔 PTE 约 80／282 → 15.7／22.0 秒，查询 0；SD `n=2` 片已跨回边进入第二段，第二段 PTE 读用首段写后版本 | [结果](agents/path_merge_calibration_20261128/result-l14-query-regression.md) |
-| **单片首段仍 365 秒（旧快版约 77 秒）**：`pt_walk` 层级拆片后首片做了 10 笔 PTE 读（旧 5 笔） | **进行中** `slice-cost`（sol），`.worktree/isla-slice-cost-20261129` | [简报](agents/path_merge_calibration_20261128/brief-slice-cost.md) |
+| **单片首段仍 365 秒（旧快版约 77 秒）** | 已定位：冻结前态 Sv39／48／57 三种模式都可达，`pt_walk` 层级初值是带守卫的 2／3／4。旧版保持合并递归，5 笔 PTE、约 30 秒；`9287f43d` 按层级拆成三组共 10 笔、208 秒。**进行中** `rec-guarded`（sol）：控制量是“全为具体值的带守卫集合”时保持合并（恢复旧快版），只有不透明符号值才拆片（保留 L14 修复） | [定位](agents/path_merge_calibration_20261128/result-slice-cost.md) · [简报](agents/path_merge_calibration_20261128/brief-recursion-guarded-keep.md) |
 | 首段公共前缀共享（拆片点推迟到首次依赖 n 处；估 615→约 404–447 秒） | 方案已交，待上一项合入后派 | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
 | 片间并行（四片交给多 worker；估约 2.6 倍） | **进行中** `slice-parallel`（sol，按 Astra 方案 B1／B2），`.worktree/isla-slice-parallel-20261129` | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) · [简报](agents/path_merge_calibration_20261128/brief-slice-parallel.md) |
 
