@@ -10,11 +10,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- | --- |
 | T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG；根因定为分段循环的合并方式（控制变量被合并、合并条件随段累积），正在定义循环能力并补回归，之后实现修复 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
-| T3 testcase 生成与差分执行迁到 Rust | L1／L2／L3 候选统一审查并移植 isarch 进行中（任务 `t3-review-port`） | Claude 审查，Codex 实施 |
+| T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值在独立工作树 `isla-randfill-20261112`，混有变异改动，未合 | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
 
-**S1＋合并条件选边已合入 isarch `381ea4c4`（11-28；`@135` 误拒归零、C15 转 PASS，矩阵其余格不变）；配置单份定义（方案 4.2）已合入（TOML／运行时选项／isarch CLI 由同一份声明生成；盘点的 26 个字段都有测试依赖非缺省值，全部保留，[结果](agents/path_merge_calibration_20261128/result-config-single-def.md)）。** **LOAD、STORE 均未生成完整 DAG（主线 `isarch@e80727c4`，2026-11-27 两场 2 小时）。** 两场都跑满 7200 秒、退出 124，无 panic、栈溢出或逐路径超时丢弃，到限后 14 秒内发布 partial 缓存，读回 `dto_equal=true`。完成性与合入前的主线 `f0d13cf2` 完全相同：
+**S1＋合并条件选边已合入 isarch `381ea4c4`（11-28；`@135` 误拒归零、C15 转 PASS，矩阵其余格不变）；出口义务依赖锥切片已合入 isarch `6926a0e0`（SD (2,4) 重放 119.6→5.9 秒、约 20 倍；(4,2) 562 条义务重放 4.7 秒，写根 656 秒首次交付；[结果](agents/path_merge_calibration_20261128/result-obligation-replay.md)）；配置单份定义（方案 4.2）已合入（TOML／运行时选项／isarch CLI 由同一份声明生成；盘点的 26 个字段都有测试依赖非缺省值，全部保留，[结果](agents/path_merge_calibration_20261128/result-config-single-def.md)）。** **LOAD、STORE 均未生成完整 DAG（主线 `isarch@e80727c4`，2026-11-27 两场 2 小时）。** 两场都跑满 7200 秒、退出 124，无 panic、栈溢出或逐路径超时丢弃，到限后 14 秒内发布 partial 缓存，读回 `dto_equal=true`。完成性与合入前的主线 `f0d13cf2` 完全相同：
 
 | 项 | 成功根 | 已认证正常终态 | 没走完的部分 | 卡在哪 |
 | --- | ---: | ---: | --- | --- |
@@ -25,13 +25,11 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（4 项）
+### 进行中（2 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
-| **循环能力**：定义与回归已交付（[结果](agents/path_merge_calibration_20261128/result-loop-capability.md)，R1–R15、L1–L14；L 组 168 格 100 PASS、64 XFAIL、4 FAIL）。XFAIL 缺口：R3／R11／R13／R14 入口轮数仍是合并值、回边走符号分支（L2、L4、L5、L10、L12、L13），R6／R7 已定选择残留与后轮守卫增长（L6、L7：四轮 1→14→29→48 节点）。FAIL：L14 有限递归长跑配置信号 11 崩溃。现两项并行：sol 把回归并到 isarch 最新、复测 L 组、修 L14 崩溃（任务 `loop-tests-integrate`）；Astra 出“区域内按控制量拆片、汇合点再合并”的实现方案（任务 `loop-split-design`，只读，2 小时上限） | Codex sol high／astra high | `.worktree/isla-loop-capability-20261128` | [集成简报](agents/path_merge_calibration_20261128/brief-loop-tests-integrate.md) · [设计简报](agents/path_merge_calibration_20261128/brief-loop-split-design-astra.md)；方案出来后派 sol 实现 |
-| **出口义务重放（原待办 2，提前并行）**：根出口义务检查用 `from_checkpoint` 从头重放整条迹，(2,4) 重放 119.6 秒、检查只 5.9 秒。先测 `bad` 依赖锥覆盖多少事件，再优先做依赖锥切片（复用 `coi_query_slicing` 的锥计算），不行再复用已建求解器；目标重放降一个数量级 | Codex sol high，任务 `obligation-replay` | `.worktree/isla-obligation-replay-20261128`（基于 S1 选边分支，S1 已合入 isarch `381ea4c4`） | [简报](agents/path_merge_calibration_20261128/brief-obligation-replay.md)；交付后变基到 isarch |
-| **T3 候选统一审查并移植到 isarch**：先把未提交改动按功能提交保全，审查问题同轮修复，再移植到 isarch 最新，本机与 4090 各 5 份实机对照 | Codex sol high，任务 `t3-review-port` | `.worktree/isla-testcase-port-20261128` | [简报](agents/rust_testcase_20261112/brief-codex-review-port.md)；通过后 Claude 合入 |
+| **循环能力**：定义与回归已交付（[结果](agents/path_merge_calibration_20261128/result-loop-capability.md)，R1–R15、L1–L14；L 组 168 格 100 PASS、64 XFAIL、4 FAIL）。XFAIL 缺口：R3／R11／R13／R14 入口轮数仍是合并值、回边走符号分支（L2、L4、L5、L10、L12、L13），R6／R7 已定选择残留与后轮守卫增长（L6、L7：四轮 1→14→29→48 节点）。FAIL：L14 有限递归长跑配置信号 11 崩溃。现两项并行：sol 把回归并到 isarch 最新、复测 L 组、修 L14 崩溃（任务 `loop-tests-integrate`）；Astra 出“区域内按控制量拆片、汇合点再合并”的实现方案；集成任务两次被内容过滤误拦（读到调试器输出），已定位触发选项为 `defer_exit_check`，现以 terra 续做（任务 `loop-tests-integrate4`）（任务 `loop-split-design`，只读，2 小时上限） | Codex sol high／astra high | `.worktree/isla-loop-capability-20261128` | [集成简报](agents/path_merge_calibration_20261128/brief-loop-tests-integrate.md) · [设计简报](agents/path_merge_calibration_20261128/brief-loop-split-design-astra.md)；方案出来后派 sol 实现 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml` | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 已决定不做
@@ -64,7 +62,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 
 ## T3 testcase 生成与差分执行迁到 Rust
 
-- L1 已在 Rust 生成汇编和 ELF。L2／L3 候选已实现启动 emu 和三方判定，本机与 4090 各 10 份实机对照通过。`.worktree/isla-testcase-20261112` 中为未提交候选，待与随机填值一起审查。 [议题状态](agents/rust_testcase_20261112/status.md) · [L2／L3 交付][t3-report]
+- 11-28：L1（Rust 生成汇编与 ELF）、L2／L3（原生 emu 调度与三方判定）审查后合入 isarch `be425348`，审查修了 7 类问题（写死的内存范围改读配置、STORE 源寄存器缺失、真 S 态 `ecall` 返回误判、scheduler 并发争用、PPN 掩码漏过滤等）；生产入口默认走 Rust，历史 Python worker 需显式 `--difftest-backend python`。随机填值在独立工作树 `.worktree/isla-randfill-20261112`，混有变异与反馈改动，待单独拆分。 [议题状态](agents/rust_testcase_20261112/status.md) · [L2／L3 交付][t3-report]
 
 ## scheduler
 
