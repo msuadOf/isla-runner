@@ -1,32 +1,90 @@
-# 有限域首个上界提前返回
+# 有限域首个上界逐值认证
 
 ## 结论
 
-**简报的正确性检查触发停止条件。** 有限域上界即使覆盖全部可行值，额外的越界候选也可能让 `resolve_scalar_choice` 在拆分前拒绝整个候选集。无 SMT 执行器会直接返回有限域错误，从而丢失原本可继续执行的路径。工作树仍在基点 `e9cec8de`，生产源码保持原扫描。复现测试通过，测试补丁保存在实验产物中。
+**第二版通过正确性验收，未达到 LOAD 一秒门槛及 STORE 无回退门槛。** LOAD 最慢入口从 50.818 秒变为 62.473 秒，成功根同为 33 个，6 个发布路径签名完全相同。STORE 候选成功 35 个根，基线 40 个。改动保留在私有分支 `perf/anchor-first-bound-20261128`。
 
-| 验收项 | 结果 |
-| --- | --- |
-| LOAD 600 秒基线与候选同窗 | 因正确性停止条件未提交。成功根数、未完成路径数、CPU、峰值 RSS、最慢五次入口、共同收尾根和发布签名均无本轮对照数据。 |
-| LOAD 7200 秒及每叶一个样本的 `--check-samples` | 未启动。候选未通过调用方核对，且无 600 秒候选结果验证一秒门槛。 |
-| STORE 300 秒 | 未启动。 |
-| 本地验证 | 定向复现 1 项通过，`cargo fmt --check` 和 `git diff --check` 通过。两套全量测试及 MRET 冒烟因停止条件未执行。 |
+- 提交 `cd9b932b` 基于 `e9cec8de`。普通前缀的首个 `Bounded` 逐值认证，使用现有模型缓存、见证池和普通假设查询，保留可满足值并返回 `Known`。不可满足前缀沿用 `Known([])`。遇到未知或超时，或处于延后查询和无 SMT 模式时，沿用原扫描和原上界。认证期间保留调用方的模型缓存和检查状态。 [有限域实现](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/finite_domain.rs#L619) · [统一假设查询](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt.rs#L4136)
+- 第一版反例已通过生产入口复验。`x ∈ {0,1}` 时，首锚点给出 `{4,5,12}`，认证排除 12 后返回 `Known({4,5})`，`RequireWithin(1..=8)` 接受两个候选。普通路径的单值长度得以具体化，窄化和切片可使用更精确的候选。延后模式的整数范围、相关端点和到达事实仍用原推导。 [定向测试](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/test-first-anchor.log) · [第一版报告](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/result-anchor-first-bound-v1.md)
+- 原投影的补充认证检查活动比较裁掉候选后，结构见证是否覆盖全部剩余值。新认证沿用同一覆盖条件，并复用普通假设查询的完整前缀、见证验证和原生检查。 [投影补充认证](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/finite_domain.rs) · [候选范围准入](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/finite_domain/scalar.rs#L369)
 
-## 调用方核对
+## LOAD 600 秒
 
-- `compute_finite_domain` 经 `finite_domain` 和 `resolve_scalar_in_scope` 到达 `resolve_scalar_choice`。切片、扩展等重试入口可以传入 `RequireWithin`。候选中如有越界值，标量选择会尝试用活动守卫收窄，仍无法证明整组在范围内且不能登记延后证明时，直接返回 `SmtError::FiniteDomain`。执行器在无 SMT 模式传播该错误。逐候选可行性检查位于标量选择成功的分支，无法排除触发提前拒绝的那个不可行值。 [标量选择](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/finite_domain/scalar.rs#L341) · [执行器](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/executor/symbolic_length.rs#L689) · [无 SMT 判定](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/no_smt.rs#L41)
-- `sym_bits::concrete_length` 经 `proven_symbolic_i128` 消费单值上界。多值时保留符号，由长度边界使用 `Established` 范围重试。整数窄化根据候选是否全部可表示决定能否省去范围检查，相关切片端点根据候选数量与逐项边界选择具体化和检查方式。到达事实摘要将 `Known` 与 `Bounded` 都作为候选集交给路径合并。反例针对上面的 `RequireWithin` 准入，两个扫描结果均为 `Bounded`。 [符号位向量长度](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/primop/sym_bits.rs#L7) · [整数具体化](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/primop.rs#L1444) · [整数窄化](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/finite_domain/scalar.rs#L528) · [相关切片端点](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/primop.rs#L1899) · [到达事实](../../.worktree/isla-anchor-first-bound-20261128/isla-lib/src/smt/finite_domain/arithmetic.rs#L532)
+两个进程均由 scheduler 派发到 `public-Super-Server`。起跑相差 **9.94 秒**，实际重叠 **592.72 秒**。
 
-## 定向复现
+| 指标 | 基线 | 候选 |
+| --- | ---: | ---: |
+| 进程墙钟（秒） | 602.65 | 626.09 |
+| 退出码／状态 | 124／`partial` | 124／`partial` |
+| 成功根 | 33 | 33 |
+| 部分提交根 | 2 | 2 |
+| 未收尾根 | 2 | 3 |
+| 未完成路径／错误／panic | 3／0／0 | 3／0／0 |
+| 整场 CPU 用户态＋系统态（秒） | 2941.49 | 3075.18 |
+| 峰值 RSS（MiB） | 6164.4 | 6584.4 |
+| 已收尾入口／其中 ≥ 1 秒 | 44／13 | 52／20 |
+| 入口墙钟中位数／累计（秒） | 0.256／150.986 | 0.870／311.359 |
+| 新增认证总次数／见证命中／原生检查，累计墙钟 | 0／0／0，0.000 毫秒 | 5／5／0，4.072 毫秒 |
+| 发布签名个数 | 6 | 6 |
 
-用 8 位输入 `x ∈ {0, 1}`，目标为 `ite(x = 0, 4, ite(x = 1, 5, 12))`。独立约束 `y < 7`（无符号）让投影保留 `Bounded`。用生产投影分别取得两个锚点结果，随后按 `RequireWithin(1..=8)` 调用生产标量选择。反例通过测试缓存注入实测首锚点上界来模拟提前返回，验证范围止于标量选择函数，执行器的错误传播由源码核对。
+共同收尾根 **35** 个，排除进程内诊断编号后逐字段一致 **35** 个，含编号的原始结果一致 **34** 个。基线独有 **0** 个，候选独有 **0** 个。发布签名共有 **6** 个，基线独有 **0** 个，候选独有 **0** 个。 [逐根对照](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/common-roots.json) · [签名及同窗时刻](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/comparison.json)
 
-| 注入给标量选择的结果 | 候选 | 结果 |
-| --- | --- | --- |
-| 原实现完整扫描，与上游锚点相同 | `Bounded({4, 5})` | 接受两个候选 |
-| 首锚点（目标本身） | `Bounded({4, 5, 12})` | 拆分前返回 `SmtError::FiniteDomain` |
+- 基线签名 SHA-256 `d821d95602d38d920a5a4bdf69aca06018a79f20145f2b9267e3c0846b74d3ad`。 [发布清单](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/base/cache/LOAD/manifest.json)
+- 候选签名 SHA-256 `d821d95602d38d920a5a4bdf69aca06018a79f20145f2b9267e3c0846b74d3ad`。 [发布清单](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/candidate/cache/LOAD/manifest.json)
 
-另用同版 Z3 检查前缀，`t = 4` 和 `t = 5` 可满足，`t = 12` 不可满足。用 `git apply` 在基点应用复现补丁后，运行 `cargo test -p isla-lib first_anchor_upper_bound_can_block_valid_scalar_choices -- --nocapture` 可复跑。复现后已将测试撤回至产物补丁，补丁通过 `git apply --check`。 [复现补丁](../../.worktree/isla-anchor-first-bound-20261128/artifacts/caller-dependency-test.patch) · [测试日志](../../.worktree/isla-anchor-first-bound-20261128/artifacts/caller-dependency-test.log) · [Z3 输入](../../.worktree/isla-anchor-first-bound-20261128/artifacts/caller-dependency-witness.smt2) · [Z3 日志](../../.worktree/isla-anchor-first-bound-20261128/artifacts/caller-dependency-witness.log)
+各边按已收尾入口的墙钟独立排序，条目按秒／任务／符号／Sail 位置列出。带星号的入口在程序限时后返回。
 
-## 遗留问题
+| 排名 | 基线 | 候选 |
+| ---: | --- | --- |
+| 1 | **50.818**／278／98099／`sys/vmem_utils.sail:193` | **62.473**／275／98025／`sys/vmem_utils.sail:193` |
+| 2 | **21.840**（*）／278／98099／`sys/vmem_utils.sail:193` | **61.941**／274／98045／`sys/vmem_utils.sail:193` |
+| 3 | **12.918**（*）／274／98045／`sys/vmem_utils.sail:193` | **52.323**／274／98045／`sys/vmem_utils.sail:193` |
+| 4 | **12.353**／278／672／`/home/baiyifan/.opam/default/bin/../share/sail/lib/concurrency_interface/read_write_v1.sail:182` | **46.107**（*）／275／98025／`sys/vmem_utils.sail:193` |
+| 5 | **12.280**／278／98010／`prelude/prelude.sail:90` | **14.059**／274／608／`/home/baiyifan/.opam/default/bin/../share/sail/lib/concurrency_interface/read_write_v1.sail:182` |
 
-本轮采用简报要求的停止方案，保留完整扫描及其范围证明能力。若继续优化，可限定提前返回的调用范围，先证明该调用允许保守上界通过准入，再复测；或者先调整范围证明接口并用本反例验证可行路径。没有提交 scheduler 任务，定向验证进程均已结束。
+[基线全部入口](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/base/entries.json) · [候选全部入口](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/candidate/entries.json) · [基线最慢五次配对](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/base-top-entries-matched.json) · [候选逐值认证](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/candidate/certifications.json)
+
+基线与候选的最慢五次入口都处于延后查询模式。两边按排名列出各自样本，基线前五次未找到相同根、位置、符号和发生序号的候选条目。候选探索收到程序限时后，于第 622.27 秒完成探索收尾，发布后进程退出。唯一原始逐字段差异来自 `task 277` 部分提交根的进程内尝试和拒绝编号。 [候选原始日志](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/load600/candidate/raw.log)
+
+## LOAD 7200 秒和逐叶样本
+
+候选最慢入口 62.473 秒，超过一秒门槛。按简报，本轮停在短测，LOAD 7200 秒完整 DAG 和逐叶 `--check-samples` 暂无结果。
+
+## STORE 300 秒
+
+两个进程均由 scheduler 派发到 `public-Super-Server`。起跑相差 **30.13 秒**，实际重叠 **273.52 秒**。
+
+| 指标 | 基线 | 候选 |
+| --- | ---: | ---: |
+| 进程墙钟（秒） | 303.65 | 304.40 |
+| 退出码／状态 | 124／`partial` | 124／`partial` |
+| 成功根 | 40 | 35 |
+| 部分提交根 | 0 | 0 |
+| 未收尾根 | 0 | 0 |
+| 未完成路径／错误／panic | 5／0／0 | 5／0／0 |
+| 整场 CPU 用户态＋系统态（秒） | 1384.12 | 1309.09 |
+| 峰值 RSS（MiB） | 4875.4 | 3990.6 |
+| 已收尾入口／其中 ≥ 1 秒 | 14／1 | 12／0 |
+| 入口墙钟中位数／累计（秒） | 0.098／4.841 | 0.074／0.936 |
+| 新增认证总次数／见证命中／原生检查，累计墙钟 | 0／0／0，0.000 毫秒 | 0／0／0，0.000 毫秒 |
+| 发布签名个数 | 1 | 0 |
+
+共同收尾根 **36** 个，排除进程内诊断编号后逐字段一致 **36** 个，含编号的原始结果一致 **36** 个。基线独有 **6** 个，候选独有 **0** 个。发布签名共有 **0** 个，基线独有 **1** 个，候选独有 **0** 个。 [逐根对照](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/store300/common-roots.json) · [签名及同窗时刻](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/store300/comparison.json)
+
+- 基线签名 SHA-256 `adedcdb3cf5184c295cfe2a48a3132f57482eadd20beee2768c349a006972da4`。 [发布清单](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/store300/base/cache/STORE/manifest.json)
+- 候选签名 SHA-256 `4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`。 [发布清单](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/store300/candidate/cache/STORE/manifest.json)
+
+候选成功根少 5 个，短测未达到无回退要求。两个 STORE 进程的起跑相差 30.13 秒，基线开头约 24 秒还与 LOAD 候选重叠。STORE 候选全场没有触发新增的逐值认证，短测差值无法归因到新增原生查询。 [STORE 基线日志](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/store300/base/raw.log) · [STORE 候选日志](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/store300/candidate/raw.log)
+
+## 本地验证
+
+- 红测复现原扫描返回保守域，且全体可满足时仍投影 34 个锚点。绿测覆盖首锚点的不可行越界值、全体可满足时只投影一个锚点并由见证池覆盖、首个值可满足后遇到 Unknown、无 SMT 模式和前缀不可满足时的空域。 [红测](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/test-red.log) · [定向绿测](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/test-first-anchor.log)
+- `cargo fmt --check`、`git diff --check`、`cargo test -p isla-lib -- --skip i128_to_i64 --test-threads=16`、`cargo test -p isla -- --test-threads=8` 均通过。两个包主要单测分别通过 1499 和 306 项，集成测试和文档测试通过。 [isla-lib](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/test-lib.log) · [isla](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/test-isla.log)
+- 六处测试中的中间上界断言按模式更新。读长、切片上端点在普通模式得到相同候选的精确域；页表行走的正值臂只保留 9；零扩展排除关联约束禁止的宽度；相关端点切片在实际延后区域内检查上界；投影缓存计数在无 SMT 模式核对。保留了原有的结果、守卫、访存范围和查询次数断言。 [提交说明](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/commit-message.txt)
+- `make -o build-isarch solve-MRET -j 8 THREADS=8` 使用无探针的发布构建，退出码 0，生成 2 个用例，错误和未完成路径均为 0。 [MRET 日志](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/smoke-mret.log) · [MRET 结果](../../.worktree/isla-anchor-first-bound-20261128/output/rv64_zMRET.json)
+
+## 测量口径与遗留问题
+
+- 两边均使用同一冻结 IR、TOML、Z3 5.4.0 和 release 构建，单进程 `-T 64`。LOAD 程序限时 600 秒、外限 690 秒，STORE 程序限时 300 秒、外限 390 秒。节点由 scheduler 派发。唯一能容纳 `-T 64` 的节点有 128 核，配置还预留 1 核并扣除外部占用。每个短测任务按 60 核预约以便同窗，执行线程数仍为 64。两边探针只记录缓存未命中的有限域入口，认证统计按每个候选的端到端墙钟累计。 [调度器结果](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/scheduler/results.jsonl) · [探针](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/add-entry-probe.py)
+- 根按任务号、根位置、调用链和同键出现序号配对，逐根比较结果、失败详情和首次未判定信息。签名取发布清单中的路径签名，按数值排序后以紧凑 JSON 编码计算 SHA-256。原始数据保留实际签名和配对结果。 [汇总脚本](../../.worktree/isla-anchor-first-bound-20261128/artifacts/v2/summarize-windows.py)
+- 主要耗时入口仍在延后查询区域，第二版按要求保留这些入口的完整锚点扫描。LOAD 和 STORE 的四项 scheduler 任务均已确认退出。
