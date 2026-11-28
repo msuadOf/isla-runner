@@ -36,17 +36,12 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | **T3 候选统一审查并移植到 isarch**：先把未提交改动按功能提交保全，审查问题同轮修复，再移植到 isarch 最新，本机与 4090 各 5 份实机对照 | Codex sol high，任务 `t3-review-port` | `.worktree/isla-testcase-port-20261128` | [简报](agents/rust_testcase_20261112/brief-codex-review-port.md)；通过后 Claude 合入 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml` | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
-### 评审中（1 项）
-
-| 项目 | 现状 | 我的倾向 |
-| --- | --- | --- |
-| 锚点“首个上界即停” v2+v3（`perf/anchor-first-bound-20261128`） | 正确，但延后模式见证命中 1/36，LOAD 最慢入口仍 67 秒，STORE 零命中。[结果](agents/path_merge_calibration_20261128/result-anchor-first-bound.md) | 用户要求：无代价就启用，有代价需权衡就不合；Astra 评审中（监督器任务 `anchor-review`，[简报](agents/path_merge_calibration_20261128/brief-anchor-review-astra.md)），看实现是否正确、语义是否变化、有无代价 |
-
 ### 已决定不做
 
 - **单指令内旁路 `tlb`、非对齐访存“至多双页分解”等改 Sail 模型或平台配置的方案：不做。** 理由：`tlb` 是模型的职责，Isla 不应揽走；改 Sail-RISC-V 要保证建模语义与原来一致；这类专用改写会降低 Isla 的通用性。
 - **PM 合并完备化：不合入（2026-11-26）。** 依据：2 小时里 3 个写根仍卡 `clint_store`、完成性没有提升，峰值 RSS 21→31 GiB。（原记录还写了“成功根 81→32”，该数量不是判据，已删；按“能合并就合并”待循环能力修好后复核此决定。）
 - **`concrete_length` 负缓存：不做（2026-11-27）。** 同世代重复 0 次。
+- **锚点“首个上界即停” v2+v3：不合入（2026-11-28，用户定“无代价才启用”）。** Astra 评审：实现正确，未见误删或误收值；但有代价——认证失败时白做（普通模式最多每候选一次 Z3，延后模式 LOAD 600 秒 36 次尝试 35 次未命中），值域变精确会改变下游拆分顺序与义务登记。[评审](agents/path_merge_calibration_20261128/result-anchor-review-astra.md)；分支 `perf/anchor-first-bound-20261128` 留档。
 - **逐点优化表达式化简：不再作为主线（2026-11-28）。** 消掉全部重复化简最多快 1.26 倍；用户要求从宏观结构入手。
 
 ### 待办（按顺序）
