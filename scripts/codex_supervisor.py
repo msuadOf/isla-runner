@@ -433,6 +433,16 @@ def start(root, args):
             log = root / "logs" / f"{name}.log"
             log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             log.touch(mode=0o600)
+            # 模型一律显式确定，不依赖 ~/.codex/config.toml 的缺省（2026-11-28 用户要求）。
+            if args.resume_thread and not (args.model and args.effort):
+                from codex_guard import thread_settings
+                model, effort = thread_settings(args.resume_thread)
+                if not args.model and not model:
+                    sys.exit(f"会话 {args.resume_thread} 找不到模型记录，请显式传 --model")
+                args.model = args.model or model
+                args.effort = args.effort or effort or "high"
+            args.model = args.model or "gpt-6.2-sol"
+            args.effort = args.effort or "high"
             if args.model in ("gpt-6.1-sol", "gpt-6.1-astra"):
                 sys.exit(f"{args.model} 已停用，改用 {args.model.replace('6.1', '6.2')}（2026-11-28 用户要求）")
             job = {
@@ -583,8 +593,8 @@ def main():
     begin = subs.add_parser("start", help="登记任务或接管同名任务")
     begin.add_argument("--name", type=name_arg, required=True)
     begin.add_argument("--brief")
-    begin.add_argument("--model", default="gpt-6.2-sol")
-    begin.add_argument("--effort", default="high")
+    begin.add_argument("--model", help="缺省：新开会话 gpt-6.2-sol；续跑沿用会话原模型")
+    begin.add_argument("--effort", help="缺省：新开会话 high；续跑沿用会话原强度")
     begin.add_argument("--resume-thread")
     begin.add_argument("--read-only", action="store_true")
     begin.add_argument("--poll-seconds", type=nonnegative, default=5)

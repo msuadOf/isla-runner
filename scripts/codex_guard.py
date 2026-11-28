@@ -15,6 +15,7 @@
 其他失败（非该误报）不重试，原样返回退出码，由调用方处理。
 """
 import argparse, json, os, re, subprocess, sys, time
+from pathlib import Path
 
 COMPANION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "codex-companion", "scripts", "codex-companion.mjs")
 SUPERVISED_COMPANION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_supervisor_control.mjs")
@@ -43,6 +44,31 @@ def run(args, log, command=None):
     command = command or ["node", COMPANION]
     with open(log, "ab") as lg:
         return subprocess.run([*command, "task", *args], stdout=lg, stderr=subprocess.STDOUT).returncode
+
+
+def thread_settings(thread):
+    """从 Codex 会话记录读出该会话最近一次使用的模型和推理强度。
+
+    续跑必须显式带上原模型：不带 --model 时 Codex 取 ~/.codex/config.toml 的缺省，
+    缺省一变（例如改成 luna）就会悄悄换掉我们选的模型（2026-11-28 用户要求不得受其影响）。
+    """
+    files = sorted((Path.home() / ".codex/sessions").glob(f"*/*/*/*{thread}*.jsonl"))
+    if not files:
+        return None, None
+    text = files[-1].read_text(encoding="utf-8", errors="replace")
+    models = re.findall(r'"model":"([^"]+)"', text)
+    efforts = re.findall(r'"(?:reasoning_)?effort":"([a-z]+)"', text)
+    return (models[-1] if models else None), (efforts[-1] if efforts else None)
+
+
+def with_model(args, model, effort):
+    """补上缺失的 --model／--effort，已显式给出的保持不变。"""
+    out = list(args)
+    if "--model" not in out:
+        out = ["--model", model, *out]
+    if "--effort" not in out and effort:
+        out = ["--effort", effort, *out]
+    return out
 
 
 def companion_json(*args):
@@ -110,14 +136,21 @@ def main():
         return result if result >= 0 else 128 - result
     if a.companion:
         p.error("--companion 需与 --single-turn 同用")
-    if "--fresh" in args and "--model" not in args:
-        # ~/.codex/config.toml 的缺省模型不一定是 sol；新开会话未指定时用 gpt-6.2-sol。
-        # 续跑沿用会话原模型，不补。
-        args = ["--model", DEFAULT_MODEL, *args]
-    model = args[args.index("--model") + 1] if "--model" in args else None
+    thread = args[args.index("--resume-thread") + 1] if "--resume-thread" in args else None
+    # 每次调用都显式带模型，不依赖 ~/.codex/config.toml 的缺省（2026-11-28 用户要求）。
+    # 新开会话缺省 gpt-6.2-sol／high；续跑沿用该会话记录里的原模型和强度。
+    if "--model" not in args:
+        if thread:
+            model, effort = thread_settings(thread)
+            if not model:
+                p.error(f"会话 {thread} 找不到模型记录，请显式传 --model")
+            args = with_model(args, model, effort)
+        else:
+            args = with_model(args, DEFAULT_MODEL, "high")
+    model = args[args.index("--model") + 1]
+    effort = args[args.index("--effort") + 1] if "--effort" in args else None
     if model in ("gpt-6.1-sol", "gpt-6.1-astra"):
         p.error(f"{model} 已停用，改用 {model.replace('6.1', '6.2')}（2026-11-28 用户要求）")
-    thread = args[args.index("--resume-thread") + 1] if "--resume-thread" in args else None
     start = os.path.getsize(a.log) if os.path.exists(a.log) else 0
     started = time.time()
 
@@ -138,7 +171,7 @@ def main():
             if thread:
                 print(time.strftime("%F %T"), f"Codex 以提问结束回合，自动让它自行决定（第 {n} 次）", flush=True)
                 start = os.path.getsize(a.log)
-                code = task(["--resume-thread", thread, "--write", NO_ASK_MSG])
+                code = task(with_model(["--resume-thread", thread, "--write", NO_ASK_MSG], model, effort))
                 continue
         if code == STALE_EXIT or code == 0 or not FLAG.search(new):
             return code
@@ -149,7 +182,7 @@ def main():
         print(time.strftime("%F %T"), f"内容过滤误报，自动续跑第 {n} 次（会话 {thread}）", flush=True)
         time.sleep(a.wait)
         start = os.path.getsize(a.log)
-        code = task(["--resume-thread", thread, "--write", CONTINUE_MSG])
+        code = task(with_model(["--resume-thread", thread, "--write", CONTINUE_MSG], model, effort))
     print("误报续跑次数用尽", file=sys.stderr)
     return code
 
