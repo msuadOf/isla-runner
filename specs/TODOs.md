@@ -1036,3 +1036,16 @@ OV2 写日志下标比较已交付私有候选 `4150a70f`。固定 LD 两次达�
 `35e64943`（已合入 isarch `e80727c4`）完成全部回归和本机一小时对照。task 275、278 到 100 万步的根内耗时分别改善 1.7、1.9 倍。三个根尚未完成，后续热点为具体位宽的唯一值证明。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
 
 **2026-11-28 继续帧汇合选边与守卫公因子**。私有分支 `perf/merge-select-20261128` 提交 `e3933650`、`e23fd022`。固定 SD (4,2) 的第二段首读使用首段实际写版本，L6／L7 读时已定引用均为 0。L7 守卫与 SD 逐段 PMP 的 1.5 倍门槛仍未达，SD 第三、第四段写侧待验。 [报告](../agents/path_merge_calibration_20261128/result-merge-select-impl.md)
+
+**2026-11-29 MRET 冒烟报错已定位。** `5a800d56` 默认配置验收通过。旧报错由定向 STORE TOML 用于自由前态触发，补齐两项前态约束后新旧 IR 均完成。 [结果](../agents/path_merge_calibration_20261128/result-mret-hypervisor.md)
+
+
+**2026-11-29 循环拆片的出口配对**。私有候选 `130832f3` 的 L15 通过，原有 1248 格逐格一致。冻结 SD 在首段译址到限，后续段 PMP、跨段 RAM 版本和 `@298` 汇合待验。冻结 LOAD 在 `@94` 拆片，首段到限未完成。 [议题状态](../agents/path_merge_calibration_20261128/status.md)
+
+冻结 SD 在 4090 上以 T32 同时对照 `5a800d56` 与 `130832f3`，首笔 PTE 从首段入口用时 68.23／62.30 秒。前 20 次分支查询位置和次序一致，未复现挂起修复引入的数量级变慢。 [对照](../agents/path_merge_calibration_20261128/result-loop-split-slowdown.md)
+
+**2026-11-29 L14 递归控制量拆片**。私有候选 `9287f43d` 通过新增查询对照和全矩阵，SD 短档前两笔 PTE 为 15.72／21.98 秒，无分支可行性 SMT 查询。SD 1200 秒窗推进至 `n=2` 第二段首笔 PTE，后续段写侧 PMP 和整组 `@298` 待验。LOAD 600 秒窗首片于 374.84 秒到达 `@277`，整组汇合待验。 [复验](../agents/path_merge_calibration_20261128/result-l14-query-regression.md)
+
+**2026-11-29 循环片间并行。** 三项事务红测确认现有单臂交付和内层回滚需扩展。保存点完整性已在私有候选 `715c8496` 修复，两项回归先红后绿，全矩阵 1,260 格逐格一致。多前沿事件归属和交付、`LoopSlice` 调度及 SD 600／630 秒对照待实施。 [保存点修复](../agents/path_merge_calibration_20261128/result-savepoint-rollback.md) · [实施方案](../agents/path_merge_calibration_20261128/result-slice-parallel.md)
+
+**2026-11-29 带守卫的具体递归层级。** 私有候选 `c3306a2b` 让冻结 SD 首片恢复 5 笔 PTE，L14 及矩阵复验通过。首片写侧 PMP 超出约 80 秒目标，额外时间主要在最后一次 PTE 到 `pt_walk` 返回之间。SD `n=2` 第二段写侧 PMP、整组 `@298` 汇合待证。 [实测与证据](../agents/path_merge_calibration_20261128/result-recursion-guarded-keep.md)

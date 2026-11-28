@@ -3849,3 +3849,28 @@ Isla 基点 `9b21fb84` 的 H5 段数有 1、2、4 三种，二位输入 1 与 3 
 ## 继续帧的两层 RAM 选边（2026-11-28）
 
 冻结 SD (4,2) 在 vmem_write_addr@218 成功分支的第一条指令 @231 已持有两层汇合数组。基线现场两层都有汇合标记，子绑定均匹配。原生结构只推出内层 B=false，外层 A 未匹配，阻断了从当前 RAM 向下选边。候选将定义时的标签关系随绑定保存，使 @231、@234 及第二段首个 Select 使用真实写入版本。L7 的前轮成功条件与读等式在此修复后仍共同增长。 [现场与逐段数据](path_merge_calibration_20261128/result-merge-select-impl.md)
+
+## 无 H 平台的 MRET 前态域（2026-11-29）
+
+Isla `5a800d56` 的 MRET 编码回环会在 LPAD 操作码比较前检查 Zicfilp 守卫。自定义无 H 平台漏掉 `cur_privilege` 白名单时，虚拟特权级可触发 Sail `get_xLPE` 内部错误。漏掉 MPP 约束会另留一条未完成路径，此时 Make 仍可能退出 0。默认 TOML 同时约束两项。 [对照与配置](path_merge_calibration_20261128/result-mret-hypervisor.md)
+
+
+## 循环拆片中的分叉挂起与出口活跃性（2026-11-29）
+
+`pending_branch` 由有环组织者消费。通用组织者推进拆出的片段时，同出口的内层有环分支仍须在片内走嵌套区域入口。两帧 PC 相同只能说明它们暂停在同一条指令，局部变量裁剪依赖它们确实抵达区域出口。私有候选 `130832f3` 的 L15 验证了具体段数、提前退出、跨段 RAM 写后读及出口汇合。 [复现与实现](path_merge_calibration_20261128/result-loop-split-pending.md)
+
+冻结 SD 在 `5a800d56` 和 `130832f3` 都于首笔 PTE 前执行 `matching_pma_bits_range` 的 9 次分支可行性查询。两版前两次 `pmpCheck@80` 每次均完成 63 次循环折叠。`1d37f0a5` 恢复延后区域内递归重入的分支可行性查询，直接基点已包含该逻辑。 [同节点对照](path_merge_calibration_20261128/result-loop-split-slowdown.md)
+
+## 延后区域递归重入的分支查询（2026-11-29）
+
+冻结 SD 上，`matching_pma_bits_range` 由具体列表长度控制，自调用缩短列表。清除这处的恢复查询后，`currentlyEnabled` 的具体枚举分派与 `pt_walk` 的正整数层级递减仍会触发旧规则。候选 `9287f43d` 对同一栈上的未重复枚举值延后查询，并在页表自调用前按具体层级拆片，使 SD 前两笔 PTE 之间的实际分支可行性查询也归零。分片出口的到达记录与整组区域交付由不同探针记录。 [调用与执行迹](path_merge_calibration_20261128/result-l14-query-regression.md)
+
+### 多前沿远端交付需要回滚逻辑臂关系和认证记录（2026-11-29）
+
+Isla `9287f43d` 的 `export_arm_suffix` 在未选中的非 SMT 事件处整批返回 `None`，现有导入按一个逻辑臂挂接全段。内层回滚会截断事件，但既有逻辑臂的 `sources` 仍可引用刚撤销的连接。实测回滚后的投影多出一个周期。延迟认证还保留已无定义的出口标记和已撤销片的阻塞计数。普通保存点需一并覆盖这些变更，才能导入多前沿分片。 [红测与源码](path_merge_calibration_20261128/result-slice-parallel.md#基点与阻塞)
+
+`715c8496` 的保存点按进入时的逻辑臂数决定哪些 `sources` 需要逆序截断，再丢弃本层分配的臂及其有序读取标记。循环压缩只重编号保存点之后分配的臂。远端导入和本地记录共用出口／阻塞撤销记录，恢复出口标记后重新扫描义务前缀。 [修复与回归](path_merge_calibration_20261128/result-savepoint-rollback.md)
+
+## 带守卫的递归控制量（2026-11-29）
+
+`c3306a2b` 区分自由符号位向量和从带守卫具体值算出的符号表达式。延后区域的直接递减自调用以实际值臂及算术操作数的定义为依据，在调用入口与分支判断共用该判别。冻结 SD 首片五笔 PTE 的实测仍有约 106 秒的页表返回阶段。 [源码和对照](path_merge_calibration_20261128/result-recursion-guarded-keep.md)

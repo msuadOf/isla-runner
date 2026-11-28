@@ -434,3 +434,15 @@
 <!-- arm-error-leaf-20261118 -->
 2026-11-18 [臂内执行错误叶子](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#臂内执行错误叶子)。默认关闭候选已同步 isarch，限定回归通过，STORE 五分钟正常候选吞吐下降。
 - 2026-11-19 [最新缺省无 SMT 长跑](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result.md#无-smt-长跑最新缺省)。`4e0ad168` 两项 `retry_operand` 均为 0。LOAD 到两小时有 518 个未认证正常终态，STORE 在 105.42 秒发布部分缓存，完整 DAG 待达。
+
+## MRET 冒烟配置定位（2026-11-29）
+
+默认 MRET 冒烟通过。定向 STORE 配置若用于自由 MRET 前态，需补齐特权级白名单及 MPP 合法域。 [定位与验收](path_merge_calibration_20261128/result-mret-hypervisor.md)
+
+## 循环拆片的片间并行（2026-11-29）
+
+已复现多前沿交付和内层回滚阻塞，区域事务方案已记录。 [议题状态](path_merge_calibration_20261128/status.md) · [实施方案与证据](path_merge_calibration_20261128/result-slice-parallel.md)
+
+保存点回滚已在私有候选 `715c8496` 修复，1,260 格逐格一致。多前沿交付协议待实施。 [修复与验证](path_merge_calibration_20261128/result-savepoint-rollback.md)
+
+递归控制量保持合并的私有候选 `c3306a2b` 恢复 SD 首片 5 笔 PTE，写侧 PMP 短档仍超出目标。L14 和矩阵复验完成。 [结果](path_merge_calibration_20261128/result-recursion-guarded-keep.md)

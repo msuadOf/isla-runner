@@ -42,7 +42,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | L14 延后区域有限递归收敛（原长跑信号 11） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-tests-integrate.md) |
 | 修片在循环内 `@106` 被提前汇合（误删 `$42`、段数合回） | 已合入 isarch `9287f43d`（L15 12 格 PASS） | [修复](agents/path_merge_calibration_20261128/result-loop-split-pending.md) |
 | L14 修复让真实译址慢 10 倍以上 | 已合入 isarch `9287f43d`：递归按有限控制值拆片、拆不了才查询；SD 首段前两笔 PTE 约 80／282 → 15.7／22.0 秒，查询 0；SD `n=2` 片已跨回边进入第二段，第二段 PTE 读用首段写后版本 | [结果](agents/path_merge_calibration_20261128/result-l14-query-regression.md) |
-| 单片首段 365 秒（旧快版约 77 秒） | 带守卫具体值集合的递归保持合并已合入 isarch `06ca0d47`（验证中）：PTE 读 10→5 笔，`n=1` 首段 365→204 秒，LOAD 首段 363→211 秒，L14 仍拆片通过 | [结果](agents/path_merge_calibration_20261128/result-recursion-guarded-keep.md) |
+| 单片首段 365 秒（旧快版约 77 秒） | 带守卫具体值集合的递归保持合并已合入 isarch `06ca0d47`（全矩阵、库测试通过）：PTE 读 10→5 笔，`n=1` 首段 365→204 秒，LOAD 首段 363→211 秒，L14 仍拆片通过 | [结果](agents/path_merge_calibration_20261128/result-recursion-guarded-keep.md) |
 | **`pt_walk` 递归返回阶段慢 6 倍以上且随段增长**（最后一笔 PTE→返回：旧版 15.8 秒、现 106 秒；`n=2` 第二段超 300 秒） | **进行中** `ptwalk-return`（sol）：采样剖析定位热点并修复 | [简报](agents/path_merge_calibration_20261128/brief-ptwalk-return.md) |
 | 首段公共前缀共享（拆片点推迟到首次依赖 n 处；估 615→约 404–447 秒） | 方案已交，待上一项合入后派 | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
 | 片间并行（四片交给多 worker；估约 2.6 倍） | **暂缓**：现有跨线程接口只能交付单个逻辑臂，需先扩展区域事务的回滚与交付协议（方案已交）。是否继续等 `rec-guarded` 出单片耗时再定。探针顺带发现两处现有保存点回滚不完整（逻辑臂 `sources`、远端出口标记／阻塞记录不随回滚恢复），已修并合入 isarch `715c8496`（[结果](agents/path_merge_calibration_20261128/result-savepoint-rollback.md)） | [结果与方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) · [回滚简报](agents/path_merge_calibration_20261128/brief-savepoint-rollback.md) |

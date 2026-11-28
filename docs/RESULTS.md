@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 循环拆片挂起修复的首段译址对照
+
+冻结 SD 在 4090 上以 T32 同时对照 `5a800d56` 与 `130832f3`。首笔 PTE 从首段入口用时 68.23／62.30 秒，各自前 20 次分支查询的位置和顺序一致。两项到达 300 秒程序限时，均未到写侧 PMP。 [命令与结果](../agents/path_merge_calibration_20261128/result-loop-split-slowdown.md)
+
 ## 2026-11-29 T3 随机填值移植
 
 私有候选 `d094a531` 基于 `be425348`。定向 2 项、fuzz 47 项和 release 构建通过。Sv39 STORE 样本 1/1 通过 judge，同种子重复仅 `ret_val` 诊断符号编号变化。沿用同一 IR 和场景配置时，候选与基点的 MRET 冒烟均在旧 IR 的 Hypervisor 扩展检查处报 Poison。 [命令与证据](../agents/rust_testcase_20261112/result-randfill-split.md)
@@ -2093,3 +2097,13 @@ Codex sol high 审查 `perf/load-long-root-20261126` 四个提交，三处"充�
 探针 `7370912b` 在 `proven_symbolic_i128_in_scope` 入口加只读计数器，本机 T64 复跑 600 与 1800 秒 LOAD 窗。**更正此前的采样外推口径**：历史 `costs.json` 的 393,267 次／1367 秒是以该栈帧归因的 Z3 原生操作外推，不是入口调用数；直接计量为 600 秒 100 次、1800 秒 129 次。按同一有限域索引内的 `(sym, site, domains 世代)` 计，`distinct_keys` 等于总调用，`repeat_calls` 与 `negative_repeat_calls` 均为 0，忽略索引身份和世代后才有 20／26 个 `(sym, site)` 组（相同符号号表面重问 80／103 次，但每换索引或世代须重新证明）。按该键的负缓存预计节省 0 次调用（0.00%），暂不实现。两场行为与基线一致（33 成功根、2 部分提交、6 已认证终态、路径签名相同、逐根差异 0），库测试 1474 项通过、MRET 与格式检查通过。下一步改为减少每次入口内部的投影工作。 [完整报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-concrete-length-probe.md)
 
 **2026-11-28 继续帧汇合选边**。候选 `e23fd022` 的全矩阵 1,224 格与 `ed9f52b0` 一致，保留 L14 长跑四格的退出 −11。isla-lib 单测 1,533 通过、27 忽略，跳过一项基点已知失败。冻结 SD (4,2) 首段写入版本 55048 用于第二段首个 PTE Select，写侧 PMP 为 7.318、28.661 秒。程序限时前未到第三、第四段写侧。 [报告与验证记录](../agents/path_merge_calibration_20261128/result-merge-select-impl.md)
+
+**2026-11-29 MRET 冒烟与无 H 前态配置。** Isla `5a800d56`、Sail-RISC-V `569a6306` 的默认 Make 冒烟退出 0，`finished`、2 条用例、0 条错误与未完成路径。定向 STORE TOML 补齐特权级白名单和 MPP 域后在两版 IR 上同样通过。isla-lib 单测 1,541 项、集成测试 52 项、文档测试 3 项通过。 [命令和逐项对照](../agents/path_merge_calibration_20261128/result-mret-hypervisor.md)
+
+**2026-11-29 L14 递归控制值拆片**。Isla 私有候选 `9287f43d`，4090、`-T 32`。冻结 SD 首片前两笔 PTE 为 15.72／21.98 秒，分支可行性 SMT 查询为 0。SD 1200 秒长档两次首段写侧 PMP 为 18.27／24.93 秒，`n=2` 实写后经回边进入第二段，整组 `@298` 到限待证。LOAD 600 秒窗首段用时 363.02 秒，单片到达 `@277`，整组到限待证。L14 的 12 格通过，全矩阵 1,260 格逐格一致。 [逐项证据](../agents/path_merge_calibration_20261128/result-l14-query-regression.md)
+
+**2026-11-29 片间并行事务探针。** 在 Isla `9287f43d` 上验证三项预期红测。两个带非 SMT 事件的前沿无法分别导出，内层回滚后仍有逻辑臂连接及远端认证记录。撤回探针后基线库测试、Python 单测和格式检查通过，SD 并行未测。 [命令、结果及红测补丁](../agents/path_merge_calibration_20261128/result-slice-parallel.md)
+
+**2026-11-29 区域保存点回滚。** 私有候选 `715c8496` 的两项回归在 `9287f43d` 复现后转绿。全矩阵 1,260 格逐格一致，库单测 1,544 项、集成 52 项、文档 3 项及 Python 22 项通过。库测试按简报跳过 `i128_to_i64`。 [命令、结果与日志](../agents/path_merge_calibration_20261128/result-savepoint-rollback.md)
+
+**2026-11-29 带守卫递归控制量。** `c3306a2b` 的定向红绿测为 10 → 5 笔读，L14 仍按具体值拆片，矩阵首跑超时格复跑后 1,260 格逐格一致。SD 短档写侧 PMP 于 185.07 秒结束，旧快版为 78.99 秒。LOAD 首片首段 210.81 秒抵达单片出口。 [命令、日志与未达项](../agents/path_merge_calibration_20261128/result-recursion-guarded-keep.md)
