@@ -2,6 +2,14 @@
 
 Z3 5.4.0 下，8 位 `p = (a-b == a+3)` 与 `q = (b == 253)` 逻辑等价。经 Isla 的 `define_const` 和 `branch_structural_bool`，先化简子绑定会判出 `p == q` 为真，整式合并化简只能得到未知。只比较逻辑等价性会漏掉结构消费者的行为变化。 [最小例与 Rust 入口](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-first-read-simplify.md#为什么不能合并所有中间读)
 
+# testcase 重放需保留完整 PPN（2026-11-28）
+
+Isla 的公共 `RiscvPte::ppn()` 在受测基点 `9b21fb84` 只保留 40 位。R-XS-001 要检查 XiangShan 地址宽度以上的 PTE 位。改用该接口时，256 份历史执行夹具中有 6 份已知分歧漏过滤。`92a1f230` 在 testcase 重放和规则判定中取标准 PTE 的第 53 至 10 位后，55 份已知分歧全部与冻结结果一致。 [验证与适用范围](rust_testcase_20261112/report-review-port.md#审查发现与修复)
+
+# 样本随机值与符号诊断编号（2026-11-29）
+
+Isla 候选 `d094a531` 按随机种子、路径签名、类号和类内序号生成导出随机流。Sv39 STORE 同种子两次导出的具体前后态和结构化结果相同，`ret_val` 符号诊断文本中的内部编号有变化。样本通过 judge 重新确认。 [验证与适用范围](rust_testcase_20261112/result-randfill-split.md)
+
 # Z3 化简与整场停止的中断边界（2026-11-25）
 
 Isla `4a98d3ce` 在 `solver_check` 内为原生 SAT 检查登记活动上下文。整场停止的中断线程遍历该登记。`Ast::simplify_native` 直接调用 `Z3_simplify`。4090 T48 LOAD 的五个长读根在最后一档 GDB 仍落在有限域化简或子图代入，7800 秒外限内未进入缓存写出。该栈距整场触发停止还有 600 秒，收尾期间实际阻塞位置未采到。 [采样、源码与退出记录](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-long-1125b.md#栈与目录大小)
@@ -3824,3 +3832,20 @@ Codex sol high 审查 `perf/load-long-root-20261126` 的四个提交，三处"�
 结论：**按 `(sym, site, 世代)` 的负缓存可省 0 次调用（0%），暂不值得实现。** 一次入口调用内部包含候选枚举和多次下层化简，所以"调用少"不等于"耗时少"——1367 秒的成本仍在那 129 次入口内部。方向应改为减少**每次入口内部的投影工作**：优先在 `project_finite_values` 用已有的纯 Rust 候选求值与活动守卫更早判假必死候选，减少为必死候选展开 `project_finite_definition` 定义链的次数；并分别统计每个入口展开的定义数和断言投影数来验证。
 
 探针两场行为与基线一致（33 成功根、2 部分提交、6 已认证终态、路径签名相同，逐根差异 0），库测试 1474 项通过，MRET 冒烟与格式检查通过。 [完整报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-concrete-length-probe.md)
+
+## 循环回归中的段数与读值来源（2026-11-28）
+
+Isla 基点 `9b21fb84` 的 H5 段数有 1、2、4 三种，二位输入 1 与 3 进入同一四段分支。该循环有有限上界，基点两种位宽、两套配置的 off 均为 3 叶，recursive 与 flat 均为 1 叶。最终叶数无法显示各段数是否以具体值到达循环入口。顺序 RAM 读取会先声明新鲜符号，再以等式绑定到对当前数组的 Select；只检查读符号本身会漏掉数组版本中的 ITE。 [循环能力评审](path_merge_calibration_20261128/loop-capability/review-astra.md) · [顺序 RAM 读等式](../isla/isla-lib/src/memory/sequential.rs#L238)
+
+
+## 路径合并配置与关闭侧回归（2026-11-28）
+
+基点 `9b21fb84` 的十项部分提交开关均缺省开启。拒绝分类回归逐项关闭，并检查总开关与单一原因的组合。定长汇合续接也缺省开启，纯包装回归用关闭侧红测检验汇合记录。I1–I4、I8 在场景元数据里关闭具体值合并。候选 `106d9380` 从一份字段声明生成 TOML 类型、运行时区域和求解器选项、isarch 的 CLI 覆盖。 [盘点及源码](path_merge_calibration_20261128/result-config-single-def.md)
+
+## 出口义务的入口假设与重放（2026-11-28）
+
+活动臂内回收不可达的继续片段时，也会查祖先的较早义务。当前 Z3 可能有更窄的臂守卫，事务缓冲断言也属于常规查询的前提。独立验证以冻结入口和各义务自己的前序条件为准。SD (2,4) 的 230 条义务仅靠反例就引用了后缀 78% 的 SMT 事件，主要重放成本在后缀。候选 `22d12efe` 在依赖锥上复用臂入口的重放方式，使切片加重放共用 6.13 秒。 [实现与实测](path_merge_calibration_20261128/result-obligation-replay.md)
+
+## 继续帧的两层 RAM 选边（2026-11-28）
+
+冻结 SD (4,2) 在 vmem_write_addr@218 成功分支的第一条指令 @231 已持有两层汇合数组。基线现场两层都有汇合标记，子绑定均匹配。原生结构只推出内层 B=false，外层 A 未匹配，阻断了从当前 RAM 向下选边。候选将定义时的标签关系随绑定保存，使 @231、@234 及第二段首个 Select 使用真实写入版本。L7 的前轮成功条件与读等式在此修复后仍共同增长。 [现场与逐段数据](path_merge_calibration_20261128/result-merge-select-impl.md)

@@ -1,5 +1,11 @@
 # T3 testcase 生成与差分执行迁到 Rust：状态摘要
 
+2026-11-29：随机填值已移植到私有分支 `perf/randfill-port-20261128@d094a531`，沿用 `--witness-randomization`。Sv39 STORE 的随机样本 1/1 通过 judge，定向单测、fuzz 回归和 release 构建通过，待主线审查。 [拆分与移植报告](result-randfill-split.md)
+
+2026-11-28：原候选已保存，移植分支 `feat/rust-testcase-port-20261128@3d40c6e6` 通过 47 项定向测试与 release 构建。本机和 4090 各 5 份与原结果一致。实测基点为 `9b21fb84`，与主线 `77c628e2` 合并预演无冲突。 [审查及移植报告](report-review-port.md)
+
+## 2026-11-12 的历史记录
+
 2026-11-12：用户决定把"样本 → 汇编 → 编译 → 跑 emu → 三方判定"整条链从 Python worker 迁到 Rust isarch；方案见 [plan.md](plan.md)；只做了调研，没有改实现，没有提交。
 
 - 已查清：现在 Rust 经 `difftest.rs` 拉起 `paging_worker.py`，值通过 `certified.jsonl`（`pre_registers.xN.bits` 为 64 位二进制串）传过去。

@@ -1,3 +1,7 @@
+## 路径合并配置单份定义（2026-11-28）
+
+私有候选 `106d9380` 从同一份字段声明生成 TOML、运行时区域与求解器选项以及 isarch 的 CLI 覆盖。保留有关闭侧回归的字段。 [字段盘点与结果](path_merge_calibration_20261128/result-config-single-def.md)
+
 ## 约束切片与增量选择图（2026-11-24）
 
 **阶段 3 选择图与出口约束切片已完成四场对照。** 4090／T32 下，LOAD 600 秒完成根 33 → 34，STORE 400 秒两组均为 22。两种负载的原生分支检查次数下降，累计耗时增加。两个开关缺省关闭。 [报告](fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage3-choicedag-coi.md)
@@ -280,6 +284,8 @@
 - 2026-11-12 scheduler 网络恢复独立候选：148项通过、补丁 --check 通过，生产未替换，待第82轮后合入。见[报告](pathmerge_remote_20261110/scheduler-resilience-report.md)与[设计清单](pathmerge_remote_20261110/scheduler-resilience-plan.md)。
 
 - 2026-11-12 [修复版 emu campaign 报告](rust_testcase_20261112/campaign-20261112/report.md)：四场景各 1000 mutant，正式 3998 agree、2 次远端超时，独立重放 2/2 agree；语义分歧与 R-XS-001 均为 0。模型探索仍 partial；历史失败、节点分担与耗时见报告。
+
+- 2026-11-28 [T3 Rust testcase 与差分执行](rust_testcase_20261112/status.md) 已完成审查及移植，本机与 4090 各 5 份对照一致。 [验收报告](rust_testcase_20261112/report-review-port.md)
 
 
 **2026-11-12 scheduler 热重载候选（待合入）**：scheduler 热重载／动态CPU独立候选已交付；配置、队列、RSS、drain与CPU准入已实现，暂不支持在途接管。全套178项通过后仅作收尾核心26项及并行命令兼容2项验证，编译和相对当前根仓补丁 --check通过；未应用根 scheduler，待 Claude 合并。[报告](pathmerge_remote_20261110/scheduler-hotreload-report.md)。

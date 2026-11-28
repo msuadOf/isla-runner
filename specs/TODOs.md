@@ -1,5 +1,9 @@
 ## 2026-11-24 全符号 T1 当前状态
 
+**出口义务重放达到 12 秒目标（2026-11-28）**。私有分支提交 `22d12efe` 在冻结 SD (2,4) 上用 5.93 秒重放，切片加重放 6.13 秒。SD (4,2) 已交付，(2,4) 在后续提交阶段到限。库测试和路径合并矩阵已核对。 [验收报告](../agents/path_merge_calibration_20261128/result-obligation-replay.md)
+
+**循环与跨段状态回归（2026-11-28）**。私有 Isla 分支 `perf/loop-capability-tests-20261128`（`cb566775`）已完成 R1–R15 的定义与 14 个场景验证。入口按值分组、读时已定选择、四轮守卫规模等缺口落在 64 个 XFAIL；L14 的四个长跑合并格执行失败。原有 1,056 格逐格一致。 [评审、矩阵与缺口](../agents/path_merge_calibration_20261128/result-loop-capability.md)
+
 **STORE 写根与 LOAD 读根仍待提速。** 私有提交 `96c9722a` 的 STORE 同根前五次整数窄化从 319.280 秒降至 0.075 秒，三个写根仍未完成；1800 秒独立成功根为基线 81、候选 32。LOAD 600 秒成功根 33／33，候选仍在发布前触及外限。共有根及共有前缀逐根叶数持平。两个慢读根及写根早段均采到求具体位长。 [逐根、叶数与语义验收](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-非写根第二轮)
 
 枚举解包守卫复用 `a73e2dcb` 已验证并合入 isarch（2026-11-28 核对）。STORE 第 243 行在线 4/4、原场回放 7/7 命中。外取 Sail I7／I8 的路径数仍有 8 项基线失败。 [验证报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-unwrap-reuse.md)
@@ -82,6 +86,8 @@ T1 LOAD 两小时 bincode 的 `fuzz/main` 读回探针已停止：指定二进�
 
 ### 剩余待办
 
+- **路径合并配置单份定义已交付（2026-11-28）。** 私有候选 `106d9380` 集中 TOML、运行时选项及 CLI 字段声明。已盘点的缺省开启项都有关闭侧测试，保留字段。候选全矩阵与基点逐格一致，MRET 冒烟通过。 [实现与验证](../agents/path_merge_calibration_20261128/result-config-single-def.md)
+- **S1 与合并条件选边已完成合入准备（2026-11-28）。** 私有候选 `381ea4c4` 通过简报验收，待 Claude 合入 isarch。STORE／LOAD 长跑留待后续安排。 [合入准备报告](../agents/path_merge_calibration_20261128/result-s1-merge-prep.md)
 - **合入后复测。** 统一标量入口、任意层拒绝局部化、最少路径数分组和 JSON 完整原因名均已合入受测版本。T64／600 秒 LOAD、STORE 复测和 LOAD 开关对照已完成，两侧 1800 秒复测仍按总排期执行。 [总排期](../STATUS.md#待办按顺序) · [阶段 1](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1.md) · [阶段 1b](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage1b.md) · [最少路径数](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-min-paths.md) · [JSON 原因名](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-json-reason-names.md)
 - **D 拒绝原因分类候选已交付。** 六类 `category()`、`category_counts` 和现有部分提交开关的只读汇总完成。Rust 整库仅有已知旧失败，Sail I1–I5 的 15 项全过。候选未提交，待 Claude 复核归类。 [报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-reason-category.md)
 - **阶段 4 候选已交付，LOAD 性能验收未通过。** T64／600 秒关闭并行完成 44 个根，原版 P-G 和阶段 4 各完成 31 个。阶段 4 少启动约 41% 的 B 臂，仍未到达 `vmem_read_addr@149`。双阈值和根错误叶并行认证通过夹具，开关缺省关闭，未升 1800 秒。 [阶段 4 报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-stage4-nested-parallel.md)
@@ -216,6 +222,10 @@ T1 LOAD 两小时 bincode 的 `fuzz/main` 读回探针已停止：指定二进�
 **第83轮整数向量（2026-11-12，资源全停，已收尾）**：第83轮因4090可用内存19.922230GiB触20GiB底线全停，已收尾。VVCMPTYPE完成204条，累计286/347；4项RSS资源终止均独立接续，随后1项节点资源终止、1项取消、2项适配器提前终止、7项未派发。两项补跑尚未执行；新STOP保留。17项测试通过，50次terra完成；本批三节点isarch0、预约0、未确认旧attempt0。[报告](../agents/pathmerge_remote_20261110/round83-int-vector-results.md)。
 
 **修复版 emu campaign（2026-11-12，指定预算完成）**：3f20ac89e、randfill release、明确 U/S 的 E2 副本、随机初值 42、class_cap=1。四场景各 1000 mutant：Sv39 LOAD/STORE、Sv48 LOAD 各 1000 agree；Sv48 STORE 998 agree、2 次 public-4090server 超时，独立本机重放 2/2 agree。正式分歧与 R-XS-001 均为 0，完整认证 4000/4000；冒烟各 50/50、单远端等价性 20/20。保留旧失败、取消与短时并发偏差；模型探索仍 partial，不宣称全域覆盖。不改 Isla 源码或 Git。见 [报告](../agents/rust_testcase_20261112/campaign-20261112/report.md) 与 [进度](../agents/rust_testcase_20261112/campaign-progress.md)。
+
+**T3 Rust testcase 审查与移植完成（2026-11-28）。** 私有 Isla 提交 `3d40c6e6` 核对 20 份 testcase 金标准、256 份执行记录和 8 份取消记录。47 项定向测试、release 与本机和 4090 各 5 份复放通过，待主线合入。 [审查及移植报告](../agents/rust_testcase_20261112/report-review-port.md)
+
+**T3 随机填值（2026-11-29）。** 私有候选 `d094a531` 已将样本导出接入 `--witness-randomization`。Sv39 STORE 1/1 通过 judge，同种子样本语义字段一致，待主线审查。 [拆分与移植报告](../agents/rust_testcase_20261112/result-randfill-split.md)
 
 **Verilator 翻译并行测速（2026-11-12，进行中）**：默认／16／32 单组串行测速，输出隔离于 `difftest-xiangshan/work/vtest/`；主构建保留，不运行 make。选择实测更快的 16／32 并保存本地补丁。[计划](../agents/verilate_jobs_20261112/plan.md)、[状态](../agents/verilate_jobs_20261112/status.md)。
 
@@ -1024,3 +1034,5 @@ OV2 写日志下标比较已交付私有候选 `4150a70f`。固定 LD 两次达�
 ### 2026-11-26 主线 LOAD 长根
 
 `35e64943`（已合入 isarch `e80727c4`）完成全部回归和本机一小时对照。task 275、278 到 100 万步的根内耗时分别改善 1.7、1.9 倍。三个根尚未完成，后续热点为具体位宽的唯一值证明。 [报告与证据](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-load-long-root.md)
+
+**2026-11-28 继续帧汇合选边与守卫公因子**。私有分支 `perf/merge-select-20261128` 提交 `e3933650`、`e23fd022`。固定 SD (4,2) 的第二段首读使用首段实际写版本，L6／L7 读时已定引用均为 0。L7 守卫与 SD 逐段 PMP 的 1.5 倍门槛仍未达，SD 第三、第四段写侧待验。 [报告](../agents/path_merge_calibration_20261128/result-merge-select-impl.md)

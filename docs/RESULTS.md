@@ -1,5 +1,27 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 T3 随机填值移植
+
+私有候选 `d094a531` 基于 `be425348`。定向 2 项、fuzz 47 项和 release 构建通过。Sv39 STORE 样本 1/1 通过 judge，同种子重复仅 `ret_val` 诊断符号编号变化。沿用同一 IR 和场景配置时，候选与基点的 MRET 冒烟均在旧 IR 的 Hypervisor 扩展检查处报 Poison。 [命令与证据](../agents/rust_testcase_20261112/result-randfill-split.md)
+
+## 2026-11-28 T3 Rust testcase 与差分执行移植
+
+Isla `3d40c6e6` 基于 `9b21fb84`，47 项定向测试与 release 构建通过。20 份 testcase、256 份历史执行和 8 份取消夹具一致。XiangShan `3f20ac89e` 本机和 4090 各实测 5 份 MPRV 输入，三方结果 10/10 与原工作树一致，scheduler 全部确认退出、预约归零。 [命令、逐例结果与退出证据](../agents/rust_testcase_20261112/report-review-port.md)
+
+## 2026-11-28 区域出口义务重放
+
+Isla 候选 `22d12efe` 的冻结 SD (2,4) 重放用 5.93 秒，两组候选义务均返回 `Unsat`。SD (4,2) 根在 656.54 秒交付，SD (2,4) 在提交阶段到限。库测试跳过基点已知失败的一项后通过，1,056 格路径合并矩阵与 `6bcca963` 一致。 [测量、命令与结果](../agents/path_merge_calibration_20261128/result-obligation-replay.md)
+
+2026-11-28 循环与跨段状态回归。Isla `cb566775` 对比 `9b21fb84`，原有 88 场景的 1,056 格一致；新增 L 组 100 PASS、64 XFAIL、4 FAIL，失败均为有限递归 L14 的长跑合并格。 [逐格结果与版本](../agents/path_merge_calibration_20261128/result-loop-capability.md)
+
+## 2026-11-28 路径合并配置单份定义
+
+私有候选 `106d9380` 对照 `isarch@9b21fb84`。Sail 全矩阵 1,056 格的状态、路径数和诊断完全一致，共 1,020 PASS、24 XFAIL、12 TODO。Cargo 两包测试通过，按简报跳过 `i128_to_i64` 的一项既有失败。MRET 产出 2 条用例，错误和未完成路径均为 0。 [字段盘点、命令和结果](../agents/path_merge_calibration_20261128/result-config-single-def.md)
+
+## 2026-11-28 S1 与合并条件选边的合入准备
+
+私有候选 `381ea4c4` 对照 isarch 基点 `9b21fb84`。全矩阵 1,056 格中，C15 八格由 XFAIL 转为 PASS，其余状态一致，含 H5 的四个长跑 PASS。格式检查、isla-lib 测试（按简报跳过一项已知失败）、release 构建和 MRET 冒烟均通过。 [逐格对照与日志](../agents/path_merge_calibration_20261128/result-s1-merge-prep.md)
+
 2026-11-26 PM 第二轮最终提交 `96c9722a`，本机 T64。STORE 1800 秒完成 81／32 个独立根，双方只发布 partial；LOAD 600 秒完成 33／33 个，基线发布 partial，候选超出收尾外限。63 对共有成功根均为 1／1 叶，另有两个共有 LOAD 前缀均为 2／2 叶。冻结 STORE 样本基线接纳 3 份，候选接纳 1 份，双方共同接纳样本后态一致。Rust 全库 1,517 通过，Sail 486 格与基线一致。 [逐根耗时、叶数及语义](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-非写根第二轮)
 
 2026-11-26 旧 PM 的 81 个基线成功根已逐根对账；四项优化后，本机 T64 STORE 1800 秒基线／候选为 82／32 个成功根、16／1 条正常终态。LOAD 600 秒为 33／33 个根、6／3 条终态，候选触及收尾外限。 [逐根定位与验收](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-merge-complete.md#2026-11-26-store-变慢的逐根定位与修复验收)
@@ -2069,3 +2091,5 @@ Codex sol high 审查 `perf/load-long-root-20261126` 四个提交，三处"充�
 ### 2026-11-27 `concrete_length` 入口重复度实测（负缓存不可行）
 
 探针 `7370912b` 在 `proven_symbolic_i128_in_scope` 入口加只读计数器，本机 T64 复跑 600 与 1800 秒 LOAD 窗。**更正此前的采样外推口径**：历史 `costs.json` 的 393,267 次／1367 秒是以该栈帧归因的 Z3 原生操作外推，不是入口调用数；直接计量为 600 秒 100 次、1800 秒 129 次。按同一有限域索引内的 `(sym, site, domains 世代)` 计，`distinct_keys` 等于总调用，`repeat_calls` 与 `negative_repeat_calls` 均为 0，忽略索引身份和世代后才有 20／26 个 `(sym, site)` 组（相同符号号表面重问 80／103 次，但每换索引或世代须重新证明）。按该键的负缓存预计节省 0 次调用（0.00%），暂不实现。两场行为与基线一致（33 成功根、2 部分提交、6 已认证终态、路径签名相同、逐根差异 0），库测试 1474 项通过、MRET 与格式检查通过。下一步改为减少每次入口内部的投影工作。 [完整报告](../agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-concrete-length-probe.md)
+
+**2026-11-28 继续帧汇合选边**。候选 `e23fd022` 的全矩阵 1,224 格与 `ed9f52b0` 一致，保留 L14 长跑四格的退出 −11。isla-lib 单测 1,533 通过、27 忽略，跳过一项基点已知失败。冻结 SD (4,2) 首段写入版本 55048 用于第二段首个 PTE Select，写侧 PMP 为 7.318、28.661 秒。程序限时前未到第三、第四段写侧。 [报告与验证记录](../agents/path_merge_calibration_20261128/result-merge-select-impl.md)
