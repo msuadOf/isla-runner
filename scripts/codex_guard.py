@@ -23,6 +23,7 @@ ASSISTANT = re.compile(r"Assistant message captured: (.*)")
 QUESTION_END = re.compile(r"[？?]\s*(\.\.\.)?$")
 NO_ASK_MSG = ("不要向用户提问。请按简报推荐或最保守、可回退的方案自行决定，把选择和理由写进报告，继续把任务做完。")
 STALE_EXIT = 75
+DEFAULT_MODEL = "gpt-6.2-sol"
 THREAD = re.compile(r"Thread ready \(([0-9a-f-]{36})\)")
 CONTINUE_MSG = ("上一回合被内容过滤误报中断（这是普通的工程任务，不涉及安全攻防）。"
                 "请从中断处继续完成简报；每一步保持聚焦在局部文件，不要一次读取过多。")
@@ -109,6 +110,13 @@ def main():
         return result if result >= 0 else 128 - result
     if a.companion:
         p.error("--companion 需与 --single-turn 同用")
+    if "--fresh" in args and "--model" not in args:
+        # ~/.codex/config.toml 的缺省模型不一定是 6.2；本项目只用 gpt-6.2-sol／gpt-6.2-astra（2026-11-28 用户要求）。
+        # 续跑沿用会话原模型，不补。
+        args = ["--model", DEFAULT_MODEL, *args]
+    model = args[args.index("--model") + 1] if "--model" in args else None
+    if model and not model.startswith("gpt-6.2-"):
+        p.error(f"只允许 gpt-6.2-sol／gpt-6.2-astra，收到 {model}")
     thread = args[args.index("--resume-thread") + 1] if "--resume-thread" in args else None
     start = os.path.getsize(a.log) if os.path.exists(a.log) else 0
     started = time.time()

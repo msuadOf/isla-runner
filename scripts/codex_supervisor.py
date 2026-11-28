@@ -581,7 +581,7 @@ def main():
     begin = subs.add_parser("start", help="登记任务或接管同名任务")
     begin.add_argument("--name", type=name_arg, required=True)
     begin.add_argument("--brief")
-    begin.add_argument("--model", default="gpt-6.2-sol")
+    begin.add_argument("--model", default="gpt-6.2-sol", choices=["gpt-6.2-sol", "gpt-6.2-astra"])
     begin.add_argument("--effort", default="high")
     begin.add_argument("--resume-thread")
     begin.add_argument("--read-only", action="store_true")
