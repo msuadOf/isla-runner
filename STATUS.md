@@ -25,25 +25,24 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（2 项）
+### 进行中（3 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
+| **S1＋合并条件选边并入 isarch 的合并准备**：S1 消掉 `@135` 误拒 11→0、C15 转 PASS、逐叶样本一致；选边通用且语义保持。按“能合并就合并”合入；放行后写根跑得慢是循环能力要修的下一个问题，不是不合的理由（成功根、叶数的减少不作判据，11-28 用户再次纠正） | Codex sol high，监督器任务 `s1-merge-prep` | `.worktree/isla-s1-effect-defer-20261128`，`perf/s1-merge-isarch-20261128` | [简报](agents/path_merge_calibration_20261128/brief-s1-merge-prep.md)；合 isarch 最新、全矩阵逐格对照、库测试、MRET 冒烟；通过后 Claude 合入 isarch |
 | **循环能力定义与回归（新增，11-28 用户要求）**：用“循环展开”视角定义能力——循环控制变量不合并（入口按值拆开、出口再合并），被写数据照常合并，已定合并条件收回，后轮守卫不随轮数增长，次数为无界符号的循环识别并报告。Claude 写了能力定义 R1–R10 与 L1–L9 Sail 草稿；Astra 评审定义准确完整、草稿是否匹配，再补完观测字段并跑通（可交 sol 子代理），能力未满足的标 xfail | Codex astra high，监督器任务 `loop-capability`（总时长上限 3 小时） | `.worktree/isla-loop-capability-20261128`（Astra 开），`perf/loop-capability-tests-20261128` | [能力定义](agents/path_merge_calibration_20261128/loop-capability/capability.md) · [简报](agents/path_merge_calibration_20261128/brief-loop-capability-astra.md)；交 `result-loop-capability.md`。之后由 Claude 定实现方案、派 sol 修“汇合时一视同仁”（入口拆分＋条件收回在后续汇合不被合回） |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml` | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
-### 等用户决定（3 项）
+### 等用户决定（1 项）
 
 | 项目 | 现状 | 我的倾向 |
 | --- | --- | --- |
-| S1 是否合入（`perf/s1-effect-defer-20261128`） | `@135` 误拒 11→0、C15 转 PASS；但 STORE 1800 秒成功根 86→32、发布叶 12→1（写根放行后跑不完）。[结果](agents/path_merge_calibration_20261128/result-s1-effect-defer.md) | 先不合，等循环能力修复后一起复测再定 |
-| 合并条件选边（`perf/merge-cond-specialize-20261128`，`528aab60`、`6bcca963`，基于 S1） | 单测能收回 RAM／寄存器合并值，全矩阵与基点一致；真实写根第二段仍沿用首段两层合并 RAM，守卫 17,074→32,022、PMP 4.2→16.8 秒，无收益。[结果](agents/path_merge_calibration_20261128/result-merge-cond-specialize.md) | 通用且语义保持，随 S1 一起合；缺口归循环能力 R6／R7 |
 | 锚点“首个上界即停” v2+v3（`perf/anchor-first-bound-20261128`） | 正确，但延后模式见证命中 1/36，LOAD 最慢入口仍 67 秒，STORE 零命中。[结果](agents/path_merge_calibration_20261128/result-anchor-first-bound.md) | 不合入 |
 
 ### 已决定不做
 
 - **单指令内旁路 `tlb`、非对齐访存“至多双页分解”等改 Sail 模型或平台配置的方案：不做。** 理由：`tlb` 是模型的职责，Isla 不应揽走；改 Sail-RISC-V 要保证建模语义与原来一致；这类专用改写会降低 Isla 的通用性。
-- **PM 合并完备化：不合入（2026-11-26）。** STORE 1800 秒成功根 81→32、峰值 RSS 21→31 GiB。
+- **PM 合并完备化：不合入（2026-11-26）。** 依据：2 小时里 3 个写根仍卡 `clint_store`、完成性没有提升，峰值 RSS 21→31 GiB。（原记录还写了“成功根 81→32”，该数量不是判据，已删；按“能合并就合并”待循环能力修好后复核此决定。）
 - **`concrete_length` 负缓存：不做（2026-11-27）。** 同世代重复 0 次。
 - **逐点优化表达式化简：不再作为主线（2026-11-28）。** 消掉全部重复化简最多快 1.26 倍；用户要求从宏观结构入手。
 
