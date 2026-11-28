@@ -48,7 +48,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | 1 | **实现循环能力（修“汇合时一视同仁”）**：入口按循环控制变量拆分、出口再合并；已定合并条件收回且不在后续汇合被合回；成功／失败分歧不污染后续轮。同时适用 STORE `vmem_write_addr` 与 LOAD `vmem_read_addr` | Claude 定方案，Codex sol high 实施 | 依赖上面的能力回归；验收 L 组场景转 PASS、全矩阵不退，SD (4,2)／(8,1) 各段写侧 PMP ≤ 首段 × 1.5 |
 | 2 | **STORE／LOAD 2 小时长跑复验**：第 1 项与出口义务重放后各跑一场 7200 秒，看完成 DAG、无未完成路径。LOAD 3 个长根（task 274／275／278）与 STORE 写根都在分段循环上，预期随第 1 项解决 | Claude 调度 | 估算：修复后各约 10–20 分钟（[分析](agents/path_merge_calibration_20261128/analysis-macro-feasibility.md) 第 6 节） |
 | 3 | 校准方案余项：2.1（I8 延迟发布，期望 2 叶实得 4 叶）、B15（透明异常包装转发）、S3（多正宽回到共同后续）、3.3（汇合与发布全量扫描，先计数）、4.3–4.4（具体化交付共用、`try_region` 拆分；4.2 已在进行中）；评审新增的测试：部分提交恢复已有 I5 覆盖，**跨种类事件顺序（RAM 访问前后的寄存器读）没有场景，待补** | Claude 排期 | [方案](agents/path_merge_calibration_20261128/plan.md)；第 1 项之后，避免同改 `region_merge.rs` |
-| 4 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts`；11-28 已删 `isla-h5-e5-ac`、`isla-h5-e5-diag` 的 `target`（5.7 GB）；另有 15 个已合入且干净的工作树无 `target`、97 个已合入但有未提交改动（多为生成文件）待逐个确认；不删 scheduler 队列引用的文件；`/data1` 可用低于 10 GB 才动 `300G.file`。11-25 的旧 `/tmp` 目录待用户答复是否删 | Claude | 周期性 |
+| 4 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts`；11-28 已删 `isla-h5-e5-ac`、`isla-h5-e5-diag` 的 `target`（5.7 GB）；另有 15 个已合入且干净的工作树无 `target`、97 个已合入但有未提交改动（多为生成文件）待逐个确认；不删 scheduler 队列引用的文件；**`/data1` 可用低于 200 GB 即清理**（11-28 用户定，原为 10 GB；11-28 盘点时余 306 GB，[清单](agents/worktree-inventory-20261128.md)），`300G.file` 仍不动、低于 10 GB 再说。11-25 的旧 `/tmp` 目录待用户答复是否删 | Claude | 周期性 |
 | 5 | 探针升至 3600 秒、推进其余 345 个 clause | Claude 排期 | LOAD、STORE 均出完整 DAG 后 |
 
 ## T2 fuzzing 策略探索
