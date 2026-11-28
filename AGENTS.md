@@ -71,8 +71,8 @@ CPU fuzzing 的全流程（探索、corpus、变异、judge、testcase 生成、
 
 ## subagent选用（如果使用subagent）
 ### 客户端为codex
-- 只用 gpt-6.2-sol 和 gpt-6.2-astra（2026-11-28 用户要求；不用 gpt-6.1、terra、luna 等）。
-- gpt-6.2-sol medium/high/xhigh做一些可靠的事情，包括读代码写代码总结代码、搜索和监控运行
+- gpt-6-luna low做不可靠search
+- gpt-6.2-sol medium/high/xhigh做一些可靠的事情，包括读代码写代码总结代码
 - gpt-6.2-astra medium/high/xhigh做一些关键的判断或者high level的东西架构层面的。所有的astra不准产生二级子代理。
 - Main agent就负责调度和用户沟通
 

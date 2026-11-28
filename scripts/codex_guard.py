@@ -111,12 +111,12 @@ def main():
     if a.companion:
         p.error("--companion 需与 --single-turn 同用")
     if "--fresh" in args and "--model" not in args:
-        # ~/.codex/config.toml 的缺省模型不一定是 6.2；本项目只用 gpt-6.2-sol／gpt-6.2-astra（2026-11-28 用户要求）。
+        # ~/.codex/config.toml 的缺省模型不一定是 sol；新开会话未指定时用 gpt-6.2-sol。
         # 续跑沿用会话原模型，不补。
         args = ["--model", DEFAULT_MODEL, *args]
     model = args[args.index("--model") + 1] if "--model" in args else None
-    if model and not model.startswith("gpt-6.2-"):
-        p.error(f"只允许 gpt-6.2-sol／gpt-6.2-astra，收到 {model}")
+    if model in ("gpt-6.1-sol", "gpt-6.1-astra"):
+        p.error(f"{model} 已停用，改用 {model.replace('6.1', '6.2')}（2026-11-28 用户要求）")
     thread = args[args.index("--resume-thread") + 1] if "--resume-thread" in args else None
     start = os.path.getsize(a.log) if os.path.exists(a.log) else 0
     started = time.time()

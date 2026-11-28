@@ -433,6 +433,8 @@ def start(root, args):
             log = root / "logs" / f"{name}.log"
             log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             log.touch(mode=0o600)
+            if args.model in ("gpt-6.1-sol", "gpt-6.1-astra"):
+                sys.exit(f"{args.model} 已停用，改用 {args.model.replace('6.1', '6.2')}（2026-11-28 用户要求）")
             job = {
                 "id": uuid.uuid4().hex, "name": name, "brief": str(brief), "log": str(log),
                 "cwd": str(Path.cwd()), "created_at": iso(), "last_progress_at": iso(),
@@ -581,7 +583,7 @@ def main():
     begin = subs.add_parser("start", help="登记任务或接管同名任务")
     begin.add_argument("--name", type=name_arg, required=True)
     begin.add_argument("--brief")
-    begin.add_argument("--model", default="gpt-6.2-sol", choices=["gpt-6.2-sol", "gpt-6.2-astra"])
+    begin.add_argument("--model", default="gpt-6.2-sol")
     begin.add_argument("--effort", default="high")
     begin.add_argument("--resume-thread")
     begin.add_argument("--read-only", action="store_true")
