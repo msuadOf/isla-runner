@@ -33,11 +33,11 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | **循环能力定义与回归（新增，11-28 用户要求）**：用“循环展开”视角定义能力——循环控制变量不合并（入口按值拆开、出口再合并），被写数据照常合并，已定合并条件收回，后轮守卫不随轮数增长，次数为无界符号的循环识别并报告。Claude 写了能力定义 R1–R10 与 L1–L9 Sail 草稿；Astra 评审定义准确完整、草稿是否匹配，再补完观测字段并跑通（可交 sol 子代理），能力未满足的标 xfail | Codex astra high，监督器任务 `loop-capability`（总时长上限 3 小时） | `.worktree/isla-loop-capability-20261128`（Astra 开），`perf/loop-capability-tests-20261128` | [能力定义](agents/path_merge_calibration_20261128/loop-capability/capability.md) · [简报](agents/path_merge_calibration_20261128/brief-loop-capability-astra.md)；交 `result-loop-capability.md`。之后由 Claude 定实现方案、派 sol 修“汇合时一视同仁”（入口拆分＋条件收回在后续汇合不被合回） |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml` | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
-### 等用户决定（1 项）
+### 评审中（1 项）
 
 | 项目 | 现状 | 我的倾向 |
 | --- | --- | --- |
-| 锚点“首个上界即停” v2+v3（`perf/anchor-first-bound-20261128`） | 正确，但延后模式见证命中 1/36，LOAD 最慢入口仍 67 秒，STORE 零命中。[结果](agents/path_merge_calibration_20261128/result-anchor-first-bound.md) | 不合入 |
+| 锚点“首个上界即停” v2+v3（`perf/anchor-first-bound-20261128`） | 正确，但延后模式见证命中 1/36，LOAD 最慢入口仍 67 秒，STORE 零命中。[结果](agents/path_merge_calibration_20261128/result-anchor-first-bound.md) | 用户要求：无代价就启用，有代价需权衡就不合；Astra 评审中（监督器任务 `anchor-review`，[简报](agents/path_merge_calibration_20261128/brief-anchor-review-astra.md)），看实现是否正确、语义是否变化、有无代价 |
 
 ### 已决定不做
 
