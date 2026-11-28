@@ -102,7 +102,7 @@
 - B15：两种位宽、两套配置的 recursive／flat 均为 XFAIL；实测 3 个正常叶和 1 个未捕获 F 终态，目标是 1 个正常组加独立 F。构造子、载荷、处理器写和先前事件仍逐输入核对。
 - C15：两种位宽、两套配置的 recursive／flat 均为 XFAIL；实测 2 叶，`do_write@6` 对同函数不可达的 `reserved@15` 在准入阶段报 `StateEffect`，目标 1 叶。可达不可回滚回调另有 Rust 负例。
 - I8：两种位宽、两套配置的 recursive／flat 均为 XFAIL；实测 4 叶，目标在第二个字符串仍活跃的续点按 `a=b`／`a≠b` 交付 2 组。
-- H5：两种位宽下长跑 recursive／flat 均为 FAIL，执行器退出 -6；长跑配置下延后义务前缀逐条重拼全部断言，debug 构建中途退出；修复见 `perf/deferred-prefix-20261128`。通用缺省及长跑 off 通过。
+- H5：两种位宽下长跑 recursive／flat 均为 FAIL，均触及 30 秒外限，未得到完成路径；通用缺省及长跑 off 通过。原基点的失败表现为退出 -6，简报记录其原因是“长跑配置下延后义务前缀逐条重拼全部断言，debug 构建中途退出；修复见 perf/deferred-prefix-20261128”。当前基点已包含增量化修复，此次超时原因尚未定位，不能推定与旧崩溃相同。
 - D2 是基点已有 TODO，12 格未执行，不能计为通过。
 - Force／Adaptive 恒定信息夹具作为已忽略红测保留：既有红测日志显示 Force 预检先填时 `NoJoin`，普通入口得到 1 叶而预检先填得到 2 叶；修复属于后续阶段。可达回边负例正常执行。
 
@@ -121,12 +121,14 @@
 
 ## 验证与交付
 
-- 环境：最初重跑因 `/tmp` 内存盘配额耗尽而中断，未形成结果；按照用户指示改用 `TMPDIR=/data1/baiyifan/tmp-codex` 后完整重跑。运行输出与 Cargo 目标均位于 `/data1`。
+- 已变基到 `isarch@61993691`，五个功能提交均无冲突。与 `630141d6` 基点完整矩阵逐格对照，状态及正常叶数无变化。
+- 本次设置 `TMPDIR=/data1/baiyifan/tmp-codex`、关闭 Cargo 增量编译；矩阵输出与构建目标均位于 `/data1`。完整运行结束，未出现配额错误。
+
 - 完整矩阵：从工作树上层对工作树目录执行 `make -C isla-pm-phase0-20261128 test-path-merge`；该目录即 Isla，本次失败码由上述 H5 已知 FAIL 导致。
 - `python3 -m unittest discover -s test/path-merge`：10 项通过。
-- `cargo fmt` 已执行。Rust 准入负例 2 项通过、1 项红测忽略；循环预算夹具 1 项通过。
+- `cargo fmt` 已执行；Rust 准入测试 2 项通过、1 项既有红测忽略，循环预算夹具 1 项通过。变基后先发现准入夹具缺少主线新增的原语名称参数；补入 `None` 后通过，上述矩阵执行器不受测试代码修改影响。
 - 结果 JSON 中的区域尝试数和原生 Z3 检查数仅作诊断，含完成路径可行性检查，不含 Python／Ruby 重放。
 - 原 79 场景与新增 9 场景合计 88；未使用的基点运行器副本未纳入提交。
-- WIP 已拆为五个中文功能提交；未推送、未改子模块指针、未合并 isarch。
+- WIP 已拆为五个中文功能提交并变基，另补一个夹具兼容提交；未推送、未改子模块指针、未合并 isarch。
 
-结果文件：`/data1/baiyifan/workplace/isla-runner/.worktree/isla-pm-phase0-20261128/artifacts/phase0-acceptance-tmpdir/results.json`。
+结果文件：`/data1/baiyifan/workplace/isla-runner/.worktree/isla-pm-phase0-20261128/artifacts/phase0-rebase-61993691/results.json`。
