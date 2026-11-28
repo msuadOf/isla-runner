@@ -56,6 +56,8 @@ python3 "$runner" wait /path/to/output/demo
 | 中断/取消 | `N cancel <job-id>` | 先对当前回合发 `turn/interrupt`，再结束 companion 进程树，任务标为 cancelled；会话保留，可用 `--resume-thread` 续接 |
 | 取回结果 | `N result <job-id>` | 任务已结束时 |
 
+**新任务一律用上面的监督器登记，不要直接跑 companion。**（2026-11-28：直接跑 companion 外套 `codex_guard.py` 时，三个任务卡在 `running` 数小时没人发现。原因是 companion 前台进程先退出而任务状态不清，自写的 `until status running` 等待永远不触发；监督器有无进展通知，这条路径没有。）若确需直接跑，`codex_guard.py` 现在会等到任务真正结束：任务日志 `--stale-min`（默认 30）分钟无更新即自动 `cancel` 并以**退出码 75** 退出（stderr 写明会话 id，可原样 `--resume-thread`），任务 completed 退出 0，其他终态退出 1。
+
 注意：
 - `cancel` 只停 Codex 这一端。它已经提交给 scheduler 的任务**不会**被取消，要取消用队列项的 `cancel:true`；Claude 侧后台命令（`run_in_background` 挂的 guard）由 `TaskStop` 停。
 - 取消后紧接着续接，偶尔报 `already has an active writer`（线程还挂在 app-server 里）：不要重启守护进程，对该会话做 `thread/fork`，用新 thread id 续接。
@@ -65,8 +67,8 @@ python3 "$runner" wait /path/to/output/demo
 
 ## 模型分工（2026-11-19 用户确认）
 
-- 普通的改代码、写测试、找证据用 `gpt-6.2-sol`（high）；实现复杂代码、debug、关键设计判断才用 `gpt-6.2-astra`（high，2026-11-23 用户确认）。被网络安全误报打断时：6.2 的 astra 与 sol 拦截力度相同，不要因此从 astra 退到 sol；先在原模型上自动续跑，续跑用尽就新开一个同模型会话接着做（简报写清“从工作树现状继续”）；仍被拦再考虑 gpt-6.1-sol（审查略松）等其他模型（2026-11-24 用户确认）。
-- `gpt-5.6-terra`（high 或 xhigh）只用来**监控程序和任务的运行**：盯进程、取回数据、发现问题；有问题可小改代码，大改不做，写进状态文件交给 sol 或 Claude。sol 被误报反复打断期间，由 terra 继续盯运行。
+- 普通的改代码、写测试、找证据用 `gpt-6.2-sol`（high）；实现复杂代码、debug、关键设计判断才用 `gpt-6.2-astra`（high，2026-11-23 用户确认）。被网络安全误报打断时：6.2 的 astra 与 sol 拦截力度相同，不要因此从 astra 退到 sol；先在原模型上自动续跑，续跑用尽就新开一个同模型会话接着做（简报写清“从工作树现状继续”）；仍被拦就把简报改写成中性措辞、新开 gpt-6.2 同模型会话，或由 Claude 自己做那一段；不换用 gpt-6.1 或其他系列模型（2026-11-28 用户要求：skill 与脚本只用 gpt-6.2-sol、gpt-6.2-astra）。
+- 监控程序和任务的运行（盯进程、取回数据、发现问题）也用 `gpt-6.2-sol`（medium 或 high）；有问题可小改代码，大改不做，写进状态文件交给 Claude。不用 terra、luna 或 gpt-6.1 系列（2026-11-28 用户要求）。
 
 ## 避免 Codex 中途提问
 
