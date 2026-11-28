@@ -10,7 +10,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- | --- |
 | T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG；根因定为分段循环的合并方式（控制变量被合并、合并条件随段累积），正在定义循环能力并补回归，之后实现修复 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
-| T3 testcase 生成与差分执行迁到 Rust | L1／L2／L3 候选已交付，待统一审查 | Claude 审查，Codex 实施 |
+| T3 testcase 生成与差分执行迁到 Rust | L1／L2／L3 候选统一审查并移植 isarch 进行中（任务 `t3-review-port`） | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
 
@@ -25,12 +25,15 @@ PM（让写根不再被拒）在 2 小时里把 `StateEffect` 拒绝打到 0，�
 
 Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 已合入；CF 第一、二层 → FR 已合入；P3 → FM 实测只命中 14 次，不合入；UW 已合入。剩下 P2（只读函数参数化摘要）、P4（继续守卫下推剪死分支）、P5（依赖锥切片的有限域重写）、P6（实参常量特化区域准入），分别并入下面第 1、2 项作候选方向。 [CR](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-repeat-rounds-1.md) · [CF](agents/fuzz_strategy_20261112/exp/fullsym-timeout/agy/carbon-first-read-simplify-1.md)
 
-### 进行中（3 项）
+### 进行中（6 项）
 
 | 项目 | 负责 | 分支或工作树 | 依赖与验收 |
 | --- | --- | --- | --- |
 | **S1＋合并条件选边并入 isarch 的合并准备**：S1 消掉 `@135` 误拒 11→0、C15 转 PASS、逐叶样本一致；选边通用且语义保持。按“能合并就合并”合入；放行后写根跑得慢是循环能力要修的下一个问题，不是不合的理由（成功根、叶数的减少不作判据，11-28 用户再次纠正） | Codex sol high，监督器任务 `s1-merge-prep` | `.worktree/isla-s1-effect-defer-20261128`，`perf/s1-merge-isarch-20261128` | [简报](agents/path_merge_calibration_20261128/brief-s1-merge-prep.md)；合 isarch 最新、全矩阵逐格对照、库测试、MRET 冒烟；通过后 Claude 合入 isarch |
 | **循环能力定义与回归（新增，11-28 用户要求）**：用“循环展开”视角定义能力——循环控制变量不合并（入口按值拆开、出口再合并），被写数据照常合并，已定合并条件收回，后轮守卫不随轮数增长，次数为无界符号的循环识别并报告。Claude 写了能力定义 R1–R10 与 L1–L9 Sail 草稿；Astra 评审定义准确完整、草稿是否匹配，再补完观测字段并跑通（可交 sol 子代理），能力未满足的标 xfail | Codex astra high，监督器任务 `loop-capability`（总时长上限 3 小时） | `.worktree/isla-loop-capability-20261128`（Astra 开），`perf/loop-capability-tests-20261128` | [能力定义](agents/path_merge_calibration_20261128/loop-capability/capability.md) · [简报](agents/path_merge_calibration_20261128/brief-loop-capability-astra.md)；交 `result-loop-capability.md`。之后由 Claude 定实现方案、派 sol 修“汇合时一视同仁”（入口拆分＋条件收回在后续汇合不被合回） |
+| **出口义务重放（原待办 2，提前并行）**：根出口义务检查用 `from_checkpoint` 从头重放整条迹，(2,4) 重放 119.6 秒、检查只 5.9 秒。先测 `bad` 依赖锥覆盖多少事件，再优先做依赖锥切片（复用 `coi_query_slicing` 的锥计算），不行再复用已建求解器；目标重放降一个数量级 | Codex sol high，任务 `obligation-replay` | `.worktree/isla-obligation-replay-20261128`（基于 S1 选边分支） | [简报](agents/path_merge_calibration_20261128/brief-obligation-replay.md)；S1 合入后 Claude 变基 |
+| **配置单份定义（方案 4.2）**：TOML、`RegionOptions::from_config`、isarch 命令行三处映射改由同一份定义驱动；已缺省开且证等价的开关原生化并删字段（旧字段报错），依赖非缺省值的保留；`incremental_choice_dag`、`coi_query_slicing` 只盘点 | Codex sol high，任务 `config-single-def` | `.worktree/isla-config-single-def-20261128` | [简报](agents/path_merge_calibration_20261128/brief-config-single-def.md) |
+| **T3 候选统一审查并移植到 isarch**：先把未提交改动按功能提交保全，审查问题同轮修复，再移植到 isarch 最新，本机与 4090 各 5 份实机对照 | Codex sol high，任务 `t3-review-port` | `.worktree/isla-testcase-port-20261128` | [简报](agents/rust_testcase_20261112/brief-codex-review-port.md)；通过后 Claude 合入 |
 | T2 对接：整场限时已合入，长测会留 partial 缓存；T2 读回 LOAD 缓存需同次构建的 `isarch`、`rv64d.ir`、原样 `scenario-B-retry.toml` | 用户与 T2 直接沟通 | — | T2 不向主 agent 汇报。 |
 
 ### 评审中（1 项）
@@ -51,11 +54,10 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | 顺序 | 内容 | 负责 | 依赖与验收 |
 | --- | --- | --- | --- |
 | 1 | **实现循环能力（修“汇合时一视同仁”）**：入口按循环控制变量拆分、出口再合并；已定合并条件收回且不在后续汇合被合回；成功／失败分歧不污染后续轮。同时适用 STORE `vmem_write_addr` 与 LOAD `vmem_read_addr` | Claude 定方案，Codex sol high 实施 | 依赖上面的能力回归；验收 L 组场景转 PASS、全矩阵不退，SD (4,2)／(8,1) 各段写侧 PMP ≤ 首段 × 1.5 |
-| 2 | **出口义务重放**：(4,2) 根出口 562 条义务重放 15.5 万事件、1,000 秒内未开始检查；每条义务各自重放共享前缀。第 1 项后复测，仍大就单独处理 | Claude 定方案 | [增长诊断](agents/path_merge_calibration_20261128/result-segment-growth.md) |
-| 3 | **STORE／LOAD 2 小时长跑复验**：第 1、2 项后各跑一场 7200 秒，看完成 DAG、无未完成路径。LOAD 3 个长根（task 274／275／278）与 STORE 写根都在分段循环上，预期随第 1 项解决 | Claude 调度 | 估算：修复后各约 10–20 分钟（[分析](agents/path_merge_calibration_20261128/analysis-macro-feasibility.md) 第 6 节） |
-| 4 | 校准方案余项：2.1（I8 延迟发布，期望 2 叶实得 4 叶）、B15（透明异常包装转发）、S3（多正宽回到共同后续）、3.3（汇合与发布全量扫描，先计数）、4.2–4.4（配置单份定义、具体化交付共用、`try_region` 拆分）；评审新增的“部分提交恢复与跨种类事件顺序”测试待核是否已在第 0 阶段补上 | Claude 排期 | [方案](agents/path_merge_calibration_20261128/plan.md)；第 1 项之后，避免同改 `region_merge.rs` |
-| 5 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts`；不删 scheduler 队列引用的文件；`/data1` 可用低于 10 GB 才动 `300G.file`。11-25 的旧 `/tmp` 目录待用户答复是否删 | Claude | 周期性 |
-| 6 | 探针升至 3600 秒、推进其余 345 个 clause | Claude 排期 | LOAD、STORE 均出完整 DAG 后 |
+| 2 | **STORE／LOAD 2 小时长跑复验**：第 1 项与出口义务重放后各跑一场 7200 秒，看完成 DAG、无未完成路径。LOAD 3 个长根（task 274／275／278）与 STORE 写根都在分段循环上，预期随第 1 项解决 | Claude 调度 | 估算：修复后各约 10–20 分钟（[分析](agents/path_merge_calibration_20261128/analysis-macro-feasibility.md) 第 6 节） |
+| 3 | 校准方案余项：2.1（I8 延迟发布，期望 2 叶实得 4 叶）、B15（透明异常包装转发）、S3（多正宽回到共同后续）、3.3（汇合与发布全量扫描，先计数）、4.3–4.4（具体化交付共用、`try_region` 拆分；4.2 已在进行中）；评审新增的“部分提交恢复与跨种类事件顺序”测试待核是否已在第 0 阶段补上 | Claude 排期 | [方案](agents/path_merge_calibration_20261128/plan.md)；第 1 项之后，避免同改 `region_merge.rs` |
+| 4 | 清理已合入的工作树：只删 `target` 与源码，保留 `artifacts`；不删 scheduler 队列引用的文件；`/data1` 可用低于 10 GB 才动 `300G.file`。11-25 的旧 `/tmp` 目录待用户答复是否删 | Claude | 周期性 |
+| 5 | 探针升至 3600 秒、推进其余 345 个 clause | Claude 排期 | LOAD、STORE 均出完整 DAG 后 |
 
 ## T2 fuzzing 策略探索
 
