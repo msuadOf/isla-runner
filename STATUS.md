@@ -38,12 +38,12 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | 入口按控制量拆片（L2、L4、L5、L10、L12、L13 转 PASS） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-split-impl.md) |
 | 段数经有符号整除的定域（真实 SD 在 `@49` 拆出 n=1/2/4/8） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-split-domain.md) |
 | 选边收回 R6（后续段用首段实际写版本，L6 转 PASS） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-merge-select-impl.md) |
-| 守卫公因子 R7 | 已合入但未达标（L7 1→13→27→45）；待拆片修好后在真实 SD 上重测，再定是否另做 | 同上 |
 | L14 延后区域有限递归收敛（原长跑信号 11） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-tests-integrate.md) |
 | 修片在循环内 `@106` 被提前汇合（误删 `$42`、段数合回） | 已合入 isarch `9287f43d`（L15 12 格 PASS） | [修复](agents/path_merge_calibration_20261128/result-loop-split-pending.md) |
 | L14 修复让真实译址慢 10 倍以上 | 已合入 isarch `9287f43d`：递归按有限控制值拆片、拆不了才查询；SD 首段前两笔 PTE 约 80／282 → 15.7／22.0 秒，查询 0；SD `n=2` 片已跨回边进入第二段，第二段 PTE 读用首段写后版本 | [结果](agents/path_merge_calibration_20261128/result-l14-query-regression.md) |
 | 单片首段 365 秒（旧快版约 77 秒） | 带守卫具体值集合的递归保持合并已合入 isarch `06ca0d47`（全矩阵、库测试通过）：PTE 读 10→5 笔，`n=1` 首段 365→204 秒，LOAD 首段 363→211 秒，L14 仍拆片通过 | [结果](agents/path_merge_calibration_20261128/result-recursion-guarded-keep.md) |
-| **`pt_walk` 递归返回阶段慢 6 倍以上且随段增长**（最后一笔 PTE→返回：旧版 15.8 秒、现 106 秒；`n=2` 第二段超 300 秒） | **进行中** `ptwalk-return`（sol）：采样剖析定位热点并修复 | [简报](agents/path_merge_calibration_20261128/brief-ptwalk-return.md) |
+| `pt_walk` 递归返回阶段慢 6 倍以上 | 已合入 isarch `63df97b2`：延后布尔证明里把残余断言合成一份再化简（Z3 共享 PTE／PMP 子图）。SD 首片写侧 PMP 结束 202→79 秒，与旧快版持平；LOAD 首段 211→114 秒；`n=2` 已跨回边完成两段，`n=1`、`n=2` 到达单片 `@298` | [结果](agents/path_merge_calibration_20261128/result-ptwalk-return.md) |
+| **后续段越跑越慢（R7 在真实指令上）**：`n=2` 第二段写侧 PMP 37.1 秒，为首段 3.13 倍；第二段在 `clint_store` 停留约 260 秒；守卫 DAG 12,864→28,217 | **进行中** `seg-growth2`（sol）：逐窗口剖析两段差异，修复目标第二段 ≤ 首段 × 1.5、L7 转 PASS | [简报](agents/path_merge_calibration_20261128/brief-segment-growth2.md) |
 | 首段公共前缀共享（拆片点推迟到首次依赖 n 处；估 615→约 404–447 秒） | 方案已交，待上一项合入后派 | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
 | 片间并行（四片交给多 worker；估约 2.6 倍） | **暂缓**：现有跨线程接口只能交付单个逻辑臂，需先扩展区域事务的回滚与交付协议（方案已交）。是否继续等 `rec-guarded` 出单片耗时再定。探针顺带发现两处现有保存点回滚不完整（逻辑臂 `sources`、远端出口标记／阻塞记录不随回滚恢复），已修并合入 isarch `715c8496`（[结果](agents/path_merge_calibration_20261128/result-savepoint-rollback.md)） | [结果与方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) · [回滚简报](agents/path_merge_calibration_20261128/brief-savepoint-rollback.md) |
 
