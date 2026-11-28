@@ -58,7 +58,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 
 | 问题 | 状态 |
 | --- | --- |
-| `make solve-MRET` 冒烟在基点即失败（`zicfilp_regs.sail:31` 报 Hypervisor 扩展不支持） | 进行中 `mret-hyp`（sol），[简报](agents/path_merge_calibration_20261128/brief-mret-hypervisor.md) |
+| `make solve-MRET` 冒烟“失败” | **已查清，非缺陷**：默认 `make solve-MRET` 在 `5a800d56` 通过（2 用例、0 错误）。上次失败是把删了前态域的定向 STORE TOML 用于自由前态 MRET：特权级取到 VS/VU 时 Zicfilp 译码守卫抛 internal_error，`mstatus.MPP=2` 在 MRET 映射处出错。复用该 TOML 跑 MRET 时需补 `cur_privilege` 白名单与 MPP≠2 约束。[报告](agents/path_merge_calibration_20261128/result-mret-hypervisor.md)；findings／RESULTS 的条目在父仓分支 `perf/mret-hyp-20261129`（主工作区这几份文件有他人未提交改动，暂未合） |
 | release 下诊断名错、守卫读取测试单跑失败 | 已修，合入 `e162aaf9` |
 | 随机填值从 `isla-randfill-20261112` 拆出 | 已合入 `5a800d56`（共用 `--witness-randomization`）；变异、反馈、路径身份改动留在原树待定 |
 | 工作树清理 | 规则：`/data1` 可用低于 200 GB 即清，只删 `target` 与源码、保留证据，不删 scheduler 队列引用的文件；11-29 已清今日合入工作树 `target` 约 22 GB（余 340 GB）；盘点见 [清单](agents/worktree-inventory-20261128.md)（A 组 27 个只含生成物，B 组 102 个有源码改动）。`/tmp` 旧文件直接清（11-25 的已清 613 MB） |
