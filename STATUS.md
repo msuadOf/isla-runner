@@ -40,7 +40,8 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | 选边收回 R6（后续段用首段实际写版本，L6 转 PASS） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-merge-select-impl.md) |
 | 守卫公因子 R7 | 已合入但未达标（L7 1→13→27→45）；待拆片修好后在真实 SD 上重测，再定是否另做 | 同上 |
 | L14 延后区域有限递归收敛（原长跑信号 11） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-tests-integrate.md) |
-| **修片在循环内 `@106` 被提前汇合（误删 `$42`、段数合回）** | 修复已交（`perf/loop-split-20261128@130832f3`，新增 L15 12 格 PASS，全矩阵一致），**未合入**：真实 SD 首段四笔 PTE 读到 69／285／542／1163 秒，比修复前（首段约 70 秒到写侧 PMP）慢一个数量级，LOAD 同样变慢；现派 `loop-split-slow`（sol）同节点对照、定位并修复，再复验后续段与汇合 | [修复结果](agents/path_merge_calibration_20261128/result-loop-split-pending.md) · [变慢简报](agents/path_merge_calibration_20261128/brief-loop-split-slowdown.md) |
+| 修片在循环内 `@106` 被提前汇合（误删 `$42`、段数合回） | 修复已交（`perf/loop-split-20261128@130832f3`，L15 12 格 PASS，全矩阵一致），同节点对照确认它本身不变慢；待下一项一起合入 | [修复](agents/path_merge_calibration_20261128/result-loop-split-pending.md) · [对照](agents/path_merge_calibration_20261128/result-loop-split-slowdown.md) |
+| **L14 修复（已在主线）让真实译址慢 10 倍以上** | **进行中** `l14-query`（sol）：`1d37f0a5` 对延后区域内所有递归重入恢复分支可行性查询，`matching_pma_bits_range` 每笔 PTE 前多 9 次 SMT、约 60 秒（首段前两笔 PTE：10.7／17.4 秒 → 约 80／282 秒）。改为递归控制参数按有限值拆片（R15），只在拆不了时才查询；修后复验 SD 后续段、汇合与 LOAD | [简报](agents/path_merge_calibration_20261128/brief-l14-query-regression.md) |
 | 首段公共前缀共享（拆片点推迟到首次依赖 n 处；估 615→约 404–447 秒） | 方案已交，待上一项合入后派 | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
 | 片间并行（四片交给多 worker；估约 2.6 倍） | 方案已交，排在首段共享之后 | 同上 |
 
