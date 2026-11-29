@@ -45,8 +45,8 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | `pt_walk` 递归返回阶段慢 6 倍以上 | 已合入 isarch `63df97b2`：延后布尔证明里把残余断言合成一份再化简（Z3 共享 PTE／PMP 子图）。SD 首片写侧 PMP 结束 202→79 秒，与旧快版持平；LOAD 首段 211→114 秒；`n=2` 已跨回边完成两段，`n=1`、`n=2` 到达单片 `@298` | [结果](agents/path_merge_calibration_20261128/result-ptwalk-return.md) |
 | **后续段、后续片越跑越慢**：后续段每次 Z3 化简的代价约为首段 6.5 倍（调用次数相同）；`n=4` 首段每笔 PTE 读约 33 秒，`n=1` 约 7 秒 | ① 已合入 `2d082383`：活动臂前提化简守卫（第二段 664→558 秒）。② 已合入 `d995a40c`：互斥片断言在联合投影中略去、段边界成功守卫缩写为新变量（入口守卫 1.8 万→1 个节点，第二段入口→写入 585→530 秒），比值仍约 3 倍。原因：守卫在段内又长回 2.4 万节点，历史经定义内联被重新展开；各片起点 RAM 版本正确（都从 0 读），但前片断言仍在前缀里被消费。③ **进行中** `history-cost4`（sol）：按来源（前片／前段／本段）和种类（RAM 定义／读等式／汇合定义／守卫）给单次化简代价分账，修法按分账结果预先指定 | [seg-carry3](agents/path_merge_calibration_20261128/result-segment-carry3.md) · [简报](agents/path_merge_calibration_20261128/brief-history-cost4.md) |
 | **LOAD `n=2` 首段卡在一次原生 SMT 查询**（`checked_mem_read@6` 前缀交付组认证，275 秒以上不返回；`63df97b2` 已存在，非回退） | 已合入 isarch `7cc8ae47`：读宽投影复用组合中已求出的移位值，`n=2` 读宽候选 29→唯一；LOAD `n=2` 首段 347 秒读出 RAM，原生查询 0，SD 无回退。**余项**：本机长档第二段到限前在同一处又留下 29 个待重放候选，第二段读侧 PMP 为首段 2.57 倍；`history-cost4` 复验时一并查 | [结果](agents/path_merge_calibration_20261128/result-load-native3.md) |
-| 首段公共前缀共享（拆片点推迟到首次依赖 n 处；估 615→约 404–447 秒） | 方案已交，待上一项合入后派 | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
-| 片间并行（四片交给多 worker；估约 2.6 倍） | **暂缓**：现有跨线程接口只能交付单个逻辑臂，需先扩展区域事务的回滚与交付协议（方案已交）。是否继续等 `rec-guarded` 出单片耗时再定。探针顺带发现两处现有保存点回滚不完整（逻辑臂 `sources`、远端出口标记／阻塞记录不随回滚恢复），已修并合入 isarch `715c8496`（[结果](agents/path_merge_calibration_20261128/result-savepoint-rollback.md)） | [结果与方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) · [回滚简报](agents/path_merge_calibration_20261128/brief-savepoint-rollback.md) |
+| 首段公共前缀共享（拆片点推迟到首次依赖段宽处，四片的首段译址只做一次，也绕开后片前缀大的问题；估 615→约 404–447 秒） | **进行中** `shared-prefix5`（sol，与 `history-cost4` 并行，不碰 `finite_domain/`）；[简报](agents/path_merge_calibration_20261128/brief-shared-prefix5.md) | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
+| 片间并行（四片交给多 worker；估约 2.6 倍） | **暂缓**：现有跨线程接口只能交付单个逻辑臂，需先扩展区域事务的回滚与交付协议（方案已交）。待后续段／后续片增长修好、单片耗时稳定后再定（单片本身仍随段数增长，现在并行收益不清）。探针顺带发现两处现有保存点回滚不完整（逻辑臂 `sources`、远端出口标记／阻塞记录不随回滚恢复），已修并合入 isarch `715c8496`（[结果](agents/path_merge_calibration_20261128/result-savepoint-rollback.md)） | [结果与方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) · [回滚简报](agents/path_merge_calibration_20261128/brief-savepoint-rollback.md) |
 
 ### 主题 B：path merge 能力校准（合得对、合得全）
 
@@ -62,7 +62,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 
 | 问题 | 状态 |
 | --- | --- |
-| `make solve-MRET` 冒烟“失败” | **已查清，非缺陷**：默认 `make solve-MRET` 在 `5a800d56` 通过（2 用例、0 错误）。上次失败是把删了前态域的定向 STORE TOML 用于自由前态 MRET：特权级取到 VS/VU 时 Zicfilp 译码守卫抛 internal_error，`mstatus.MPP=2` 在 MRET 映射处出错。复用该 TOML 跑 MRET 时需补 `cur_privilege` 白名单与 MPP≠2 约束。[报告](agents/path_merge_calibration_20261128/result-mret-hypervisor.md)；findings／RESULTS 的条目在父仓分支 `perf/mret-hyp-20261129`（主工作区这几份文件有他人未提交改动，暂未合） |
+| `make solve-MRET` 冒烟“失败” | **已查清，非缺陷**：默认 `make solve-MRET` 在 `5a800d56` 通过（2 用例、0 错误）。上次失败是把删了前态域的定向 STORE TOML 用于自由前态 MRET：特权级取到 VS/VU 时 Zicfilp 译码守卫抛 internal_error，`mstatus.MPP=2` 在 MRET 映射处出错。复用该 TOML 跑 MRET 时需补 `cur_privilege` 白名单与 MPP≠2 约束。[报告](agents/path_merge_calibration_20261128/result-mret-hypervisor.md)；findings／RESULTS 的条目在父仓分支 `perf/mret-hyp-20261129`。主工作区这几份文件的未提交改动经核实是本主题 Codex 任务写入的记录（ptwalk-return、load-native3、seg-carry3、history-cost4 进行中），等 `history-cost4` 写完后一并提交，再合 MRET 分支 |
 | release 下诊断名错、守卫读取测试单跑失败 | 已修，合入 `e162aaf9` |
 | 随机填值从 `isla-randfill-20261112` 拆出 | 已合入 `5a800d56`（共用 `--witness-randomization`）；变异、反馈、路径身份改动留在原树待定 |
 | 工作树清理 | 规则：`/data1` 可用低于 200 GB 即清，只删 `target` 与源码、保留证据，不删 scheduler 队列引用的文件；11-29 已清今日合入工作树 `target` 约 22 GB（余 340 GB）；盘点见 [清单](agents/worktree-inventory-20261128.md)（A 组 27 个只含生成物，B 组 102 个有源码改动）。`/tmp` 旧文件直接清（11-25 的已清 613 MB） |
