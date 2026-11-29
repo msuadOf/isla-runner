@@ -37,7 +37,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 回归判据全面写死：off 划分只核条数（44 个场景缺形状）、17 个有访存／后态寄存器的场景没写死逐输入结果、`loop_entries` 的 `symbolic` 兼收带守卫备选、路径数可缺省；L16／L17 把"出口不汇合的 2 条"写成了期望（按 L4 原则应 1 条） | **进行中** `pin-shape13`（sol）。[审查](agents/path_merge_calibration_20261128/audit-exact-criteria.md) · [简报](agents/path_merge_calibration_20261128/brief-pin-shape13.md) |
+| 回归判据全面写死（不只形状）：逐场景分析与实现无关、切中能力的量——划分、逐输入结果、续接只推演一次、控制量／位宽站点的分组粒度、循环结构、拒绝位置；L16／L17 把"出口不汇合的 2 条"写成了期望 | **进行中**：`pin-shape13`（sol，运行器公共设施＋L16／L17＋A24）；其里程碑提交后并行派 `pin-a16`、`pin-bc16`、`pin-dg16`、`pin-hil16`（astra，按组改场景，实现缺陷交回统一派修）。[逐场景分析](agents/path_merge_calibration_20261128/metrics-per-scenario.md) · [组简报](agents/path_merge_calibration_20261128/brief-pin-group16.md) · [简报](agents/path_merge_calibration_20261128/brief-pin-shape13.md) |
 | D2-five-fragments 空占位场景（12 格 TODO） | 待写：构造恰好五个片段汇合、两种到达次序的 Sail |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：主题 A 的循环改动稳定后再动，避免冲突 |
 | PM 合并完备化（11-26 不合入） | 待复核：主题 A 完成后按"能合并就合并"重判 |
