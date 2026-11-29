@@ -3910,7 +3910,7 @@ Isla `d995a40c` 的普通有限域投影能在翻译前略过互斥片断言。�
 
 ## 区域外 `Ok` 分支可行性查询（2026-11-29）
 
-isarch `d995a40c` 的 2 小时长跑中，`execute STORE`（`base_insts.sail:324`）与 `execute LOAD`（`:292`）在访存函数返回合并值后判 `Ok` 分支，`CheckSatAssuming` 在 1,044 条断言加 1 条假设上分别用 5,071.4／2,469.7 秒，结果 sat；`depth0_check` 记录的 witness 求值 11 ms 未能判定。原因调查中。 [长跑报告](path_merge_calibration_20261128/result-c-2h-now.md)
+isarch `d995a40c` 的 2 小时长跑中，`execute STORE`（`base_insts.sail:324`）与 `execute LOAD`（`:292`）在访存函数返回合并值后判 `Ok` 分支，`CheckSatAssuming` 在 1,044 条断言加 1 条假设上分别用 5,071.4／2,469.7 秒，结果 sat；`depth0_check` 记录的 witness 求值 11 ms 未能判定。延后出口认证（`defer_exit_check`）只证坏状态不可满足，不为每个正常分量留下满足当前全部断言的模型；原见证修补只试零值、全 1 或单个等式，取不到“`Ok` 分量守卫的析取”里的值。isarch `811d3cff` 在可行性查询翻译前把构造子匹配沿标签 ITE 改写为带选择守卫的析取（执行迹保留原条件），见证快路从析取项取试值、完整前提求值为真才采纳。 [长跑报告](path_merge_calibration_20261128/result-c-2h-now.md) · [修复](path_merge_calibration_20261128/result-result-branch6.md)
 
 ## `const_primops` 可替换 Sail 定义的函数（2026-11-29）
 
