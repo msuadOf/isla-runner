@@ -14,7 +14,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `f41ed31b`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `f41ed31b`：首次走到整组出口，卡在出口认证与可行性检查（见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `bf1a85fa`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `f41ed31b`：首次走到整组出口，卡在出口认证与可行性检查（见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环（`vmem_write_addr`／`vmem_read_addr`）跑不完
 
@@ -37,9 +37,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 回归判据全面写死（不只形状）：划分、逐输入结果、续接只推演一次、分组粒度、循环结构、拒绝位置 | `pin-shape13` 与四组全部完成，已集成到分支 `perf/pin-integrate-20261129`（已整理为 3 个提交：运行器 `88822d27`、L16／L17 出口失活槽修复 `25b6b5c3`、A–L 组期望 `b5f437cf`）。A／B／C／D 组首跑全过（若干格 30 秒外限复跑通过）；位宽消费者（E3、E4、E6、F2、G2）原期望"按位宽各执行一次"是我的分析失误，实现按带守卫宽度只执行一次更好，已改期望。**H5 暴露真缺陷**：段数来自调用结果的元组字段时，循环不按值拆片（符号循环判定 3 次）；**进行中** `h5-split20`（sol）修复。修好后整体合入 isarch。[逐场景分析](agents/path_merge_calibration_20261128/metrics-per-scenario.md) · [A](agents/path_merge_calibration_20261128/result-pin-a16.md) · [BC](agents/path_merge_calibration_20261128/result-pin-bc16.md) · [DG](agents/path_merge_calibration_20261128/result-pin-dg16.md) · [HIL](agents/path_merge_calibration_20261128/result-pin-hil16.md) · [H5 简报](agents/path_merge_calibration_20261128/brief-h5-split20.md) |
+| 回归判据全面写死（不只形状）：划分、逐输入结果、续接只推演一次、分组粒度、循环结构、拒绝位置 | `pin-shape13` 与四组全部完成，已集成到分支 `perf/pin-integrate-20261129`（已整理为 3 个提交：运行器 `88822d27`、L16／L17 出口失活槽修复 `25b6b5c3`、A–L 组期望 `b5f437cf`）。A／B／C／D 组首跑全过（若干格 30 秒外限复跑通过）；位宽消费者（E3、E4、E6、F2、G2）原期望"按位宽各执行一次"是我的分析失误，实现按带守卫宽度只执行一次更好，已改期望。**H5 暴露真缺陷**：段数来自调用结果的元组字段时，循环不按值拆片（符号循环判定 3 次）；**进行中** `h5-split20`（sol）修复。修好后整体 rebase 到 isarch 最新并合入（届时为新场景 I7-top-level-dead-string-split 补齐划分）。[逐场景分析](agents/path_merge_calibration_20261128/metrics-per-scenario.md) · [A](agents/path_merge_calibration_20261128/result-pin-a16.md) · [BC](agents/path_merge_calibration_20261128/result-pin-bc16.md) · [DG](agents/path_merge_calibration_20261128/result-pin-dg16.md) · [HIL](agents/path_merge_calibration_20261128/result-pin-hil16.md) · [H5 简报](agents/path_merge_calibration_20261128/brief-h5-split20.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：与在跑的 `pin-shape13`（L16／L17 出口汇合修复）、`merge-recheck17` 改同一批执行器文件，等它们合入后再做 |
-| PM 合并完备化（11-26 不合入；依据之一 `clint_store` 卡点已由 `a491b13c` 修掉） | **进行中** `merge-recheck17`（sol）：40 个提交逐个盘点（已有／被取代／应移植／冲突），移植仍新增的能力并回归、实测。[简报](agents/path_merge_calibration_20261128/brief-merge-complete-recheck17.md) |
+| PM 合并完备化（11-26 不合入；按"能合并就合并"重判） | 40 个旧提交盘点：4 已有、10 被接管、24 仍有新能力、2 冲突。首批 7 项移植已合入 isarch `bf1a85fa`（只读 let 共享、读足迹守卫简化、有限域取值交集认证、事务守卫共享等；矩阵逐格一致，冻结 SD／LOAD 峰值 RSS 降约 35%）。**进行中** `merge-recheck17b`：移植其余 15 项（I3 顶层续行、闭合前沿重分组、逐成员限额、不透明回调等）。[复核](agents/path_merge_calibration_20261128/result-merge-recheck17.md) |
 
 ### 主题 C：最终验收与其余 clause
 

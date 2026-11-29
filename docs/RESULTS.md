@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 路径合并完备化首批移植
+
+isarch `bf1a85fa`（`6dc9ab4d`…`bf1a85fa` 共 7 项）。全矩阵 1,296 格状态、终态与原生查询计数逐格一致，新增 I7 字符串 12 格通过；库单测 1,573 项、Python 22 项通过。冻结 SD／LOAD 本机 `-T 32`、600 秒均到限无错误：SD 候选完成 `n=8` 第 3 段（基线到该段译址侧 PMP），LOAD 候选多完成第 3 段译址；峰值 RSS 降 36.4%／32.9%。 [报告](../agents/path_merge_calibration_20261128/result-merge-recheck17.md)
+
 ## 2026-11-29 正式 2 小时：首次走到整组出口
 
 isarch `f41ed31b`＋计时探针，冻结 SD `0x0020b023`／LOAD `0x0000b103`，本机 `-T 32`，程序限时 7200 秒、外限 7260 秒。单片出口 `n=1/2/4/8`：SD 61.1／233.1／579.9／4154.8 秒，LOAD 54.9／221.8／554.7／4141.0 秒，四片均到 `vmem_write_addr@298`／`vmem_read_addr@277`。出口义务认证 SD 2,482 条 `Unsat` 1,134.97 秒（原生 521.06 秒）、LOAD 2,523 条 `Unsat` 1,026.44 秒；随后候选出口可行性检查到限（SD `vmem_write_addr@49`、LOAD `vmem_read_addr@94`）。`partial / program-timeout`，错误 0、panic 0、未完成路径 1，峰值 RSS 16.76／16.67 GiB。`n=8` 第 6／7／8 段译址 SD 128.7／365.4／730.9 秒。 [报告](../agents/path_merge_calibration_20261128/result-join-2h13.md)
