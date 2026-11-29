@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-30 按片检查整组出口可行性：LOAD 首次在 2 小时内交付整组出口
+
+候选 `0c221597`（基于 `3c8a80b2`；冻结实测用同功能的 `c1700d69`），冻结 LOAD 本机 `-T 32`：四片 2,043.63 秒到 `vmem_read_addr@277`，义务 1,449 条 504.21 秒 `Unsat`，`n=1` 片 3,974 条前提 145.21 秒 `Sat`、模型对完整前提验真，3,990.33 秒 `ls_region_delivery`。随后 `base_insts.sail:292`（`Ok(data)` 匹配）分支可行性查询 1,785.42 秒 `unknown`，5,806 秒被停止，未写出 DAG。SD 2,368.22 秒四片到达 `@298` 后被调度取消。矩阵 1,332 格逐格一致，库单测 1,591 项通过。 [报告](../agents/path_merge_calibration_20261128/result-exit-feas30.md)
+
 ## 2026-11-30 事件载荷共享与比较延后认证
 
 isarch `27af384b`（嵌套区域交付共享事务事件载荷）：120 秒 `-T 32` 事件缓冲 AMO −23.7%、冻结 SD −11.1%、LOAD −10.5%，SD／LOAD RSS 降到 0.85 GiB；矩阵 1,320 格逐格一致。isarch `3c8a80b2`（仅供分支使用的符号位向量比较延后到区域认证）：`F_MADD_TYPE_D` 的 `accrue_fflags` 站点原生查询 15→0，60 秒探索 54.78→2.54 秒；矩阵 1,332 格（新增 12 格）全部通过，原 1,320 格逐格一致。两者合并后的整体复验见下次记录。 [事件共享](../agents/path_merge_calibration_20261128/result-pt-events32.md) · [比较延后](../agents/path_merge_calibration_20261128/result-fflags-merge32.md)

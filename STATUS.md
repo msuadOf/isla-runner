@@ -45,8 +45,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 整组出口认证与可行性检查 | 认证已合入 isarch `89b0135e`：约 41% 义务在登记前用冻结守卫证掉（2,482→1,480），取根与化简 984→1.7 秒，整组义务认证 SD 1,135→488、LOAD 1,026→613 秒（均 `Unsat`，剩余主要是一次原生查询）。**可行性检查仍卡**：旧模型 8 次全未验上，落到一次约 3,900 条假设的原生查询，1,800 秒未返回；单片出口在延迟模式下不产生模型。**进行中** `exit-feas30`（astra）：按片拆成逻辑等价的析取逐片求解（先查最小的 `n=1` 片，模型对完整前提验真），红绿单测与库测试已过；正修订"同片多个到达帧按拆片序号归并"，之后跑正式 2 小时验收（中途被内容过滤误拦一次，已原样续跑）。[认证结果](agents/path_merge_calibration_20261128/result-exit-fix23.md) · [简报](agents/path_merge_calibration_20261128/brief-exit-feas30.md) |
-| 正式 2 小时复验 | 由 `exit-feas30` 的实测完成；之后各项后段优化合入再复验 |
+| 整组出口认证与可行性检查 | 认证整批化简已合入（`89b0135e`）。按片检查可行性完成（`exit-feas30`，分支 `perf/exit-feas30-20261130` 的 `0c221597`，矩阵 1,332 格逐格一致，待合入）：四片到达守卫互斥、并集即整组到达，逐片查询与原整组查询等价。**冻结 LOAD 首次在 2 小时内完成整组出口交付**：2,044 秒四片到达，认证 504 秒，`n=1` 片 145 秒 `Sat` 并验真，3,990 秒交付。SD 2,368 秒四片到达后被调度取消，交付未知。[结果](agents/path_merge_calibration_20261128/result-exit-feas30.md) |
+| 交付后 `Ok(data)` 分支查询（`base_insts.sail:292`，1,785 秒 `unknown`，LOAD 因此未写出 DAG） | **进行中** `ok-branch34`（astra）：诊断为何见证未命中，优先把出口可行性已验真的模型接入后续分支检查的见证池；修后直接跑 SD／LOAD 正式 2 小时验收。[简报](agents/path_merge_calibration_20261128/brief-ok-branch34.md) |
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | 新 IR 已生成（`ir-regen27`，`output/ir-regen27-20261130/`）：VSXSEGTYPE、VLSEGTYPE 各少 4 个 `assert_nfields` 错误叶，VLSEGTYPE 余 24 个模型断言失败叶；冻结 SD／LOAD 拆片入口、出口与段数与旧 IR 一致。待做：主线合入后用新 IR 全量重筛并补跑 10 项。[结果](agents/path_merge_calibration_20261128/result-ir-regen27.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
 | 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 慢查询 | 已合入 isarch `3c8a80b2`：结果只流入可合并 `Jump` 的定宽符号位向量比较不再先求具体值、直接带守卫进区域；该站点原生查询 15→0，60 秒短测探索 54.78→2.54 秒，汇合与路径不变；新增场景 `comparison-guarded-merge`。整条指令完成性待复测。[结果](agents/path_merge_calibration_20261128/result-fflags-merge32.md) |
