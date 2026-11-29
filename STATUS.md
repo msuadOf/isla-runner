@@ -48,7 +48,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | STORE、LOAD 各 2 小时（`d995a40c`）找到的两个循环外卡点 | 已修：`Ok` 分支区外查询 5,071 秒（`811d3cff`）、CLINT 取位证位宽 974 秒（`a491b13c`）；长跑中是否归零待下一场实测。[长跑](agents/path_merge_calibration_20261128/result-c-2h-now.md) |
 | 正式 2 小时（STORE、LOAD，`f41ed31b`＋计时探针，程序限时 7200 秒／外限 7260 秒） | **进行中** `join-2h13`（sol，只读），附带定位 PMP 长窗口。[简报](agents/path_merge_calibration_20261128/brief-join-2h13.md) |
-| 其余 345 个 clause 120 秒筛查 | 第一批 40 项：28 完成、5 无编码；配置缺口（`edc514af`）与 CSR 回调（`cbceeaab`）已修。**进行中** `clause-screen2`（sol，只读）续跑剩余 305 项，中途已收齐 291／345（原会话两次被内容过滤误拦，改由新会话 `clause-screen2b` 从已有数据收尾，[简报](agents/path_merge_calibration_20261128/brief-clause-screen2b.md)）；VAESDM 600 秒档 181 秒完成，FVFMATYPE 到限于 `riscv_f16MulAdd`；新见 VFWMACCBF16_VF 在 `zvfbfwma_insts.sail:80` 的扩宽 LMUL 断言先于非法指令检查触发，待报告定性。[第一批](agents/path_merge_calibration_20261128/result-clause-screen.md) · [简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md) |
+| 其余 345 个 clause 120 秒筛查 | 第一批 40 项：28 完成、5 无编码；配置缺口（`edc514af`）与 CSR 回调（`cbceeaab`）已修。**进行中** `clause-screen2`（sol，只读）续跑剩余 305 项，中途已收齐 291／345（原会话两次被内容过滤误拦，新会话 `clause-screen2b` 收尾时又被误拦，改用 terra 档的 `clause-screen2c` 从已有数据汇总（每类有代表即停），[简报](agents/path_merge_calibration_20261128/brief-clause-screen2b.md)）；VAESDM 600 秒档 181 秒完成，FVFMATYPE 到限于 `riscv_f16MulAdd`；新见 VFWMACCBF16_VF 在 `zvfbfwma_insts.sail:80` 的扩宽 LMUL 断言先于非法指令检查触发，待报告定性。[第一批](agents/path_merge_calibration_20261128/result-clause-screen.md) · [简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md) |
 | AMO 到限（`phys_access_check`，`sys/mem.sail:182`） | 待续筛数据；原子相关改动按约定走独立分支、不合主线 |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
