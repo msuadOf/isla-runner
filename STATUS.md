@@ -25,7 +25,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 后续段译址剩余增长（`n=4` 第四段为首段 3.2 倍：每段新增约 275 条全新断言根，跨段重复为 0；证明与 PMP 上界查找扫描全部历史断言，第四段普通断言访问 2,375 万次、原生重算 1,117 万次） | `native-share15` 诊断完成：原生投影共享上限约 1.9 倍、PMP 上界索引可略过约 41%，均为常数倍，**续做实施中**（局部 2 倍也做）。结构性方案交 Astra 设计 `seg-scope19`（只读）：按循环展开思路，前几段内部临时量上的断言只经活跃值影响后段，不再进入后段的投影与上界查找，目标让每段工作量与段号无关。[分账](agents/path_merge_calibration_20261128/result-seg-account14.md) · [诊断](agents/path_merge_calibration_20261128/result-native-share15.md) · [Astra 简报](agents/path_merge_calibration_20261128/brief-seg-scope-astra19.md) |
+| 后续段译址剩余增长（`n=4` 第四段为首段 3.2 倍：每段新增约 275 条全新断言根，证明与 PMP 上界查找扫描全部历史断言） | Astra 设计完成（`seg-scope19`）：只按共享符号分连通分量不够（`s0` 连到第四段 1,235／1,410 条断言），推荐**方案一**——回边处标记边界，本段先用局部视图反证、证不完回全前缀；PMP 上界按每根默认答案＋例外键查历史。**进行中** `seg-scope20`（astra 实施方案一，含新场景 L18 写死"每轮不触及前轮私有断言"）；`native-share15` 收窄为只做原生投影共享（约 1.9 倍）。[设计](agents/path_merge_calibration_20261128/result-seg-scope-astra19.md) · [实施简报](agents/path_merge_calibration_20261128/brief-seg-scope20.md) |
 | 整组出口复验（`join-check10`，`a491b13c`，SD 1800 秒、LOAD 1200 秒） | **完成，未到整组出口**，无错误。`n=1/2/4` 单片出口 SD 48／143／634 秒、LOAD 47／130／690 秒；到限时 SD 写完 `n=8` 前 5 段，LOAD 读完前 3 段。同片后续段译址仍逐段增长（SD `n=8`：115→164→382→241 秒，首段 28 秒）；另有几处单次 PMP 长窗口 57–130 秒（同类一般 5–13 秒）。[报告](agents/path_merge_calibration_20261128/result-join-check10.md) |
 | 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`），已改用含 coi-prune11 的 `f41ed31b` 重跑。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
