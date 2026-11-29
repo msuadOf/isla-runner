@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 正式 2 小时：首次走到整组出口
+
+isarch `f41ed31b`＋计时探针，冻结 SD `0x0020b023`／LOAD `0x0000b103`，本机 `-T 32`，程序限时 7200 秒、外限 7260 秒。单片出口 `n=1/2/4/8`：SD 61.1／233.1／579.9／4154.8 秒，LOAD 54.9／221.8／554.7／4141.0 秒，四片均到 `vmem_write_addr@298`／`vmem_read_addr@277`。出口义务认证 SD 2,482 条 `Unsat` 1,134.97 秒（原生 521.06 秒）、LOAD 2,523 条 `Unsat` 1,026.44 秒；随后候选出口可行性检查到限（SD `vmem_write_addr@49`、LOAD `vmem_read_addr@94`）。`partial / program-timeout`，错误 0、panic 0、未完成路径 1，峰值 RSS 16.76／16.67 GiB。`n=8` 第 6／7／8 段译址 SD 128.7／365.4／730.9 秒。 [报告](../agents/path_merge_calibration_20261128/result-join-2h13.md)
+
 ## 2026-11-29 其余 clause 120 秒筛查
 
 345 项中 335 项有结果：206 完成、98 到限、10 出错、21 当前配置无编码，10 项未启动。到限按在途函数归类：主题 A 7、PMP／PMA 13、译址 5、CLINT 1、浮点 18、向量整数 27、向量密码／位操作 16、CSR 4（旧批次，已由 `cbceeaab` 修）、其他 1、待定位 5。出错含 VLSEGTYPE 5 项（`vext_mem_insts.sail:96`）、VSXSEGTYPE、VVTYPE、VFWMACCBF16_VF 及旧批次的 BITYPE、C_BEQZ。600 秒补测：C_LBU 401.5 秒、MVVMATYPE 134.1 秒、VAESDM 180.7 秒完成；C_FLD 停在 `clint_load`、C_FSD 停在 `clint_store`、FVFMATYPE 停在 `riscv_f16MulAdd`、FVFMTYPE 停在 `fp_ge`；AMO 204.5 秒触发 RSS 保护。 [报告](../agents/path_merge_calibration_20261128/result-clause-screen2.md)

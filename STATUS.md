@@ -8,13 +8,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址第二段 1.6–2.2 倍、第四段 3.2 倍（门槛 1.5；`native-share15` 修原生投影），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL；审查发现划分与逐输入结果仍有未写死处，`pin-shape13` 补齐；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址第二段 1.6–2.2 倍、第四段 3.2 倍（门槛 1.5；`native-share15` 修原生投影），2 小时内首次走到整组出口（约 4150 秒），卡在出口认证（`exit-cert21`）；B：矩阵无 XFAIL；审查发现划分与逐输入结果仍有未写死处，`pin-shape13` 补齐；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
 
-**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `f41ed31b`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `d995a40c`（两场 partial，之后又合入 9 项修复，见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `f41ed31b`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `f41ed31b`：首次走到整组出口，卡在出口认证与可行性检查（见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环（`vmem_write_addr`／`vmem_read_addr`）跑不完
 
@@ -46,7 +46,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | STORE、LOAD 各 2 小时（`d995a40c`）找到的两个循环外卡点 | 已修：`Ok` 分支区外查询 5,071 秒（`811d3cff`）、CLINT 取位证位宽 974 秒（`a491b13c`）；长跑中是否归零待下一场实测。[长跑](agents/path_merge_calibration_20261128/result-c-2h-now.md) |
-| 正式 2 小时（STORE、LOAD，`f41ed31b`＋计时探针，程序限时 7200 秒／外限 7260 秒） | **进行中** `join-2h13`（sol，只读），附带定位 PMP 长窗口。[简报](agents/path_merge_calibration_20261128/brief-join-2h13.md) |
+| 正式 2 小时（`f41ed31b`，SD／LOAD 各 7200 秒） | **完成，首次走到整组出口，未完成提交**：四片 `n=1/2/4/8` 全部在出口汇合（SD 4154.77 秒到 `@298`，LOAD 4140.99 秒到 `@277`），无错误、无 panic。之后出口义务认证（约 2,500 条，`Unsat`）用 1,135／1,026 秒，候选出口可行性检查超过 1,700 秒到限。`n=8` 后段仍增长（第八段译址约 731 秒），第六段译址侧 PMP 350–375 秒。[报告](agents/path_merge_calibration_20261128/result-join-2h13.md) |
+| 整组出口认证与可行性检查过慢 | **进行中** `exit-cert21`（astra，先诊断）：义务分布与检查耗时、可行性公式规模与必要性、可降一个数量级的修法。[简报](agents/path_merge_calibration_20261128/brief-exit-cert21.md) |
 | 其余 345 个 clause 120 秒筛查 | **完成**（335／345 有结果）：206 完成、98 到限（主题 A 7、其余按类定位）、10 出错、21 无编码；600 秒补测 8 项：3 完成、4 到限、AMO 触发 RSS 保护。[报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) |
 | 续筛问题按类处理 | **进行中**（sol，[简报](agents/path_merge_calibration_20261128/brief-clause-fix18.md)）：`vec-errors18` 出错 10 项定性（模型断言／配置缺口／Isla 缺陷）并修；`clint-load18` C_FLD／C_FSD 在 `clint_load`／`clint_store` 600 秒到限（原子部分走独立分支）；`float-sym18` 浮点 18＋待定位 5 项诊断；`vec-loop18` 向量整数 27、密码／位操作 16 项诊断 |
 | AMO 到限（120 秒 `phys_access_check`，`sys/mem.sail:182`；600 秒 204 秒触发 RSS 保护，停在 `pmpCheck`） | 待 `clint-load18`／主题 A 的访存改动后复测；原子相关改动按约定走独立分支、不合主线 |
