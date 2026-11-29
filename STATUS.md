@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。主题 A（分段访存循环）：拆片、共享首段、同片单次化简已达标，后续段译址墙钟已降到 2.2–2.6 倍，剩余增长在修（`coi-prune11`），段宽特化已合入（`a491b13c`）；主题 B 剩 4.3–4.4 与 R7 判据重定；主题 C：2 小时长跑找到的 `Ok` 分支长查询已修（`811d3cff`，待实测），clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。主题 A（分段访存循环）：拆片、共享首段、同片单次化简已达标，后续段译址墙钟已降到 2.2–2.6 倍，剩余增长在修（`coi-prune11`），段宽特化已合入（`a491b13c`）；主题 B 剩 4.3–4.4 与宽松判据写死（`pin-exact12`）；主题 C：2 小时长跑找到的 `Ok` 分支长查询已修（`811d3cff`，待实测），clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -33,7 +33,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 
 | 措施 | 状态 | 证据 |
 | --- | --- | --- |
-| 循环能力定义 R1–R15 与 Sail 回归 L1–L14 | 已合入；L 组 0 FAIL。L7（分段写的最小复现）每轮守卫实测 1／13／53／91 节点，理想为 `true`、`cfg[0]`、`cfg[0]∧cfg[1]`、`cfg[0]∧cfg[1]∧cfg[2]`；原比值判据作废，**进行中** `l7-exact`（sol）：写死每轮精确守卫并修到一致，盘点其他宽松判据场景 [简报](agents/path_merge_calibration_20261128/brief-l7-exact.md) | [能力回归](agents/path_merge_calibration_20261128/result-loop-capability.md) |
+| 循环能力定义 R1–R15 与 Sail 回归 L1–L17 | 已合入；L 组全 PASS。L7（分段写最小复现）改为逐轮写死精确守卫并已修（isarch `6f3df128`）：原因是顺序 RAM 读回确定值时仍发新符号，下一轮地址带符号使 `check` 展开；现对具体地址交付具体字节，守卫节点 1／13／53／91 → 1／4／7／10，与 `true`／`cfg[0]`／…逐轮等价。**进行中** `pin-exact12`（sol）：把 C17、I1、I2、I5、I6、L6 的宽松判据同样写死 | [L7](agents/path_merge_calibration_20261128/result-l7-exact.md) · [简报](agents/path_merge_calibration_20261128/brief-pin-exact12.md) |
 | 出口义务依赖锥切片（重放 119.6→5.9 秒） | 已合入 `6926a0e0` | [结果](agents/path_merge_calibration_20261128/result-obligation-replay.md) |
 | 入口按控制量拆片（L2、L4、L5、L10、L12、L13 转 PASS） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-split-impl.md) |
 | 段数经有符号整除的定域（真实 SD 在 `@49` 拆出 n=1/2/4/8） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-split-domain.md) |
