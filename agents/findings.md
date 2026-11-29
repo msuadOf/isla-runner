@@ -3919,3 +3919,15 @@ isarch `d995a40c` 的 2 小时长跑中，`execute STORE`（`base_insts.sail:324
 ## 全符号前态的两处配置前提（2026-11-29）
 
 `core/extensions.sail:75` 的 `hartSupports(Ext_Zibi)` 读 `sys_enable_experimental_extensions`，配置缺该项时 isarch 启动报 `Function ... does not exist`。`jump_to`（`extensions/I/base_insts.sail:59`）断言目标最低位为 0，注释说明由调用方保证；全符号 PC 不约束最低位时 BTYPE、C_BEQZ、C_BNEZ 走到断言失败。isarch `edc514af` 在 `riscv64_xiangshan_fullsym.toml` 补 `sys_enable_experimental_extensions = false` 和初态约束 `PC[0] = 0`（IALIGN ≥ 16）。 [筛查结果](path_merge_calibration_20261128/result-clause-screen.md)
+
+## 出口义务前缀的原生合取与进度诊断计数（2026-11-29）
+
+isarch `465f3313`：`deferred_assertions.rs:preceding_prefix` 在活动事务中为义务前缀起点和每步合取保留原生布尔绑定，下一步直接引用上一锚点，避免 `ConstBinding::ast` 对越来越长的前缀逐步原生化简（冻结 SD `pmaCheck@9` 原生化简 4,742→0 次）；仍发布原 `DefineConst`，远端导入、出口重放语义不变。`executor/stats/region_progress.rs` 的详细进度快照原先每个回边全量调用 `region_definition_footprint`，现由事务事件追加／包装／回滚／压缩／发布时增量维护计数。 [结果](path_merge_calibration_20261128/result-prefix-share8.md)
+
+## 拆片恢复时的段宽具体化（2026-11-29）
+
+isarch `a491b13c`：`ir/regions/loop_control/segment_width.rs` 从循环站点追踪段数、同源返回字段和直接整数商，按正常返回边检查"原宽度 = 段数 × 段宽"的整除关系（含 `solve-state` 把断言降为跳转后的形状）；恢复时只有原宽度与段数为正、能整除且可表示才装入具体段宽，否则保留原槽。`SymBits` 的具体下标取位在活动范围事实或长度定义的结构下界证明下标有效时直接取 1 位，不再走 `concretize` → 标量重试。 [结果](path_merge_calibration_20261128/result-seg-width7.md)
+
+## 顺序 RAM 对具体地址交付确定字节（2026-11-29）
+
+isarch `6f3df128`：顺序 RAM 读在选定当前臂版本后，对具体地址沿 `Store` 链逐字节查找；地址确定且不同可越过，命中最近同址写且数据已知时按小端拼出具体值；地址未定、可能别名、数据未定或字节来自初始数组时仍交付符号读等式。此前读回确定值也会发新符号 `r` 并附读等式，使 L7 下一轮地址成为 `0x8000 + r`、`check` 带历史展开。`smt.rs` 的布尔取反构造抵消相邻双重 `not`。`734a5699` 的回边缩写只在控制量拆片到达回边时作用于寄存器，不覆盖局部变量经 RAM 读传递的值。 [结果](path_merge_calibration_20261128/result-l7-exact.md)

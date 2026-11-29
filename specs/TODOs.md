@@ -1,6 +1,6 @@
 ## 2026-11-24 全符号 T1 当前状态
 
-**2026-11-29 分段访存循环与 clause 筛查进展。** isarch 当前 `734a5699`。已合入：配置补丁 `edc514af`（实验扩展常量、`PC[0]=0`）、`const_primops` 替换 Sail 函数 `cbceeaab`（CSRImm／CSRReg 82 秒完整）、共享首段译址 `f8838649`、同片后续段历史定义缩写 `734a5699`（单次化简达 1.5 倍门槛）。未达：后续段整段译址墙钟仍 2.7–3.9 倍（义务前缀逐步化简、进度诊断全量扫描，`prefix-share8` 修）；拆片后段宽仍是符号致 STORE CLINT 停顿（`seg-width7` 修）；区域外 `Ok` 分支 5,071 秒查询（`result-branch6` 修）；SD `@298`、LOAD `@277` 整组汇合未观测。2 小时长跑（`d995a40c`）两场仍 partial。clause 筛查第一批 40／345，剩余续跑。 [STATUS 主题 A、C](../STATUS.md#t1-全-clause-path-merge-符号执行) · [验证记录](../docs/RESULTS.md)
+**2026-11-29 分段访存循环与 clause 筛查进展。** isarch 当前 `6f3df128`。已合入：配置补丁 `edc514af`、`const_primops` 替换 Sail 函数 `cbceeaab`、共享首段译址 `f8838649`、回边历史定义缩写 `734a5699`、`Ok` 分支析取改写 `811d3cff`、义务前缀共享与诊断增量计数 `465f3313`、段宽具体化 `a491b13c`、L7 精确守卫与顺序 RAM 确定读值 `6f3df128`。未达：后续段译址仍为首段 2.2–2.6 倍（`coi-prune11` 修）；SD `@298`、LOAD `@277` 整组汇合未观测（`join-check10` 复验中：`a491b13c` 上 SD 已推进到 `n=8` 第 5 段，LOAD 1200 秒到限于 `n=8` 第 4 段）。clause 续筛 250／345。 [STATUS](../STATUS.md#t1-全-clause-path-merge-符号执行) · [验证记录](../docs/RESULTS.md)
 
 **出口义务重放达到 12 秒目标（2026-11-28）**。私有分支提交 `22d12efe` 在冻结 SD (2,4) 上用 5.93 秒重放，切片加重放 6.13 秒。SD (4,2) 已交付，(2,4) 在后续提交阶段到限。库测试和路径合并矩阵已核对。 [验收报告](../agents/path_merge_calibration_20261128/result-obligation-replay.md)
 

@@ -26,8 +26,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 联合投影按依赖剪枝、无替换不重建（剩余增长主因：有限域证明把前面段的定义与断言逐个代入，纳入断言 1.6 万→4.8 万条） | **进行中** `coi-prune11`（sol）。[诊断](agents/path_merge_calibration_20261128/result-setup-walk9.md) · [简报](agents/path_merge_calibration_20261128/brief-coi-prune11.md) |
-| 整组出口复验：`a491b13c` 冻结 SD 1800 秒、LOAD 1200 秒 | **进行中** `join-check10`（sol，只读）。[简报](agents/path_merge_calibration_20261128/brief-join-check10.md) |
-| 下一步 | 两项结果出来后：仍超 1.5 倍则对剩余增量再分账；走到出口则转主题 C 的 2 小时 |
+| 整组出口复验：`a491b13c` 冻结 SD 1800 秒、LOAD 1200 秒 | **进行中** `join-check10`（sol，只读）。中途：SD `n=4` 单片 634 秒到出口（`seg-width7` 时 1,103 秒），1,500 秒在 `n=8` 第 5 段；LOAD 1,200 秒到限，`n=8` 第 4 段停在 `pmpCheck@80`，整组 `@277` 未提交。[简报](agents/path_merge_calibration_20261128/brief-join-check10.md) |
+| 下一步 | 两项结果出来后：仍超 1.5 倍则对剩余增量再分账；走到出口则转主题 C 的 2 小时。`n=8` 一片要串行走 8 段，若后续段比值降不下去，片间并行（下行）的优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
 
 ### 主题 B：path merge 能力回归（合得对、合得全）
@@ -48,7 +48,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | STORE、LOAD 各 2 小时（`d995a40c`）找到的两个循环外卡点 | 已修：`Ok` 分支区外查询 5,071 秒（`811d3cff`）、CLINT 取位证位宽 974 秒（`a491b13c`）；长跑中是否归零待下一场实测。[长跑](agents/path_merge_calibration_20261128/result-c-2h-now.md) |
 | 正式 2 小时（STORE、LOAD） | 待主题 A 的 `join-check10` 走到整组出口后发起 |
-| 其余 345 个 clause 120 秒筛查 | 第一批 40 项：28 完成、5 无编码；配置缺口（`edc514af`）与 CSR 回调（`cbceeaab`）已修。**进行中** `clause-screen2`（sol，只读）续跑剩余 305 项。[第一批](agents/path_merge_calibration_20261128/result-clause-screen.md) · [简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md) |
+| 其余 345 个 clause 120 秒筛查 | 第一批 40 项：28 完成、5 无编码；配置缺口（`edc514af`）与 CSR 回调（`cbceeaab`）已修。**进行中** `clause-screen2`（sol，只读）续跑剩余 305 项，中途已收齐 250／345；新见 VFWMACCBF16_VF 在 `zvfbfwma_insts.sail:80` 的扩宽 LMUL 断言先于非法指令检查触发，待报告定性。[第一批](agents/path_merge_calibration_20261128/result-clause-screen.md) · [简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md) |
 | AMO 到限（`phys_access_check`，`sys/mem.sail:182`） | 待续筛数据；原子相关改动按约定走独立分支、不合主线 |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
