@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 其余 clause 120 秒筛查
+
+345 项中 335 项有结果：206 完成、98 到限、10 出错、21 当前配置无编码，10 项未启动。到限按在途函数归类：主题 A 7、PMP／PMA 13、译址 5、CLINT 1、浮点 18、向量整数 27、向量密码／位操作 16、CSR 4（旧批次，已由 `cbceeaab` 修）、其他 1、待定位 5。出错含 VLSEGTYPE 5 项（`vext_mem_insts.sail:96`）、VSXSEGTYPE、VVTYPE、VFWMACCBF16_VF 及旧批次的 BITYPE、C_BEQZ。600 秒补测：C_LBU 401.5 秒、MVVMATYPE 134.1 秒、VAESDM 180.7 秒完成；C_FLD 停在 `clint_load`、C_FSD 停在 `clint_store`、FVFMATYPE 停在 `riscv_f16MulAdd`、FVFMTYPE 停在 `fp_ge`；AMO 204.5 秒触发 RSS 保护。 [报告](../agents/path_merge_calibration_20261128/result-clause-screen2.md)
+
 ## 2026-11-29 后续段译址再分账（f41ed31b）
 
 冻结 SD／LOAD 本机 `-T 32`、1200 秒：共享首段 29.74／29.75 秒，`n=4` 第 2／3／4 段 SD 60.63／85.10／94.60、LOAD 60.10／78.98／93.67 秒（第四段约 3.2 倍）。候选赋值 1,208→1,212、断言循环组合 324→325 基本不变；断言根每段约 +276（SD 665→941→1,217）。联合投影占增量约 66%，其中原生子图投影第四段 +16 秒、未命中重算节点约 18 万→1,100 万；PMP `pmpRangeMatch` 构图每窗 6,144 次，1.24→7.95 秒。原生 Z3 check 均为 0。 [报告](../agents/path_merge_calibration_20261128/result-seg-account14.md)
