@@ -6,7 +6,7 @@ isarch `a491b13c` 已合入共享首段译址、回边历史缩写、义务前�
 
 ## 做法
 
-1. release 构建 `a491b13c`（独立临时目录，`/tmp` 紧时用 `/var/tmp`），二进制冻结到数据盘，核对远端／本机实际执行的就是它。复用 seg-width7 的站点探针与冻结输入（`/data1/baiyifan/tmp-codex/seg-width7-20261129.TpcliW/` 的 `sd-run`、`load-run` 清单；SD `0x0020b023`、LOAD `0x0000b103`），探针只加计时，不改语义。
+1. release 构建 `a491b13c`（`/tmp` 独立目录，`/tmp` 不够先清 `/tmp` 旧文件；禁止 `/var/tmp`），二进制冻结到数据盘，核对远端／本机实际执行的就是它。复用 seg-width7 的站点探针与冻结输入（`/data1/baiyifan/tmp-codex/seg-width7-20261129.TpcliW/` 的 `sd-run`、`load-run` 清单；SD `0x0020b023`、LOAD `0x0000b103`），探针只加计时，不改语义。
 2. 交 scheduler，`-T 32`，优先 `public-4090server`、不可用则本机（不指定 preston）：
    - SD：程序限时 1800 秒、外限 1860 秒；
    - LOAD：程序限时 1200 秒、外限 1260 秒。

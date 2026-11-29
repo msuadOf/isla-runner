@@ -22,7 +22,7 @@ isarch `465f3313`（[prefix-share8 结果](result-prefix-share8.md)），冻结 
 
 - 只读诊断：探针只在独立工作树，不进生产提交；不改生产源码、配置、模型；不 push、不 merge。不要改主工作区的 `agents/findings.md`、`docs/RESULTS.md`、`specs/TODOs.md`、`agents/overview.md`、`STATUS.md`。
 - 判据不看成功根、路径、终态、叶数量本身。
-- 并行任务 `seg-width7`、`l7-exact`、`clause-screen2` 在跑；短测用本机，注意内存。长任务交 scheduler，不留 `nohup`／`setsid`／`&` 进程，本回合内等到结果；单步 30 分钟无进展停下汇报。构建放独立临时目录（`/tmp` 空间紧时用 `/var/tmp`），用完删。
+- 并行任务 `seg-width7`、`l7-exact`、`clause-screen2` 在跑；短测用本机，注意内存。长任务交 scheduler，不留 `nohup`／`setsid`／`&` 进程，本回合内等到结果；单步 30 分钟无进展停下汇报。构建放独立临时目录（`/tmp` 不够先清 `/tmp` 旧文件；禁止 `/var/tmp`），用完删。
 
 ## 汇报
 
