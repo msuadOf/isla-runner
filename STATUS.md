@@ -49,11 +49,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | 整组出口认证与可行性检查（认证逐项首次取值化简 984／689 秒；可行性落到一次 3,901 条假设的原生查询） | **进行中** `exit-fix23`（astra）：整批化简、复用单片出口的真实模型、登记时先证局部矛盾。中途：SD 2,482 条义务有 1,002 条在登记前被证掉，取根加顶层化简 1.69 秒（旧 984 秒）。完成后跑正式 2 小时。[诊断](agents/path_merge_calibration_20261128/result-exit-cert21.md) · [简报](agents/path_merge_calibration_20261128/brief-exit-fix23.md) |
 | 正式 2 小时复验 | 待 `exit-fix23` 合入后发起（含已合入的后段优化）；确认能否交付完整 DAG |
-| 其余 clause 筛查（335／345 有结果；10 项未启动） | 待做：用当前 isarch **重新生成 IR**（冻结 IR 缺映射整数域修复 `c7b974156`）后复测到限与出错项，并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [出错项定性](agents/path_merge_calibration_20261128/result-vec-errors18.md) |
+| 其余 clause 筛查（335／345 有结果；10 项未启动） | **进行中** `ir-regen27`（sol）：用当前 isarch 的 isla-sail 重新生成 IR（冻结 IR 缺映射整数域修复 `c7b974156`），短测确认 VSXSEGTYPE／VLSEGTYPE 多余错误叶消失、SD／LOAD 拆片不变。主线合入后再全量重筛并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [出错项定性](agents/path_merge_calibration_20261128/result-vec-errors18.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
-| 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 查询（占 98.7%）、向量浮点逐元素认证 | 待定：位域见证试改无效已撤回；向量部分等循环拆片合入后复测再定。[诊断](agents/path_merge_calibration_20261128/result-float-sym18.md) |
-| LOADRES 修复（复用活动臂原生守卫，`clint_load@38` 51.55→1.42 秒；改动在 smt 层、非原子专用） | **待用户决定**是否并入主线；现在原子分支 `perf/clint-load18-atomic-20261129`（`256e098e`） |
-| AMO 到限（`phys_access_check`；600 秒触发 RSS 保护，停在 `pmpCheck`） | 待访存改动合入后复测；原子相关改动走独立分支 |
+| 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 查询（占 98.7%）、向量浮点逐元素认证 | **进行中** `fflags-diag27`（sol，先诊断）：查询为何慢、为何需具体化、能否带守卫合并或接原生原语；向量部分等循环拆片合入后复测再定。[诊断](agents/path_merge_calibration_20261128/result-float-sym18.md) |
+| LOADRES 修复（复用活动臂原生守卫，`clint_load@38` 51.55→1.42 秒；改动在 smt 层、非原子专用） | 用户 11-30 决定合入主线：**进行中** Opus 子代理做风格、意图与架构 review，通过后 cherry-pick 到 isarch 最新、全矩阵、`--no-ff` 合入（`256e098e`） |
+| AMO 到限（`phys_access_check`；600 秒触发 RSS 保护，停在 `pmpCheck`） | **进行中** `amo-diag27`（sol，先诊断）：内存被什么吃掉、何处暴涨、是否与分段访存同源。[简报](agents/path_merge_calibration_20261128/brief-parallel27.md) |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
@@ -61,8 +61,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 问题 | 状态 |
 | --- | --- |
 | Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB | 用户同意归档清理；须在无 Codex 任务运行时做 |
-| 已合入分支的工作树（isla 共 246 个注册工作树） | 待清：删源码与 `target`、留证据目录，不删 scheduler 队列引用的文件；`/data1` 尚余 394 GB，不急 |
-| 散落副本残留 | `/dev/shm` 3 个 11-29 目录与 `tmp-codex/join-check10-build-20261129.0XqFbv`（1.4 GB）待清 |
+| 已合入分支的工作树（isla 共 246 个注册工作树）与散落残留 | **进行中**（haiku）：只清工作区干净、内容已合入、11-29 18:00 前的工作树，证据先复制到 `output/worktree-evidence/`，不删分支；顺带清 `tmp-codex` 的源码副本和 `/dev/shm` 三个旧目录 |
 | 11-28 23:00–11-29 01:00 本机磁盘写阻塞 | 该时段本机计时不可信，结论依赖时需重测 |
 | 随机填值的变异、反馈、路径身份改动 | 留在 `.worktree/isla-randfill-20261112` 待定 |
 | T2 读回 LOAD 缓存的对接 | 用户与 T2 直接沟通，不向主 agent 汇报 |
