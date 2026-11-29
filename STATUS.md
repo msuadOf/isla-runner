@@ -60,7 +60,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
   - `c-2h-now`（sol，只读）：在当前 isarch `d995a40c` 上 STORE、LOAD 各跑一场 7200 秒，对比 `e80727c4` 的完成性，找主题 A 之外的卡点。[简报](agents/path_merge_calibration_20261128/brief-c-2h-now.md)
   - 其余 clause 120 秒短档筛查：第一批只跑到 40／345 项（scheduler 被长跑占满），28 完成、3 到限、4 出错、5 当前配置无编码。[结果](agents/path_merge_calibration_20261128/result-clause-screen.md)
     - 配置缺口两处已修（isarch `edc514af`）：缺 `sys_enable_experimental_extensions`（BITYPE 启动报错）；符号 PC 最低位未约束，`jump_to` 对齐断言出错（BTYPE、C_BEQZ、C_BNEZ）。复测 BTYPE、C_BEQZ 完整，BITYPE 归为无编码。
-    - CSRImm、CSRReg 到限：CSR 回调对符号 CSR 号做 4096 项字符串映射，结果交给空回调扔掉。`csr-callback6`（sol）让 `const_primops` 能替换 Sail 定义的函数，配置跳过这些回调。[简报](agents/path_merge_calibration_20261128/brief-csr-callback6.md)
+    - CSRImm、CSRReg 到限已修（isarch `cbceeaab`）：CSR 回调对符号 CSR 号做 4096 项字符串映射后交给空回调；`const_primops` 现可替换 Sail 定义的函数，全符号配置跳过五个 CSR 回调，两项 82 秒完整出 DAG。[结果](agents/path_merge_calibration_20261128/result-csr-callback6.md)
     - AMO 到限在 `phys_access_check`，待续筛数据再定。
     - `clause-screen2`（sol，只读）：用修好的配置续跑剩余 305 项。[简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md)
 - 主题 A 达标后再正式各跑一场 7200 秒；之后探针升至 3600 秒，推进其余 345 个 clause。
