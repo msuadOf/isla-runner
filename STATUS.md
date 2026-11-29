@@ -33,7 +33,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 
 | 措施 | 状态 | 证据 |
 | --- | --- | --- |
-| 循环能力定义 R1–R15 与 Sail 回归 L1–L14 | 已合入；L 组 0 FAIL，仅 L7 的 R7 XFAIL | [能力回归](agents/path_merge_calibration_20261128/result-loop-capability.md) |
+| 循环能力定义 R1–R15 与 Sail 回归 L1–L14 | 已合入；L 组 0 FAIL。L7（分段写的最小复现）每轮守卫实测 1／13／53／91 节点，理想为 `true`、`cfg[0]`、`cfg[0]∧cfg[1]`、`cfg[0]∧cfg[1]∧cfg[2]`；原比值判据作废，**进行中** `l7-exact`（sol）：写死每轮精确守卫并修到一致，盘点其他宽松判据场景 [简报](agents/path_merge_calibration_20261128/brief-l7-exact.md) | [能力回归](agents/path_merge_calibration_20261128/result-loop-capability.md) |
 | 出口义务依赖锥切片（重放 119.6→5.9 秒） | 已合入 `6926a0e0` | [结果](agents/path_merge_calibration_20261128/result-obligation-replay.md) |
 | 入口按控制量拆片（L2、L4、L5、L10、L12、L13 转 PASS） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-split-impl.md) |
 | 段数经有符号整除的定域（真实 SD 在 `@49` 拆出 n=1/2/4/8） | 已合入 `5a800d56` | [结果](agents/path_merge_calibration_20261128/result-loop-split-domain.md) |
