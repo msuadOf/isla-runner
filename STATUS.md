@@ -16,7 +16,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。
 
-**现状**（isarch `79d97c83`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**现状**（isarch `89b0135e`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环后续段越跑越慢
 
@@ -47,8 +47,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 整组出口认证与可行性检查（认证逐项首次取值化简 984／689 秒；可行性落到一次 3,901 条假设的原生查询） | **进行中** `exit-fix23`（astra）：整批化简、复用单片出口的真实模型、登记时先证局部矛盾。中途：SD 2,482 条义务有 1,002 条在登记前被证掉，取根加顶层化简 1.69 秒（旧 984 秒）。完成后跑正式 2 小时。[诊断](agents/path_merge_calibration_20261128/result-exit-cert21.md) · [简报](agents/path_merge_calibration_20261128/brief-exit-fix23.md) |
-| 正式 2 小时复验 | 待 `exit-fix23` 合入后发起（含已合入的后段优化）；确认能否交付完整 DAG |
+| 整组出口认证与可行性检查 | 认证已合入 isarch `89b0135e`：约 41% 义务在登记前用冻结守卫证掉（2,482→1,480），取根与化简 984→1.7 秒，整组义务认证 SD 1,135→488、LOAD 1,026→613 秒（均 `Unsat`，剩余主要是一次原生查询）。**可行性检查仍卡**：旧模型 8 次全未验上，落到一次约 3,900 条假设的原生查询，1,800 秒未返回；单片出口在延迟模式下不产生模型。**进行中** `exit-feas30`（astra）：按片拆成逻辑等价的析取逐片求解（先查最小的 `n=1` 片，模型对完整前提验真），并直接跑正式 2 小时验收。[认证结果](agents/path_merge_calibration_20261128/result-exit-fix23.md) · [简报](agents/path_merge_calibration_20261128/brief-exit-feas30.md) |
+| 正式 2 小时复验 | 由 `exit-feas30` 的实测完成；之后各项后段优化合入再复验 |
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | **进行中** `ir-regen27`（sol）：用当前 isarch 的 isla-sail 重新生成 IR（冻结 IR 缺映射整数域修复 `c7b974156`），短测确认 VSXSEGTYPE／VLSEGTYPE 多余错误叶消失、SD／LOAD 拆片不变。主线合入后再全量重筛并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [出错项定性](agents/path_merge_calibration_20261128/result-vec-errors18.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
 | 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 查询（占 98.7%）、向量浮点逐元素认证 | **进行中** `fflags-diag27`（sol，先诊断）：查询为何慢、为何需具体化、能否带守卫合并或接原生原语；向量部分等循环拆片合入后复测再定。[诊断](agents/path_merge_calibration_20261128/result-float-sym18.md) |
