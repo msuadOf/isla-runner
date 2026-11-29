@@ -37,7 +37,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 判据写死＋出口失活槽修复＋H5 循环控制量通用拆片（含向量元素循环）＋H7、I7 场景 | `pin-merge24` 交付：分支 `perf/pin-merge24-20261129`（4 个提交，可从 isarch `89b0135e` 快进），全矩阵 1,320 PASS、0 TODO、0 FAIL；`write_register_from_vector` 的冲突保留 isarch 已有的无符号上界证明。**进行中**：其上的寄存器次序判据改正（haiku，分支 `perf/order-fix25-20261130`），完成后 Astra 复核、两者一起 `--no-ff` 合入。[结果](agents/path_merge_calibration_20261128/result-pin-merge24.md) |
+| 判据写死＋出口失活槽修复＋H5 循环控制量通用拆片（含向量元素循环）＋H7、I7 场景＋寄存器次序判据改正 | 集成分支 1,320 PASS；次序改正（`edff4292`，haiku）后 Astra 复核：**修改后合入**——四处模式对照仍按时序比较寄存器、访存无序比较只做了一半、按 `accesses` 提前过滤访存会漏报合并侧多出的写、省略形状文件时未核对划分、`ordered_events` 两处入口不一致。**进行中** `runner-fix33`（sol）一次修完并跑全矩阵，之后 `--no-ff` 合入。执行器两处修复复核未见语义问题。[复核](agents/path_merge_calibration_20261128/result-order-review31.md) · [简报](agents/path_merge_calibration_20261128/brief-runner-fix33.md) |
 | 计划编号清出代码、文件名、测试名（场景按功能命名与分组） | 待做：上两项合入后派 `label-cleanup26`。[简报](agents/path_merge_calibration_20261128/brief-label-cleanup26.md) |
 | 路径合并完备化剩余 15 项（I3 顶层续行、闭合前沿重分组、逐成员限额、不透明回调等） | **进行中** `merge-recheck17b`（sol）；首批 7 项已合入。旧提交"严格模式逐输入寄存器写次序"不按缺省行为移植。[复核](agents/path_merge_calibration_20261128/result-merge-recheck17.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：与 `merge-recheck17b`、`pin-merge24` 改同一批执行器文件，等它们合入后再做 |
