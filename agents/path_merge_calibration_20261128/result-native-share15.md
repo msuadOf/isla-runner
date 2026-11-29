@@ -65,3 +65,47 @@
 [sd-argv]: ../../output/native-share15-20261129/sizing-full/sd-1200/argv.json
 [load-argv]: ../../output/native-share15-20261129/sizing-full/load-1200/argv.json
 [queue]: ../../output/native-share15-20261129/scheduler-final.json
+
+## 续做交付（2026-11-29）
+
+**原生子图共享已交付为 `e5202c81`（`perf(smt): 在同一证明内共享原生子图投影`）。** 同一提交包含实现和回归测试，位于 `perf/native-share15-20261129`，直接基线为 isarch `bf1a85fa`。最终复验中，SD／LOAD 第四段整窗分别省 **16.58／20.39 秒**，重算次数降至基线的 **55%／56%**（原次数为新次数的 **1.82／1.79 倍**）。修后第四段仍是共享首段的 **2.82／2.76 倍**，未达到 1.5 倍目标。 [冻结输入对照][final-perf]
+
+每次联合证明用同一张原生子图改写表，按节点身份、有序有效替换及布尔折叠模式复用。证明结束释放表持有的引用。复用额度用尽后，已登记结果仍可命中，当前根继续使用逐根工作表。父锚点优先、量词入口、源式代入与断言顺序沿用原路径。实现见 `isla-lib/src/smt/finite_domain/rewrites.rs:298` 和 `isla-lib/src/smt/finite_domain/arithmetic.rs:783`。
+
+### 冻结 SD／LOAD 复验
+
+基线 `bf1a85fa` 与候选 `e5202c81` 都用了 seg-account14 的计时探针，沿用冻结 RV64D IR、各自 TOML 与指令位。本机 `public-Super-Server`，`-T 32`，程序限时 1200 秒、调度外限 1230 秒。四场均收齐完整窗口后发 TERM，isarch 退出 124，调度包装器退出 0。以下数值按基线 → 候选列出。 [最终对照][final-perf] · [调度终态][final-queue]
+
+| 输入与窗口 | 整窗（秒） | 原生投影（秒） | PMP 构图（秒） | 相对共享首段 | 原生子图重算次数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SD 共享首段 | 27.21 → 28.16 | 0.31 → 0.93 | 1.23 → 1.26 | 1.00 → 1.00 | 178,639 → 885,354 |
+| SD `n=4` 第 2 段 | 60.15 → 51.83 | 6.63 → 3.18 | 5.55 → 5.59 | 2.21 → 1.84 | 4,220,768 → 2,763,454 |
+| SD `n=4` 第 3 段 | 78.24 → 72.13 | 11.96 → 5.43 | 8.21 → 8.90 | 2.88 → 2.56 | 7,675,094 → 4,450,064 |
+| SD `n=4` 第 4 段 | 96.10 → 79.52 | 18.50 → 7.49 | 9.04 → 9.31 | 3.53 → 2.82 | 11,170,596 → 6,137,271 |
+| LOAD 共享首段 | 28.18 → 27.26 | 0.31 → 0.91 | 1.23 → 1.26 | 1.00 → 1.00 | 178,791 → 885,480 |
+| LOAD `n=4` 第 2 段 | 59.76 → 49.34 | 6.73 → 3.01 | 5.58 → 5.37 | 2.12 → 1.81 | 4,221,229 → 2,750,428 |
+| LOAD `n=4` 第 3 段 | 73.20 → 62.47 | 11.35 → 4.92 | 7.62 → 7.73 | 2.60 → 2.29 | 7,593,621 → 4,431,581 |
+| LOAD `n=4` 第 4 段 | 95.71 → 75.32 | 17.98 → 7.09 | 9.16 → 9.04 | 3.40 → 2.76 | 10,961,063 → 6,113,529 |
+
+候选第四段另花 **0.34／0.31 秒**释放证明内缓存。计入释放后，原生投影相关耗时仍省约 **10.67／10.58 秒**。首段失去旧表的跨证明复用，重算次数增至约 **5 倍**，原生投影多用约 0.6 秒。两版逐窗候选赋值数、断言访问次数和每窗 6,144 次 PMP 构图一致，PMP 计时受共享机负载波动影响。早先以 `f41ed31b` 为基线、与 seg-account14 对齐的对照另有记录。 [最终逐窗计数][final-perf] · [变基前同基线对照][early-perf]
+
+### 回归与分支
+
+- **红绿单测通过。** 三条断言共享超过旧清表阈值的原生后代。旧实现重算 **196,614** 次，因超过唯一键数 **65,540** 而失败。候选恰好重算 65,540 次，逐条 AST、折叠结果和残余合取均与参考结果一致。变基后的全库测试再次覆盖该用例。 [红测][native-red] · [绿测][native-green]
+- **路径合并矩阵 1,308 格逐格一致。** 从上层运行 `make -C isla test-path-merge`，覆盖 B64／B129 与两套配置，结果为 **1,296 PASS、12 TODO**。和 `bf1a85fa` 同源码树的矩阵相比，状态、形状、能力判据和原生 Z3 查询计数一致。L9 的 12 格仅有诊断中的工作树路径差异。共享队列结束导致首跑取消，最终结果来自独立队列的完整重跑。 [场景结果][final-matrix] · [逐格对照][matrix-comparison]
+- **库、Python 和格式检查通过。** `cargo test --offline --locked -p isla-lib -- --skip i128_to_i64` 的库单测为 1,574 通过、27 忽略、3 过滤，集成及文档测试均通过。Python 22 项通过，`cargo fmt --all -- --check` 与 `git diff --check` 通过。 [库测试][native-lib] · [Python][native-python] · [格式][native-fmt]
+- **PMP 索引由 seg-scope20 接续。** 本任务的分类草稿与拟红测试例单独归档于 `perf/native-share15-pmp-draft-20261129` 的 `e88fde0d`（`chore(smt): 归档有限上界索引草稿与红测`）。草稿未接入生产入口，也未进入交付分支。 [seg-scope20 方案](result-seg-scope-astra19.md)
+- 交付工作树为 `.worktree/isla-native-share15-20261129`（`perf/native-share15-20261129`）。验证使用四个 detached Git 工作树，分别为 `/tmp/isla-native-share15-test-20261129`（最终 `e5202c81`）、`/tmp/isla-native-share15-probe-20261129`（`f41ed31b` 加变基前候选及探针）、`/tmp/isla-native-share15-baseline-final-20261129`（`bf1a85fa` 加探针）和 `/tmp/isla-native-share15-probe-final-20261129`（`e5202c81` 加探针）。测试结果与探针补丁已归档。 [基线探针][final-base-patch] · [候选探针][final-candidate-patch]
+
+[final-perf]: ../../output/native-share15-20261129/verification/final-performance/comparison.json
+[final-queue]: ../../output/native-share15-20261129/verification/scheduler-isolated/queue-status.json
+[early-perf]: ../../output/native-share15-20261129/verification/frozen-comparison.json
+[native-red]: ../../output/native-share15-20261129/red-subgraphs-tmp.log
+[native-green]: ../../output/native-share15-20261129/green-subgraphs.log
+[final-matrix]: ../../output/native-share15-20261129/verification/matrix-final/results.json
+[matrix-comparison]: ../../output/native-share15-20261129/verification/matrix-final-comparison.json
+[native-lib]: ../../output/native-share15-20261129/lib-subgraphs-final.log
+[native-python]: ../../output/native-share15-20261129/python-subgraphs-final.log
+[native-fmt]: ../../output/native-share15-20261129/fmt-subgraphs-final.log
+[final-base-patch]: ../../output/native-share15-20261129/verification/final-performance/probe-baseline.patch
+[final-candidate-patch]: ../../output/native-share15-20261129/verification/final-performance/probe-candidate.patch
