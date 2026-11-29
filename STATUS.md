@@ -57,7 +57,9 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 
 - 现状（`isarch@e80727c4`，11-27）：两场跑满 7200 秒未出完整 DAG（见上表）。
 - **并行先行（11-29）**：
-  - `c-2h-now`（sol，只读）：在当前 isarch `d995a40c` 上 STORE、LOAD 各跑一场 7200 秒，对比 `e80727c4` 的完成性，找主题 A 之外的卡点。[简报](agents/path_merge_calibration_20261128/brief-c-2h-now.md)
+  - `c-2h-now` 已完成（`d995a40c`，各 7200 秒）：两场仍 `partial / program-timeout`，无错误、panic、OOM。LOAD 新增 task 275 的成功与访存异常返回；STORE 只交付 SB、SH（基线还有 SD、SW）。RSS LOAD 17.7 GiB、STORE 13.9 GiB。[结果](agents/path_merge_calibration_20261128/result-c-2h-now.md)
+    - 新卡点①：访存返回后 `Ok` 分支的区域外可行性查询单次 5,071 秒（STORE SH）／2,470 秒（LOAD），结果 sat，witness 没能直接判定。`result-branch6`（sol）查 witness 为何失效并修。[简报](agents/path_merge_calibration_20261128/brief-result-branch6.md)
+    - 新卡点②：STORE SD、SW 分段写根卡在 `clint_store` 的 MSIP 分支准入（单次 ≥974 秒）。`clint-admit6`（sol，只诊断）查是否与 seg-defs5 同机制。[简报](agents/path_merge_calibration_20261128/brief-clint-admit6.md)
   - 其余 clause 120 秒短档筛查：第一批只跑到 40／345 项（scheduler 被长跑占满），28 完成、3 到限、4 出错、5 当前配置无编码。[结果](agents/path_merge_calibration_20261128/result-clause-screen.md)
     - 配置缺口两处已修（isarch `edc514af`）：缺 `sys_enable_experimental_extensions`（BITYPE 启动报错）；符号 PC 最低位未约束，`jump_to` 对齐断言出错（BTYPE、C_BEQZ、C_BNEZ）。复测 BTYPE、C_BEQZ 完整，BITYPE 归为无编码。
     - CSRImm、CSRReg 到限已修（isarch `cbceeaab`）：CSR 回调对符号 CSR 号做 4096 项字符串映射后交给空回调；`const_primops` 现可替换 Sail 定义的函数，全符号配置跳过五个 CSR 回调，两项 82 秒完整出 DAG。[结果](agents/path_merge_calibration_20261128/result-csr-callback6.md)
