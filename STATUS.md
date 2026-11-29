@@ -8,13 +8,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址仍 2.2–2.6 倍（`coi-prune11` 修），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL，宽松判据写死中（`pin-exact12`）；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址仍 2.2–2.6 倍（`coi-prune11` 修），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL，确定场景判据已全部写死；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
 
-**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `6f3df128`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `d995a40c`（两场 partial，之后又合入 9 项修复，见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `30ef4849`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `d995a40c`（两场 partial，之后又合入 9 项修复，见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环（`vmem_write_addr`／`vmem_read_addr`）跑不完
 
@@ -33,11 +33,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 ### 主题 B：path merge 能力回归（合得对、合得全）
 
 - **问题**：合并在若干形状上合不起来或合错，需要能力回归兜底；结果确定的场景要把形状和数量写死，偏差即缺陷。[方案](agents/path_merge_calibration_20261128/plan.md) · [循环能力 R1–R15](agents/path_merge_calibration_20261128/loop-capability/capability.md)
-- **现状**：矩阵 1,296 格为 1,284 PASS、12 TODO，无 XFAIL（`6f3df128`）。L7 已改为逐轮精确守卫并修通。
+- **现状**：矩阵 1,296 格为 1,284 PASS、12 TODO，无 XFAIL（`30ef4849`）。L7 与 C17、I1、I2、I5、I6、L6 的判据均已写死为精确期望，实测一次全部一致。
 
 | 措施 | 状态 |
 | --- | --- |
-| C17、I1、I2、I5、I6、L6 的宽松判据（"至少一个""> 0"）写死为精确期望，偏差即修 | **进行中** `pin-exact12`（sol）。[简报](agents/path_merge_calibration_20261128/brief-pin-exact12.md) |
 | D2-five-fragments 空占位场景（12 格 TODO） | 待写：构造恰好五个片段汇合、两种到达次序的 Sail |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：主题 A 的循环改动稳定后再动，避免冲突 |
 | PM 合并完备化（11-26 不合入） | 待复核：主题 A 完成后按"能合并就合并"重判 |
