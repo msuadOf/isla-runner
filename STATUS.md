@@ -47,7 +47,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | STORE、LOAD 各 2 小时（`d995a40c`）找到的两个循环外卡点 | 已修：`Ok` 分支区外查询 5,071 秒（`811d3cff`）、CLINT 取位证位宽 974 秒（`a491b13c`）；长跑中是否归零待下一场实测。[长跑](agents/path_merge_calibration_20261128/result-c-2h-now.md) |
 | 正式 2 小时（`f41ed31b`，SD／LOAD 各 7200 秒） | **完成，首次走到整组出口，未完成提交**：四片 `n=1/2/4/8` 全部在出口汇合（SD 4154.77 秒到 `@298`，LOAD 4140.99 秒到 `@277`），无错误、无 panic。之后出口义务认证（约 2,500 条，`Unsat`）用 1,135／1,026 秒，候选出口可行性检查超过 1,700 秒到限。`n=8` 后段仍增长（第八段译址约 731 秒），第六段译址侧 PMP 350–375 秒。[报告](agents/path_merge_calibration_20261128/result-join-2h13.md) |
-| 整组出口认证与可行性检查过慢 | **进行中** `exit-cert21`（astra，先诊断）：义务分布与检查耗时、可行性公式规模与必要性、可降一个数量级的修法。[简报](agents/path_merge_calibration_20261128/brief-exit-cert21.md) |
+| 整组出口认证与可行性检查过慢 | `exit-cert21` 诊断完成：认证慢在逐项首次取值化简（2,482 条反例逐根 3.22 亿节点、合起来仅 28 万，SD／LOAD 累计 984／689 秒）加一次原生求解 521／402 秒；可行性检查找正常可达状态，旧模型都没验上，落到一次 3,901 条假设的原生查询。**进行中** `exit-fix23`（astra）：认证整批化简（一次顶层化简代替逐项）、可行性复用单片出口已有的真实模型（不新增查询、不设预算）、登记时先证局部矛盾；完成后跑 2 小时验证能否交付完整 DAG。[诊断](agents/path_merge_calibration_20261128/result-exit-cert21.md) · [简报](agents/path_merge_calibration_20261128/brief-exit-fix23.md) |
 | 其余 345 个 clause 120 秒筛查 | **完成**（335／345 有结果）：206 完成、98 到限（主题 A 7、其余按类定位）、10 出错、21 无编码；600 秒补测 8 项：3 完成、4 到限、AMO 触发 RSS 保护。[报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) |
 | 续筛问题按类处理 | 诊断完成：
   - `clint-load18`：C_FLD／C_FSD 已被段宽具体化（`a491b13c`）覆盖，`clint_load`／`clint_store` 均收到具体宽度；补回归 H7（`perf/clint-load18-20261129`，随集成分支合入）。LOADRES 的对齐条件在 `split_misaligned` 重算后仍是符号，修复（复用活动臂原生守卫，`clint_load@38` 51.55→1.42 秒）按约定放在**原子分支 `perf/clint-load18-atomic-20261129` 待用户 review**；该改动本身在 `smt` 层是通用的。
