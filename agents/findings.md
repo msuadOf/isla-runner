@@ -3874,3 +3874,20 @@ Isla `9287f43d` 的 `export_arm_suffix` 在未选中的非 SMT 事件处整批�
 ## 带守卫的递归控制量（2026-11-29）
 
 `c3306a2b` 区分自由符号位向量和从带守卫具体值算出的符号表达式。延后区域的直接递减自调用以实际值臂及算术操作数的定义为依据，在调用入口与分支判断共用该判别。冻结 SD 首片五笔 PTE 的实测仍有约 106 秒的页表返回阶段。 [源码和对照](path_merge_calibration_20261128/result-recursion-guarded-keep.md)
+
+## 延后布尔证明中的共享守卫（2026-11-29）
+
+`06ca0d47` 的冻结 SD 在 `pt_walk` 返回阶段没有实际 SMT check，主要 CPU 用于布尔有限域证明逐条代入、化简带共同 PTE 和 PMP 守卫的断言。段间增长能在相同的前三层返回观察到，汇合和改值槽位次数相同，守卫 DAG 的最大节点数从 12,864 增至 28,217。私有候选 `63df97b2` 先按目标真值筛掉不可能成立的组合，再合取其余残余断言、共享一次原生化简。布尔反证不写入完整投影的候选缓存。 [实现与采样](path_merge_calibration_20261128/result-ptwalk-return.md)
+
+## LOAD 拆分宽度与前缀交付组可行性（2026-11-29）
+
+冻结 LOAD 的 `63df97b2` 与 `2d082383` 都曾在 `n=2` 首段的 `checked_mem_read@6` 发出 `prefix_group_certification` 原生查询。宽度投影在 `sail_mem_read@78` 保留 65 个宽度、只留下 29 个范围内候选，触发经求解器重放的切点。私有候选 `7cc8ae47` 将同一有限域组合已算出的中间位向量代回活动守卫，得出 4 字节宽度并继续执行。前缀可达性查询本身仍由原认证路径处理。 [复现与实现](path_merge_calibration_20261128/result-load-native3.md)
+## 循环继续帧的原生守卫缩写（2026-11-29）
+
+Isla 的 `DefineConst` 将定义时翻译的 AST 绑定到符号，后续读取会取得该表达式。候选 `9b7ba5af` 用布尔声明和等式缩写段间守卫，活动臂仍可从等式右侧提取有限域事实及 RAM 选边关系。冻结 SD 的 `@292 → @72` 在嵌套区域 `@106` 内执行，缩写时需要继承拆片调用的循环头。本机探针确认第二段在独立布尔常量下继续使用首段写后的 RAM 版本。 [源码和边界探针](path_merge_calibration_20261128/result-segment-carry3.md)
+
+### 2026-11-29 循环片的义务前缀和读宽前提
+
+Isla `d995a40c` 的普通有限域投影能在翻译前略过互斥片断言。延迟义务的 `preceding_prefix` 和分支候选用的 `translate_projection_suffix` 仍消费原断言。冻结 SD 的 `n=4` 首段中，义务前缀扫描处理前片断言 5,004 次，累计原生化简 111.14 秒。候选 `1ccb2af1` 用本地片入口已经成立的守卫事实识别互斥断言，缓存以保存点区分片并随原始断言位置回退。 [分账、实现与测试](path_merge_calibration_20261128/result-history-cost4.md)
+
+守卫缩写的右侧可由 `PathConditions::guard_abbreviation` 读取。读宽的 `Graph::retain_guarded` 原来只沿普通定义表代入候选。用尾零数和移位构造的 LOAD 同形测试在段数条件藏于 `s = G` 时留下 29 个候选。候选 `4fc6865b` 在该投影里读取缩写右侧，`n=1/2/4/8` 分别恢复唯一的 8／4／2／1 字节，没有额外原生检查。 [读宽红绿测试](path_merge_calibration_20261128/result-history-cost4.md#修复与定向测试)

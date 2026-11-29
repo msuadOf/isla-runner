@@ -446,3 +446,17 @@
 保存点回滚已在私有候选 `715c8496` 修复，1,260 格逐格一致。多前沿交付协议待实施。 [修复与验证](path_merge_calibration_20261128/result-savepoint-rollback.md)
 
 递归控制量保持合并的私有候选 `c3306a2b` 恢复 SD 首片 5 笔 PTE，写侧 PMP 短档仍超出目标。L14 和矩阵复验完成。 [结果](path_merge_calibration_20261128/result-recursion-guarded-keep.md)
+
+## 页表递归返回阶段的共享守卫（2026-11-29）
+
+私有候选 `63df97b2` 将布尔有限域证明的残余断言一次化简，SD 短档恢复到约 79 秒。`n=2` 第二段返回为 76.52 秒，SD 长档到 `n=4` 首段，整组出口待验。 [定位与复验](path_merge_calibration_20261128/result-ptwalk-return.md)
+
+LOAD `n=2` 首段原生查询在 `63df97b2` 已存在。私有候选 `7cc8ae47` 在 4090 上完成首段实际 RAM 读取，第二段 PMP 到限，SD 第二段写入与基点同量级。 [结果](path_merge_calibration_20261128/result-load-native3.md)
+
+## 跨片断言与跨段成功守卫（2026-11-29）
+
+私有候选 `9b7ba5af` 已验证互斥断言略过、守卫缩写与保存点恢复。冻结 SD 的后段 PMP 和后片首段墙钟仍超过 1.5 倍门槛，矩阵 1,260 格逐格一致。 [报告](path_merge_calibration_20261128/result-segment-carry3.md)
+
+## 后续段与后续片化简代价（2026-11-29）
+
+私有候选 `4fc6865b` 将 SD `n=4` 首段译址由 234.44 秒降至 126.92 秒，1.5 倍墙钟门槛仍未达。LOAD 守卫缩写下的读宽单测通过，真实第二段读宽到限缺测。 [报告](path_merge_calibration_20261128/result-history-cost4.md)
