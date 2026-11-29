@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址降到 1.6–2.2 倍（门槛 1.5，`seg-account14` 再分账），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL；审查发现划分与逐输入结果仍有未写死处，`pin-shape13` 补齐；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址第二段 1.6–2.2 倍、第四段 3.2 倍（门槛 1.5；`native-share15` 修原生投影），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL；审查发现划分与逐输入结果仍有未写死处，`pin-shape13` 补齐；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -25,7 +25,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 后续段译址剩余增长再分账（联合投影余下独占 13–20 秒；段号越大越慢的量） | **进行中** `seg-account14`（sol，只读诊断）。[简报](agents/path_merge_calibration_20261128/brief-seg-account14.md) |
+| 后续段译址剩余增长（`seg-account14` 分账：`n=4` 第四段为首段 3.2 倍；候选数不变，增长在每组赋值处理的历史断言——断言根每段约 +276——和原生子图投影，未命中重算节点 18 万→1,100 万；其次 PMP 构图 1.2→8 秒） | **进行中** `native-share15`（sol）：同一证明内共享原生子图投影（目标重算降一个数量级）、有限上界按被比项建断言索引，并诊断每段新增断言中与前段重复的比例。[分账](agents/path_merge_calibration_20261128/result-seg-account14.md) · [简报](agents/path_merge_calibration_20261128/brief-native-share15.md) |
 | 整组出口复验（`join-check10`，`a491b13c`，SD 1800 秒、LOAD 1200 秒） | **完成，未到整组出口**，无错误。`n=1/2/4` 单片出口 SD 48／143／634 秒、LOAD 47／130／690 秒；到限时 SD 写完 `n=8` 前 5 段，LOAD 读完前 3 段。同片后续段译址仍逐段增长（SD `n=8`：115→164→382→241 秒，首段 28 秒）；另有几处单次 PMP 长窗口 57–130 秒（同类一般 5–13 秒）。[报告](agents/path_merge_calibration_20261128/result-join-check10.md) |
 | 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`），已改用含 coi-prune11 的 `f41ed31b` 重跑。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
