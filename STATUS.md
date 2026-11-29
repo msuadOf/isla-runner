@@ -25,7 +25,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 后续段译址剩余增长（`seg-account14` 分账：`n=4` 第四段为首段 3.2 倍；候选数不变，增长在每组赋值处理的历史断言——断言根每段约 +276——和原生子图投影，未命中重算节点 18 万→1,100 万；其次 PMP 构图 1.2→8 秒） | **进行中** `native-share15`（sol）：同一证明内共享原生子图投影（目标重算降一个数量级）、有限上界按被比项建断言索引，并诊断每段新增断言中与前段重复的比例。[分账](agents/path_merge_calibration_20261128/result-seg-account14.md) · [简报](agents/path_merge_calibration_20261128/brief-native-share15.md) |
+| 后续段译址剩余增长（`n=4` 第四段为首段 3.2 倍：每段新增约 275 条全新断言根，跨段重复为 0；证明与 PMP 上界查找扫描全部历史断言，第四段普通断言访问 2,375 万次、原生重算 1,117 万次） | `native-share15` 诊断完成：原生投影共享上限约 1.9 倍、PMP 上界索引可略过约 41%，均为常数倍，**续做实施中**（局部 2 倍也做）。结构性方案交 Astra 设计 `seg-scope19`（只读）：按循环展开思路，前几段内部临时量上的断言只经活跃值影响后段，不再进入后段的投影与上界查找，目标让每段工作量与段号无关。[分账](agents/path_merge_calibration_20261128/result-seg-account14.md) · [诊断](agents/path_merge_calibration_20261128/result-native-share15.md) · [Astra 简报](agents/path_merge_calibration_20261128/brief-seg-scope-astra19.md) |
 | 整组出口复验（`join-check10`，`a491b13c`，SD 1800 秒、LOAD 1200 秒） | **完成，未到整组出口**，无错误。`n=1/2/4` 单片出口 SD 48／143／634 秒、LOAD 47／130／690 秒；到限时 SD 写完 `n=8` 前 5 段，LOAD 读完前 3 段。同片后续段译址仍逐段增长（SD `n=8`：115→164→382→241 秒，首段 28 秒）；另有几处单次 PMP 长窗口 57–130 秒（同类一般 5–13 秒）。[报告](agents/path_merge_calibration_20261128/result-join-check10.md) |
 | 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`），已改用含 coi-prune11 的 `f41ed31b` 重跑。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
@@ -59,6 +59,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB（曾致 `database is locked`） | 用户同意归档清理；须在无 Codex 任务运行时做 |
 | 协作方式 | 并行开发、基线、探针构建一律用 git worktree（默认 `.worktree/`，也可在 `/tmp`、`/var/tmp` 下 `worktree add`），不复制源码，里程碑才提交（11-29 用户要求，已通知所有在跑任务）；11-28 及之前散落的副本与工作树按规则迁移或删除中 |
+| 散落副本清理 | 11-29 完成：删 `/dev/shm`、`/tmp` 旧 `isla-*` 目录 58 个、`.worktree` 外 worktree 1 个（`/dev/shm` 80%→38%）；保留 3 个 11-29 修改的目录与 `tmp-codex/join-check10-build-20261129.0XqFbv`（join-2h13 可能在用，结束后清） |
 | 磁盘与临时目录 | `/data1` 低于 200 GB 即清已合入工作树（只删 `target` 与源码、留证据，不删 scheduler 队列引用的文件）；`/tmp` 不够直接清旧文件；`/var/tmp` 只许以 worktree 方式使用（11-29 已清 89 GB 非 worktree 残留）。工作树盘点见 [清单](agents/worktree-inventory-20261128.md) |
 | 已合入分支的工作树（shared-prefix5、seg-defs5、seg-width7、result-branch6、prefix-share8、l7-exact 等） | 待清：删源码与 `target`，留 `artifacts` 证据 |
 | 11-28 23:00–11-29 01:00 本机磁盘写阻塞 | 该时段本机计时不可信，结论依赖时需重测 |
