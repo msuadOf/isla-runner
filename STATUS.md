@@ -61,7 +61,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 问题 | 状态 |
 | --- | --- |
 | Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB | 用户同意归档清理；须在无 Codex 任务运行时做 |
-| 已合入分支的工作树（isla 共 246 个注册工作树）与散落残留 | **进行中**（haiku）：只清工作区干净、内容已合入、11-29 18:00 前的工作树，证据先复制到 `output/worktree-evidence/`，不删分支；顺带清 `tmp-codex` 的源码副本和 `/dev/shm` 三个旧目录 |
+| 已合入分支的工作树 | 11-30 清理一轮：isla 工作树 254→231（23 个已合入且干净的，证据 1.29 GiB 先复制到 `output/worktree-evidence/`），清掉 `tmp-codex` 源码副本与 `/dev/shm` 三个旧目录（`/dev/shm` 可用 78→88 GB）。其余 170 个工作区不干净（多为 artifacts、未跟踪文件）、10 个未合入、1 个被 scheduler 队列引用（`isla-unwrap-reuse-20261125`），暂留；`/data1` 尚余 391 GB |
 | 11-28 23:00–11-29 01:00 本机磁盘写阻塞 | 该时段本机计时不可信，结论依赖时需重测 |
 | 随机填值的变异、反馈、路径身份改动 | 留在 `.worktree/isla-randfill-20261112` 待定 |
 | T2 读回 LOAD 缓存的对接 | 用户与 T2 直接沟通，不向主 agent 汇报 |
