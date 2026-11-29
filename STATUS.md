@@ -56,7 +56,10 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 ### 主题 C：最终验收——STORE、LOAD 各 2 小时出完整 DAG
 
 - 现状（`isarch@e80727c4`，11-27）：两场跑满 7200 秒未出完整 DAG（见上表）。
-- 待主题 A 达标后各跑一场 7200 秒；之后探针升至 3600 秒，推进其余 345 个 clause。
+- **并行先行（11-29）**：
+  - `c-2h-now`（sol，只读）：在当前 isarch `d995a40c` 上 STORE、LOAD 各跑一场 7200 秒，对比 `e80727c4` 的完成性，找主题 A 之外的卡点。[简报](agents/path_merge_calibration_20261128/brief-c-2h-now.md)
+  - `clause-screen`（sol，只读）：其余 clause 每个 120 秒短档筛查，按完成／到限／出错归类，提前找出与访存循环无关的问题。[简报](agents/path_merge_calibration_20261128/brief-clause-screen.md)
+- 主题 A 达标后再正式各跑一场 7200 秒；之后探针升至 3600 秒，推进其余 345 个 clause。
 
 ### 主题 D：环境与维护
 
