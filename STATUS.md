@@ -49,7 +49,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 正式 2 小时（`f41ed31b`，SD／LOAD 各 7200 秒） | **完成，首次走到整组出口，未完成提交**：四片 `n=1/2/4/8` 全部在出口汇合（SD 4154.77 秒到 `@298`，LOAD 4140.99 秒到 `@277`），无错误、无 panic。之后出口义务认证（约 2,500 条，`Unsat`）用 1,135／1,026 秒，候选出口可行性检查超过 1,700 秒到限。`n=8` 后段仍增长（第八段译址约 731 秒），第六段译址侧 PMP 350–375 秒。[报告](agents/path_merge_calibration_20261128/result-join-2h13.md) |
 | 整组出口认证与可行性检查过慢 | **进行中** `exit-cert21`（astra，先诊断）：义务分布与检查耗时、可行性公式规模与必要性、可降一个数量级的修法。[简报](agents/path_merge_calibration_20261128/brief-exit-cert21.md) |
 | 其余 345 个 clause 120 秒筛查 | **完成**（335／345 有结果）：206 完成、98 到限（主题 A 7、其余按类定位）、10 出错、21 无编码；600 秒补测 8 项：3 完成、4 到限、AMO 触发 RSS 保护。[报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) |
-| 续筛问题按类处理 | **进行中**（sol，[简报](agents/path_merge_calibration_20261128/brief-clause-fix18.md)）：`vec-errors18` 出错 10 项定性（模型断言／配置缺口／Isla 缺陷）并修；`clint-load18` C_FLD／C_FSD 在 `clint_load`／`clint_store` 600 秒到限（原子部分走独立分支）；`float-sym18` 浮点 18＋待定位 5 项诊断；`vec-loop18` 向量整数 27、密码／位操作 16 项诊断 |
+| 续筛问题按类处理 | 诊断完成：
+  - `clint-load18`：C_FLD／C_FSD 已被段宽具体化（`a491b13c`）覆盖，`clint_load`／`clint_store` 均收到具体宽度；补回归 H7（`perf/clint-load18-20261129`，随集成分支合入）。LOADRES 的对齐条件在 `split_misaligned` 重算后仍是符号，修复（复用活动臂原生守卫，`clint_load@38` 51.55→1.42 秒）按约定放在**原子分支 `perf/clint-load18-atomic-20261129` 待用户 review**；该改动本身在 `smt` 层是通用的。
+  - `vec-loop18`：RIVVTYPE、MVVMATYPE 的元素循环上界 `num_elem` 由 vtype 算出但没在入口按值拆，VAESDM 起点上界皆符号——与 H5 同源，已并入 `h5-split20` 做成通用修复。
+  - `float-sym18`：向量浮点逐元素推演与出口认证、标量 `accrue_fflags` 查询（占 98.7%）。
+  - **进行中**：`vec-fp-fix22`（`mult_to_bits_half` 原生化、`init_masked_source` 一次构造掩码、`set_V_bits` 下标范围证明、`accrue_fflags` 查询）；`vec-errors18b`（出错 10 项，原会话被过滤误拦，已定位 `nfields` 合法域在冻结 IR 中被擦成 64 位整数，terra 续做）。[vec-loop18](agents/path_merge_calibration_20261128/result-vec-loop18.md) · [float-sym18](agents/path_merge_calibration_20261128/result-float-sym18.md) · [clint-load18](agents/path_merge_calibration_20261128/result-clint-load18.md) · [简报](agents/path_merge_calibration_20261128/brief-vec-fp-fix22.md) |
+| 原子分支待用户 review | `perf/clint-load18-atomic-20261129` 的 `256e098e`（`perf(smt): 复用惰性作用域的重复布尔条件`）：LOADRES 的 `clint_load@38` 前 8 次尝试 51.55→1.42 秒，整条仍到限。改动在 smt 层、并非原子专用，用户确认后可考虑并入主线 |
 | AMO 到限（120 秒 `phys_access_check`，`sys/mem.sail:182`；600 秒 204 秒触发 RSS 保护，停在 `pmpCheck`） | 待 `clint-load18`／主题 A 的访存改动后复测；原子相关改动按约定走独立分支、不合主线 |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
