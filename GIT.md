@@ -26,3 +26,11 @@
 ## 增量审查参照
 
 Isla 统一以 `0008fae76f4cff86dae1a036d889f0414c228e9d` 为共同基准核对实际生产代码增量。当前任务的短期基线仍需明确，以区分继承改动与本次改动；大IR、归档数据行数不能代替生产复杂度统计。必要性与最小化原则见 [项目验收口径](specs/GOAL.md)，本次审查见 [共同基准审查](agents/float_review_closure_20261102/baseline-0008fae/isla-review.md)。
+
+## 提交说明格式（2026-11-29 用户要求）
+
+isla、sail-riscv 等子仓库与父仓库的提交一律用 `类型(范围): 中文描述`，例如 `feat(ir): 支持用配置常量替换 Sail 函数调用`、`fix(merge): 循环拆片在共同出口跳过已失活的局部槽位`。
+
+- 类型：`feat` 新能力，`fix` 缺陷修复，`perf` 性能，`refactor` 不改行为的重构，`test` 测试与回归场景，`docs` 文档，`chore` 维护（指针、清理、配置杂项）。
+- 范围取改动所在模块：isla 内如 `merge`、`smt`、`ir`、`primop`、`config`、`isarch`、`path-merge`（回归场景与运行器）；父仓库如 `status`、`docs`、`agents`、`isla`（子模块指针）、`codex`。
+- 描述用中文，说清改了什么；需要时空一行写正文（前后对比、原因、影响）。不用"测试：""修复："等中文前缀。
