@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-30 回归判据写死合入主线
+
+isarch `918de317`（4 个功能提交）：运行器写死划分与逐输入观测，场景期望与各模式对照共用一套比较规则（寄存器读写缺省按多重集合、访存按 `ordered_memory_events`），循环出口跳过失活局部槽，循环控制量来自调用返回值字段／解构／寄存器读时也按值拆片（含向量元素循环）。全矩阵 110 场景 1,320 PASS，无 TODO、FAIL、XFAIL；Python 单测 33 项；合入前经独立复核与修正。 [集成](../agents/path_merge_calibration_20261128/result-pin-merge24.md) · [复核](../agents/path_merge_calibration_20261128/result-order-review31.md) · [修正](../agents/path_merge_calibration_20261128/result-runner-fix33.md)
+
 ## 2026-11-30 布尔反证先查活动守卫
 
 isarch `465e5a93`。冻结 SD／LOAD（本机 `-T 32`，1200 秒，同基线 `07910acd`）四段片第四段：旧缓冲断言访问 136,347→53,185、137,616→53,680（−61%），完整残余合取 109→55 次，原生重算 −27.6%／−27.3%；整窗墙钟 59.02→61.62、56.91→58.69 秒（负载波动内），为首段 2.49／2.34 倍。12,112 个候选结论逐项一致。矩阵 1,308 格逐格一致，库单测 1,585 项通过。 [报告](../agents/path_merge_calibration_20261128/result-guard-first29.md)

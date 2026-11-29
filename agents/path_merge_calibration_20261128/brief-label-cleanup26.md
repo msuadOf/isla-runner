@@ -32,7 +32,7 @@
 
 ## 步骤与验证
 
-1. 基于 isarch 届时的最新头，在工作树 `.worktree/isla-label-cleanup26-20261129`、分支 `perf/label-cleanup26-20261129` 上进行。用 git worktree 方式，不复制源码。
+1. 基于 isarch 最新头（`918de317` 或之后），在工作树 `.worktree/isla-label-cleanup26-20261129`、分支 `perf/label-cleanup26-20261129` 上进行。用 git worktree 方式，不复制源码。
 2. 改名后跑以下检查：
    - 从上层运行 `make -C isla test-path-merge`，逐格结果与改名前一致，只有场景名不同；附对照。
    - `cargo test -p isla-lib`（跳过 `i128_to_i64`）。
