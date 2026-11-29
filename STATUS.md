@@ -57,8 +57,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 问题 | 状态 |
 | --- | --- |
 | Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB（曾致 `database is locked`） | 用户同意归档清理；须在无 Codex 任务运行时做 |
-| 协作方式 | 并行开发、基线、探针构建一律用 `.worktree/` 下的 git worktree，不把源码拷到 `/tmp`、`/dev/shm`（11-29 用户要求，已通知所有在跑任务；清理 11-28 及之前散落的副本） |
-| 磁盘与临时目录 | `/data1` 低于 200 GB 即清已合入工作树（只删 `target` 与源码、留证据，不删 scheduler 队列引用的文件）；`/tmp` 不够直接清旧文件；**禁止使用 `/var/tmp`**（11-29 已清 89 GB 残留）。工作树盘点见 [清单](agents/worktree-inventory-20261128.md) |
+| 协作方式 | 并行开发、基线、探针构建一律用 git worktree（默认 `.worktree/`，也可在 `/tmp`、`/var/tmp` 下 `worktree add`），不复制源码，里程碑才提交（11-29 用户要求，已通知所有在跑任务）；11-28 及之前散落的副本与工作树按规则迁移或删除中 |
+| 磁盘与临时目录 | `/data1` 低于 200 GB 即清已合入工作树（只删 `target` 与源码、留证据，不删 scheduler 队列引用的文件）；`/tmp` 不够直接清旧文件；`/var/tmp` 只许以 worktree 方式使用（11-29 已清 89 GB 非 worktree 残留）。工作树盘点见 [清单](agents/worktree-inventory-20261128.md) |
 | 已合入分支的工作树（shared-prefix5、seg-defs5、seg-width7、result-branch6、prefix-share8、l7-exact 等） | 待清：删源码与 `target`，留 `artifacts` 证据 |
 | 11-28 23:00–11-29 01:00 本机磁盘写阻塞 | 该时段本机计时不可信，结论依赖时需重测 |
 | 随机填值的变异、反馈、路径身份改动 | 留在 `.worktree/isla-randfill-20261112` 待定 |
