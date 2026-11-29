@@ -37,8 +37,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 判据写死＋出口失活槽修复＋H5 循环控制量通用拆片（含向量元素循环）＋H7、I7 场景 | **进行中** `pin-merge24`（sol）：rebase 到 isarch 最新、补齐新场景期望、全矩阵、按功能整理提交。[H5 结果](agents/path_merge_calibration_20261128/result-h5-split20.md) · [简报](agents/path_merge_calibration_20261128/brief-pin-merge24.md) |
-| 寄存器读写次序判据改为缺省按多重集合（配置缺省 `ordered_events=false`；仅显式开启的场景比时序；C14 补回 S 写） | 待做：`pin-merge24` 交付后 haiku 实施、Astra 复核、`--no-ff` 合入。[说明](agents/path_merge_calibration_20261128/brief-order-fix25.md) |
+| 判据写死＋出口失活槽修复＋H5 循环控制量通用拆片（含向量元素循环）＋H7、I7 场景 | `pin-merge24` 交付：分支 `perf/pin-merge24-20261129`（4 个提交，可从 isarch `89b0135e` 快进），全矩阵 1,320 PASS、0 TODO、0 FAIL；`write_register_from_vector` 的冲突保留 isarch 已有的无符号上界证明。**进行中**：其上的寄存器次序判据改正（haiku，分支 `perf/order-fix25-20261130`），完成后 Astra 复核、两者一起 `--no-ff` 合入。[结果](agents/path_merge_calibration_20261128/result-pin-merge24.md) |
 | 计划编号清出代码、文件名、测试名（场景按功能命名与分组） | 待做：上两项合入后派 `label-cleanup26`。[简报](agents/path_merge_calibration_20261128/brief-label-cleanup26.md) |
 | 路径合并完备化剩余 15 项（I3 顶层续行、闭合前沿重分组、逐成员限额、不透明回调等） | **进行中** `merge-recheck17b`（sol）；首批 7 项已合入。旧提交"严格模式逐输入寄存器写次序"不按缺省行为移植。[复核](agents/path_merge_calibration_20261128/result-merge-recheck17.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：与 `merge-recheck17b`、`pin-merge24` 改同一批执行器文件，等它们合入后再做 |
