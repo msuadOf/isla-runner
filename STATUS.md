@@ -26,7 +26,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 联合投影为何必须回读全前缀；能否只为少量共享量在回边做等价摘要 | **进行中** `seg-scope20b`（astra，只读诊断）。中途：每个第二段窗口 54 个候选只用活动守卫与候选绑定即可判假，另 55 个未证成。[实施方案一结果](agents/path_merge_calibration_20261128/result-seg-scope20.md) · [设计](agents/path_merge_calibration_20261128/result-seg-scope-astra19.md) |
+| 联合投影为何必须回读全前缀 | `seg-scope20b` 诊断完成：后续窗 13,309 次布尔入口全是反证（值枚举 0 次）；13,214 次在构图阶段就失败（93.8% 在 PMP 函数，缺可枚举上界或遇 `Bvlshr`／`Bvor`／`Bvand`），不读历史；真正逐候选读旧根的是 60 次查询的 141 个候选。其中 54 个靠一条代入后单独为假的活动守卫即可排除、32 个本可先由活动守卫排除，55 个幸存者确需历史。共享的是 satp、mstatus、权限、PMP 配置、RAM 版本，整块历史不是小接口，但幸存者实际用到的旧块形状只有 14 种。**进行中** `guard-first29`（sol）：布尔反证逐候选先查活动守卫投影项、再读旧根。之后再定幸存者的有界摘要。[诊断](agents/path_merge_calibration_20261128/result-seg-scope20.md) · [简报](agents/path_merge_calibration_20261128/brief-guard-first29.md) |
 | 回边后"本段先反证"与回归场景 L18 | 暂不合入：每窗只结清 35 次，完整查询访问量不变，反增约 2 万次访问；等上行结论 |
 | 片间并行（四片交给多 worker） | 暂缓：需先扩展区域事务的多前沿交付协议。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
 
