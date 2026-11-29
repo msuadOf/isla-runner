@@ -1,5 +1,33 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 后续段译址分账
+
+isarch `734a5699` 冻结 SD 本机 `-T 32`：译址墙钟共享首段／`n=2` 第二段／`n=4` 第二段为 44.75／121.07／175.20 秒，Z3 check 均为 0，原生化简次数 +2.2%／+6.6%，单次 2.45／4.07 倍。前五名增量覆盖 `n=2`／`n=4` 总增量的 52%／62%。 [报告](../agents/path_merge_calibration_20261128/result-translate-growth7.md)
+
+## 2026-11-29 STORE CLINT 停顿诊断
+
+2 小时 STORE 的 SD、SW 停在 `clint_store` MSIP 真臂 `@454` 的 `data[0]` 唯一位宽证明，单次至少 974.40 秒、0 次 SAT。`734a5699` 本机 110 秒短测在 `n=1`、`offset=0` 复现标量重试。 [报告](../agents/path_merge_calibration_20261128/result-clint-admit6.md)
+
+## 2026-11-29 同片后续段历史定义缩写
+
+isarch `734a5699`（`d3207f79`、`734a5699` rebase 到 `f8838649`）。冻结 SD 本机 `-T 32`、1200 秒：后续段写侧 PMP 单次原生化简为共享首段的 1.05／1.09／1.20／1.23 倍（修前 6.35 倍），墙钟比值 1.52／2.26／1.23／1.30；`n=4` 四段写入，`n=8` 未写，整组 `@298` 缺测。冻结 LOAD 4090 `-T 32`、600 秒：单次 0.91／1.04 倍，`n=2` 第二段唯一读 4 字节，整组 `@277` 缺测。全矩阵 1,284 格与 `f8838649` 逐格一致，库单测 1,557 项通过。 [报告](../agents/path_merge_calibration_20261128/result-seg-defs5.md)
+
+## 2026-11-29 循环拆片共享首段译址
+
+isarch `f8838649`。冻结 SD 本机 `-T 32`、1200 秒：公共前缀 46.15 秒（含 5 笔 PTE），`n=1/2/4` 首段 RAM 写入 64.74／77.20／281.59 秒，`n=4` 第四段 PMP 到限。LOAD 120 秒短档公共前缀 46.21 秒，前两片分别读 8／4 字节。4090 同节点长档对照未取得资源。全矩阵 1,284 格：原 1,260 格逐格一致，新增 L16、L17 共 24 格 PASS；rebase 到 `cbceeaab` 后库单测 1,565 项通过。 [报告](../agents/path_merge_calibration_20261128/result-shared-prefix5.md)
+
+## 2026-11-29 CSR 回调常量替换
+
+isarch `cbceeaab`。本机 `-T 32`、120 秒：CSRImm／CSRReg 由到限变为 82.77／82.17 秒完整且已认证，CSRW 纯写分支 20.43 秒；MRET、SRET、ECALL 完整，总墙钟比对照多 2–16 秒，增加在缓存写入阶段，两版分时运行，负载可能影响。全矩阵 1,260 格逐格一致，库单测 1,555 项通过。 [报告](../agents/path_merge_calibration_20261128/result-csr-callback6.md)
+
+## 2026-11-29 STORE、LOAD 2 小时（isarch `d995a40c`）
+
+两场跑满 7200 秒，`partial / program-timeout`，`checked`，无错误、panic、OOM、逐路径超时丢弃，读回 `dto_equal=true`。LOAD（4090 `-T 64`）正常路径 6 → 12（新增 task 275），RSS 17.74 GiB；STORE（本机 `-T 64`）只发布 SB、SH 两条（基线 23 条含 SD、SW），RSS 13.88 GiB。区域外 `Ok` 分支查询单次 5,071.4 秒（STORE SH）／2,469.7 秒（LOAD）。 [报告](../agents/path_merge_calibration_20261128/result-c-2h-now.md)
+
+## 2026-11-29 其余 clause 120 秒筛查（第一批）
+
+isarch `d995a40c`，`-T 32`、120／150 秒，本机。实跑 40／345：28 完整（7.63–23.32 秒），3 到限（AMO、CSRImm、CSRReg），4 出错（BITYPE 配置缺项；BTYPE、C_BEQZ、C_BNEZ 跳转对齐断言），5 无编码（AES32*、C_FLW 需 XLEN 32）。其余 305 项因 scheduler 无槽位取消，续跑中。配置补丁 `edc514af` 后本机复测 BTYPE、C_BEQZ 约 8 秒完整，BITYPE 无编码。 [报告](../agents/path_merge_calibration_20261128/result-clause-screen.md)
+
 ## 2026-11-29 循环拆片挂起修复的首段译址对照
 
 冻结 SD 在 4090 上以 T32 同时对照 `5a800d56` 与 `130832f3`。首笔 PTE 从首段入口用时 68.23／62.30 秒，各自前 20 次分支查询的位置和顺序一致。两项到达 300 秒程序限时，均未到写侧 PMP。 [命令与结果](../agents/path_merge_calibration_20261128/result-loop-split-slowdown.md)

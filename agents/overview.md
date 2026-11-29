@@ -460,3 +460,12 @@ LOAD `n=2` 首段原生查询在 `63df97b2` 已存在。私有候选 `7cc8ae47` 
 ## 后续段与后续片化简代价（2026-11-29）
 
 私有候选 `4fc6865b` 将 SD `n=4` 首段译址由 234.44 秒降至 126.92 秒，1.5 倍墙钟门槛仍未达。LOAD 守卫缩写下的读宽单测通过，真实第二段读宽到限缺测。 [报告](path_merge_calibration_20261128/result-history-cost4.md)
+
+## 共享首段与同片段间缩写（2026-11-29）
+
+isarch `f8838649` 的四片共享首段译址（约 46 秒一次）和 `734a5699` 的回边历史定义缩写已合入；同片后续段单次化简达 1.5 倍门槛，整段译址墙钟仍超出，修复在 `prefix-share8`。 [共享首段](path_merge_calibration_20261128/result-shared-prefix5.md) · [历史定义缩写](path_merge_calibration_20261128/result-seg-defs5.md) · [译址分账](path_merge_calibration_20261128/result-translate-growth7.md)
+
+## 2 小时长跑新卡点与 clause 筛查（2026-11-29）
+
+`d995a40c` 两场 2 小时仍 partial；区域外 `Ok` 分支查询（`result-branch6`）与拆片后段宽符号致 CLINT 停顿（`seg-width7`）在修。clause 筛查第一批的配置缺口与 CSR 回调已修（`edc514af`、`cbceeaab`）。 [长跑](path_merge_calibration_20261128/result-c-2h-now.md) · [CLINT 诊断](path_merge_calibration_20261128/result-clint-admit6.md) · [筛查](path_merge_calibration_20261128/result-clause-screen.md) · [CSR 回调](path_merge_calibration_20261128/result-csr-callback6.md)
+

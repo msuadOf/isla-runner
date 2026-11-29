@@ -1,5 +1,7 @@
 ## 2026-11-24 全符号 T1 当前状态
 
+**2026-11-29 分段访存循环与 clause 筛查进展。** isarch 当前 `734a5699`。已合入：配置补丁 `edc514af`（实验扩展常量、`PC[0]=0`）、`const_primops` 替换 Sail 函数 `cbceeaab`（CSRImm／CSRReg 82 秒完整）、共享首段译址 `f8838649`、同片后续段历史定义缩写 `734a5699`（单次化简达 1.5 倍门槛）。未达：后续段整段译址墙钟仍 2.7–3.9 倍（义务前缀逐步化简、进度诊断全量扫描，`prefix-share8` 修）；拆片后段宽仍是符号致 STORE CLINT 停顿（`seg-width7` 修）；区域外 `Ok` 分支 5,071 秒查询（`result-branch6` 修）；SD `@298`、LOAD `@277` 整组汇合未观测。2 小时长跑（`d995a40c`）两场仍 partial。clause 筛查第一批 40／345，剩余续跑。 [STATUS 主题 A、C](../STATUS.md#t1-全-clause-path-merge-符号执行) · [验证记录](../docs/RESULTS.md)
+
 **出口义务重放达到 12 秒目标（2026-11-28）**。私有分支提交 `22d12efe` 在冻结 SD (2,4) 上用 5.93 秒重放，切片加重放 6.13 秒。SD (4,2) 已交付，(2,4) 在后续提交阶段到限。库测试和路径合并矩阵已核对。 [验收报告](../agents/path_merge_calibration_20261128/result-obligation-replay.md)
 
 **循环与跨段状态回归（2026-11-28）**。私有 Isla 分支 `perf/loop-capability-tests-20261128`（`cb566775`）已完成 R1–R15 的定义与 14 个场景验证。入口按值分组、读时已定选择、四轮守卫规模等缺口落在 64 个 XFAIL；L14 的四个长跑合并格执行失败。原有 1,056 格逐格一致。 [评审、矩阵与缺口](../agents/path_merge_calibration_20261128/result-loop-capability.md)

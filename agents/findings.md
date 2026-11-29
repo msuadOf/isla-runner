@@ -3891,3 +3891,31 @@ Isla 的 `DefineConst` 将定义时翻译的 AST 绑定到符号，后续读取�
 Isla `d995a40c` 的普通有限域投影能在翻译前略过互斥片断言。延迟义务的 `preceding_prefix` 和分支候选用的 `translate_projection_suffix` 仍消费原断言。冻结 SD 的 `n=4` 首段中，义务前缀扫描处理前片断言 5,004 次，累计原生化简 111.14 秒。候选 `1ccb2af1` 用本地片入口已经成立的守卫事实识别互斥断言，缓存以保存点区分片并随原始断言位置回退。 [分账、实现与测试](path_merge_calibration_20261128/result-history-cost4.md)
 
 守卫缩写的右侧可由 `PathConditions::guard_abbreviation` 读取。读宽的 `Graph::retain_guarded` 原来只沿普通定义表代入候选。用尾零数和移位构造的 LOAD 同形测试在段数条件藏于 `s = G` 时留下 29 个候选。候选 `4fc6865b` 在该投影里读取缩写右侧，`n=1/2/4/8` 分别恢复唯一的 8／4／2／1 字节，没有额外原生检查。 [读宽红绿测试](path_merge_calibration_20261128/result-history-cost4.md#修复与定向测试)
+
+## 循环拆片的公共首段与延后拆片点（2026-11-29）
+
+`vmem_write_addr`／`vmem_read_addr` 的首段译址（`@94 translateDataAddr`，含 5 笔 PTE 与 PMP）实参在各段数守卫下相同，与段宽无关。isarch `f8838649` 的静态选址沿段数槽追踪同次调用返回的宽度字段、拷贝、结构体字段和整数转换，找出首个"全部实参在各片守卫下共用同一表达式"的状态访问调用，拆片点推迟到它的正常返回（SD `@95`、LOAD `@138`）。运行时 `PendingLoopSplit` 随帧保存候选与恢复槽，倒序、方向不明、多前沿、切点或恢复失败都撤销试行并回到原入口早拆。 [实现与复验](path_merge_calibration_20261128/result-shared-prefix5.md)
+
+## 后续段经已写寄存器带入历史定义（2026-11-29）
+
+冻结 Z3 `d6c9b4fbb` 的 `Z3_simplify`（`src/api/api_ast.cpp:827`）每次调用新建 `th_rewriter`，跨调用不复用改写结果；`ConstBinding::ast` 缓存的已化简子树在作为更大表达式的子树时仍会被重新遍历。SD 第二段写侧 PMP 的"其它"历史定义主要是 PMP 匹配与区间比较：首段写入的 TLB 条目（匹配键、VPN、页掩码、有效条件）和 `checked_mem_write` 合并的中断状态，在第二段 `lookup_TLB`／`match_TLB_Entry` 和 CLINT 路径被读回，再经本段译址结果进入 PMP 比较。第二段 PMP 并不直接以首段物理地址为实参。isarch `734a5699` 在回边继续帧把历史寄存器读条件和已写寄存器值的非原子分量缩写成同类型声明加等式（按写足迹选择，不点名寄存器），有限域投影沿等式右侧读。 [细分表与实现](path_merge_calibration_20261128/result-seg-defs5.md)
+
+## 后续段译址：同样的工作、更贵的单次化简（2026-11-29）
+
+在 `734a5699` 上，冻结 SD 共享首段与后续段的译址做的事完全一样（5 层页表、5 笔 PTE、6 次 PMP、5 次 CLINT 读臂、Z3 check 0），原生化简次数只多 2–7%，单次耗时涨到 2.45／4.07 倍。最大增量：`pmaCheck@9`（`sys/mem.sail:86`）取 `Some(region).attributes` 时登记出口义务，`deferred_assertions.rs:preceding_prefix` 对越来越长的历史前缀逐步原生化简；`pmpCheck@119` 的 `foreach` 回边上 `executor/stats/region_progress.rs:step` 反复调用 `region_definition_footprint` 全量遍历事务定义和断言。后续段 `lookup_TLB` 返回 `None`／`Some` 的符号构造值，两臂各推进一次。 [分账](path_merge_calibration_20261128/result-translate-growth7.md)
+
+## 拆片后段宽仍是符号与 `SymBits` 取位（2026-11-29）
+
+循环拆片只具体化段数 `n`，每段字节数 `bytes` 仍保留符号定义，`data[(8*(offset+1)*bytes)-1 .. 8*offset*bytes]` 生成携带数据、长度与容量的 `SymBits`（`primop/sym_bits.rs:423`）。`clint_store` MSIP 真臂的 `vector_access(data, 0)` 下标已是具体值，二元原语预处理仍经 `sym_bits::concretize` → `concrete_length` → `resolve_scalar_in_scope` 尝试证明唯一位宽，证不出时进标量重试（`symbolic_length.rs:942` 的互补片段）。2 小时 STORE 的 SD、SW 在此单次至少 974 秒，0 次 SAT。合并计时的 `admission` 标签每 256 步才刷新，真臂内的停顿可能仍显示为 `@38 / admission`。 [诊断](path_merge_calibration_20261128/result-clint-admit6.md)
+
+## 区域外 `Ok` 分支可行性查询（2026-11-29）
+
+isarch `d995a40c` 的 2 小时长跑中，`execute STORE`（`base_insts.sail:324`）与 `execute LOAD`（`:292`）在访存函数返回合并值后判 `Ok` 分支，`CheckSatAssuming` 在 1,044 条断言加 1 条假设上分别用 5,071.4／2,469.7 秒，结果 sat；`depth0_check` 记录的 witness 求值 11 ms 未能判定。原因调查中。 [长跑报告](path_merge_calibration_20261128/result-c-2h-now.md)
+
+## `const_primops` 可替换 Sail 定义的函数（2026-11-29）
+
+原先 `[const_primops]` 只改写 extern 调用。isarch `cbceeaab` 在 `insert_primops` 的同一遍历里，把配置键命中的、有函数体的 Sail 函数调用改写为 `Instr::PrimopReset`，效应仍由 `const_primop_effect` 分类，调用图只从 `Instr::Call` 建边，保留的函数体不再向改写点传播效应。Sail-RISC-V `core/callbacks.sail:60–84` 的 `csr_id_*_callback`、`csr_name_*_callback` 和 `long_csr_write_callback` 会对 CSR 号做 4096 项字符串映射再交给空 extern 回调，符号 CSR 号下展开很重；香山全符号配置把这五项设为 `"()"`。 [实现与依据](path_merge_calibration_20261128/result-csr-callback6.md)
+
+## 全符号前态的两处配置前提（2026-11-29）
+
+`core/extensions.sail:75` 的 `hartSupports(Ext_Zibi)` 读 `sys_enable_experimental_extensions`，配置缺该项时 isarch 启动报 `Function ... does not exist`。`jump_to`（`extensions/I/base_insts.sail:59`）断言目标最低位为 0，注释说明由调用方保证；全符号 PC 不约束最低位时 BTYPE、C_BEQZ、C_BNEZ 走到断言失败。isarch `edc514af` 在 `riscv64_xiangshan_fullsym.toml` 补 `sys_enable_experimental_extensions = false` 和初态约束 `PC[0] = 0`（IALIGN ≥ 16）。 [筛查结果](path_merge_calibration_20261128/result-clause-screen.md)
