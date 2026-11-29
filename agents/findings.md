@@ -3931,3 +3931,23 @@ isarch `a491b13c`：`ir/regions/loop_control/segment_width.rs` 从循环站点�
 ## 顺序 RAM 对具体地址交付确定字节（2026-11-29）
 
 isarch `6f3df128`：顺序 RAM 读在选定当前臂版本后，对具体地址沿 `Store` 链逐字节查找；地址确定且不同可越过，命中最近同址写且数据已知时按小端拼出具体值；地址未定、可能别名、数据未定或字节来自初始数组时仍交付符号读等式。此前读回确定值也会发新符号 `r` 并附读等式，使 L7 下一轮地址成为 `0x8000 + r`、`check` 带历史展开。`smt.rs` 的布尔取反构造抵消相邻双重 `not`。`734a5699` 的回边缩写只在控制量拆片到达回边时作用于寄存器，不覆盖局部变量经 RAM 读传递的值。 [结果](path_merge_calibration_20261128/result-l7-exact.md)
+
+## 循环控制量来源与拆片（2026-11-29）
+
+循环入口按控制量拆片，原先只识别形参及形参加减常量。H5 的段数来自调用返回元组的字段，向量指令的元素数由 vtype 寄存器读出的 SEW／LMUL 算出（`vext_control.sail:292–297`），都没有拆，每轮用符号上界比较。修复后（`perf/h5-split20-20261129`，待合入）沿调用返回值、字段投影、解构、寄存器读及其算术追踪控制量，值域证明有限才装入具体值，数据仍带守卫。只影响掩码的 `vl`、`vstart` 保留为数据。 [结果](path_merge_calibration_20261128/result-h5-split20.md)
+
+## 循环拆片出口的失活局部槽（2026-11-29）
+
+两片走出循环后若仍尝试合并续点不再读取的局部槽（如 `segment_range.last／first`），会因值不同而分成两条路径。按 CFG 活跃性（`regions.rs` 的 `slot_unused_at`）略过已失活槽即可汇合。同类问题可能出现在 SD `@298`／LOAD `@277` 的整组出口。 [结果](path_merge_calibration_20261128/result-pin-shape13.md)
+
+## 分段译址后段变慢的来源（2026-11-29）
+
+同片后续段每段新增约 275 条全新断言根（跨段重复为 0），联合投影与 PMP 上界查找扫描全部历史。PMP 上界按被比项建索引后，第四段 PMP 普通断言访问 2,375 万→3.88 万（isarch `75fdeb2e`）；同一证明内共享原生子图投影使重算降到 55%（`79d97c83`）。只按共享符号分连通分量切不开历史：初始 RAM `s0` 连到第四段约 88% 的断言。回边后"本段先反证"每窗只结清 35 次、60 次幸存、13,214 次目标无法构图，完整查询访问量不变。 [分账](path_merge_calibration_20261128/result-seg-account14.md) · [设计](path_merge_calibration_20261128/result-seg-scope-astra19.md) · [实施](path_merge_calibration_20261128/result-seg-scope20.md)
+
+## 整组出口义务认证的逐项首次取值化简（2026-11-29）
+
+整组出口的约 2,500 条义务已合成一次析取，但 `translate_exp` 读每个 `bad` 绑定时 `const_binding.rs` 首次消费就化简整个绑定，逐根计 3.22 亿节点、合起来仅 28 万，SD／LOAD 累计 984／689 秒。随后的候选出口可行性检查落到一次 3,901 条假设的原生查询。 [诊断](path_merge_calibration_20261128/result-exit-cert21.md)
+
+## 回归判据：寄存器读写次序与位宽站点（2026-11-29）
+
+配置缺省 `ordered_events=false`（`execution_limits.rs:172`），符号执行默认忽略寄存器／变量读写次序；回归缺省只应按多重集合核对寄存器读写的值与次数，访存次序按 `ordered_memory_events`。符号端点切片与动态长度拼接能用一次带守卫宽度的调用表达，位宽消费者最少拆分就是不拆。 [逐场景分析](path_merge_calibration_20261128/metrics-per-scenario.md)
