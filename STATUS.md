@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。主题 A（分段访存循环）：拆片、共享首段、同片单次化简已达标，后续段译址墙钟已降到 2.2–2.6 倍，剩余增长诊断中（`setup-walk9`），段宽特化在修（`seg-width7`）；主题 B 剩 4.3–4.4 与 R7 判据重定；主题 C：2 小时长跑找到的 `Ok` 分支长查询已修（`811d3cff`，待实测），clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。主题 A（分段访存循环）：拆片、共享首段、同片单次化简已达标，后续段译址墙钟已降到 2.2–2.6 倍，剩余增长诊断中（`setup-walk9`），段宽特化已合入（`a491b13c`）；主题 B 剩 4.3–4.4 与 R7 判据重定；主题 C：2 小时长跑找到的 `Ok` 分支长查询已修（`811d3cff`，待实测），clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -59,7 +59,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 - **并行先行（11-29）**：
   - `c-2h-now` 已完成（`d995a40c`，各 7200 秒）：两场仍 `partial / program-timeout`，无错误、panic、OOM。LOAD 新增 task 275 的成功与访存异常返回；STORE 只交付 SB、SH（基线还有 SD、SW）。RSS LOAD 17.7 GiB、STORE 13.9 GiB。[结果](agents/path_merge_calibration_20261128/result-c-2h-now.md)
     - 新卡点①已修（isarch `811d3cff`）：访存返回后 `Ok` 分支的区域外可行性查询（单次 5,071／2,470 秒，sat）。区外判定把合并标签改写为带选择守卫的析取，见证池按析取项试值；小复现原生检查 1→0，矩阵含检查计数逐格一致。长跑中该查询是否归零待实测。[结果](agents/path_merge_calibration_20261128/result-result-branch6.md)
-    - 新卡点②已定位：STORE SD、SW 卡在 `clint_store` MSIP 真臂取 `data[0]`。拆片只具体化了段数，段宽仍是符号，取位前要先证明整段位宽唯一（单次 974 秒，0 次 SAT），与 seg-defs5 无关。`seg-width7`（sol）：拆片时特化唯一段宽，定下标取位不再证位宽。[诊断](agents/path_merge_calibration_20261128/result-clint-admit6.md) · [简报](agents/path_merge_calibration_20261128/brief-seg-width7.md)
+    - 新卡点②已修（isarch `a491b13c`）：STORE SD、SW 卡在 `clint_store` MSIP 真臂取 `data[0]`（段宽仍为符号，取位前证整段位宽唯一，单次 974 秒）。拆片恢复时具体化唯一段宽（SD 四片 8／4／2／1 字节），定下标取位复用范围事实；短测 `@454` 标量重试 3→0，`@38` 独占 5.8→0.09 秒。[诊断](agents/path_merge_calibration_20261128/result-clint-admit6.md) · [结果](agents/path_merge_calibration_20261128/result-seg-width7.md)
   - 其余 clause 120 秒短档筛查：第一批只跑到 40／345 项（scheduler 被长跑占满），28 完成、3 到限、4 出错、5 当前配置无编码。[结果](agents/path_merge_calibration_20261128/result-clause-screen.md)
     - 配置缺口两处已修（isarch `edc514af`）：缺 `sys_enable_experimental_extensions`（BITYPE 启动报错）；符号 PC 最低位未约束，`jump_to` 对齐断言出错（BTYPE、C_BEQZ、C_BNEZ）。复测 BTYPE、C_BEQZ 完整，BITYPE 归为无编码。
     - CSRImm、CSRReg 到限已修（isarch `cbceeaab`）：CSR 回调对符号 CSR 号做 4096 项字符串映射后交给空回调；`const_primops` 现可替换 Sail 定义的函数，全符号配置跳过五个 CSR 回调，两项 82 秒完整出 DAG。[结果](agents/path_merge_calibration_20261128/result-csr-callback6.md)
