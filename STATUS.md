@@ -48,10 +48,10 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | 整组出口认证与可行性检查 | 认证已合入 isarch `89b0135e`：约 41% 义务在登记前用冻结守卫证掉（2,482→1,480），取根与化简 984→1.7 秒，整组义务认证 SD 1,135→488、LOAD 1,026→613 秒（均 `Unsat`，剩余主要是一次原生查询）。**可行性检查仍卡**：旧模型 8 次全未验上，落到一次约 3,900 条假设的原生查询，1,800 秒未返回；单片出口在延迟模式下不产生模型。**进行中** `exit-feas30`（astra）：按片拆成逻辑等价的析取逐片求解（先查最小的 `n=1` 片，模型对完整前提验真），并直接跑正式 2 小时验收。[认证结果](agents/path_merge_calibration_20261128/result-exit-fix23.md) · [简报](agents/path_merge_calibration_20261128/brief-exit-feas30.md) |
 | 正式 2 小时复验 | 由 `exit-feas30` 的实测完成；之后各项后段优化合入再复验 |
-| 其余 clause 筛查（335／345 有结果；10 项未启动） | **进行中** `ir-regen27`（sol）：用当前 isarch 的 isla-sail 重新生成 IR（冻结 IR 缺映射整数域修复 `c7b974156`），短测确认 VSXSEGTYPE／VLSEGTYPE 多余错误叶消失、SD／LOAD 拆片不变。主线合入后再全量重筛并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [出错项定性](agents/path_merge_calibration_20261128/result-vec-errors18.md) |
+| 其余 clause 筛查（335／345 有结果；10 项未启动） | 新 IR 已生成（`ir-regen27`，`output/ir-regen27-20261130/`）：VSXSEGTYPE、VLSEGTYPE 各少 4 个 `assert_nfields` 错误叶，VLSEGTYPE 余 24 个模型断言失败叶；冻结 SD／LOAD 拆片入口、出口与段数与旧 IR 一致。待做：主线合入后用新 IR 全量重筛并补跑 10 项。[结果](agents/path_merge_calibration_20261128/result-ir-regen27.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
-| 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 查询（占 98.7%）、向量浮点逐元素认证 | **进行中** `fflags-diag27`（sol，先诊断）：查询为何慢、为何需具体化、能否带守卫合并或接原生原语；向量部分等循环拆片合入后复测再定。[诊断](agents/path_merge_calibration_20261128/result-float-sym18.md) |
-| AMO 到限（`phys_access_check`；600 秒触发 RSS 保护，停在 `pmpCheck`） | **进行中** `amo-diag27`（sol，先诊断）：内存被什么吃掉、何处暴涨、是否与分段访存同源。[简报](agents/path_merge_calibration_20261128/brief-parallel27.md) |
+| 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 慢查询 | 诊断完成：`old != (old | flags)` 展开三次 FMA（约 18.8 万 SAT 变量），60 秒 15 次查询 297 秒；同一分支已有 20 次区域内汇合、原生查询 0。**进行中** `fflags-merge32`：结果只流入可合并 `Jump` 的比较不再先求具体值、直接带守卫进区域。若仍被浮点公式拖住，再做共享乘积与舍入的精确原语。[诊断](agents/path_merge_calibration_20261128/result-fflags-diag27.md) · [简报](agents/path_merge_calibration_20261128/brief-fix32.md) |
+| AMO 到限 | 诊断完成：内存首先涨在 `pt_walk` 读 PTE 的物理访存检查（`vmem.sail:103`→`mem.sail:221`），120 秒内事务事件缓冲 0→132 万条、946 MiB，守卫另 146 MiB；与 LOAD／STORE 共享页表遍历与 PMP 开销，未发现不透明循环。**进行中** `pt-events32`：页表遍历与 PMP 嵌套区域交付共享有序事件前缀（通用，非原子专用）。[诊断](agents/path_merge_calibration_20261128/result-amo-diag27.md) |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
