@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 整组汇合出口复验（未到出口）
+
+isarch `a491b13c`＋计时探针，冻结 SD `0x0020b023`／LOAD `0x0000b103`，本机 `-T 32`，程序限时 SD 1800 秒、LOAD 1200 秒，均 `partial / program-timeout`，错误 0、未完成路径 1（到限在途），峰值 RSS 5.73／4.70 GiB。`n=1/2/4` 单片出口 SD 48.2／143.3／634.5 秒、LOAD 46.9／130.5／690.4 秒（`seg-width7` 时 SD `n=4` 末段写入 1,100.6 秒）。到限：SD 写完 `n=8` 前 5 段，第 6 段停在 `effectivePrivilege@17`；LOAD 读完前 3 段，第 4 段停在第二笔 PTE 的 `pmpCheck@80`。整组出口 `@298`／`@277` 未到达。同片后续段译址逐段增长（SD `n=8` 第 2–5 段 115／164／382／241 秒，首段 28 秒）；单次 PMP 长窗口 SD 63.7／57.1 秒、LOAD 129.7／111.4 秒。 [报告](../agents/path_merge_calibration_20261128/result-join-check10.md)
+
 ## 2026-11-29 L7 逐轮精确守卫与顺序 RAM 确定读值
 
 isarch `6f3df128`。L7 改为逐轮核对守卫原子多重集合并用 Z3 证与期望等价；修前长跑入口守卫节点 1／13／53／91，修后 1／4／7／10，与 `true`／`cfg[0]`／`cfg[0]∧cfg[1]`／`cfg[0]∧cfg[1]∧cfg[2]` 逐轮等价；缺省配置每格原生检查 43→31。全矩阵 1,296 格：L7 8 格 XFAIL→PASS，其余逐格一致，合计 1,284 PASS、12 TODO。库单测 1,565 项通过。 [报告](../agents/path_merge_calibration_20261128/result-l7-exact.md)

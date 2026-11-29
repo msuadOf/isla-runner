@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址仍 2.2–2.6 倍（`coi-prune11` 修），整组出口复验中（`join-check10`）；B：矩阵无 XFAIL，宽松判据写死中（`pin-exact12`）；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址仍 2.2–2.6 倍（`coi-prune11` 修），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL，宽松判据写死中（`pin-exact12`）；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -26,8 +26,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 联合投影按依赖剪枝、无替换不重建（剩余增长主因：有限域证明把前面段的定义与断言逐个代入，纳入断言 1.6 万→4.8 万条） | **进行中** `coi-prune11`（sol）。[诊断](agents/path_merge_calibration_20261128/result-setup-walk9.md) · [简报](agents/path_merge_calibration_20261128/brief-coi-prune11.md) |
-| 整组出口复验：`a491b13c` 冻结 SD 1800 秒、LOAD 1200 秒 | **进行中** `join-check10`（sol，只读）。中途：SD `n=4` 单片 634 秒到出口（`seg-width7` 时 1,103 秒），1,500 秒在 `n=8` 第 5 段；LOAD 1,200 秒到限，`n=8` 第 4 段停在 `pmpCheck@80`，整组 `@277` 未提交。[简报](agents/path_merge_calibration_20261128/brief-join-check10.md) |
-| 下一步 | 两项结果出来后：仍超 1.5 倍则对剩余增量再分账；走到出口则转主题 C 的 2 小时。`n=8` 一片要串行走 8 段，若后续段比值降不下去，片间并行（下行）的优先级上调 |
+| 整组出口复验（`join-check10`，`a491b13c`，SD 1800 秒、LOAD 1200 秒） | **完成，未到整组出口**，无错误。`n=1/2/4` 单片出口 SD 48／143／634 秒、LOAD 47／130／690 秒；到限时 SD 写完 `n=8` 前 5 段，LOAD 读完前 3 段。同片后续段译址仍逐段增长（SD `n=8`：115→164→382→241 秒，首段 28 秒）；另有几处单次 PMP 长窗口 57–130 秒（同类一般 5–13 秒）。[报告](agents/path_merge_calibration_20261128/result-join-check10.md) |
+| 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`）；`coi-prune11` 合入后再看段增长。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
 
 ### 主题 B：path merge 能力回归（合得对、合得全）
@@ -47,7 +47,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | STORE、LOAD 各 2 小时（`d995a40c`）找到的两个循环外卡点 | 已修：`Ok` 分支区外查询 5,071 秒（`811d3cff`）、CLINT 取位证位宽 974 秒（`a491b13c`）；长跑中是否归零待下一场实测。[长跑](agents/path_merge_calibration_20261128/result-c-2h-now.md) |
-| 正式 2 小时（STORE、LOAD） | 待主题 A 的 `join-check10` 走到整组出口后发起 |
+| 正式 2 小时（STORE、LOAD，`a491b13c` 冻结二进制，程序限时 7200 秒／外限 7260 秒） | **进行中** `join-2h13`（sol，只读），附带定位 PMP 长窗口。[简报](agents/path_merge_calibration_20261128/brief-join-2h13.md) |
 | 其余 345 个 clause 120 秒筛查 | 第一批 40 项：28 完成、5 无编码；配置缺口（`edc514af`）与 CSR 回调（`cbceeaab`）已修。**进行中** `clause-screen2`（sol，只读）续跑剩余 305 项，中途已收齐 250／345；新见 VFWMACCBF16_VF 在 `zvfbfwma_insts.sail:80` 的扩宽 LMUL 断言先于非法指令检查触发，待报告定性。[第一批](agents/path_merge_calibration_20261128/result-clause-screen.md) · [简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md) |
 | AMO 到限（`phys_access_check`，`sys/mem.sail:182`） | 待续筛数据；原子相关改动按约定走独立分支、不合主线 |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |

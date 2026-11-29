@@ -28,3 +28,5 @@ L14 复验候选 `9287f43d` 让 SD 首片前两笔 PTE 回到 15.72／21.98 秒�
 
 `Ok` 分支析取改写 `811d3cff`、义务前缀共享与诊断增量计数 `465f3313`、段宽具体化 `a491b13c`、L7 精确守卫与顺序 RAM 确定读值 `6f3df128` 已合入；后续段译址为首段 2.2–2.6 倍，`coi-prune11` 处理联合投影的历史代入。矩阵无 XFAIL。 [前缀共享](result-prefix-share8.md) · [段宽](result-seg-width7.md) · [L7](result-l7-exact.md) · [遍历诊断](result-setup-walk9.md)
 
+
+`a491b13c` 整组出口复验：SD 1800 秒内写完 `n=8` 前 5 段、LOAD 1200 秒内读完 `n=8` 前 3 段，`n=1/2/4` 单片汇合均完成，无错误，整组出口未到；正式 2 小时 `join-2h13` 进行中。 [复验](result-join-check10.md) · [2 小时简报](brief-join-2h13.md)
