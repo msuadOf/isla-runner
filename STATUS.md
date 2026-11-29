@@ -28,7 +28,7 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 ### 主题 A：分段访存循环让 STORE 写根、LOAD 读根跑不完（T1 的主瓶颈）
 
 - **问题**：`vmem_write_addr`／`vmem_read_addr` 把非对齐访存拆成 n∈{1,2,4,8} 段，用 `repeat` 循环逐段做译址、PMP 和读写。之前段数 n 作为合并值进循环、各段成败条件逐段累积，SD (4,2) 写侧 PMP 4.0→16.6→30.1→45.5 秒；STORE 写根与 LOAD 3 个长根 2 小时跑不完。
-- **验收**：真实 SD／LD 拆片后每片后续段写侧 PMP ≤ 首段 × 1.5，四片在区域出口汇合；最终见主题 C。
+- **验收**：真实 SD／LD 拆片后每片后续段写侧 PMP ≤ 首段 × 1.5；后一片首段译址与写侧 PMP ≤ `n=1`／`n=2` 首段 × 1.5；四片在区域出口汇合；最终见主题 C。
 - **措施与状态**：
 
 | 措施 | 状态 | 证据 |
@@ -43,7 +43,8 @@ Carbon 的 CR、CF 两份报告（11-25）已用掉的部分：P1 → OV／OV2 �
 | L14 修复让真实译址慢 10 倍以上 | 已合入 isarch `9287f43d`：递归按有限控制值拆片、拆不了才查询；SD 首段前两笔 PTE 约 80／282 → 15.7／22.0 秒，查询 0；SD `n=2` 片已跨回边进入第二段，第二段 PTE 读用首段写后版本 | [结果](agents/path_merge_calibration_20261128/result-l14-query-regression.md) |
 | 单片首段 365 秒（旧快版约 77 秒） | 带守卫具体值集合的递归保持合并已合入 isarch `06ca0d47`（全矩阵、库测试通过）：PTE 读 10→5 笔，`n=1` 首段 365→204 秒，LOAD 首段 363→211 秒，L14 仍拆片通过 | [结果](agents/path_merge_calibration_20261128/result-recursion-guarded-keep.md) |
 | `pt_walk` 递归返回阶段慢 6 倍以上 | 已合入 isarch `63df97b2`：延后布尔证明里把残余断言合成一份再化简（Z3 共享 PTE／PMP 子图）。SD 首片写侧 PMP 结束 202→79 秒，与旧快版持平；LOAD 首段 211→114 秒；`n=2` 已跨回边完成两段，`n=1`、`n=2` 到达单片 `@298` | [结果](agents/path_merge_calibration_20261128/result-ptwalk-return.md) |
-| **后续段越跑越慢（R7 在真实指令上）**：`n=2` 第二段写侧 PMP 37.1 秒，为首段 3.13 倍；第二段在 `clint_store` 停留约 260 秒；守卫 DAG 12,864→28,217 | **进行中** `seg-growth2`（sol）：逐窗口剖析两段差异，修复目标第二段 ≤ 首段 × 1.5、L7 转 PASS | [简报](agents/path_merge_calibration_20261128/brief-segment-growth2.md) |
+| **后续段、后续片越跑越慢**：首段成功守卫（约 1.8 万节点）整段带入后续查询；`n=2` 第二段写侧 PMP 为首段约 3 倍；`n=4` 首段译址约 250 秒，与 `n=2` 第二段（229 秒）同量级，首段 `n=2` 只要 91 秒 | ① 已合入 isarch `2d082383`：活动臂前提化简有限域投影里的守卫，第二段 `clint_store`→写入 263→193 秒、段总耗时 664→558 秒，比值仍 2.97 倍。② **进行中** `seg-carry3`（sol）：前片守卫在当前片判假整体略去、段边界大守卫用新符号缩写；门槛按墙钟与单次查询代价，不以 L7 为目标（L7 口径计入了必需前提，可能需重定义） | [结果](agents/path_merge_calibration_20261128/result-segment-growth2.md) · [简报](agents/path_merge_calibration_20261128/brief-segment-carry3.md) |
+| **LOAD `n=2` 首段卡在一次原生 SMT 查询**：`checked_mem_read@6` 区域 245 秒发出，跑 275 秒以上不返回；不确定是否 `2d082383` 回退（上一版没跑到这里） | **进行中** `load-native3`（sol）：两版同节点对照判回退，查清查询来源与有限域未认证原因，修复 | [简报](agents/path_merge_calibration_20261128/brief-load-native3.md) |
 | 首段公共前缀共享（拆片点推迟到首次依赖 n 处；估 615→约 404–447 秒） | 方案已交，待上一项合入后派 | [方案](agents/path_merge_calibration_20261128/plan-loop-split-parallel-astra.md) |
 | 片间并行（四片交给多 worker；估约 2.6 倍） | **暂缓**：现有跨线程接口只能交付单个逻辑臂，需先扩展区域事务的回滚与交付协议（方案已交）。是否继续等 `rec-guarded` 出单片耗时再定。探针顺带发现两处现有保存点回滚不完整（逻辑臂 `sources`、远端出口标记／阻塞记录不随回滚恢复），已修并合入 isarch `715c8496`（[结果](agents/path_merge_calibration_20261128/result-savepoint-rollback.md)） | [结果与方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) · [回滚简报](agents/path_merge_calibration_20261128/brief-savepoint-rollback.md) |
 
