@@ -14,7 +14,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `bf1a85fa`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `f41ed31b`：首次走到整组出口，卡在出口认证与可行性检查（见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `75fdeb2e`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `f41ed31b`：首次走到整组出口，卡在出口认证与可行性检查（见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环（`vmem_write_addr`／`vmem_read_addr`）跑不完
 
@@ -25,7 +25,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 后续段译址剩余增长（`n=4` 第四段为首段 3.2 倍：每段新增约 275 条全新断言根，证明与 PMP 上界查找扫描全部历史断言） | Astra 设计完成（`seg-scope19`）：只按共享符号分连通分量不够（`s0` 连到第四段 1,235／1,410 条断言），推荐**方案一**——回边处标记边界，本段先用局部视图反证、证不完回全前缀；PMP 上界按每根默认答案＋例外键查历史。**进行中** `seg-scope20`（astra 实施方案一，含新场景 L18 写死"每轮不触及前轮私有断言"）；`native-share15` 收窄为只做原生投影共享（约 1.9 倍）。[设计](agents/path_merge_calibration_20261128/result-seg-scope-astra19.md) · [实施简报](agents/path_merge_calibration_20261128/brief-seg-scope20.md) |
+| 后续段译址剩余增长（`n=4` 第四段为首段 3.2 倍：每段新增约 275 条全新断言根，证明与 PMP 上界查找扫描全部历史断言） | `seg-scope20` 实施方案一：**PMP 上界索引生效**——第四段 PMP 普通断言访问 2,375 万→3.88 万（约 1/610），已合入 isarch `75fdeb2e`（矩阵复验中）；**局部反证无效**（每窗只结清 35 次、60 次幸存、13,214 次目标无法构图，完整查询访问量不变），与 L18 暂不合入。第四段仍为首段 2.93／2.90 倍。**进行中** `seg-scope20b`：诊断联合投影为何必须回全前缀、方案二是否可行；`native-share15` 原生投影共享（`e5202c81`）收尾报告中。[结果](agents/path_merge_calibration_20261128/result-seg-scope20.md) · [设计](agents/path_merge_calibration_20261128/result-seg-scope-astra19.md) |
 | 整组出口复验（`join-check10`，`a491b13c`，SD 1800 秒、LOAD 1200 秒） | **完成，未到整组出口**，无错误。`n=1/2/4` 单片出口 SD 48／143／634 秒、LOAD 47／130／690 秒；到限时 SD 写完 `n=8` 前 5 段，LOAD 读完前 3 段。同片后续段译址仍逐段增长（SD `n=8`：115→164→382→241 秒，首段 28 秒）；另有几处单次 PMP 长窗口 57–130 秒（同类一般 5–13 秒）。[报告](agents/path_merge_calibration_20261128/result-join-check10.md) |
 | 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`），已改用含 coi-prune11 的 `f41ed31b` 重跑。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |

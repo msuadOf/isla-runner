@@ -1,5 +1,13 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-29 回边局部反证与 PMP 上界索引
+
+候选基于集成分支 `b5f437cf`；冻结 SD／LOAD 本机 `-T 32`、1200 秒。第四段 PMP 普通断言访问 23,749,881／23,640,863→38,800；联合投影访问 1.117／1.116 倍、原生重算 1.020／1.017 倍（局部反证每窗结清 35 次、幸存 60 次、无法构图 13,214 次）；第四段墙钟 94.60→85.66（SD）、93.67→83.70（LOAD），为首段 2.93／2.90 倍。矩阵共有 1,296 格逐格一致，L18 12 格通过。PMP 索引合入 isarch `75fdeb2e`；局部反证与 L18 暂不合入。 [报告](../agents/path_merge_calibration_20261128/result-seg-scope20.md)
+
+## 2026-11-29 向量热点三项
+
+isarch `f676ccf8`（`c1e042ae`、`c622a7df`、`f676ccf8`）。30 秒对照：MVVMATYPE `mult_to_bits_half` Low 范围证明 884 次／124.4 秒→0；RIVVTYPE `init_masked_source` 逐位掩码合并 555 次／105.4 秒→0、循环头查询 599→0；VAESDM `set_V_bits` 写回拒绝 33→0（循环汇合仍到限）。F_MADD_TYPE_D `accrue_fflags` 试改未减慢查询，撤回。矩阵 1,308 格逐格一致，库单测 1,576 项通过。 [报告](../agents/path_merge_calibration_20261128/result-vec-fp-fix22.md)
+
 ## 2026-11-29 路径合并完备化首批移植
 
 isarch `bf1a85fa`（`6dc9ab4d`…`bf1a85fa` 共 7 项）。全矩阵 1,296 格状态、终态与原生查询计数逐格一致，新增 I7 字符串 12 格通过；库单测 1,573 项、Python 22 项通过。冻结 SD／LOAD 本机 `-T 32`、600 秒均到限无错误：SD 候选完成 `n=8` 第 3 段（基线到该段译址侧 PMP），LOAD 候选多完成第 3 段译址；峰值 RSS 降 36.4%／32.9%。 [报告](../agents/path_merge_calibration_20261128/result-merge-recheck17.md)
