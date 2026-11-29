@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-11-30 事件载荷共享与比较延后认证
+
+isarch `27af384b`（嵌套区域交付共享事务事件载荷）：120 秒 `-T 32` 事件缓冲 AMO −23.7%、冻结 SD −11.1%、LOAD −10.5%，SD／LOAD RSS 降到 0.85 GiB；矩阵 1,320 格逐格一致。isarch `3c8a80b2`（仅供分支使用的符号位向量比较延后到区域认证）：`F_MADD_TYPE_D` 的 `accrue_fflags` 站点原生查询 15→0，60 秒探索 54.78→2.54 秒；矩阵 1,332 格（新增 12 格）全部通过，原 1,320 格逐格一致。两者合并后的整体复验见下次记录。 [事件共享](../agents/path_merge_calibration_20261128/result-pt-events32.md) · [比较延后](../agents/path_merge_calibration_20261128/result-fflags-merge32.md)
+
 ## 2026-11-30 回归判据写死合入主线
 
 isarch `918de317`（4 个功能提交）：运行器写死划分与逐输入观测，场景期望与各模式对照共用一套比较规则（寄存器读写缺省按多重集合、访存按 `ordered_memory_events`），循环出口跳过失活局部槽，循环控制量来自调用返回值字段／解构／寄存器读时也按值拆片（含向量元素循环）。全矩阵 110 场景 1,320 PASS，无 TODO、FAIL、XFAIL；Python 单测 33 项；合入前经独立复核与修正。 [集成](../agents/path_merge_calibration_20261128/result-pin-merge24.md) · [复核](../agents/path_merge_calibration_20261128/result-order-review31.md) · [修正](../agents/path_merge_calibration_20261128/result-runner-fix33.md)

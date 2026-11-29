@@ -16,7 +16,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。
 
-**现状**（isarch `918de317`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**现状**（isarch `3c8a80b2`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环后续段越跑越慢
 
@@ -49,8 +49,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 正式 2 小时复验 | 由 `exit-feas30` 的实测完成；之后各项后段优化合入再复验 |
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | 新 IR 已生成（`ir-regen27`，`output/ir-regen27-20261130/`）：VSXSEGTYPE、VLSEGTYPE 各少 4 个 `assert_nfields` 错误叶，VLSEGTYPE 余 24 个模型断言失败叶；冻结 SD／LOAD 拆片入口、出口与段数与旧 IR 一致。待做：主线合入后用新 IR 全量重筛并补跑 10 项。[结果](agents/path_merge_calibration_20261128/result-ir-regen27.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
-| 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 慢查询 | 诊断完成：`old != (old | flags)` 展开三次 FMA（约 18.8 万 SAT 变量），60 秒 15 次查询 297 秒；同一分支已有 20 次区域内汇合、原生查询 0。**进行中** `fflags-merge32`：结果只流入可合并 `Jump` 的比较不再先求具体值、直接带守卫进区域。若仍被浮点公式拖住，再做共享乘积与舍入的精确原语。[诊断](agents/path_merge_calibration_20261128/result-fflags-diag27.md) · [简报](agents/path_merge_calibration_20261128/brief-fix32.md) |
-| AMO 到限 | 诊断完成：内存首先涨在 `pt_walk` 读 PTE 的物理访存检查（`vmem.sail:103`→`mem.sail:221`），120 秒内事务事件缓冲 0→132 万条、946 MiB，守卫另 146 MiB；与 LOAD／STORE 共享页表遍历与 PMP 开销，未发现不透明循环。**进行中** `pt-events32`：页表遍历与 PMP 嵌套区域交付共享有序事件前缀（通用，非原子专用）。[诊断](agents/path_merge_calibration_20261128/result-amo-diag27.md) |
+| 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 慢查询 | 已合入 isarch `3c8a80b2`：结果只流入可合并 `Jump` 的定宽符号位向量比较不再先求具体值、直接带守卫进区域；该站点原生查询 15→0，60 秒短测探索 54.78→2.54 秒，汇合与路径不变；新增场景 `comparison-guarded-merge`。整条指令完成性待复测。[结果](agents/path_merge_calibration_20261128/result-fflags-merge32.md) |
+| AMO 到限 | 事件载荷共享已合入 isarch `27af384b`：嵌套区域交付复用父事务事件，事件缓冲 AMO −23.7%、SD −11.1%、LOAD −10.5%，SD／LOAD RSS 0.93／1.04→0.85 GiB；AMO 120 秒内汇合多 10.4%、RSS 3.45→3.77 GiB。待做：AMO 更长档复测，看是否仍触发内存保护。[结果](agents/path_merge_calibration_20261128/result-pt-events32.md) |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
