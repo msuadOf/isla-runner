@@ -8,26 +8,26 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址仍 2.2–2.6 倍（`coi-prune11` 修），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL，确定场景判据已全部写死；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址降到 1.6–2.2 倍（门槛 1.5，`seg-account14` 再分账），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL，确定场景判据已全部写死；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
 
-**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `30ef4849`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `d995a40c`（两场 partial，之后又合入 9 项修复，见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。**现状**：isarch `f41ed31b`，两项均未生成完整 DAG。最近一次 2 小时长跑在 `d995a40c`（两场 partial，之后又合入 9 项修复，见主题 C）。11-29 整理前的全文与已完成措施见[归档](agents/status-history-20261129.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环（`vmem_write_addr`／`vmem_read_addr`）跑不完
 
 - **问题**：非对齐访存按 n∈{1,2,4,8} 段逐段译址、PMP、读写；后续段、后续片越跑越慢，SD 四片的整组出口 `@298`、LOAD 的 `@277` 至今未观测到。
 - **验收**：每片后续段译址与写／读侧 PMP ≤ 首段 × 1.5；四片在整组出口汇合并提交。
 - **已达成**（11-28～29，详见归档）：入口按控制量拆片、段数定域、选边；首段译址四片共享一次（`f8838649`）；跨片断言略过（`4fc6865b`）；同片后续段单次化简 ≤ 1.34 倍（`734a5699`、`465f3313`）；段宽在拆片时具体化（`a491b13c`）。
-- **当前差距**：SD 后续段译址仍为首段 2.16／2.37 倍，LOAD 2.30／2.55 倍（`465f3313`）。
+- **当前差距**：联合投影按候选依赖剪枝、无替换不重建已合入（`f41ed31b`，定义重建每窗约 1,100 万根→849 根，后续段每窗快 31–71 秒），后续段译址仍为首段 SD 1.62／1.99 倍、LOAD 1.99／2.20 倍。[结果](agents/path_merge_calibration_20261128/result-coi-prune11.md)
 
 | 措施 | 状态 |
 | --- | --- |
-| 联合投影按依赖剪枝、无替换不重建（剩余增长主因：有限域证明把前面段的定义与断言逐个代入，纳入断言 1.6 万→4.8 万条） | **进行中** `coi-prune11`（sol）。[诊断](agents/path_merge_calibration_20261128/result-setup-walk9.md) · [简报](agents/path_merge_calibration_20261128/brief-coi-prune11.md) |
+| 后续段译址剩余增长再分账（联合投影余下独占 13–20 秒；段号越大越慢的量） | **进行中** `seg-account14`（sol，只读诊断）。[简报](agents/path_merge_calibration_20261128/brief-seg-account14.md) |
 | 整组出口复验（`join-check10`，`a491b13c`，SD 1800 秒、LOAD 1200 秒） | **完成，未到整组出口**，无错误。`n=1/2/4` 单片出口 SD 48／143／634 秒、LOAD 47／130／690 秒；到限时 SD 写完 `n=8` 前 5 段，LOAD 读完前 3 段。同片后续段译址仍逐段增长（SD `n=8`：115→164→382→241 秒，首段 28 秒）；另有几处单次 PMP 长窗口 57–130 秒（同类一般 5–13 秒）。[报告](agents/path_merge_calibration_20261128/result-join-check10.md) |
-| 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`）；`coi-prune11` 合入后再看段增长。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
+| 下一步 | 按外推两项可能在 2 小时内走到出口，已直接发起主题 C 的正式 2 小时（`join-2h13`），已改用含 coi-prune11 的 `f41ed31b` 重跑。`n=8` 一片串行走 8 段，若后续段比值降不下去，片间并行（下行）优先级上调 |
 | 片间并行（四片交给多 worker，估约 2.6 倍） | **暂缓**：需先扩展区域事务的多前沿交付协议；等单片耗时稳定再定。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
 
 ### 主题 B：path merge 能力回归（合得对、合得全）
@@ -46,7 +46,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | STORE、LOAD 各 2 小时（`d995a40c`）找到的两个循环外卡点 | 已修：`Ok` 分支区外查询 5,071 秒（`811d3cff`）、CLINT 取位证位宽 974 秒（`a491b13c`）；长跑中是否归零待下一场实测。[长跑](agents/path_merge_calibration_20261128/result-c-2h-now.md) |
-| 正式 2 小时（STORE、LOAD，`a491b13c` 冻结二进制，程序限时 7200 秒／外限 7260 秒） | **进行中** `join-2h13`（sol，只读），附带定位 PMP 长窗口。[简报](agents/path_merge_calibration_20261128/brief-join-2h13.md) |
+| 正式 2 小时（STORE、LOAD，`f41ed31b`＋计时探针，程序限时 7200 秒／外限 7260 秒） | **进行中** `join-2h13`（sol，只读），附带定位 PMP 长窗口。[简报](agents/path_merge_calibration_20261128/brief-join-2h13.md) |
 | 其余 345 个 clause 120 秒筛查 | 第一批 40 项：28 完成、5 无编码；配置缺口（`edc514af`）与 CSR 回调（`cbceeaab`）已修。**进行中** `clause-screen2`（sol，只读）续跑剩余 305 项，中途已收齐 250／345；新见 VFWMACCBF16_VF 在 `zvfbfwma_insts.sail:80` 的扩宽 LMUL 断言先于非法指令检查触发，待报告定性。[第一批](agents/path_merge_calibration_20261128/result-clause-screen.md) · [简报](agents/path_merge_calibration_20261128/brief-clause-screen2.md) |
 | AMO 到限（`phys_access_check`，`sys/mem.sail:182`） | 待续筛数据；原子相关改动按约定走独立分支、不合主线 |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
