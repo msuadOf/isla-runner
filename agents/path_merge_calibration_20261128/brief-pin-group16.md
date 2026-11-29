@@ -58,7 +58,7 @@ Claude 的逐场景分析见 [metrics-per-scenario.md](metrics-per-scenario.md)�
 - 不改 isarch、STATUS.md、子模块指针，不 push、不 merge。不要改主工作区的 `agents/findings.md`、`docs/RESULTS.md`、`specs/TODOs.md`、`agents/overview.md`，只写本任务报告。
 - **按里程碑提交**：本组期望全部写完、本组矩阵跑完后提交一次，中文提交说明。不要每改一点就提交。
 - 不加开关、白名单、探索限制、环境变量；不改 Sail 模型。
-- 并行任务：另外三个组任务、`pin-shape13`（运行器与 L16／L17）、`native-share15`、`join-2h13`。短测注意内存，矩阵输出放数据盘，不放 `/dev/shm`。长任务交 scheduler，不留 `nohup`／`setsid`／`&` 进程，本回合内等到结果；单步 30 分钟无进展就停下汇报。构建放 `/tmp` 下的独立目录（`/tmp` 不够先清 `/tmp` 旧文件；禁止 `/var/tmp`），用完删。
+- 并行任务：另外三个组任务、`pin-shape13`（运行器与 L16／L17）、`native-share15`、`join-2h13`。短测注意内存，矩阵输出放数据盘，不放 `/dev/shm`。长任务交 scheduler，不留 `nohup`／`setsid`／`&` 进程，本回合内等到结果；单步 30 分钟无进展就停下汇报。源码、基线和探针构建都只放 `.worktree/` 下的 git worktree（cargo target 在 worktree 内），不得把源码复制或 worktree 建到 `/tmp`、`/dev/shm` 等别处；禁止 `/var/tmp`。
 
 ## 汇报
 

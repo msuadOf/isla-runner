@@ -38,9 +38,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 回归判据全面写死（不只形状）：逐场景分析与实现无关、切中能力的量——划分、逐输入结果、续接只推演一次、控制量／位宽站点的分组粒度、循环结构、拒绝位置；L16／L17 把"出口不汇合的 2 条"写成了期望 | **进行中**：`pin-shape13`（sol，运行器公共设施＋L16／L17＋A24）；其里程碑提交后并行派 `pin-a16`、`pin-bc16`、`pin-dg16`、`pin-hil16`（astra，按组改场景，实现缺陷交回统一派修）。[逐场景分析](agents/path_merge_calibration_20261128/metrics-per-scenario.md) · [组简报](agents/path_merge_calibration_20261128/brief-pin-group16.md) · [简报](agents/path_merge_calibration_20261128/brief-pin-shape13.md) |
-| D2-five-fragments 空占位场景（12 格 TODO） | 待写：构造恰好五个片段汇合、两种到达次序的 Sail |
-| 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：主题 A 的循环改动稳定后再动，避免冲突 |
-| PM 合并完备化（11-26 不合入） | 待复核：主题 A 完成后按"能合并就合并"重判 |
+| D2-five-fragments 空占位场景（12 格 TODO） | Claude 已起草（五个深浅不一、效应各异的叶片段，尾段 off 5／合并 1，正逆序一致，[草稿](agents/path_merge_calibration_20261128/draft-D2-five-fragments.sail)），由 `pin-dg16` 接入 |
+| 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：与在跑的 `pin-shape13`（L16／L17 出口汇合修复）、`merge-recheck17` 改同一批执行器文件，等它们合入后再做 |
+| PM 合并完备化（11-26 不合入；依据之一 `clint_store` 卡点已由 `a491b13c` 修掉） | **进行中** `merge-recheck17`（sol）：40 个提交逐个盘点（已有／被取代／应移植／冲突），移植仍新增的能力并回归、实测。[简报](agents/path_merge_calibration_20261128/brief-merge-complete-recheck17.md) |
 
 ### 主题 C：最终验收与其余 clause
 
@@ -57,6 +57,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 问题 | 状态 |
 | --- | --- |
 | Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB（曾致 `database is locked`） | 用户同意归档清理；须在无 Codex 任务运行时做 |
+| 协作方式 | 并行开发、基线、探针构建一律用 `.worktree/` 下的 git worktree，不把源码拷到 `/tmp`、`/dev/shm`（11-29 用户要求，已通知所有在跑任务；清理 11-28 及之前散落的副本） |
 | 磁盘与临时目录 | `/data1` 低于 200 GB 即清已合入工作树（只删 `target` 与源码、留证据，不删 scheduler 队列引用的文件）；`/tmp` 不够直接清旧文件；**禁止使用 `/var/tmp`**（11-29 已清 89 GB 残留）。工作树盘点见 [清单](agents/worktree-inventory-20261128.md) |
 | 已合入分支的工作树（shared-prefix5、seg-defs5、seg-width7、result-branch6、prefix-share8、l7-exact 等） | 待清：删源码与 `target`，留 `artifacts` 证据 |
 | 11-28 23:00–11-29 01:00 本机磁盘写阻塞 | 该时段本机计时不可信，结论依赖时需重测 |

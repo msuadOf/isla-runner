@@ -36,7 +36,7 @@
 - 不加开关、白名单、探索限制、环境变量；不改 Sail 模型。防御性编程，不做 fallback。
 - 判据不看成功根、路径、终态、叶数量本身，看墙钟、遍历量、完成性。
 - 并行任务：`join-2h13`（2 小时长跑）、`pin-shape13`（改 `test/path-merge/`，可能改执行器的出口汇合）、`clause-screen2b`。提交前 rebase 到最新 isarch；短测注意内存。
-- 长任务交 scheduler，不留 `nohup`／`setsid`／`&` 进程，本回合内等到结果；单步 30 分钟无进展就停下汇报。构建放 `/tmp` 独立目录（`/tmp` 不够先清 `/tmp` 旧文件；禁止 `/var/tmp`），用完删。
+- 长任务交 scheduler，不留 `nohup`／`setsid`／`&` 进程，本回合内等到结果；单步 30 分钟无进展就停下汇报。源码、基线和探针构建都只放 `.worktree/` 下的 git worktree（cargo target 在 worktree 内），不得把源码复制或 worktree 建到 `/tmp`、`/dev/shm` 等别处；禁止 `/var/tmp`。
 
 ## 汇报
 
