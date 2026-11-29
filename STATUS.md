@@ -37,8 +37,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 回归判据全面写死（不只形状）：划分、逐输入结果、续接只推演一次、分组粒度、循环结构、拒绝位置 | `pin-shape13` **完成**（分支 `perf/pin-shape13-20261129`）：运行器 `6180717e`（off／合并形状必填、路径数必填、调用观测与尾段计数对所有组开放、逐输入寄存器写／抽象原语事件／初始化位）；L16／L17 修复 `fd50d466`——循环拆片在共同出口试图合并已失活的局部槽（`segment_range.last／first`）而分成 2 条，改为按 CFG 活跃性略过，合并后 1 条；A24 保留 4 条（导出事件须具体位宽）。**待合入**：须与四组的形状文件一起合入（否则矩阵缺 `.off.shape` 报错）。四组 `pin-a16`／`pin-bc16`／`pin-dg16`／`pin-hil16` 进行中。注：`fd50d466` 同类问题可能影响 SD `@298`／LOAD `@277` 整组出口，合入后复验。[结果](agents/path_merge_calibration_20261128/result-pin-shape13.md) · [逐场景分析](agents/path_merge_calibration_20261128/metrics-per-scenario.md) |
-| D2-five-fragments 空占位场景（12 格 TODO） | Claude 已起草（五个深浅不一、效应各异的叶片段，尾段 off 5／合并 1，正逆序一致，[草稿](agents/path_merge_calibration_20261128/draft-D2-five-fragments.sail)），由 `pin-dg16` 接入 |
+| 回归判据全面写死（不只形状）：划分、逐输入结果、续接只推演一次、分组粒度、循环结构、拒绝位置 | `pin-shape13` 与四组全部完成，已集成到分支 `perf/pin-integrate-20261129`（运行器 `0d0f3cc8`、L16／L17 出口失活槽修复 `9b6ffc79`、A–L 组期望、位宽站点期望更正 `94d4e5ec`）。A／B／C／D 组首跑全过（若干格 30 秒外限复跑通过）；位宽消费者（E3、E4、E6、F2、G2）原期望"按位宽各执行一次"是我的分析失误，实现按带守卫宽度只执行一次更好，已改期望。**H5 暴露真缺陷**：段数来自调用结果的元组字段时，循环不按值拆片（符号循环判定 3 次）；**进行中** `h5-split20`（sol）修复。修好后整体合入 isarch。[逐场景分析](agents/path_merge_calibration_20261128/metrics-per-scenario.md) · [A](agents/path_merge_calibration_20261128/result-pin-a16.md) · [BC](agents/path_merge_calibration_20261128/result-pin-bc16.md) · [DG](agents/path_merge_calibration_20261128/result-pin-dg16.md) · [HIL](agents/path_merge_calibration_20261128/result-pin-hil16.md) · [H5 简报](agents/path_merge_calibration_20261128/brief-h5-split20.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：与在跑的 `pin-shape13`（L16／L17 出口汇合修复）、`merge-recheck17` 改同一批执行器文件，等它们合入后再做 |
 | PM 合并完备化（11-26 不合入；依据之一 `clint_store` 卡点已由 `a491b13c` 修掉） | **进行中** `merge-recheck17`（sol）：40 个提交逐个盘点（已有／被取代／应移植／冲突），移植仍新增的能力并回归、实测。[简报](agents/path_merge_calibration_20261128/brief-merge-complete-recheck17.md) |
 
