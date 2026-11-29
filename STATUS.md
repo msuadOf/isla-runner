@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址降到 1.6–2.2 倍（门槛 1.5，`seg-account14` 再分账），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL，确定场景判据已全部写死；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | LOAD、STORE 均未生成完整 DAG。A：后续段译址降到 1.6–2.2 倍（门槛 1.5，`seg-account14` 再分账），整组出口 1800 秒内未到、正式 2 小时进行中（`join-2h13`）；B：矩阵无 XFAIL；审查发现划分与逐输入结果仍有未写死处，`pin-shape13` 补齐；C：长跑两个循环外卡点已修，clause 续筛中 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -37,6 +37,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
+| 回归判据全面写死：off 划分只核条数（44 个场景缺形状）、17 个有访存／后态寄存器的场景没写死逐输入结果、`loop_entries` 的 `symbolic` 兼收带守卫备选、路径数可缺省；L16／L17 把"出口不汇合的 2 条"写成了期望（按 L4 原则应 1 条） | **进行中** `pin-shape13`（sol）。[审查](agents/path_merge_calibration_20261128/audit-exact-criteria.md) · [简报](agents/path_merge_calibration_20261128/brief-pin-shape13.md) |
 | D2-five-fragments 空占位场景（12 格 TODO） | 待写：构造恰好五个片段汇合、两种到达次序的 Sail |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：主题 A 的循环改动稳定后再动，避免冲突 |
 | PM 合并完备化（11-26 不合入） | 待复核：主题 A 完成后按"能合并就合并"重判 |
