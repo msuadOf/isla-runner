@@ -16,7 +16,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。
 
-**现状**（isarch `89b0135e`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**现状**（isarch `07910acd`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环后续段越跑越慢
 
@@ -51,7 +51,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | **进行中** `ir-regen27`（sol）：用当前 isarch 的 isla-sail 重新生成 IR（冻结 IR 缺映射整数域修复 `c7b974156`），短测确认 VSXSEGTYPE／VLSEGTYPE 多余错误叶消失、SD／LOAD 拆片不变。主线合入后再全量重筛并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [出错项定性](agents/path_merge_calibration_20261128/result-vec-errors18.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
 | 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 查询（占 98.7%）、向量浮点逐元素认证 | **进行中** `fflags-diag27`（sol，先诊断）：查询为何慢、为何需具体化、能否带守卫合并或接原生原语；向量部分等循环拆片合入后复测再定。[诊断](agents/path_merge_calibration_20261128/result-float-sym18.md) |
-| LOADRES 修复（复用活动臂原生守卫，`clint_load@38` 51.55→1.42 秒；改动在 smt 层、非原子专用） | 用户 11-30 决定合入主线。Opus review：核心改动可靠、风格与既有写法一致、与新 isarch 无语义冲突；须把新测试改为子进程运行（原测试写进程级全局配置），并补 commit 后不命中、嵌套臂、另一压栈点、关闭惰性作用域等用例。**进行中** `loadres-merge28`（sol）修测试、全矩阵，交付后 `--no-ff` 合入。[简报](agents/path_merge_calibration_20261128/brief-loadres-merge28.md) |
 | AMO 到限（`phys_access_check`；600 秒触发 RSS 保护，停在 `pmpCheck`） | **进行中** `amo-diag27`（sol，先诊断）：内存被什么吃掉、何处暴涨、是否与分段访存同源。[简报](agents/path_merge_calibration_20261128/brief-parallel27.md) |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
