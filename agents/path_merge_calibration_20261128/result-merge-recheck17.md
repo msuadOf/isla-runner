@@ -115,3 +115,58 @@
 调度终态确认本轮的构建、矩阵和两场同窗对照均已结束，本机预约为 0。 [节点终态](../../output/merge-recheck17-20261129/scheduler-final-node.json)
 
 已用 `git worktree remove` 移除三个 `/var/tmp` 复验工作树，保留简报指定的候选和基线工作树。交付候选工作树干净，`isarch` 仍为 `f41ed31b`。 [候选各格原始产物](../../output/merge-recheck17-20261129/candidate-matrix-nvme/artifacts.tar.gz)
+
+## 第二批移植（2026-11-30）
+
+第一轮余下的 15 个旧提交均已处置。第二批交付分支为 `perf/merge-recheck17b-20261129`，候选 `8be8d5a1` 基于 isarch `5b72b16a`，共 11 个功能提交，每个功能的实现与回归同提交。逐输入寄存器写次序只在显式 `ordered_events=true` 时生效。 [交付清单](../../output/merge-recheck17b-20261129/delivery-commits.tsv) · [变基前后对照](../../output/merge-recheck17b-20261129/rename-rebase-range-diff.txt)
+
+建议按“能合并就合并”的语义准则合入这 11 个提交。最终矩阵两侧各通过 1,332 格，库单测通过 1,608 项。冻结 SD／LOAD 的候选峰值 RSS 分别下降 13.8%／19.0%。两个负载中，600 秒内完成的访存均从第 4 段退到第 2 段，推进退化需单独定位。 [最终矩阵](../../output/merge-recheck17b-20261129/matrix-5b72b16a/matrix-comparison.json) · [冻结对照](../../output/merge-recheck17b-20261129/frozen-d1092d0d/)
+
+| 旧提交 | 第二批处置及验证 |
+| --- | --- |
+| `0aab0113` | 只读具体布尔实参用于本次调用的准入可达性。负缓存按是否依赖本次实参区分。最新基线抽出的静态调用检查也继续供比较延迟准入使用。 |
+| `2b4fa7ad`、`1c8f1d1e`、`91358b15` | 字符串末次使用后汇合。续行认证每个可达后继，保留收集器可读的旧字符串。纯函数返回可进入认证，完成一次明确的非 relaxed 标量寄存器赋值后，把定长拼接结果统一为符号位向量。保留原输入的断言域和不透明写操作数。 |
+| `53d0810d` | 子区域结构拒绝时，在父区域用已求值的操作数拆分具体化重试。 |
+| `9f2c9efc` | 移植显式 `ordered_events=true` 下的逐输入写次数、次序和值。直线两臂写序相同时，在出口逐项合并写值。其余情况发布带原到达守卫的写事件，原有相冲突写偏序仍分组。默认 `false` 沿用按最终寄存器值交付。对新运行器的观测事件沿用主线的独立记录。 |
+| `eb4191da`、`df31ef99` | 无环区域的就绪片段按 PC 拓扑次序汇合，共用定义和执行历史前缀。提前返回的成员保留自己的出口，其余成员共用可证明的延续。六个顺序菱形中实际尾段执行 126→6 次，配置未使用的回跳限额后仍为 6 次。 |
+| `efcc3c8d`、`a799acb7`、`0fd5e0fc` | 真实分叉前执行普通限额策略，逐臂推进计数与采样签名。交付产生的迹编号独立于普通分叉计数。仅在证明剩余执行不会触限时，共享历史不同的成员。高限额的安全顺序续行保住合并，耗尽限额的内存或寄存器索引重试保住原输入。 |
+| `1e1133c9` | 自定义设备、有状态客户端和受约束区域的读取在普通执行中调用。保存实际调用次数、具体地址和路径私有内存，正常兄弟可继续汇合。 |
+| `4468917b`、`53618b88` | 可认证的无环区域仅交回可能执行复位的中断成员。其余成员继续汇合。两个组织者各覆盖 8 个输入，触发成员只复位一次。普通悲观断言按各原到达域判定。零编码公告沿用第一批已合入的原成员处置。 |
+| `e4b65533` | 最后移植循环出口。不能证明所有出口总能早折时，保留原始到达直到闭合，用同一个规划器配对。联合值冲突夹具从 4 个普通出口合成 2 组，逐输入保持标签和字符串载荷。 |
+
+定向红绿保留了失败及复验日志。顺序寄存器写先验证单寄存器两次写的值，再核对寄存器写与 RAM 的交错。测试直接按输入守卫核对事件顺序和数据。字符串覆盖场景 `scenarios/incompatible/top-level-dead-string-split.sail` 的 2/1 路径数、两份形状和逐输入输出已随运行器合入，变基时跳过了等价的私有提交。字符串末次读取场景随主线迁到 `scenarios/incompatible/fewest-paths-equivalent-fragments.sail`，沿用原 Sail 程序。该场景仍执行两次 `encode_label`，调用后从两组合为一组。 [定向验证](../../output/merge-recheck17b-20261129/) · [运行器定向矩阵](../../output/merge-recheck17b-20261129/green-pinned-string-continuation-r2/results.json)
+
+循环出口重分组保留现有的段继续帧和预算，只有真实出口闭合时才参与重新配对。与 `seg-scope20` 的共同执行器入口是 `region_merge.rs`，与 `h5-split20` 的失活槽和循环控制量拆片使用同一个出口状态校验。最终基线已经包含后者的集成版本。候选没有改动 `loop_control.rs` 或 `smt/finite_domain/arithmetic.rs`。事务事件共用载荷后，写迹守卫匹配解引用的事件，保留了新错误快照和远端后缀交付。比较延迟走最新主线入口。启用普通分叉限额时先确认两侧可行，再做普通记账。
+
+### 回归与提交边界
+
+`5b72b16a`／`8be8d5a1` 以改名后的运行器从上层完成 `make -C isla test-path-merge`。两侧各 1,332 PASS。1,304 格在状态、路径分组、正反顺序原生查询数上一致，其余 28 格见下表。字符串末次使用的 8 格从两组合为一组，关闭合并保持四条路径。两种位宽的逐输入输出均通过，调用数断言确认关闭合并时调用 `encode_label` 四次、开启时调用两次。 [基线各格](../../output/merge-recheck17b-20261129/matrix-5b72b16a/baseline/results.json) · [候选各格](../../output/merge-recheck17b-20261129/matrix-5b72b16a/candidate/results.json) · [逐格差异](../../output/merge-recheck17b-20261129/matrix-5b72b16a/matrix-differences.tsv)
+
+| 场景 | 配置、格数 | 原生查询数（基线 → 候选） | 路径和语义判据 |
+| --- | --- | --- | --- |
+| `fewest-paths-equivalent-fragments` | default 4 格，long 4 格 | 22 → 20，5 → 2 | 两次尾部调用之后从两组合为一组，八个输入的输出通过。 |
+| `loop-early-store-return` | default 4 格，long 4 格 | 8 → 9，1 → 2 | 提前返回场景仍交付一组，存储行为通过。 |
+| `two-level-inner-incompatible` | default 4 格 | 13 → 15 | 嵌套拒绝后仍交付两组。 |
+| `four-level-middle-incompatible` | default 4 格 | 27 → 29 | 多级拒绝后仍交付两组。 |
+| `no-over-merge-distinct-labels` | default 4 格 | 22 → 25 | 三类标签仍分别交付。 |
+
+表中的 4 格均覆盖 B64、B129 与递归、平铺两种模式。额外查询集中在提前返回和不兼容后继这些会重新尝试分组或认证续行的场景。矩阵记录每格总查询数，足以对照这些增量。 [原始矩阵产物](../../output/merge-recheck17b-20261129/matrix-5b72b16a/)
+
+`cargo test --offline --locked -j4 -p isla-lib -- --skip i128_to_i64 --test-threads=4` 退出 0，库单测 1,608 通过、27 忽略、3 项按简报过滤，集成与文档测试通过。`python3 -m unittest discover -s test/path-merge` 通过 35 项。`cargo fmt --check`、`git diff --check` 通过。11 个提交的说明和新增内容通过命名检查。 [库日志](../../output/merge-recheck17b-20261129/full-lib-5b72b16a.log) · [Python 日志](../../output/merge-recheck17b-20261129/python-5b72b16a.log) · [格式日志](../../output/merge-recheck17b-20261129/fmt-5b72b16a.log) · [命名核对](../../output/merge-recheck17b-20261129/delivery-naming-audit.txt)
+
+`d1092d0d`／`3d94a5f2` 的矩阵两侧各通过 1,332 格，共 1,304 格的状态、分组和正反顺序原生查询数一致。预期的分组变化只有字符串末次读取场景的 8 个合并格。全部 28 个原生查询计数变化与前一对 `3c8a80b2`／`147bdd42` 完全相同。该阶段的库测试 1,608 项通过，27 项忽略，按简报过滤 3 项。集成及文档测试通过。 [逐格对照](../../output/merge-recheck17b-20261129/matrix-d1092d0d/matrix-differences.tsv) · [库测试](../../output/merge-recheck17b-20261129/full-lib-d1092d0d.log)
+
+### 冻结对照
+
+冻结 IR 和 TOML 复用 seg-account14 的 SD `0x0020b023`、LOAD `0x0000b103`。本机同一负载两侧各 `-T 32`，程序限时 600 秒，调度外限 650 秒。外限增加到 650 秒为程序收尾留出时间，早期 630 秒外限的一次 LOAD 缺少进程退出和 RSS 记录。探针按 `d1092d0d` 的新上下文重建，两侧登记相同的片、段和访存阶段。改名后的最终基线调整了夹具和测试命名，冻结执行所用的 SD／LOAD 逻辑未受影响，故保留 `d1092d0d`／`3d94a5f2` 的冻结实测版本。 [输入来源](../../output/merge-recheck17-20261129/frozen-ir-provenance.txt) · [基线探针](../../output/merge-recheck17b-20261129/segment-probe-d1092d0d-baseline.patch) · [候选探针](../../output/merge-recheck17b-20261129/segment-probe-d1092d0d-candidate.patch)
+
+更早的 `3c8a80b2`／`147bdd42` 对照中，两侧均以 124 到限收尾，执行错误为 0。候选 SD、LOAD 的峰值 RSS 分别下降 10.9%、19.0%。SD 的 `n=8` 已完成访存段数是基线 3、候选 1，LOAD 是基线 4、候选 1。再往前的 `465e5a93` 对照也观测到候选 RSS 较低、推进较慢。 [较早同窗记录](../../output/merge-recheck17b-20261129/frozen-3c8a80b2/) · [更早同窗记录](../../output/merge-recheck17b-20261129/frozen-465e5a93/)
+
+| 负载 | 进程墙钟 s（基线／候选） | 峰值 RSS GiB（基线／候选） | `n=8` 最后完成的访存及下一段入口（基线／候选） |
+| --- | ---: | ---: | --- |
+| SD | 604.32／604.49 | 2.420／2.085（−13.8%） | 第 4 段 541.25 s、第 5 段入口 541.49 s／第 2 段 571.84 s、第 3 段入口 571.99 s |
+| LOAD | 603.52／603.64 | 2.436／1.973（−19.0%） | 第 4 段 541.97 s、第 5 段入口 542.20 s／第 2 段 596.40 s、第 3 段入口 596.63 s |
+
+四个进程均以 124 结束，输出 `partial`，停止原因为 `program-timeout`，执行错误和模型异常均为 0。两侧在约 1.3 ms 内启动，600 秒内均未完成整组出口交付。在两侧均完成的 `n=4` 第 4 段，SD 的访存返回时刻为 289.83／450.36 秒，LOAD 为 291.93／473.60 秒。候选在两种指令上峰值 RSS 较低，限时内完成的访存段较少。共享机的负载会影响墙钟，前一组冻结对照也观察到候选推进较慢。 [SD 逐段记录](../../output/merge-recheck17b-20261129/frozen-d1092d0d/frozen-sd-segments.tsv) · [LOAD 逐段记录](../../output/merge-recheck17b-20261129/frozen-d1092d0d/frozen-load-segments.tsv) · [进程退出与计量](../../output/merge-recheck17b-20261129/frozen-d1092d0d/frozen/)
+
+调度队列已关闭，全部任务收尾，本机预约归零。已用 `git worktree remove` 清理该批次的 9 个 `/var/tmp` Git 工作树。保留正式候选与 `.worktree/isla-merge-recheck17b-baseline-20261130`，两者均为干净工作树。交付时 isarch 为 `5b72b16a`。 [队列终态](../../output/merge-recheck17b-20261129/scheduler-final-queue.json) · [节点终态](../../output/merge-recheck17b-20261129/scheduler-final-node.json)

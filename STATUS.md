@@ -16,7 +16,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。
 
-**现状**（isarch `5b72b16a`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
+**现状**（isarch `7c61e199`）：两项均未生成完整 DAG。最近一次正式 2 小时（`f41ed31b`）**首次走到整组出口**——SD、LOAD 四片 `n=1/2/4/8` 约 4,150 秒在 `@298`／`@277` 汇合，无错误、无 panic；之后出口义务认证约 1,100 秒，候选出口可行性检查超过 1,700 秒到限。此后合入 PMP 上界索引、原生投影共享、向量热点三项、完备化首批 7 项。11-29 已完成措施的全文见[11-30 归档](agents/status-history-20261130.md)，验证记录见 [RESULTS](docs/RESULTS.md)。
 
 ### 主题 A：分段访存循环后续段越跑越慢
 
@@ -37,7 +37,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 路径合并完备化剩余 15 项（I3 顶层续行、闭合前沿重分组、逐成员限额、不透明回调等） | **进行中** `merge-recheck17b`（sol）；首批 7 项已合入。旧提交"严格模式逐输入寄存器写次序"不按缺省行为移植。[复核](agents/path_merge_calibration_20261128/result-merge-recheck17.md) |
+| 路径合并完备化第二批（11 个提交：字符串末次使用后顶层续行、无环区域同指令片段汇合、提前返回前共享续行、闭合时原始出口重新分组、限额与不透明读取等） | 交付（`perf/merge-recheck17b-20261129`，基于 `5b72b16a`）：矩阵逐格一致或按预期多合并，库单测 1,608 项；**但冻结 SD／LOAD 推进变慢**（`n=4` 第 4 段 290→450、292→474 秒，RSS 降 14–19%）。**进行中** `bisect36`：逐提交定位变慢原因并给不弃合并能力的修法，再定合入。[复核](agents/path_merge_calibration_20261128/result-merge-recheck17.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：与 `merge-recheck17b` 改同一批执行器文件，等它合入后再做 |
 
 ### 主题 C：最终验收与其余 clause
@@ -45,7 +45,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 整组出口认证与可行性检查 | 认证整批化简已合入（`89b0135e`）。按片检查可行性已合入 isarch `d1092d0d`（矩阵 1,332 格逐格一致）：四片到达守卫互斥、并集即整组到达，逐片查询与原整组查询等价。**冻结 LOAD 首次在 2 小时内完成整组出口交付**：2,044 秒四片到达，认证 504 秒，`n=1` 片 145 秒 `Sat` 并验真，3,990 秒交付。SD 2,368 秒四片到达后被调度取消，交付未知。[结果](agents/path_merge_calibration_20261128/result-exit-feas30.md) |
-| 交付后 `Ok(data)` 分支查询（`base_insts.sail:292`，1,785 秒 `unknown`，LOAD 因此未写出 DAG） | **进行中** `ok-branch34`（astra）：诊断为何见证未命中，优先把出口可行性已验真的模型接入后续分支检查的见证池；修后直接跑 SD／LOAD 正式 2 小时验收。[简报](agents/path_merge_calibration_20261128/brief-ok-branch34.md) |
+| 交付后 `Ok(data)` 分支查询 | 已合入 isarch `7c61e199`：续接分支复用已验真的出口片模型找见证（半字对照片内查询 293.57→2.38 秒）。正式运行中 SD／LOAD 均约 1,530 秒四片到齐、认证约 400 秒、首片 Sat 后完成交付，但监督器漏计进展提前停机，未写出 DAG；交付前另有 8 次 `vmem_pte.sail:143` 错误路径检查共约 645 秒。[结果](agents/path_merge_calibration_20261128/result-ok-branch34.md) |
+| T1 正式 2 小时验收 | **进行中** `formal-2h35`：`7c61e199`、修正后的监督器、无探针，SD／LOAD 各 7,200 秒，看能否写出完整 DAG。[简报](agents/path_merge_calibration_20261128/brief-next35.md) |
+| 交付前错误路径检查（`vmem_pte.sail:143`，8 次共约 645 秒） | **进行中** `arm-error37`（先诊断）：查什么、为何逐次、能否按片／复用出口模型／批量化。 |
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | 新 IR 已生成（`ir-regen27`，`output/ir-regen27-20261130/`）：VSXSEGTYPE、VLSEGTYPE 各少 4 个 `assert_nfields` 错误叶，VLSEGTYPE 余 24 个模型断言失败叶；冻结 SD／LOAD 拆片入口、出口与段数与旧 IR 一致。待做：主线合入后用新 IR 全量重筛并补跑 10 项。[结果](agents/path_merge_calibration_20261128/result-ir-regen27.md) |
 | 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码与乘法修复及 H5 拆片后重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
 | 浮点：`F_MADD_TYPE_D` 的 `accrue_fflags` 慢查询 | 已合入 isarch `3c8a80b2`：结果只流入可合并 `Jump` 的定宽符号位向量比较不再先求具体值、直接带守卫进区域；该站点原生查询 15→0，60 秒短测探索 54.78→2.54 秒，汇合与路径不变；新增场景 `comparison-guarded-merge`。整条指令完成性待复测。[结果](agents/path_merge_calibration_20261128/result-fflags-merge32.md) |
