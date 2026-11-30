@@ -2,7 +2,15 @@
 
 path merge 的失败统一表示为拒绝原因 `SpeculativeRejectReason`（`isla-lib/src/executor/speculation.rs`），共 55 种，分成 7 类。另有两组细分：`StateEffect` 下 10 个子原因，`RetryOperand` 下 8 个子类型。本文先说失败后会怎样，再讲实际运行里出现了哪几种，最后逐类讲代码含义，并为缺省配置下能触发的原因各配一个最简 Sail 负载。
 
-> 例子是示意性的最小负载，只为说明触发形状，未逐个编译运行。若要转成回归场景，需按 [逐场景分析](metrics-per-scenario.md) 的口径补上精确期望。
+> **实测更正（2026-12-01，isla `c37fa0d7`）**：下文例子已做成可运行的回归场景，位于 `test/path-merge/scenarios/merge-failures/`，共 20 对。实际行为以场景为准，详见 [result-failure-scenarios44.md](result-failure-scenarios44.md)。与下文不同的地方：
+> - **一臂未初始化**：两臂都能汇合。`undefined` 产生的是符号值。
+> - **异宽 union 载荷**：两臂都能汇合。
+> - **`IncompatibleState`／`UnionPayload` 的真正触发形状**：两臂持有不同的寄存器引用，在公共续点按引用分成两组。
+> - **符号下标／地址／读写宽**：正常情况下合为一组，`RetryOperand` 计数为 0。只有用符号下标选寄存器引用时，通用配置才报 `Index`，局部拆片后重新汇合；长跑配置在同一位置报 `UnknownDeferredMode`，整个区域回放。
+> - **会抛异常的调用**：异常检查（`ExceptionCheck`）在普通执行里处理，计数为 0，先触发的是 `Arbitrary` 或 `RegionEscaped`。
+> - **零字节写**：会报 `ZeroByteWrite`，但普通执行回放时会 panic，关闭合并也能复现，属于执行器缺陷。
+>
+> 以下为原文：例子是示意性的最小负载，只为说明触发形状，未逐个编译运行。若要转成回归场景，需按 [逐场景分析](metrics-per-scenario.md) 的口径补上精确期望。
 >
 > "缺省配置"指主路径（`isarch` 符号 DAG 入口）的实际取值：
 > - `ordered_events=false`
