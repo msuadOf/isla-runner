@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | SD、LOAD 已能在 2 小时内走到整组出口并交付，尚未写出完整 DAG；正式验收进行中（`formal-2h35`），交付前错误路径检查诊断中（`arm-error37`），完备化第二批变慢定位中（`bisect36`） | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | **LOAD 已通过正式验收**（5,559 秒，`complete` DAG，错误／panic／未完成均为 0）；SD 在 7,200 秒到限，卡在交付前 `vmem_pte.sail:143` 错误臂认证（9 次累计 3,620 秒），修复中（`arm-error-fix48`） | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -22,8 +22,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| T1 正式 2 小时验收 | **进行中** `formal-2h35`：`7c61e199`、修正后的监督器（片内步数与已返回的原生查询都算进展）、无探针，SD／LOAD 各 7,200 秒；看能否写出 `complete` 的 DAG、错误与未完成路径为零。[简报](agents/path_merge_calibration_20261128/brief-next35.md) |
-| 交付前错误路径检查（`vmem_pte.sail:143` 断言，首片 Sat 后、交付前 8 次，合计约 645 秒，后几次越来越慢） | **进行中** `arm-error37`（先诊断）：查什么、为何逐次、能否按片／复用已验真出口模型／批量化。 |
+| T1 正式 2 小时验收 | `formal-2h35`（`7c61e199`）：**LOAD 通过**；SD 未通过（交付前错误臂认证耗时，3 条 `ProgramStopped`）。修好后复验 SD。[报告](agents/path_merge_calibration_20261128/result-formal-2h35.md) |
+| 交付前错误臂认证（`vmem_pte.sail:143` `pte_W ⇒ pte_R`，TLB 命中臂，沿缓存选择链追回填项点，段越多越慢） | 诊断完成 [arm-error37](agents/path_merge_calibration_20261128/result-arm-error37.md)；**进行中** `arm-error-fix48`（sol）：沿 ITE 链局部反证为主，同片析取批证为辅，验收为 SD／LOAD 2 小时内写出完整 DAG。[简报](agents/path_merge_calibration_20261128/brief-arm-error-fix48.md) |
 
 ### 主题 A：分段访存循环后续段越跑越慢
 
@@ -45,7 +45,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 路径合并完备化第二批（11 个提交） | `bisect36` 定位完成：前 5 个提交不拖慢；变慢始于 `29d0e35b`（提前返回前共享续行：47 次跨暂停点拆分后，下游 PMP 化简次数不变但单次变贵，PMP 循环 80→163 秒），`8be8d5a1` 使 PMP 前沿 2→64、逻辑臂 6→2,835。**进行中**：`part1-merge39` 先合前 5 个；`slow-fix40`（astra）在保留合并能力下修 `29d0e35b`、`8be8d5a1` 的变慢后合其余 6 个。[定位](agents/path_merge_calibration_20261128/result-bisect36.md) · [简报](agents/path_merge_calibration_20261128/brief-par39.md) |
-| 失败原因回归场景（55 种拒绝原因已梳理成 [catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)） | **进行中** `failure-scenarios44`（sol）：缺省下可触发的原因各一个失败场景，再配一个只改触发点、合并成功的对照场景，写死拒绝原因与位置、处理路径、划分与逐输入结果；放 `scenarios/merge-failures/`。[简报](agents/path_merge_calibration_20261128/brief-failure-scenarios44.md) |
+| 失败原因回归场景（55 种拒绝原因已梳理成 [catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)） | **收尾中** `failure-scenarios44`（sol，40 个场景已写好，等全矩阵与库测试；发现零字节写在普通执行中 panic，关闭合并也会复现，按缺陷 FAIL 写死）：缺省下可触发的原因各一个失败场景，再配一个只改触发点、合并成功的对照场景，写死拒绝原因与位置、处理路径、划分与逐输入结果；放 `scenarios/merge-failures/`。[简报](agents/path_merge_calibration_20261128/brief-failure-scenarios44.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：等完备化第二批合入后再做（同一批执行器文件） |
 
 ### 主题 E：其余 clause 与各类卡点
