@@ -1,5 +1,9 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-12-01 主线修复后的 clause 复测
+
+isarch `7c61e199`＋新 IR，`-T 32`。完成：RIVVTYPE 342.51 秒、MVVMATYPE 445.92 秒、`F_MADD_TYPE_D` 54.79 秒（`accrue_fflags` 原生查询 0），错误与未完成路径均 0。未完成：VAESDM 1,824 片后 RSS 保护终止（≥43.55 GiB）；AMO 1,200 秒到限，RSS 26.69 GiB、未完成 164；FVFMATYPE、FVFMTYPE 外限强杀。 [报告](../agents/path_merge_calibration_20261128/result-retest42.md)
+
 ## 2026-12-01 续接分支复用出口片模型
 
 isarch `7c61e199`。交付后 `base_insts.sail:292` 的 `Ok(data)` 分支：已验真出口模型只能回答"标签不同"一侧，`Ok` 侧条件为含合取的析取，原试值无法命中。修复按出口片选择与相容取值找见证并整式验真。半字 LOAD 片内查询 33,138→7,412 节点、293.57→2.38 秒。冻结 SD／LOAD 正式运行：四片约 1,530 秒到齐、认证约 400 秒、首片 Sat 后完成交付；交付前 8 次 `vmem_pte.sail:143` 错误路径检查约 645 秒；监督器漏计进展提前停机，未写出 DAG。矩阵 1,332 格逐格一致，库单测 1,593 项。 [报告](../agents/path_merge_calibration_20261128/result-ok-branch34.md)
