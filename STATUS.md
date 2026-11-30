@@ -45,7 +45,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 路径合并完备化第二批（11 个提交） | `bisect36` 定位完成：前 5 个提交不拖慢；变慢始于 `29d0e35b`（提前返回前共享续行：47 次跨暂停点拆分后，下游 PMP 化简次数不变但单次变贵，PMP 循环 80→163 秒），`8be8d5a1` 使 PMP 前沿 2→64、逻辑臂 6→2,835。**进行中**：`part1-merge39` 先合前 5 个；`slow-fix40`（astra）在保留合并能力下修 `29d0e35b`、`8be8d5a1` 的变慢后合其余 6 个。[定位](agents/path_merge_calibration_20261128/result-bisect36.md) · [简报](agents/path_merge_calibration_20261128/brief-par39.md) |
-| 失败原因回归场景（55 种拒绝原因已梳理成 [catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)） | **已合入** isla `c37fa0d7`：20 对、40 个场景，原有 1,332 格逐格一致。零字节写在普通执行中 panic（关闭合并也会复现），12 格按缺陷 FAIL，**修复中** `zero-byte49`。catalog 待更正：未初始化值、异宽载荷实际能汇合。[报告](agents/path_merge_calibration_20261128/result-failure-scenarios44.md) |
+| 失败原因回归场景（55 种拒绝原因已梳理成 [catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)） | **已合入** isla `c37fa0d7`：20 对、40 个场景，原有 1,332 格逐格一致。零字节写在普通执行中 panic（关闭合并也会复现），已由 isla `bd1b77fb` 修复（零字节读写不再 panic，全矩阵 1,812 格 PASS）。catalog 待更正：未初始化值、异宽载荷实际能汇合。[报告](agents/path_merge_calibration_20261128/result-failure-scenarios44.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：等完备化第二批合入后再做（同一批执行器文件） |
 
 ### 主题 E：其余 clause 与各类卡点
