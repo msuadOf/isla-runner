@@ -33,7 +33,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 幸存候选的有界摘要（回边保留上一段对活跃输入的关系；实际只用到 14 种旧块形状），或给 PMP 1–2 位字段补可枚举上界以减少构图失败 | 待定：正式验收结果出来后再定优先级（若 2 小时内已能写出 DAG，则主题 A 转为提速项） |
+| 幸存候选的有界摘要（回边保留上一段对活跃输入的关系），或给 PMP 1–2 位字段补可枚举上界以减少构图失败 | **进行中** `pmp-bound43`：PMP 小字段由位宽给上界、`Bvand`／`Bvor`／`Bvlshr` 在小组合下可构图；有界摘要待正式验收后再定 |
 | 回边后"本段先反证"与回归场景 L18 | 暂不合入：每窗只结清 35 次，完整查询访问量不变 |
 | 片间并行（四片交给多 worker） | 暂缓：需先扩展区域事务的多前沿交付协议。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
 
@@ -44,18 +44,16 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 路径合并完备化第二批（11 个提交：字符串末次使用后顶层续行、无环区域同指令片段汇合、提前返回前共享续行、闭合时原始出口重新分组、限额与不透明读取等） | 已交付（`perf/merge-recheck17b-20261129`）：矩阵逐格一致或按预期多合并，库单测 1,608 项；但冻结 SD／LOAD 推进变慢（`n=4` 第 4 段 290→450、292→474 秒，RSS 降 14–19%）。**进行中** `bisect36`：逐提交定位变慢原因，给不弃合并能力的修法，再定合入。[复核](agents/path_merge_calibration_20261128/result-merge-recheck17.md) |
+| 路径合并完备化第二批（11 个提交） | `bisect36` 定位完成：前 5 个提交不拖慢；变慢始于 `29d0e35b`（提前返回前共享续行：47 次跨暂停点拆分后，下游 PMP 化简次数不变但单次变贵，PMP 循环 80→163 秒），`8be8d5a1` 使 PMP 前沿 2→64、逻辑臂 6→2,835。**进行中**：`part1-merge39` 先合前 5 个；`slow-fix40`（astra）在保留合并能力下修 `29d0e35b`、`8be8d5a1` 的变慢后合其余 6 个。[定位](agents/path_merge_calibration_20261128/result-bisect36.md) · [简报](agents/path_merge_calibration_20261128/brief-par39.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：等完备化第二批合入后再做（同一批执行器文件） |
-| 库测试 `region_arm_adaptive_gate_samples_then_claims_only_the_large_site` 缺省并发下偶发计数不符 | 待做：疑似测试间共享全局状态，按子进程隔离惯例修；现各任务用 `--test-threads=4` 规避 |
+| 库测试 `region_arm_adaptive_gate_samples_then_claims_only_the_large_site` 缺省并发下偶发计数不符 | **进行中** `flaky41`：定位共享的进程级全局状态，按子进程隔离修，并全库排查同类 |
 
 ### 主题 E：其余 clause 与各类卡点
 
 | 措施 | 状态 |
 | --- | --- |
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | 新 IR 已生成（`output/ir-regen27-20261130/`，含映射整数域修复）。待做：正式验收后用新 IR 与 isarch 最新全量重筛并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [新 IR](agents/path_merge_calibration_20261128/result-ir-regen27.md) |
-| 向量指令复测 | 待做：RIVVTYPE、MVVMATYPE 带上已合入的掩码、乘法修复与循环控制量拆片重测；VAESDM 现按组起点与上界拆出 64–288 片，复查组合数 |
-| 浮点 `F_MADD_TYPE_D` | 比较延后到区域认证已合入（站点原生查询 15→0）。待做：整条指令完成性复测；若仍被浮点公式拖住，再做共享乘积与舍入的精确原语。[结果](agents/path_merge_calibration_20261128/result-fflags-merge32.md) |
-| AMO | 嵌套区域事件载荷共享已合入（事件缓冲 −24%）。待做：更长档复测是否仍触发内存保护。[结果](agents/path_merge_calibration_20261128/result-pt-events32.md) |
+| 向量指令、`F_MADD_TYPE_D`、AMO、向量浮点复测 | **进行中** `retest42`：用 `7c61e199` 与新 IR，600–1,200 秒，看能否完成、卡点与 RSS |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
