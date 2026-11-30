@@ -53,7 +53,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 其余 clause 筛查（335／345 有结果；10 项未启动） | 新 IR 已生成（`output/ir-regen27-20261130/`，含映射整数域修复）。待做：正式验收后用新 IR 与 isarch 最新全量重筛并补跑 10 项。[上轮报告](agents/path_merge_calibration_20261128/result-clause-screen2.md) · [新 IR](agents/path_merge_calibration_20261128/result-ir-regen27.md) |
-| clause 复测（`retest42`，`7c61e199`＋新 IR） | **RIVVTYPE、MVVMATYPE、`F_MADD_TYPE_D` 写出完整 DAG**（342／446／55 秒，错误 0）。未解决：VAESDM 按组起点×上界拆出 1,824 片、RSS 超 32 GiB；AMO 1,200 秒到限（RSS 26.7 GiB），`checked_mem_read@13` 前缀认证 13,342 线程秒、`translateAddr` Ok 分支查询 4,249 线程秒；FVFMATYPE／FVFMTYPE 外限（逐元素浮点区域）。**进行中**：`vaesdm-split45`（只按决定轮数的量拆）、`vec-proofs46`（`masked_add`／`mult_to_bits_half`／`masked_select` 重复范围证明）、`amo-queries47`（两处长查询）。向量浮点待后续。[复测](agents/path_merge_calibration_20261128/result-retest42.md) · [简报](agents/path_merge_calibration_20261128/brief-retest-fix45.md) |
+| clause 复测（`retest42`，`7c61e199`＋新 IR） | **RIVVTYPE、MVVMATYPE、`F_MADD_TYPE_D` 写出完整 DAG**（342／446／55 秒，错误 0）。未解决：VAESDM 按组起点×上界拆出 1,824 片、RSS 超 32 GiB；AMO 1,200 秒到限（RSS 26.7 GiB），`checked_mem_read@13` 前缀认证 13,342 线程秒、`translateAddr` Ok 分支查询 4,249 线程秒；FVFMATYPE／FVFMTYPE 外限（逐元素浮点区域）。**进行中**：`vaesdm-split45`（只按决定轮数的量拆）、`vec-proofs46` 已交付（复用已证范围反例：RIVVTYPE 342→44 秒、MVVMATYPE 446→18 秒，查询 720→16、1,680→48、840→0；路径与逐输入核对一致，[报告](agents/path_merge_calibration_20261128/result-vec-proofs46.md)），全矩阵复验中，通过后合入、`amo-queries47`（两处长查询）。向量浮点待后续。[复测](agents/path_merge_calibration_20261128/result-retest42.md) · [简报](agents/path_merge_calibration_20261128/brief-retest-fix45.md) |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
