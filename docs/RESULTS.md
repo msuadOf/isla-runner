@@ -1,5 +1,16 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-12-01 T1 冻结 SD／LOAD 两小时验收通过
+
+- **受测版本**：Isla `55e23ac1`，即合入 isarch 后的 `d77c384c`。冻结 IR、TOML 和指令编码沿用 formal-2h35：SD 为 `0x0020b023`，LOAD 为 `0x0000b103`。参数为 `-T 32 --path-merging --path-cache-only`，程序限时 7,200 秒。
+- **完成情况**：冻结 SD 在 3,628 秒（4090）、LOAD 在 1,967 秒（本机）写出 `completeness=complete` 的 DAG。两者都只有 1 条正常路径和 3 个 DAG 段，错误、panic、未完成路径均为 0，峰值 RSS 14.5 GiB。
+- **对照**：同一冻结输入在 `7c61e199` 上，LOAD 用 5,559 秒完成，SD 到限未交付。修复后，`vmem_pte.sail:143` 的 21 条失败叶全部局部判死，原生查询为 0 次；修复前同一处 9 次原生查询共 3,620 秒。
+- [验收报告](../agents/path_merge_calibration_20261128/result-arm-error-fix48.md) · [上一轮](../agents/path_merge_calibration_20261128/result-formal-2h35.md)
+
+## 2026-12-01 零字节数据读写
+
+私有 Isla `a35ca6b1` 对照 `e2362199`，`zero-byte-store` 的 12 格从 FAIL 转为 PASS，其余 1,800 格在归一化静态诊断的工作树路径后逐格一致。库测试通过 1,609 项单测、54 项集成测试和 3 项文档测试。 [验收报告](../agents/path_merge_calibration_20261128/result-zero-byte49.md)
+
 ## 2026-12-01 主线修复后的 clause 复测
 
 isarch `7c61e199`＋新 IR，`-T 32`。完成：RIVVTYPE 342.51 秒、MVVMATYPE 445.92 秒、`F_MADD_TYPE_D` 54.79 秒（`accrue_fflags` 原生查询 0），错误与未完成路径均 0。未完成：VAESDM 1,824 片后 RSS 保护终止（≥43.55 GiB）；AMO 1,200 秒到限，RSS 26.69 GiB、未完成 164；FVFMATYPE、FVFMTYPE 外限强杀。 [报告](../agents/path_merge_calibration_20261128/result-retest42.md)
