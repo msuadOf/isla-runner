@@ -20,7 +20,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
 - **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
 - **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：loop-domain50（第二轮）、crypto-regress50（第三轮）、tests-review61，join-relocate51 第二轮在补写报告。
+- **在跑的 Codex 会话**：loop-domain50（第二轮）、crypto-regress50（第三轮）、inner-join62；join-relocate51 第二轮在补写报告。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -46,14 +46,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
   - 期望必须精确、写死，与实现无关；
   - 按语义是否等价来比较，语义上无关的次序不比；
   - 预期的汇合点要实际观测，和期望对不上就报错。
-- **现状**：isarch `7a2b79ab` 全矩阵 192 个场景、2,304 格全部 PASS，没有待实现，也没有 FAIL。
+- **现状**：isarch `6bd6abcb` 全矩阵 195 个场景、2,340 格：2,292 PASS，48 待实现（内层汇合时机，归 inner-join62），0 FAIL。
 
 | 措施 | 状态 |
 | --- | --- |
 | M1–M3：汇合点后移与作用域，以及符号断言吞掉正常路径的主线缺陷 | **已合入** isla `7a2b79ab`，随 value-split51 分支一起合入。终止臂单独交付；引用和 union 载荷推迟到最后一次使用后再汇合；符号断言默认按真假守卫分流，isarch 主路径也生效；读事件按实际次数保存。join-relocate51 第二轮在补写报告。[报告](agents/path_merge_calibration_20261128/result-join-relocate51.md) |
 | M5–M6：按值局部拆分与符号字符串 | **已合入** isla `7a2b79ab`。全矩阵 2,304 格全部 PASS，原来的 28 个 FAIL 和 148 个待实现全部转绿。CSRImm、CSRReg 分别在 68、60 秒写出完整 DAG（之前到限）；RIVVTYPE 的 RetryOperand 336→0。`prefix-kept-after-midregion-failure` 由 Claude 改为一条路径，因为格式化不再拒绝。还没解决的：VSXSEGTYPE 的 RetryOperand 32 次和 UnknownFiniteDomain 32 次；FVVTYPE、FVFMTYPE 在掩码写回处有约 200 次 RetryOperand；VLSEGTYPE 的 IncompatibleState。[报告](agents/path_merge_calibration_20261128/result-value-split51.md) |
-| 汇合点探针，以及全部 190 个场景的判据精确化 | `join-probes59` 已交付（分支 `perf/join-probes59-20261201`）：190 个场景登记了 247 个探针，有限输入的 1,961 行逐输入期望全部穷举，补回了旧 L18 的 32 种输入；内部拒绝原因改为只作诊断；2,280 格中 2,124 PASS、128 待实现、28 已知 FAIL。**进行中** `tests-review61`（astra）：把文档和测试作为一个整体审查，查机制漏洞、语义次序、原则一致性和遗漏的覆盖，审出的问题在同一轮修复，修完再合入。[报告](agents/path_merge_calibration_20261128/result-join-probes59.md) · [审查简报](agents/path_merge_calibration_20261128/brief-tests-review61.md) |
-| `values/symbolic-bitwidth-abstract` 仍期望合并后有 4 组 | 已列入 `join-probes59` 的原则一致性检查：抽象调用事件也应带守卫合并成 1 组 |
+| 汇合点探针，以及全部场景的判据精确化 | **已合入** isla `6bd6abcb`（join-probes59，加 Astra 整体审查后的修正）：共 267 个探针，每个在模型里只有一个调用点；有限输入的 1,981 行逐输入期望全部穷举；按语义等价比较（被写字节按数据和属性的先后比，无关次序不比）；终态逐输入核对；内部指标只作诊断。195 个场景 2,340 格：2,292 PASS、48 待实现、0 FAIL。[探针](agents/path_merge_calibration_20261128/result-join-probes59.md) · [审查](agents/path_merge_calibration_20261128/result-tests-review61.md) |
+| 内层汇合时机：探针查出 6 个场景的内层仍分开执行（循环出口、异常包装的正常返回边、变宽抽象原语、变宽读取之后），共 48 格；外层续接已合并，逐输入结果正确 | **进行中** `inner-join62`（astra）：逐个场景定位根因并做通用修法，`symbolic-bitwidth-abstract` 的 4 组问题也在其中。[简报](agents/path_merge_calibration_20261128/brief-inner-join62.md) |
 | 内部优化开关 `incremental_choice_dag`、`coi_query_slicing` 的去留 | **已了结**：两个开关连同实现一起删除，isla `44d18864`。同机四种组合对照下，段进度、完整 clause 墙钟、峰值 RSS 都没有持续达到 10% 的改善；全矩阵四种组合逐格一致。旧字段和旧参数直接报错，不保留兼容。[报告](agents/path_merge_calibration_20261128/result-switch-eval57.md) |
 | 重审被判“无效”而没合入的优化 | **基本了结**（`reassess58` 原理分级，`remeasure60` 多指标重测）：
 - 原理上有效的 3 项：主线已有等价实现；L18 的 32 种输入已补回。
@@ -64,7 +64,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 [重审](agents/path_merge_calibration_20261128/result-reassess58.md) · [重测](agents/path_merge_calibration_20261128/result-remeasure60.md) |
 | 方案 4.3–4.4：具体化交付代码共用、`try_region` 按阶段拆分 | 随 value-split51 等改动顺手抽取，不单独派任务 |
 
-下一步合入 join-probes59 + tests-review61（汇合点探针与审查修正），合入前 rebase 到主线并重跑全矩阵。
+
 
 ### 主题 E：其余 clause 的卡点
 
