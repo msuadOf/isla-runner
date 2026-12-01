@@ -33,7 +33,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 幸存候选的有界摘要（回边保留上一段对活跃输入的关系），或给 PMP 1–2 位字段补可枚举上界以减少构图失败 | PMP 小字段上界**已合入** isla `c6febf46`（每窗构图失败 13,214→7,460，墙钟无明显变化，[报告](agents/path_merge_calibration_20261128/result-pmp-bound43.md)）；有界摘要待 SD 正式验收后再定 |
+| 后续 segment 增长（R10：每段 PMP／translate ≤ 首段 1.5 倍，现约 2.3–2.5 倍） | PMP 小字段上界已合入 isla `c6febf46`。**进行中** `seg-growth54`（astra）：在最新主线先测逐段比值并分账，再实施通用改法（回边有界摘要或更优方案），两小时复验。[简报](agents/path_merge_calibration_20261128/brief-seg-growth54.md) |
 | 回边后"本段先反证"与回归场景 L18 | 暂不合入：每窗只结清 35 次，完整查询访问量不变 |
 | 片间并行（四片交给多 worker） | 暂缓：需先扩展区域事务的多前沿交付协议。[方案](agents/path_merge_calibration_20261128/result-slice-parallel.md) |
 
@@ -54,14 +54,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 其余 clause 筛查 | `clause-screen3`（isarch `9a5aebd3`＋新 IR）：345 项中 217 完成（+11）、98 到限、7 出错（均为旧有 Sail 断言）、23 无编码；600 秒补测 16 完成、28 到限、4 内存超限。**进行中**（并行）：`crypto-regress50` 向量密码 5 项回退（60–107 秒→>120 秒）定位与修复；`loop-domain50` 30 个有上界循环未证成有限域；`pmp-rss50` STORECON／VLXSEGTYPE／VSXSEGTYPE／VLRETYPE 内存超限诊断。[报告](agents/path_merge_calibration_20261128/result-clause-screen3.md) · [简报](agents/path_merge_calibration_20261128/brief-screen3-follow50.md) |
-| clause 复测（`retest42`，`7c61e199`＋新 IR） | **RIVVTYPE、MVVMATYPE、`F_MADD_TYPE_D` 写出完整 DAG**（342／446／55 秒，错误 0）。未解决：VAESDM 按组起点×上界拆出 1,824 片、RSS 超 32 GiB；AMO 1,200 秒到限（RSS 26.7 GiB），`checked_mem_read@13` 前缀认证 13,342 线程秒、`translateAddr` Ok 分支查询 4,249 线程秒；FVFMATYPE／FVFMTYPE 外限（逐元素浮点区域）。**进行中**：`vaesdm-split45` **已合入** isla `9a5aebd3`（按具体轮数分组：1,824→57 片，RSS >32 GiB→2.8–6.9 GiB；600 秒内仍未写完，41 条路径未完成，[报告](agents/path_merge_calibration_20261128/result-vaesdm-split45.md)）、`vec-proofs46` **已合入** isla `e2362199`（复用已证范围反例：RIVVTYPE 342→44 秒、MVVMATYPE 446→18 秒，查询 720→16、1,680→48、840→0；路径与逐输入核对一致，[报告](agents/path_merge_calibration_20261128/result-vec-proofs46.md)）、`amo-queries47` 未达验收（完整快照新建求解器无效，两处仍有 850／714 秒单次查询、164 条未完成；候选留私有分支不合入，[报告](agents/path_merge_calibration_20261128/result-amo-queries47.md)）。**进行中** `amo-witness52`：错误臂局部反证已合入，在最新主线上复测，Unsat 类复用局部反证／同片析取，Sat 类修补见证或推迟到区域认证（[简报](agents/path_merge_calibration_20261128/brief-amo-witness52.md)）。向量浮点待后续。[复测](agents/path_merge_calibration_20261128/result-retest42.md) · [简报](agents/path_merge_calibration_20261128/brief-retest-fix45.md) |
+| clause 复测（`retest42`，`7c61e199`＋新 IR） | **RIVVTYPE、MVVMATYPE、`F_MADD_TYPE_D` 写出完整 DAG**（342／446／55 秒，错误 0）。未解决：VAESDM 按组起点×上界拆出 1,824 片、RSS 超 32 GiB；AMO 1,200 秒到限（RSS 26.7 GiB），`checked_mem_read@13` 前缀认证 13,342 线程秒、`translateAddr` Ok 分支查询 4,249 线程秒；FVFMATYPE／FVFMTYPE 外限（逐元素浮点区域；**进行中** `vec-fp54`：浮点向量 12 类代表采样找共同热点并修，[简报](agents/path_merge_calibration_20261128/brief-vec-fp54.md)）。**进行中**：`vaesdm-split45` **已合入** isla `9a5aebd3`（按具体轮数分组：1,824→57 片，RSS >32 GiB→2.8–6.9 GiB；600 秒内仍未写完，41 条路径未完成，[报告](agents/path_merge_calibration_20261128/result-vaesdm-split45.md)）、`vec-proofs46` **已合入** isla `e2362199`（复用已证范围反例：RIVVTYPE 342→44 秒、MVVMATYPE 446→18 秒，查询 720→16、1,680→48、840→0；路径与逐输入核对一致，[报告](agents/path_merge_calibration_20261128/result-vec-proofs46.md)）、`amo-queries47` 未达验收（完整快照新建求解器无效，两处仍有 850／714 秒单次查询、164 条未完成；候选留私有分支不合入，[报告](agents/path_merge_calibration_20261128/result-amo-queries47.md)）。**进行中** `amo-witness52`：错误臂局部反证已合入，在最新主线上复测，Unsat 类复用局部反证／同片析取，Sat 类修补见证或推迟到区域认证（[简报](agents/path_merge_calibration_20261128/brief-amo-witness52.md)）。[复测](agents/path_merge_calibration_20261128/result-retest42.md) · [简报](agents/path_merge_calibration_20261128/brief-retest-fix45.md) |
 | 之后 | 探针升至 3600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
 
 | 问题 | 状态 |
 | --- | --- |
-| Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB | 用户同意归档清理；须在无 Codex 任务运行时做 |
+| Codex 会话历史库 `~/.codex/thread_history_1.sqlite` 6.3 GB | **进行中**：该库是 `~/.codex/sessions` rollout 的投影缓存（删后打开 thread 会从 rollout 重建），在线分小批删除 3 天前无活动、未登记在 supervisor 的 thread 投影，再分段 `incremental_vacuum`（库为 incremental auto_vacuum），不需停 Codex |
 | 已合入分支的工作树 | 11-30 清一轮（254→231，证据在 `output/worktree-evidence/`）；其余 170 个工作区不干净、10 个未合入、1 个被 scheduler 引用，暂留；`/data1` 尚余约 390 GB |
 | isla 仓库锁冲突 | 并行任务占用 isla 仓库锁时 `git merge` 会中途停下；合入前先等锁，或在核对工作区与分支一致后用 `commit-tree` 生成双亲合并提交 |
 | 11-28 23:00–11-29 01:00 本机磁盘写阻塞 | 该时段本机计时不可信，结论依赖时需重测 |
