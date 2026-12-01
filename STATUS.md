@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 10 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 11 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -21,7 +21,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **其余 clause**：最新 120 秒短档在 `9a5aebd3` 加新 IR 上跑，345 项中完成 217、到限 98、出错 7、无编码 23；[报告](agents/path_merge_calibration_20261128/result-clause-screen3.md)。
 - **12-01 完成**的项见[归档](agents/status-history-20261201.md)：第二批完备化、错误臂局部反证、按轮数拆片、范围反例复用、零字节读写、失败原因场景等。
 
-**在跑**：10 个 Codex 会话，下文标"进行中"的各项。合入前逐个核对报告，并用 `--no-ff` 合入。
+**在跑**：11 个 Codex 会话，下文标"进行中"的各项。合入前逐个核对报告，并用 `--no-ff` 合入。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -65,7 +65,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 浮点向量 12 类到限（`fp_ge`、`riscv_f32_symbolic_bits`、`accrue_fflags`、`riscv_f64_result_bits` 等） | **进行中** `vec-fp54`。[简报](agents/path_merge_calibration_20261128/brief-vec-fp54.md) |
 | AMO：`checked_mem_read@13` 前缀组认证和 `translateAddr` 标签分支的长查询 | **进行中** `amo-witness52`。第一轮"完整快照新建求解器"无效，未合入。[简报](agents/path_merge_calibration_20261128/brief-amo-witness52.md) |
 | VAESDM：拆片已降到 57 片，但 600 秒内仍有 41 条路径未完成 | 待派：等 `crypto-regress50`（同为 zvkned）出结论后一起看 |
-| 7 项 Sail 断言出错：VLSEGTYPE、VLSSEGTYPE、VLSEGFFTYPE、VSSEGTYPE、VSSSEGTYPE、VFWMACCBF16_VF、VVTYPE | 待查：断言在全符号前态下是确实可达的错误叶，还是缺前态约束。上轮已存在，不是回退 |
+| 7 项 Sail 断言出错：VLSEGTYPE、VLSSEGTYPE、VLSEGFFTYPE、VSSEGTYPE、VSSSEGTYPE、VFWMACCBF16_VF、VVTYPE | **进行中** `sail-assert55`：逐项分为正当错误叶、缺前态约束（配置表达）或 Isla 缺陷，并分别处理。上轮已存在，不是回退。[简报](agents/path_merge_calibration_20261128/brief-sail-assert55.md) |
 | 之后 | 探针加长到 3,600 秒，推进其余 clause 的完整 DAG |
 
 ### 主题 D：环境与维护
