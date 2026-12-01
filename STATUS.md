@@ -46,7 +46,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | 路径合并完备化第二批（11 个提交） | **全部合入**：前 5 个 `cde7f92a`；其余 6 个连同变慢修复 isla `541f49db`（守卫共享、逻辑臂压缩 2,835→251、选择树、投影前缀索引；同机 600 秒 SD 8-4 快 28 秒，LOAD 8-5 快 91 秒并多完成一段；RSS 2.5→3.1／3.5 GiB）。[报告](agents/path_merge_calibration_20261128/result-slow-fix40.md) |
 | 失败原因回归场景（55 种拒绝原因已梳理成 [catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)） | **已合入** isla `c37fa0d7`：20 对、40 个场景，原有 1,332 格逐格一致。零字节写在普通执行中 panic（关闭合并也会复现），已由 isla `bd1b77fb` 修复（零字节读写不再 panic，全矩阵 1,812 格 PASS）。catalog 待更正：未初始化值、异宽载荷实际能汇合。[报告](agents/path_merge_calibration_20261128/result-failure-scenarios44.md) |
-| 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待派：第二批与错误臂修复均已合入，可以开始 |
+| 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 随改动推进：按方案与 Astra 审查，只在触及对应代码时顺手抽取，不单独派任务（下一个触及点：延后模式按值局部拆分，若获批） |
 
 ### 主题 E：其余 clause 与各类卡点
 
