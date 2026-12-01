@@ -6,7 +6,11 @@
   - 构建或运行前，在同一条命令里先 `export CARGO_TARGET_DIR=/var/tmp/codex-scratch/<工作树目录名>/target TMPDIR=/var/tmp/codex-scratch/<工作树目录名>/tmp`。构建产物和临时文件放在 NVMe 上，避开 /data1 机械盘的 IO 阻塞。监督器会建好这个目录并放开写权限；
   - 报告、证据和结论仍写在工作树的 `codex-out/`；
   - 不用 `/dev/shm`，不用 here-document，不 rebase，不合并到 isarch，不 push。
-- **基线**：主线是 isarch `1fcdba53`，已含栈深修复 `26383fd9` 和寄存器读计数的写时复制。验证脚本需要较新的主线时，用 `git merge --no-ff isarch` 跟进。
+- **基线**：主线是 isarch `9749c271`（12-02 已合入原子功能、下标拆片、分段增长、screen4 修复、DAG 导出、深层表达式迭代化）。验证需要较新主线时，用 `git merge --no-ff isarch` 跟进。
+  - **注意**：原子合入后，PMA 改为 11 字段，新 isarch 用旧 10 字段 IR 启动会直接报错。
+  - 跟进主线后，冻结 SD/LOAD 一律改用 `output/frozen-v3-atomic-20261202/`（`rv64d.ir`、`sd.toml`、`load.toml`）；
+  - 没跟进主线的分支，继续用旧输入 `output/formal-2h35-20261201/`；
+  - 两边对照必须用同一套输入。
 - **原则**（用户确认）：
   - **全部能合并**：拒绝合并属于缺口；控制量（值域小、决定执行结构的量）按值拆分，数据照常合并。
   - **不加开关、不加环境变量**：内部优化直接原生合入；配置不留旧字段兼容，遇旧字段报错。
@@ -24,7 +28,7 @@
   - 先写红测，再改实现。
   - Sail 场景要写死逐输入结果和 `join_probes`，只比较语义上必要的顺序。
   - 涉及 path merge 的改动，合入前要跑 `make -C <工作树> test-path-merge` 全矩阵（6–8 片并行，只构建一次），不得新增 FAIL；isla-lib 库单测也要通过。
-- **SD/LOAD 不得变慢**：改了执行器的，用冻结 SD/LOAD（输入在 `output/formal-2h35-20261201/`）跑 600 秒，与 isarch 同机同时对照。
+- **SD/LOAD 不得变慢**：改了执行器的，用冻结 SD/LOAD 跑 600 秒，与 isarch 同机同时对照。输入见上方“基线”一条。
 - **调度**：
   - 长任务交给 scheduler，节点优先 4090，不指定 preston，`-T 32`；
   - 不留脱离会话的进程，结束前确认 controller 都已退出；
