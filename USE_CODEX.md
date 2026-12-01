@@ -59,6 +59,7 @@ Claude ──SendMessage──▶ 中转子代理（只转发指令、回传报�
 3. 范围：可改的文件、不许改的文件和内容；上一轮已提交的内容不要动。
 4. 验收：具体命令、期望数字、对照基准。
 5. 硬性规则：输出和日志只放数据盘（不放 `/home`）；并行协作一律用 git worktree（`git worktree add`，分支 `perf/<任务名>-<日期>`，基线可 detached），基线或探针构建也开独立 worktree，cargo target 放在 worktree 内；默认放 `.worktree/isla-<任务名>-<日期>`，需要时也可放 `/tmp` 或 `/var/tmp`，但必须是 git worktree，**不得复制源码**，便于 `git worktree list` 跟踪；用完 `git worktree remove`；有里程碑时才提交，一个功能一个提交（实现与它的测试同一提交，同质改动合在一起，不拆碎），提交说明用 `类型(范围): 中文描述`（如 `fix(merge): …`、`test(path-merge): …`，格式见 GIT.md）（2026-11-29 用户要求）；`/tmp`、`/var/tmp` 空间不够先清旧文件；中文文档；TDD；`cargo fmt`；未使用变量不加下划线；内部不变量违反直接 panic，不做 fallback；不过度封装、复用已有抽象；git 写操作由 Claude 做。
+   - **不 rebase，交付前整理提交**（2026-12-01 用户要求）：简报里不要让 Codex rebase 到主线。分支落后时由 Claude 用 `--no-ff` 合入，冲突在合并提交里解决；要用最新主线做验证，就把 isarch merge 进私有分支。交付前，把中间提交合并成按功能划分的提交，一个功能一个提交，实现与测试放在同一个提交里。详见 [GIT.md](GIT.md)。
 6. 资源与停止条件：线程数（单个测试 `-T 64`，批量每个 `-T 32`、同时最多 4 个）；磁盘预算；运行多久无进展就停下报告。
 7. 汇报格式：先说结论，再给例子。
 
