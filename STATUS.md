@@ -59,12 +59,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 向量密码 5 项回退：VAESEM、VAESKF1／2、VSHA2MS_VV、ZVKSHA2TYPE，从 60–107 秒变成超过 120 秒 | **进行中** `crypto-regress50`：先分清是 IR 还是 Isla 引起的，再二分并修复。[简报](agents/path_merge_calibration_20261128/brief-screen3-follow50.md) |
+| 向量密码 5 项回退：VAESEM、VAESKF1／2、VSHA2MS_VV、ZVKSHA2TYPE，从 60–107 秒变成超过 120 秒 | 第一轮 **已合入** isla `084beb2f`。根因是我们自己的循环拆片：`918de317` 按起点×上界拆片后，入口查询从 7 次涨到 740 次；`9a5aebd3` 按轮数分组后，片内下标仍是符号值。修法是固定同轮数片里控制量的公共高位。五项改为 150–455 秒写出完整 DAG，VAESDM 首次在 353 秒写出完整 DAG；全矩阵 1,860 格通过。仍比 `d995a40c` 慢 2–6 倍。**进行中**第二轮：入口组合查询批量化（约 2,675 次）；二分 `465e5a93` 之前的求解器准备开销。[报告](agents/path_merge_calibration_20261128/result-crypto-regress50.md) |
 | 30 个有上界的循环证不出有限域（`read_vreg_seg`、`process_v*seg`、`vmem_*_addr` 等） | **进行中** `loop-domain50` |
 | STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB（`pmpReadAddrReg`、`pt_walk`） | 诊断完成 `pmp-rss50`：内存主要花在两处，一是多个活动求解器的 Z3 原生分配（7.6 GiB），二是未发布的事务事件和守卫（数百万条，约 3 GiB）。VLXSEGTYPE、VSXSEGTYPE 有 176 个任务、144 个排队，根子在分叉没合并。候选修法（共享事务守卫的公共子树、辅助求解器批量装入稳定前缀）预计各省约 1 GiB，不到一个数量级。等“全部能合并”合入后重测，再决定做不做。[报告](agents/path_merge_calibration_20261128/result-pmp-rss50.md) |
 | 浮点向量 12 类到限（`fp_ge`、`riscv_f32_symbolic_bits`、`accrue_fflags`、`riscv_f64_result_bits` 等） | 第一轮 **已合入** isla `f2716604`：有限域上界按共享 ITE 值臂做记忆（值臂访问 12,285→36），4 条转为完整 DAG：VFWCVTBF16 27 秒，RFWVVTYPE 457 秒，FVVMTYPE 503 秒，FWVVMATYPE 595 秒。仍到限 8 条，剩余开销在逐元素的出口义务重放、单锚点候选排除，以及 `read_vreg_extra` 有限域缺口（与 `loop-domain50` 相关）。[报告](agents/path_merge_calibration_20261128/result-vec-fp54.md) |
 | AMO：`checked_mem_read@13` 前缀组认证和 `translateAddr` 标签分支的长查询 | **进行中** `amo-witness52`。第一轮"完整快照新建求解器"无效，未合入。[简报](agents/path_merge_calibration_20261128/brief-amo-witness52.md) |
-| VAESDM：拆片已降到 57 片，但 600 秒内仍有 41 条路径未完成 | 待派：等 `crypto-regress50`（同为 zvkned）出结论后一起看 |
 | 7 项 Sail 断言出错：VLSEGTYPE、VLSSEGTYPE、VLSEGFFTYPE、VSSEGTYPE、VSSSEGTYPE、VFWMACCBF16_VF、VVTYPE | **已查清** `sail-assert55`：7 项都是合法前态下可达的 Sail 错误叶（分段访存、BF16 的断言先于非法指令检查；`VVTYPE` 多读了一组寄存器），Isla 无缺陷，配置不改。筛查脚本把错误叶算作“出错”，口径待改：错误叶是合法终态，按是否到限、是否有未完成路径归类。三项分段 load 未完成，归 `loop-domain50`。[报告](agents/path_merge_calibration_20261128/result-sail-assert55.md) |
 | 之后 | 探针加长到 3,600 秒，推进其余 clause 的完整 DAG |
 
