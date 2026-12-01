@@ -55,7 +55,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 汇合点探针，以及全部 190 个场景的判据精确化 | **进行中** `join-probes59`（sol）：在场景里预期汇合的位置放探针，记录每次执行覆盖的输入，按语义等价与期望比对，取代只数次数的 `tail_function`；同时逐场景审计（完整输入、终态守卫、实现细节不作判据、符合“全部能合并”原则、文字与判据一致）。完成后交给 Astra 整体审查文档和测试。[简报](agents/path_merge_calibration_20261128/brief-join-probes59.md) |
 | `values/symbolic-bitwidth-abstract` 仍期望合并后有 4 组 | 已列入 `join-probes59` 的原则一致性检查：抽象调用事件也应带守卫合并成 1 组 |
 | 内部优化开关 `incremental_choice_dag`、`coi_query_slicing` 的去留 | **进行中** `switch-eval57`：在同一台机器上对比开与关，收益达到 10% 以上就缺省打开并删掉开关，否则连实现一起删。[简报](agents/path_merge_calibration_20261128/brief-switch-eval57.md) |
-| 重审被判“无效”而没合入的优化 | **进行中** `reassess58`（astra，只读）：先按原理分三级；不确定的项给出用多个正确指标的重测方案。[简报](agents/path_merge_calibration_20261128/brief-reassess58.md) |
+| 重审被判“无效”而没合入的优化 | `reassess58` 的结论：
+- **肯定有效**的 3 项，主线已有等价实现，旧分支不再合入；旧 L18 场景 32 种输入的覆盖补回，交给 `join-probes59`。
+- **原理上无效**的 3 项丢弃。
+- **不确定**的 fn-memo、anchor-first-bound、amo-queries47，当初判据有偏差，**进行中** `remeasure60` 用五项指标重测：同工作量耗时、完成性、RSS、原生查询、语义一致。
+- 汇合与发布扫描：只补计数观察。
+[报告](agents/path_merge_calibration_20261128/result-reassess58.md) · [重测简报](agents/path_merge_calibration_20261128/brief-remeasure60.md) |
 | 方案 4.3–4.4：具体化交付代码共用、`try_region` 按阶段拆分 | 随 value-split51 等改动顺手抽取，不单独派任务 |
 
 合入顺序：join-relocate51 → value-split51 → join-probes59。每次合入前都 rebase，并重跑全矩阵。
@@ -86,7 +91,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 协作规则（一律用 git worktree、提交说明的格式与粒度、合入用 `--no-ff` 并概括 diff、计划编号不进代码与提交）已写入 [GIT.md](GIT.md) 和 [USE_CODEX.md](USE_CODEX.md)。
 
-### 已决定不做（`reassess58` 重审中，结论可能改变）
+### 已决定不做（12-01 经 `reassess58` 重审；fn-memo、anchor-first-bound、AMO 完整快照三项正由 `remeasure60` 重测）
 
 - 单指令内旁路 `tlb`、非对齐"至多双页分解"：要改 Sail 模型或平台配置，不做。
 - `concrete_length` 负缓存：同世代内重复 0 次。
