@@ -15,6 +15,11 @@
   - **isarch 不支持严格事件顺序**：`ordered_events` 正在另一任务中移除，不要依赖它。
   - **评判看多项指标**：同工作量下的耗时与 CPU、完成性、RSS、原生查询数、语义等价，不拿中间计数当成绩。追求数量级的提升，较小的提升也如实记录。
   - **数据有效性靠语义确认**：不用哈希当门槛。
+- **内存上限：每个任务 32 GiB**（用户 12-02 要求，防止内存打满导致任务被中断）：
+  - scheduler 已对本机、4090、preston 统一启用 `systemd-run` scope 32 GiB 上限，长任务一律交给 scheduler；
+  - 不经过 scheduler、直接执行且可能占大内存的命令（isarch、cargo test、自写的分析工具等），一律加前缀 `systemd-run --user --scope -q -p MemoryMax=32G -p MemorySwapMax=0 --`；沙箱不允许 systemd-run 时，改为交给 scheduler 执行；
+  - 被 32 GiB 上限杀掉时，表示这个做法本身的内存需求过大，要改用更省内存的算法（流式、分批），不要放宽上限；
+  - 本机另有 earlyoom 兜底，会优先杀 isarch、z3、rustc 这类大进程。
 - **测试**：
   - 先写红测，再改实现。
   - Sail 场景要写死逐输入结果和 `join_probes`，只比较语义上必要的顺序。
