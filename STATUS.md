@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | **当前只做 SD／LOAD**（用户 12-01 要求，其余暂停）：最新主线两小时复验在跑；已交付 DAG 的形状与完整性审计在跑（Opus、astra 并行） | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | **当前只做 SD／LOAD**（用户 12-01 要求，其余暂停）：最新主线 `e91f33ee` 两小时复验通过（SD 2,626 秒、LOAD 1,776 秒）；已交付 DAG 的形状与完整性审计在跑（Opus、astra 并行） | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -22,7 +22,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **最新全量重筛 screen4**：345 项中 224 完成、76 到限、22 出错、23 无编码。出错全部是执行器问题，有 9 项相对 screen3 回退。[报告](agents/path_merge_calibration_20261128/result-clause-screen4.md)
 - **已完成项**：12-01 完成的全部移入[归档](agents/status-history-20261201.md)。
 - **当前焦点**（用户 12-01 要求：其他先别管，只看 store、load）：
-  - `sdload-2h65`（sol，受限模式）：最新主线 `e91f33ee` 上 SD／LOAD 两小时正式复验，SD 在 4090、LOAD 在本机。[简报](agents/path_merge_calibration_20261128/brief-sdload-2h65.md)
+  - `sdload-2h65` **通过**：`e91f33ee` 上 SD 2,625.87 秒（4090）、LOAD 1,776.47 秒（本机），均 complete、1 条正常路径 3 段、错误／panic／未完成 0，峰值 RSS 14.4 GiB；比 `d77c384c` 分别提前 1,002、190 秒。报告在 `.worktree/isla-sdload-2h-20261201/codex-out/result-sdload-2h65.md`。
+  - 分支清理（12-02）：isla 删 77 个分支、44 个工作树，根仓库删 7 个；漏合的栈深修复 `26383fd9` 已合入 isarch `dbd933e4`。在跑 `leftovers67`（移植漏合的 `8c73001f` 寄存器读计数写时复制、`c855e24e` 读下标测试）与 `panic-port68`（11-21 scheduler panic 判定补丁移植到 master）。保留：T2 的 fuzz/*、T3 的 rust-testcase*、原子分支、crypto-regress50（排期 5 待讨论）、amo-queries47（排期 7）、根仓库 float／memory（来源较早，待用户定）。
   - DAG 审计：对本机四份完整 DAG（`output/seg-growth54-20261201/` 的 baseformal／formal × SD／LOAD）核对形状、覆盖性（Z3 证全覆盖、Splr 判死叶复核）和具体前态抽样（关 path merge 的具体执行作独立参照）。Opus 与 Codex astra（`dag-audit66-astra`）各自独立做。[简报](agents/path_merge_calibration_20261128/brief-dag-audit66.md)
   - 审计回来后：整理两边用的工具（怎么看、怎么比、怎么转 JSON／SMT-LIB2、新增代码），沉淀为固定的 DAG 调试工具，供后续检验复用。
 - **暂停**（可续接）：deep-expr-iterative64、screen4-panics63。

@@ -1,5 +1,48 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-12-02 最新主线 SD／LOAD 两小时正式复验（isarch `e91f33ee`）
+
+- **结论**：通过。冻结 SD（STORE `0x0020b023`，4090）2,625.87 秒、LOAD（`0x0000b103`，本机）1,776.47 秒写出 `completeness=complete` 的 DAG；各 1 条正常路径、3 段，错误、panic、未完成路径均为 0；峰值 RSS 14.38／14.33 GiB。
+- **配置**：冻结 IR 与 TOML 同 formal-2h35；`-T 32 --path-merging --merge-diagnostics detail --path-cache-only`，程序限时 7,200 秒、外限 7,260 秒。
+- **对照**：相对 `d77c384c` 分别提前 1,002、190 秒；出口义务认证项数（SD 1,585、LOAD 1,554）三轮相同。共享节点负载可能带来波动。
+- 报告：`.worktree/isla-sdload-2h-20261201/codex-out/result-sdload-2h65.md`。
+
+## 2026-12-01 向量密码在循环入口有限域主线上的复验
+
+`e91f33ee`、组合 `e666e196` 的全矩阵分别为 2,352、2,364 格，全数通过。六侧同机 T32 对照中，五个现代版本的五项密码负载在 120 和 300 秒档均以栈溢出退出；`d995a40c` 在 300 秒档完成五项。独立守卫修复 `26383fd9` 的 2,352 格全过，五项均能正常运行到 300 秒，仍为 0/5 完整。 [原始结果与单独修复](../agents/path_merge_calibration_20261128/result-crypto-regress50.md#合并-e91f33ee-后的复验)
+
+## 2026-12-01 向量寄存器分层读取
+
+主线 `960d5d7a` 的 2,340 格和私有候选 `73f409f6` 的 2,352 格全部 PASS。六版 T32 同机对照中，两条 AES 的相同 64 轮墙钟分别从 95.13／120.53 秒减至 58.83／73.06 秒；五项 clause 的 300 秒完整数仍为 0，VAESEM 的整窗内存上升。 [逐项验收](../agents/path_merge_calibration_20261128/result-crypto-regress50.md#第三轮)
+
+## 2026-12-01 循环入口有限域复验
+
+私有 Isla `b2551924` 对照 `960d5d7a`。原 2,340 格逐格一致，新增 12 格和整库通过。12 个 clause 两侧均到达 120 秒程序限时，原生查询合计 23,872 → 22,360 次。冻结 SD／LOAD 在 600 秒内均进入四片。VMVRTYPE 交付 7 → 4 条路径，冻结 SD 的共同访存点晚 8.75 秒。 [逐项证据](../agents/path_merge_calibration_20261128/result-loop-domain50.md#第三轮)
+
+## 2026-12-01 循环、普通返回和变宽操作的内层汇合
+
+以 `6bd6abcb` 为基点，私有候选 `8df2f834` 的八片全矩阵 2,340 PASS。与基准逐格对齐，48 XFAIL 转 PASS，其余 2,292 格保持 PASS。库测试 1,637 通过、28 ignored。 冻结 SD／LOAD 的最大共同访存区域分别提前 8.81／64.37 秒。 [分组证据、冻结对照与短例指标](../agents/path_merge_calibration_20261128/result-inner-join62.md)
+
+## 2026-12-01 汇合点探针与逐输入回归审查
+
+基于 isarch `7a2b79ab` 的私有分支 `b4b2358c` 通过运行器单测 64/64；八片矩阵 2,292 PASS、48 个精确登记的探针分组 XFAIL、0 FAIL、0 XPASS。三个新场景 36 格全过。 [逐格数据与复现](../agents/path_merge_calibration_20261128/result-tests-review61.md)
+
+## 2026-12-01 增量选择图和约束依赖切片
+
+以 isarch `82823b60` 为基点，四组同机 T32 完成冻结 SD／LOAD 600 秒和五条 clause 120 秒对照。私有交付 `671a4dcb` 的 2,280 格与全关基点逐格一致，2,104 PASS、148 XFAIL、28 个既有 FAIL。isla-lib 单测 1,630 通过，54 个集成测试和 3 个文档测试通过，旧 TOML 字段和 CLI 已验证拒绝。 [提交、时刻、RSS 和验证](../agents/path_merge_calibration_20261128/result-switch-eval57.md)
+
+## 2026-12-01 AMO 前缀组和译址标签查询
+
+isarch `d77c384c` 及私有候选 `60a0edd1`、`943c7e74` 在 4090 使用 T32 和同一 RV64D IR／全符号 TOML，均在 1,200 秒到限并写出部分 DAG，0 条执行错误、164 条未完成路径。补采的 30 次 MMIO 前缀组查询均为 Sat。冻结 SD／LOAD 的 600 秒窗口内分段进度相近。重放后的交付候选 `49bff35c` 整库和 1,860 格矩阵通过。 [报告](../agents/path_merge_calibration_20261128/result-amo-witness52.md)
+
+## 2026-12-01 浮点向量有限域上界复用
+
+私有候选 `c49aff90` 对 `d77c384c`，冻结 IR、配置、节点和 `-T 32` 的 600 秒对照中，12 条 clause 有 4 条从到限转为已认证完整 DAG。冻结 SD／LOAD 的访存回边进度持平，LOAD 首段单次变慢在并跑中未稳定复现。矩阵 1,848 格、完整库测试通过。 [逐项结果和复现](../agents/path_merge_calibration_20261128/result-vec-fp54.md)
+
+## 2026-12-01 公共续接路径合并矩阵
+
+Isla 执行器 `d77c384c`、测试分支 `d0ce68b2`，两位宽、两配置、三模式共 2,172 格。1,944 PASS、188 待实现、40 FAIL，原有 1,836 格的程序行为一致。三种逐输入错误和一次组合场景的执行器崩溃已定位，运行器 46 项单测通过。 [复现、逐场景表与证据](../agents/path_merge_calibration_20261128/result-merge-tests53.md)
+
 ## 2026-12-01 T1 冻结 SD／LOAD 两小时验收通过
 
 - **受测版本**：Isla `55e23ac1`，即合入 isarch 后的 `d77c384c`。冻结 IR、TOML 和指令编码沿用 formal-2h35：SD 为 `0x0020b023`，LOAD 为 `0x0000b103`。参数为 `-T 32 --path-merging --path-cache-only`，程序限时 7,200 秒。
@@ -2242,3 +2285,7 @@ Codex sol high 审查 `perf/load-long-root-20261126` 四个提交，三处"充�
 **2026-11-29 跨片断言与跨段成功守卫。** 4090、`-T 32`、1200／1260 秒，候选 `9b7ba5af` 的 `n=2` 第二段活动守卫在入口缩为一个常量。第二段写侧 PMP 39.23 秒，首段 12.48 秒。`n=4` 首段译址 241.15 秒、写侧 PMP 20.43 秒，整组 `@298` 到限未交付。候选与 `2d082383` 的全矩阵 1,260 格逐格一致，Rust 全库和 Python 回归通过。 [逐站数据、命令和测试](../agents/path_merge_calibration_20261128/result-segment-carry3.md)
 
 **2026-11-29 前片化简分账与片内消费修复。** `d995a40c` 对照 `4fc6865b`。4090 `-T 32`、SD 1200／1260 秒中，`n=4` 首段译址 234.44 → 126.92 秒，候选完成第二段 5 笔 PTE 后到限。LOAD 600／630 秒中，4090 及本机 `n=2` 读侧 PMP 段间比值 3.68／3.23，第二段实际读宽均缺测。同形红绿测复现 29 → 1，唯一候选为 4 字节。全矩阵 1,260 格逐格一致，库单测 1,554 项、集成 54 项、文档 3 项和 Python 22 项通过。 [计时、命令及证据](../agents/path_merge_calibration_20261128/result-history-cost4.md)
+
+以 `d77c384c` 为基线、私有提交 `174c3f1e` 为候选，本机冻结 SD 交付 2,127.80 → 1,852.90 秒，LOAD 为 1,801.58 → 2,163.08 秒。四场均 complete、零错误、零未完成路径。R10 后续段耗时与 LOAD 总时长未达标。[报告](../agents/path_merge_calibration_20261128/result-seg-growth54.md)
+
+**2026-12-01 汇合点探针全矩阵。** Isla 基点 `44d18864`，私有候选 `39f2dbab`。B64／B129、通用／长跑、off／recursive／flat 2,280 格全部交付，2,124 PASS、128 XFAIL、28 个既有 FAIL。57 项运行器单测通过。 [命令、逐格对照与输入审计](../agents/path_merge_calibration_20261128/result-join-probes59.md)
