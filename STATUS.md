@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 8 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | SD／LOAD 验收已通过；path merge 全部能合并第一批已合入，回归 2,352 格全部 PASS。最新重筛 345 项中 224 完成。当前优先修复 22 项执行器出错（栈溢出、panic），在跑 2 个会话 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
