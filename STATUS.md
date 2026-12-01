@@ -42,7 +42,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
   - 需要具体值时，按值局部拆分后再合并；
   - 字符串支持符号值。
 - **参考**：[方案](agents/path_merge_calibration_20261128/plan-merge-everything.md) · [失败原因 catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)
-- **现状**：isarch 全矩阵共 153 个场景、1,836 格全部 PASS，无 TODO、FAIL、XFAIL。
+- **现状**：isarch 全矩阵 2,232 格，其中 2,056 PASS、148 待实现、28 已知 FAIL（归属见下表）。
 - **验收**：[能力定义 M1–M8](agents/path_merge_calibration_20261128/merge-everything/capability.md) 中每个场景都合并成功；逐输入结果不放宽。
 
 | 措施 | 状态 |
@@ -50,7 +50,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 审查能力定义和 24 个 Sail 草稿，补进 `scenarios/merge-everything/`，`merge-failures/` 中的失败场景期望改为合并成功 | **已交付** `merge-tests53`（分支 `perf/merge-tests53-20261201`）：新增 28 个、修订 16 个场景，2,172 格中 1,944 PASS、188 待实现、40 FAIL，旧的 1,836 格不变。40 个 FAIL 来自 4 个真实缺陷，其中 3 个 off 模式也错：周期推进丢失（归 effects51）；臂内 `assert(y != 0)` 把正常输入判为失败（归 join-relocate51）；`bits_str` 输出 `#b` 而 Sail 是 `0b`（归 value-split51）；`MergeTerms::expression_sort` 崩溃（归 join-relocate51）。这个分支不单独合入，各实现任务把它并进自己的分支，以其作为验收。[报告](agents/path_merge_calibration_20261128/result-merge-tests53.md) |
 | M1–M3：汇合点后移与作用域（return、NoJoin、RegionEscaped、IncompatibleState、UnionPayload） | 第一轮交付 `join-relocate51`：15 个定向场景、180 格通过。实现了三件事：终止臂单独交付、正常返回共享续接；引用和 union 载荷推迟到最后一次使用之后再汇合；修了符号断言误判。**发现主线正确性问题**：isarch 的 `pessimistic_assert` 在断言可能为假时，把整条路径交付为失败，带符号断言的 clause 因此可能丢掉正常路径；第一轮的修复只在 property 观测模式下生效。**进行中**第二轮：(1) 断言分流对 isarch 缺省生效，并复测 4 个向量 clause；(2) 修组合场景中丢失的读事件；(3) 复验 48 个超外限的格；(4) 冻结 SD／LOAD 对照。[报告](agents/path_merge_calibration_20261128/result-join-relocate51.md) |
 | M5–M6：按值局部拆分与符号字符串（UnknownDeferredMode、UnknownFiniteDomain、RetryOperand，`bits_str` 等） | 第一轮交付 `value-split51`：向量下标按候选值在区域内拆分；新增符号字符串类型，前缀用 `0b`／`0x`，与字面量比较转成源值谓词，打印时不分叉。CSRImm 的拒绝从 8.5 万降到 1,749，CSRReg 从 10 万降到 1,749。仍需要具体值的站点：`set_X` 的延后查询，以及向量的 `init_masked_source`、`read_vreg_seg`、`read_vreg_extra`、`sail_ones`。四小时上限到时全矩阵没跑完，Claude 正在补跑；跑完后派第二轮处理剩余站点。[报告](agents/path_merge_calibration_20261128/result-value-split51.md) |
-| M4：StateEffect 的十个子原因改为带守卫的状态更新 | **进行中** `effects51`（sol） |
+| M4：StateEffect 的十个子原因改为带守卫的状态更新 | **已合入** isla `93ea3c22`（`effects51`），同时带入了共享回归场景。M4 的 120 格全过。修复了普通分叉丢周期的问题（off 模式同样受影响）。不透明写回调、外部 I/O 仍然拒绝。主线暂带 28 格已知 FAIL：断言 12 格、`bits_str` 12 格、组合场景 4 格，等 join-relocate51、value-split51 第二轮合入后转绿。[报告](agents/path_merge_calibration_20261128/result-effects51.md) |
 | 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 随 `value-split51` 等改动顺手抽取，不单独派任务 |
 
 三个实现任务和测试任务都改执行器或测试目录，按完成先后依次 rebase、合入；测试任务的场景是实现任务的最终验收。
