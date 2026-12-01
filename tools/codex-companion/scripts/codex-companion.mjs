@@ -490,7 +490,17 @@ async function executeTaskRun(request) {
     defaultPrompt: resumeThreadId ? DEFAULT_CONTINUE_PROMPT : "",
     model: request.model,
     effort: request.effort,
-    sandbox: request.write ? "danger-full-access" : "read-only",
+    sandbox: request.writeRoots ? "workspace-write" : request.write ? "danger-full-access" : "read-only",
+    turnCwd: request.writeRoots ? request.writeRoots[0] : null,
+    sandboxPolicy: request.writeRoots
+      ? {
+          type: "workspaceWrite",
+          writableRoots: request.writeRoots,
+          networkAccess: true,
+          excludeSlashTmp: true,
+          excludeTmpdirEnvVar: true
+        }
+      : null,
     onProgress: request.onProgress,
     persistThread: true,
     threadName: resumeThreadId ? null : buildPersistentTaskThreadName(request.prompt || DEFAULT_CONTINUE_PROMPT)
@@ -603,13 +613,14 @@ function buildTaskJob(workspaceRoot, taskMetadata, write) {
   });
 }
 
-function buildTaskRequest({ cwd, model, effort, prompt, write, resumeLast, resumeThreadId = null, jobId }) {
+function buildTaskRequest({ cwd, model, effort, prompt, write, writeRoots = null, resumeLast, resumeThreadId = null, jobId }) {
   return {
     cwd,
     model,
     effort,
     prompt,
     write,
+    writeRoots,
     resumeLast,
     resumeThreadId,
     jobId
@@ -764,7 +775,7 @@ async function handleReview(argv) {
 
 async function handleTask(argv) {
   const { options, positionals } = parseCommandInput(argv, {
-    valueOptions: ["model", "effort", "cwd", "prompt-file", "resume-thread", "resume-job"],
+    valueOptions: ["model", "effort", "cwd", "prompt-file", "resume-thread", "resume-job", "write-roots"],
     booleanOptions: ["json", "write", "resume-last", "resume", "fresh", "background"],
     aliasMap: {
       m: "model"
@@ -807,7 +818,21 @@ async function handleTask(argv) {
       "warning: --resume-last resumes the most recent thread of the whole workspace and can pick the wrong session when several run in parallel; use --resume-thread <session id> instead."
     );
   }
-  const write = Boolean(options.write);
+  // --write-roots a,b,c：只允许写这些绝对路径（第一项作为回合工作目录），其余位置只读；与 --write 互斥。
+  const writeRoots = options["write-roots"]
+    ? String(options["write-roots"]).split(",").map((item) => item.trim()).filter(Boolean)
+    : null;
+  if (writeRoots) {
+    if (options.write) {
+      throw new Error("--write-roots cannot be combined with --write.");
+    }
+    for (const root of writeRoots) {
+      if (!path.isAbsolute(root)) {
+        throw new Error(`--write-roots requires absolute paths: ${root}`);
+      }
+    }
+  }
+  const write = Boolean(options.write) || Boolean(writeRoots);
   const taskMetadata = buildTaskRunMetadata({
     prompt,
     resumeLast: resumeLast || Boolean(resumeThreadId)
@@ -824,6 +849,7 @@ async function handleTask(argv) {
       effort,
       prompt,
       write,
+      writeRoots,
       resumeLast,
       resumeThreadId,
       jobId: job.id
@@ -843,6 +869,7 @@ async function handleTask(argv) {
         effort,
         prompt,
         write,
+        writeRoots,
         resumeLast,
         resumeThreadId,
         jobId: job.id,

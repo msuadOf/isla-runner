@@ -32,6 +32,36 @@ COMMIT = re.compile(r"(?<![0-9a-f])(?=[0-9a-f]{7,40}\b)(?=[0-9a-f]*[a-f])[0-9a-f
 LOG_PREFIX = re.compile(r"^\[(?:codex|\d{4}-\d\d-\d\dT[^\]]+)\]\s*")
 
 
+
+def worktree_write_roots(worktree):
+    """只放开一个私有工作树写权限：工作树本身、它在主仓库的管理目录、对象库，以及 perf/* 分支的 ref 与日志。
+
+    主仓库工作区、isarch 等其他分支的 ref、packed-refs 与配置均不可写，
+    Codex 因此无法把改动合进主线（2026-12-01 用户要求）。
+    """
+    tree = Path(worktree).resolve(strict=True)
+    pointer = tree / ".git"
+    if not pointer.is_file():
+        raise RuntimeError(f"{tree} 不是 git worktree（.git 应为指向管理目录的文件）")
+    text = pointer.read_text().strip()
+    if not text.startswith("gitdir:"):
+        raise RuntimeError(f"无法解析 {pointer}")
+    gitdir = (tree / text.split(":", 1)[1].strip()).resolve(strict=True)
+    head = (gitdir / "HEAD").read_text().strip()
+    if not head.startswith("ref: refs/heads/perf/"):
+        raise RuntimeError(f"{tree} 检出的不是 perf/* 私有分支：{head}")
+    commondir = gitdir / "commondir"
+    common = (gitdir / commondir.read_text().strip()).resolve(strict=True) if commondir.exists() else gitdir.parent.parent
+    refs = common / "refs" / "heads" / "perf"
+    logs = common / "logs" / "refs" / "heads" / "perf"
+    refs.mkdir(parents=True, exist_ok=True)
+    logs.mkdir(parents=True, exist_ok=True)
+    out = tree / "codex-out"
+    out.mkdir(exist_ok=True)
+    # 例外：scheduler 共享的调度状态（节点预约锁、daemon 状态、缓存，不含代码），否则 Codex 无法派本机和 4090 的任务（2026-12-01 用户确认）。
+    runtime = Path(__file__).resolve().parent.parent / "scheduler" / "runtime"
+    return [str(tree), str(gitdir), str(common / "objects"), str(refs), str(logs), str(runtime)]
+
 class CompanionError(RuntimeError):
     pass
 
@@ -161,7 +191,9 @@ class Supervisor:
         self.save()
         args = ["--resume-thread", thread] if thread else ["--fresh"]
         args.extend(["--model", job["model"], "--effort", job["effort"]])
-        if not job["read_only"]:
+        if job.get("write_roots"):
+            args.extend(["--write-roots", ",".join(job["write_roots"])])
+        elif not job["read_only"]:
             args.append("--write")
         prompt = job["prompt"]
         if job["continuation"] == "question":
@@ -457,6 +489,7 @@ def start(root, args):
                 "poll": args.poll_seconds, "stale": args.stale_min * 60,
                 "cooldown": args.cooldown_min * 60, "max_resume": args.max_resume,
                 "companion": replacement,
+                "write_roots": worktree_write_roots(args.worktree) if args.worktree else None,
                 "env": {key: os.environ[key] for key in
                         ("PATH", "CODEX_HOME", "CODEX_COMPANION_DATA", "CODEX_COMPANION_SOCK") if key in os.environ},
             }
@@ -597,6 +630,7 @@ def main():
     begin.add_argument("--effort", help="缺省：新开会话 high；续跑沿用会话原强度")
     begin.add_argument("--resume-thread")
     begin.add_argument("--read-only", action="store_true")
+    begin.add_argument("--worktree", help="私有工作树路径：只允许写该工作树（及其分支的 git 管理目录），其余位置只读")
     begin.add_argument("--poll-seconds", type=nonnegative, default=5)
     begin.add_argument("--stale-min", type=nonnegative, default=20)
     begin.add_argument("--cooldown-min", type=nonnegative, default=10)
