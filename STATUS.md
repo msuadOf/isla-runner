@@ -20,7 +20,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
 - **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
 - **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：clause-screen4、沙箱试点。
+- **在跑的 Codex 会话**：stack-overflow63、screen4-panics63（均为受限模式）。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -76,14 +76,14 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB | 诊断完成：根子是分叉没合并（176 个任务）。等主题 B 合入后重测，再决定是否做"共享守卫子树"等修法（每项约省 1 GiB）。[报告](agents/path_merge_calibration_20261128/result-pmp-rss50.md) |
 | AMO 仍到限 | 通用改进已合入 `e7d670cd`。MMIO 的 30 次长查询全部是 Sat，需要能在完整前提上验真的见证。等主题 B 合入后重测。[报告](agents/path_merge_calibration_20261128/result-amo-witness52.md) |
 | 筛查口径：把错误叶算成“出错”（7 项向量断言都是可达的 Sail 错误叶，见 `sail-assert55`） | 待改：下一轮全量重筛时，错误叶按合法终态处理，出错只算执行错误、panic、保护终止 |
-| 下一轮全量重筛 | **进行中** `clause-screen4`（sol）：在最新主线上用 120 秒短档跑全部 345 项，采用新口径（错误叶不算出错），与 screen3 逐项对比，单独列出回退；600 秒复测 PMP 内存超限的 4 项、AMO 和浮点向量。[简报](agents/path_merge_calibration_20261128/brief-clause-screen4.md) |
+| 全量重筛 screen4（最新主线，新口径） | **已完成**：224 完成（+7）、76 到限、22 出错、23 无编码。16 项由到限转为完成（CSRImm、CSRReg 等）；9 项回退。出错 22 项都是执行器问题：13 项向量密码栈溢出，3 个 panic，2 个执行错误，3 个 `get_slice_int` 符号长度，1 个 RSS 超限。600 秒档里，VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 撑满 600 秒，峰值 9–14 GiB，不再超过 16 GiB；AMO、STORECON 仍触发 16 GiB 保护。**进行中**（受限模式）：`stack-overflow63`（astra）把深 ITE 上的递归改为迭代；`screen4-panics63`（sol）修 panic、执行错误和符号长度。[报告](agents/path_merge_calibration_20261128/result-clause-screen4.md) |
 
 ### 主题 D：环境与维护
 
 | 问题 | 状态 |
 | --- | --- |
-| Codex 会话历史库 `~/.codex/thread_history_1.sqlite`，6.5 GB | **暂停**：已删除约 3,600 个 3 天前不活跃的 thread 投影（39 万行），尚未回收空间。为排查续接故障先停了下来，核对后确认在跑会话的投影都还在、没有误删。等没有 Codex 任务在跑时，和 daemon 重启一起做完：先续删，再 `incremental_vacuum` |
-| Codex app-server 续接故障 | 12-01 起，续接 join-relocate51、loop-domain50 的会话时报 `no rollout found`，rollout 文件和投影其实都在，新开会话不受影响。已改为新开会话接手（loop-domain50-r3）。**待办**：没有 Codex 任务在跑时重启 daemon（pid 1885846，11-26 启动） |
+| Codex 会话历史库 | **已清理**：删除 6.5G 的 `thread_history_1.sqlite`，daemon 自动重建了新库（10M）；删除 183 个两天前的 rollout，`sessions` 3.9→3.3G。`logs_2.sqlite`（118M）被用户的 codex 命令行和 VS Code 插件占用，保留不动 |
+| Codex 权限模式 | 受限模式已启用（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`；Codex 无法自行合入主线。全权限模式（`--write`）保留，遇到问题时临时使用。三轮试点都通过。分支名自定，但须带目录前缀。旧 daemon 已停，续接故障随之消失 |
 | 已合入旧分支清理 | **已完成**（用户 12-01 授权）：删除 20 个分支、14 个工作树；5 个被文档引用的证据目录先移到 `output/<工作树名>-evidence/`；`/data1` 可用空间 430→481G。`pin-shape13` 的工作树已损坏，只剩 `target`，直接删除了目录 |
 | bisect36 探针工作树（detached，内容已 rebase 进 isarch） | 等用户处理：auto-mode 分类器拦下了删除命令 |
 | `/data1` 用户配额（btrfs qgroup） | `df` 显示有空间也可能已经写不进；要用实际写入来探测。12-01 09:00–09:20 写满期间的数据，各任务已复核 |
