@@ -41,7 +41,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 2 | screen4 的 panic 和执行错误 8 项 | `screen4-panics63-r3`（sol）在跑 |
 | 3 | screen4 由完成退回到限的 6 项 | `screen4-regress72`（sol）在跑 |
 | 4 | 内存超过 16 GiB（FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE；AMO、STORECON 等原子合入后处理） | `rss-16g73`（sol）在跑 |
-| 5 | 向量密码按寄存器组下标拆片（控制量按值拆、数据合并） | `crypto-index-split74`（astra）在跑 |
+| 5 | 向量密码按寄存器组下标拆片（控制量按值拆、数据合并） | 已合入 isarch `0d327ebf`：循环内读 32 槽→1 槽，矩阵 2,364 全过；密码负载 300 秒内仍 0/5 完整，VAESKF RSS 约 3 倍，后续继续攻超时 |
 | 6 | 后续 segment 增长 R10 第二轮 | `seg-growth-r2-75`（sol）在跑 |
 | 7 | AMO 长查询 | 等 0c 合入后用新 IR 派 |
 | 8 | 移除严格事件顺序（`ordered_events=true` 直接 panic）、删无界循环场景、补无序回归和原因覆盖表 | `drop-ordered71`（sol）在跑 |
