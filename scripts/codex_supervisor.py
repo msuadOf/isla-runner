@@ -34,7 +34,7 @@ LOG_PREFIX = re.compile(r"^\[(?:codex|\d{4}-\d\d-\d\dT[^\]]+)\]\s*")
 
 
 def worktree_write_roots(worktree):
-    """只放开一个私有工作树写权限：工作树本身、它在主仓库的管理目录、对象库，以及 perf/* 分支的 ref 与日志。
+    """只放开一个私有工作树写权限：工作树本身、它在主仓库的管理目录、对象库，以及该分支所在前缀目录的 ref 与日志。
 
     主仓库工作区、isarch 等其他分支的 ref、packed-refs 与配置均不可写，
     Codex 因此无法把改动合进主线（2026-12-01 用户要求）。
@@ -48,12 +48,18 @@ def worktree_write_roots(worktree):
         raise RuntimeError(f"无法解析 {pointer}")
     gitdir = (tree / text.split(":", 1)[1].strip()).resolve(strict=True)
     head = (gitdir / "HEAD").read_text().strip()
-    if not head.startswith("ref: refs/heads/perf/"):
-        raise RuntimeError(f"{tree} 检出的不是 perf/* 私有分支：{head}")
+    if not head.startswith("ref: refs/heads/"):
+        raise RuntimeError(f"{tree} 没有检出分支：{head}")
+    branch = head[len("ref: refs/heads/"):]
+    # 分支名自选，但须带目录前缀（如 fix/xxx、perf/xxx）：git 在 ref 所在目录建锁文件，
+    # 只能按目录放开写权限；顶层分支（isarch、master 等）与前缀目录分离，因此保持只读。
+    if "/" not in branch or branch in ("isarch", "master", "main"):
+        raise RuntimeError(f"分支 {branch} 须带目录前缀（如 fix/{branch}），以免放开顶层 ref 目录")
     commondir = gitdir / "commondir"
     common = (gitdir / commondir.read_text().strip()).resolve(strict=True) if commondir.exists() else gitdir.parent.parent
-    refs = common / "refs" / "heads" / "perf"
-    logs = common / "logs" / "refs" / "heads" / "perf"
+    parent = branch.rsplit("/", 1)[0]
+    refs = common / "refs" / "heads" / parent
+    logs = common / "logs" / "refs" / "heads" / parent
     refs.mkdir(parents=True, exist_ok=True)
     logs.mkdir(parents=True, exist_ok=True)
     out = tree / "codex-out"
@@ -630,7 +636,7 @@ def main():
     begin.add_argument("--effort", help="缺省：新开会话 high；续跑沿用会话原强度")
     begin.add_argument("--resume-thread")
     begin.add_argument("--read-only", action="store_true")
-    begin.add_argument("--worktree", help="私有工作树路径：只允许写该工作树（及其分支的 git 管理目录），其余位置只读")
+    begin.add_argument("--worktree", help="私有工作树路径（分支名自选，须带目录前缀）：只允许写该工作树、其分支的 git 管理目录与调度状态，其余位置只读")
     begin.add_argument("--poll-seconds", type=nonnegative, default=5)
     begin.add_argument("--stale-min", type=nonnegative, default=20)
     begin.add_argument("--cooldown-min", type=nonnegative, default=10)
