@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | **LOAD 已通过正式验收**（5,559 秒，`complete` DAG，错误／panic／未完成均为 0）；SD 在 7,200 秒到限，卡在交付前 `vmem_pte.sail:143` 错误臂认证（9 次累计 3,620 秒），修复中（`arm-error-fix48`） | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收通过**（isla `d77c384c`：SD 3,628 秒、LOAD 1,967 秒，`complete` DAG，错误／panic／未完成均为 0）。下一步：其余 345 clause（`clause-screen3` 重筛中） | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -22,8 +22,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| T1 正式 2 小时验收 | `formal-2h35`（`7c61e199`）：**LOAD 通过**；SD 未通过（交付前错误臂认证耗时，3 条 `ProgramStopped`）。修好后复验 SD。[报告](agents/path_merge_calibration_20261128/result-formal-2h35.md) |
-| 交付前错误臂认证（`vmem_pte.sail:143` `pte_W ⇒ pte_R`，TLB 命中臂，沿缓存选择链追回填项点，段越多越慢） | 诊断完成 [arm-error37](agents/path_merge_calibration_20261128/result-arm-error37.md)；**进行中** `arm-error-fix48`（sol）：沿 ITE 链局部反证为主，同片析取批证为辅，验收为 SD／LOAD 2 小时内写出完整 DAG。[简报](agents/path_merge_calibration_20261128/brief-arm-error-fix48.md) |
+| T1 正式 2 小时验收 | **通过**：`arm-error-fix48` 在 isla `d77c384c` 上 SD 3,628 秒、LOAD 1,967 秒写出完整 DAG，零错误零未完成，峰值 RSS 14.5 GiB。[报告](agents/path_merge_calibration_20261128/result-arm-error-fix48.md) · [上一轮](agents/path_merge_calibration_20261128/result-formal-2h35.md) |
+| 交付前错误臂认证（`vmem_pte.sail:143`） | **已合入** isla `d77c384c`：沿 ITE 链局部反证（布尔部分用 Splr），21 叶全部判死，38／20 秒，原生查询 0；未决叶按片析取批证。新增依赖 `splr`。 |
 
 ### 主题 A：分段访存循环后续段越跑越慢
 
@@ -46,7 +46,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | 路径合并完备化第二批（11 个提交） | **全部合入**：前 5 个 `cde7f92a`；其余 6 个连同变慢修复 isla `541f49db`（守卫共享、逻辑臂压缩 2,835→251、选择树、投影前缀索引；同机 600 秒 SD 8-4 快 28 秒，LOAD 8-5 快 91 秒并多完成一段；RSS 2.5→3.1／3.5 GiB）。[报告](agents/path_merge_calibration_20261128/result-slow-fix40.md) |
 | 失败原因回归场景（55 种拒绝原因已梳理成 [catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)） | **已合入** isla `c37fa0d7`：20 对、40 个场景，原有 1,332 格逐格一致。零字节写在普通执行中 panic（关闭合并也会复现），已由 isla `bd1b77fb` 修复（零字节读写不再 panic，全矩阵 1,812 格 PASS）。catalog 待更正：未初始化值、异宽载荷实际能汇合。[报告](agents/path_merge_calibration_20261128/result-failure-scenarios44.md) |
-| 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待做：第二批已合入；与 `arm-error-fix48`（错误臂认证）改同一批执行器文件，等它合入后再派 |
+| 方案 4.3–4.4：两条具体化路径共用交付代码，`try_region` 按阶段拆分 | 待派：第二批与错误臂修复均已合入，可以开始 |
 
 ### 主题 E：其余 clause 与各类卡点
 
