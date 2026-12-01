@@ -66,7 +66,14 @@ def worktree_write_roots(worktree):
     out.mkdir(exist_ok=True)
     # 例外：scheduler 共享的调度状态（节点预约锁、daemon 状态、缓存，不含代码），否则 Codex 无法派本机和 4090 的任务（2026-12-01 用户确认）。
     runtime = Path(__file__).resolve().parent.parent / "scheduler" / "runtime"
-    return [str(tree), str(gitdir), str(common / "objects"), str(refs), str(logs), str(runtime)]
+    # 构建产物和临时文件放到 NVMe 上的 /var/tmp，避免 /data1（bcache 机械盘）IO 阻塞（2026-12-02 用户要求）。
+    # 每个工作树一个目录，随工作树一起删除；简报里用 CARGO_TARGET_DIR 和 TMPDIR 指向它。
+    scratch = SCRATCH_ROOT / tree.name
+    (scratch / "tmp").mkdir(parents=True, exist_ok=True)
+    return [str(tree), str(gitdir), str(common / "objects"), str(refs), str(logs), str(runtime), str(scratch)]
+
+
+SCRATCH_ROOT = Path("/var/tmp/codex-scratch")
 
 class CompanionError(RuntimeError):
     pass
