@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 10 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 9 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -21,7 +21,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **其余 clause**：最新 120 秒短档在 `9a5aebd3` 加新 IR 上跑，345 项中完成 217、到限 98、出错 7、无编码 23；[报告](agents/path_merge_calibration_20261128/result-clause-screen3.md)。
 - **12-01 完成**的项见[归档](agents/status-history-20261201.md)：第二批完备化、错误臂局部反证、按轮数拆片、范围反例复用、零字节读写、失败原因场景等。
 
-**在跑**：10 个 Codex 会话，下文标"进行中"的各项。合入前逐个核对报告，并用 `--no-ff` 合入。
+**在跑**：9 个 Codex 会话，下文标"进行中"的各项。合入前逐个核对报告，并用 `--no-ff` 合入。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -61,7 +61,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- |
 | 向量密码 5 项回退：VAESEM、VAESKF1／2、VSHA2MS_VV、ZVKSHA2TYPE，从 60–107 秒变成超过 120 秒 | **进行中** `crypto-regress50`：先分清是 IR 还是 Isla 引起的，再二分并修复。[简报](agents/path_merge_calibration_20261128/brief-screen3-follow50.md) |
 | 30 个有上界的循环证不出有限域（`read_vreg_seg`、`process_v*seg`、`vmem_*_addr` 等） | **进行中** `loop-domain50` |
-| STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB（`pmpReadAddrReg`、`pt_walk`） | **进行中** `pmp-rss50`（回合曾中断，已续跑） |
+| STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB（`pmpReadAddrReg`、`pt_walk`） | 诊断完成 `pmp-rss50`：内存主要花在两处，一是多个活动求解器的 Z3 原生分配（7.6 GiB），二是未发布的事务事件和守卫（数百万条，约 3 GiB）。VLXSEGTYPE、VSXSEGTYPE 有 176 个任务、144 个排队，根子在分叉没合并。候选修法（共享事务守卫的公共子树、辅助求解器批量装入稳定前缀）预计各省约 1 GiB，不到一个数量级。等“全部能合并”合入后重测，再决定做不做。[报告](agents/path_merge_calibration_20261128/result-pmp-rss50.md) |
 | 浮点向量 12 类到限（`fp_ge`、`riscv_f32_symbolic_bits`、`accrue_fflags`、`riscv_f64_result_bits` 等） | **进行中** `vec-fp54`。[简报](agents/path_merge_calibration_20261128/brief-vec-fp54.md) |
 | AMO：`checked_mem_read@13` 前缀组认证和 `translateAddr` 标签分支的长查询 | **进行中** `amo-witness52`。第一轮"完整快照新建求解器"无效，未合入。[简报](agents/path_merge_calibration_20261128/brief-amo-witness52.md) |
 | VAESDM：拆片已降到 57 片，但 600 秒内仍有 41 条路径未完成 | 待派：等 `crypto-regress50`（同为 zvkned）出结论后一起看 |
