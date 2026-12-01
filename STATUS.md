@@ -2,7 +2,7 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。这一条已于 12-01 通过：SD 用 3,628 秒，LOAD 用 1,967 秒。现在推进其余 clause，同时提升 path merge 能力。
 
-最后更新为 2026-12-02 凌晨。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-12-02 凌晨（排期全部并行派出）。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
@@ -28,22 +28,26 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
   - 审计回来后：整理两边用的工具（怎么看、怎么比、怎么转 JSON／SMT-LIB2、新增代码），沉淀为固定的 DAG 调试工具，供后续检验复用。
 - **暂停**（可续接）：deep-expr-iterative64、screen4-panics63。
 
-### 排期（按优先级）
+### 排期（12-02 全部并行派出）
 
 | # | 事项 | 状态 |
 | --- | --- | --- |
-| 0 | **SD／LOAD：最新主线复验 + 已交付 DAG 审计 + 审计工具沉淀** | **进行中**，见上方“当前焦点” |
-| 1 | **崩溃类回退：向量密码 13 项栈溢出**。`Exp::map_var` 等递归遍历在深层嵌套表达式上耗尽线程栈；VSHA2MS_VV 的循环入口把 528 个守卫串成 527 层 `Or` | **暂停** `deep-expr-iterative64`（astra）：找全递归点、改为迭代，单测深度 ≥1 万。前一会话两次被内容过滤误报打断，已换中性措辞的简报重开。[简报](agents/path_merge_calibration_20261128/brief-deep-expr-iterative64.md) |
-| 2 | **崩溃类回退：3 个 panic、2 个执行错误、3 个 `get_slice_int` 符号长度**：MVVCOMPRESS（`merge_terms.rs:35` unreachable）、MASKTYPEI（缓存签名重复）、VXTYPE（`no_smt.rs:425`）、VIOTA_M、VFUNARY0、NITYPE／NVTYPE／NXTYPE | **暂停** `screen4-panics63`（sol）。[简报](agents/path_merge_calibration_20261128/brief-screen4-panics63.md) |
-| 3 | **screen4 的 9 项回退**：MASKTYPEV、MVVTYPE、VCLMUL_VX、VMVRTYPE、VSM3C_VI、VSM3ME_VV（完成→到限），以及 MVVCOMPRESS、VAESZ_VS、VIOTA_M（完成→出错，与 1、2 重叠） | 待派：等 1、2 合入后重测；仍回退的逐项定位（报告已给出首个差异站点） |
-| 4 | **内存超过 16 GiB**：AMO、STORECON、FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE | 待定：VLXSEGTYPE 等三项已降到 9–14 GiB；剩下这几项等 1–3 之后重测，再决定是否做"共享守卫子树"、辅助求解器批量装入等改动（[诊断](agents/path_merge_calibration_20261128/result-pmp-rss50.md)） |
-| 5 | **向量密码比 `d995a40c` 慢**：合并后各轮写回叠加成上千层 ITE | 待和用户讨论：把向量寄存器组下标当作控制量按值拆片（只拆下标，数据仍合并）。分层读取（第三轮）因 RSS 上升未合入。[报告](agents/path_merge_calibration_20261128/result-crypto-regress50.md) |
-| 6 | **后续 segment 增长（R10）**：第八段是首段的 2.13／2.25 倍，验收要求 ≤1.5 倍 | 待派第二轮：剩余差额分散在化简、构图、定义投影、寄存器读回，逐项计时后挑能降一个数量级的点。[报告](agents/path_merge_calibration_20261128/result-seg-growth54.md) |
-| 7 | **AMO**：MMIO 的长查询全部是 Sat，需要能在完整前提上验真的见证；"完整快照新建求解器"暂无结论 | 待 4 重测后一并判定 |
-| 8 | **回归覆盖缺口**：StateEffect 的 LoopExitShape、LoopExitPrefix 没有专门场景 | 待补：随下一个改动循环折叠的任务一起写 |
-| 9 | **全量重筛 screen5** | 待 1–3 合入后再派 |
+| 0 | SD／LOAD：最新主线两小时复验 | **通过**（`e91f33ee`：SD 2,626 秒、LOAD 1,776 秒） |
+| 0a | 已交付 DAG 审计 | Opus 已交付：形状正确，抽样 427/427 一致；Z3 全覆盖证明超时未出结论；发现 manifest 漏记被过滤的 225 个模型异常臂（satp 保留模式）。Astra `dag-audit66-astra` 在跑 |
+| 0b | manifest 如实记录臂级过滤 | `filtered-arms77`（sol）在跑 |
+| 0c | 原子分支并入主线（sail-riscv + isla），新 IR 和冻结 TOML v2（含 satp 合法模式约束） | `atomic-merge69`（sol，全权限）在跑；合入后 SD／LOAD 在新 IR 上重跑两小时作新基线 |
+| 0d | scheduler panic 判定移植到 master | `panic-port68` 在跑 |
+| 1 | 向量密码 13 项栈溢出 | `deep-expr-iterative64-r2`（astra）在跑：先在含 `26383fd9` 的新主线复测 |
+| 2 | screen4 的 panic 和执行错误 8 项 | `screen4-panics63-r3`（sol）在跑 |
+| 3 | screen4 由完成退回到限的 6 项 | `screen4-regress72`（sol）在跑 |
+| 4 | 内存超过 16 GiB（FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE；AMO、STORECON 等原子合入后处理） | `rss-16g73`（sol）在跑 |
+| 5 | 向量密码按寄存器组下标拆片（控制量按值拆、数据合并） | `crypto-index-split74`（astra）在跑 |
+| 6 | 后续 segment 增长 R10 第二轮 | `seg-growth-r2-75`（sol）在跑 |
+| 7 | AMO 长查询 | 等 0c 合入后用新 IR 派 |
+| 8 | 移除严格事件顺序（`ordered_events=true` 直接 panic）、删无界循环场景、补无序回归和原因覆盖表 | `drop-ordered71`（sol）在跑 |
+| 9 | 全量重筛 screen5（`1fcdba53`） | `screen5-76`（sol）在跑 |
+| 10 | 把审计工具整理成固定的 DAG 调试工具（Opus 的 `audit_dump` 快速导出、Python 求值器等） | Astra 审计交付后做 |
 | — | 片间并行（四片交给多个 worker） | 暂缓：需要先扩展区域事务的多前沿交付协议 |
-| — | 方案 4.3–4.4：具体化交付代码共用、`try_region` 按阶段拆分 | 随相关改动顺手抽取，不单独派任务 |
 
 ### 环境与维护
 
