@@ -44,7 +44,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 6 | 后续 segment 增长 R10 第二轮 | 第二轮已合入 isarch `b9814c1b`：译址历史声明读取每段约 1,000 万次→168 次，构图降 17%–20%，总墙钟持平。R10 未达标（候选 SD 最慢 PMP 窗为首段 1.93 倍），余量在原生化简与未归属的解释执行，现有探针拆不开；是否开第三轮待定 |
 | 7 | AMO 长查询 | 等 0c 合入后用新 IR 派 |
 | 8 | 移除严格事件顺序（`ordered_events=true` 直接 panic）、删无界循环场景、补无序回归和原因覆盖表 | `drop-ordered71`（sol）在跑 |
-| 9 | 全量重筛 screen5（`1fcdba53`） | `screen5-76`（sol）在跑 |
+| 9 | 全量重筛 screen5（`1fcdba53`） | 完成：345 项中完成 218、到限 97、出错 7、无编码 23（screen4 为 224/76/22/23）。7 项出错里 6 项已由 screen4 修复 `25bc20c9` 解决；RMVVTYPE 到限时 panic 交给 `program-stop-panic82` 修。完成→到限的 6 项（MASKTYPEX、VFWCVTBF16_F_F_V、VXMCTYPE、VXMTYPE、WVXTYPE、ZICBOP）与 CLMULR（缓存写入时撞调度外限）留待新基线上的 screen6 复核。[报告](output/screen5-76-20261202/result-screen5-76.md) |
 | 10 | 把审计工具整理成固定的 DAG 调试工具（Opus 的 `audit_dump` 快速导出、Python 求值器等） | 已完成：`isarch export-dag`（isarch `c4dd7813`，SD/LOAD 每份约 25 秒）＋ `tools/dag-audit/`；验收复现审计结论（形状正确、两版等价、30 前态 28 一致 2 预期拒绝，唯一缺口为 S/U 态 satp 保留模式）。isarch crate 库测试有 7 项基线即失败的旧问题待查 |
 | — | 片间并行（四片交给多个 worker） | 暂缓：需要先扩展区域事务的多前沿交付协议 |
 
