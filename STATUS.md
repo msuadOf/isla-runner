@@ -46,7 +46,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 7 | AMO 长查询 | 等 0c 合入后用新 IR 派 |
 | 8 | 移除严格事件顺序（`ordered_events=true` 直接 panic）、删无界循环场景、补无序回归和原因覆盖表 | `drop-ordered71`（sol）在跑 |
 | 9 | 全量重筛 screen5（`1fcdba53`） | `screen5-76`（sol）在跑 |
-| 10 | 把审计工具整理成固定的 DAG 调试工具（Opus 的 `audit_dump` 快速导出、Python 求值器等） | Astra 审计交付后做 |
+| 10 | 把审计工具整理成固定的 DAG 调试工具（Opus 的 `audit_dump` 快速导出、Python 求值器等） | 已完成：`isarch export-dag`（isarch `c4dd7813`，SD/LOAD 每份约 25 秒）＋ `tools/dag-audit/`；验收复现审计结论（形状正确、两版等价、30 前态 28 一致 2 预期拒绝，唯一缺口为 S/U 态 satp 保留模式）。isarch crate 库测试有 7 项基线即失败的旧问题待查 |
 | — | 片间并行（四片交给多个 worker） | 暂缓：需要先扩展区域事务的多前沿交付协议 |
 
 ### 环境与维护
