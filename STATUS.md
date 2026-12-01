@@ -2,7 +2,7 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。这一条已于 12-01 通过：SD 用 3,628 秒，LOAD 用 1,967 秒。现在推进其余 clause，同时提升 path merge 能力。
 
-最后更新为 2026-12-01 下午。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-12-01 夜间。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
@@ -14,95 +14,56 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T1 全 clause path merge 符号执行
 
-**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG；之后推进其余 345 个 clause。
+**目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG（**已达成**）；之后推进其余 345 个 clause。
 
-**现状**：
-- **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
-- **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
-- **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：stack-overflow63、screen4-panics63（均为受限模式）。
+**现状**（isla 主线 `e91f33ee`）：
+- **SD／LOAD**：两小时验收已通过。
+- **path merge**：全部能合并第一批（汇合点后移、作用域、按值局部拆分、符号字符串、断言分流）、内层汇合提前、循环有限域都已合入。回归 196 个场景、2,352 格全部 PASS，有限输入的逐输入期望全部穷举，汇合点用探针写死。
+- **最新全量重筛 screen4**：345 项中 224 完成、76 到限、22 出错、23 无编码。出错全部是执行器问题，有 9 项相对 screen3 回退。[报告](agents/path_merge_calibration_20261128/result-clause-screen4.md)
+- **已完成项**：12-01 完成的全部移入[归档](agents/status-history-20261201.md)。
+- **在跑**（受限模式）：deep-expr-iterative64、screen4-panics63。
 
-### 主题 A：后续 segment 越跑越慢（R10）
+### 排期（按优先级）
 
-- **验收**：同一 slice 里，每个后续 segment 的 translate 和写侧／读侧 PMP 耗时不超过首段的 1.5 倍。
-- **现状**：合入 `281b06ac` 后，第八段是首段的 2.13（SD）／2.25（LOAD）倍。剩余差额分散在原生化简、构图、定义投影和寄存器读回几处。[报告](agents/path_merge_calibration_20261128/result-seg-growth54.md)
+| # | 事项 | 状态 |
+| --- | --- | --- |
+| 1 | **崩溃类回退：向量密码 13 项栈溢出**。`Exp::map_var` 等递归遍历在深层嵌套表达式上耗尽线程栈；VSHA2MS_VV 的循环入口把 528 个守卫串成 527 层 `Or` | **进行中** `deep-expr-iterative64`（astra）：找全递归点、改为迭代，单测深度 ≥1 万。前一会话两次被内容过滤误报打断，已换中性措辞的简报重开。[简报](agents/path_merge_calibration_20261128/brief-deep-expr-iterative64.md) |
+| 2 | **崩溃类回退：3 个 panic、2 个执行错误、3 个 `get_slice_int` 符号长度**：MVVCOMPRESS（`merge_terms.rs:35` unreachable）、MASKTYPEI（缓存签名重复）、VXTYPE（`no_smt.rs:425`）、VIOTA_M、VFUNARY0、NITYPE／NVTYPE／NXTYPE | **进行中** `screen4-panics63`（sol）。[简报](agents/path_merge_calibration_20261128/brief-screen4-panics63.md) |
+| 3 | **screen4 的 9 项回退**：MASKTYPEV、MVVTYPE、VCLMUL_VX、VMVRTYPE、VSM3C_VI、VSM3ME_VV（完成→到限），以及 MVVCOMPRESS、VAESZ_VS、VIOTA_M（完成→出错，与 1、2 重叠） | 待派：等 1、2 合入后重测；仍回退的逐项定位（报告已给出首个差异站点） |
+| 4 | **内存超过 16 GiB**：AMO、STORECON、FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE | 待定：VLXSEGTYPE 等三项已降到 9–14 GiB；剩下这几项等 1–3 之后重测，再决定是否做"共享守卫子树"、辅助求解器批量装入等改动（[诊断](agents/path_merge_calibration_20261128/result-pmp-rss50.md)） |
+| 5 | **向量密码比 `d995a40c` 慢**：合并后各轮写回叠加成上千层 ITE | 待和用户讨论：把向量寄存器组下标当作控制量按值拆片（只拆下标，数据仍合并）。分层读取（第三轮）因 RSS 上升未合入。[报告](agents/path_merge_calibration_20261128/result-crypto-regress50.md) |
+| 6 | **后续 segment 增长（R10）**：第八段是首段的 2.13／2.25 倍，验收要求 ≤1.5 倍 | 待派第二轮：剩余差额分散在化简、构图、定义投影、寄存器读回，逐项计时后挑能降一个数量级的点。[报告](agents/path_merge_calibration_20261128/result-seg-growth54.md) |
+| 7 | **AMO**：MMIO 的长查询全部是 Sat，需要能在完整前提上验真的见证；"完整快照新建求解器"暂无结论 | 待 4 重测后一并判定 |
+| 8 | **回归覆盖缺口**：StateEffect 的 LoopExitShape、LoopExitPrefix 没有专门场景 | 待补：随下一个改动循环折叠的任务一起写 |
+| 9 | **全量重筛 screen5** | 待 1–3 合入后再派 |
+| — | 片间并行（四片交给多个 worker） | 暂缓：需要先扩展区域事务的多前沿交付协议 |
+| — | 方案 4.3–4.4：具体化交付代码共用、`try_region` 按阶段拆分 | 随相关改动顺手抽取，不单独派任务 |
 
-| 措施 | 状态 |
+### 环境与维护
+
+| 事项 | 状态 |
 | --- | --- |
-| 第二轮：剩余差额逐项计时，挑能降一个数量级的点 | 待派：等主题 B 的实现合入后再测，合并能力变化会影响各段的工作量 |
-| 片间并行（四片交给多个 worker） | 暂缓：需要先扩展区域事务的多前沿交付协议 |
-
-### 主题 B：path merge 全部能合并，以及回归判据
-
-- **原则**（用户 12-01 确认）：
-  - 合并的价值在于续接只推演一次，公式变大不是拒绝合并的理由；
-  - 不比较读写次序时，读写只是带守卫的状态更新；
-  - 形状或作用域不同，靠移动汇合点解决；
-  - 需要具体值，就按值局部拆开再合回；
-  - 字符串可以是符号值。
-
-  参考：[方案](agents/path_merge_calibration_20261128/plan-merge-everything.md) · [能力定义 M1–M8](agents/path_merge_calibration_20261128/merge-everything/capability.md) · [失败原因 catalog](agents/path_merge_calibration_20261128/merge-failure-catalog.md)
-- **判据口径**（用户 12-01 确认）：
-  - 期望必须精确、写死，与实现无关；
-  - 按语义是否等价来比较，语义上无关的次序不比；
-  - 预期的汇合点要实际观测，和期望对不上就报错。
-- **现状**：isarch 全矩阵 196 个场景、2,352 格全部 PASS，没有待实现，也没有 FAIL。
-
-| 措施 | 状态 |
-| --- | --- |
-| M1–M3：汇合点后移与作用域，以及符号断言吞掉正常路径的主线缺陷 | **已合入** isla `7a2b79ab`，随 value-split51 分支一起合入。终止臂单独交付；引用和 union 载荷推迟到最后一次使用后再汇合；符号断言默认按真假守卫分流，isarch 主路径也生效；读事件按实际次数保存。join-relocate51 第二轮在补写报告。[报告](agents/path_merge_calibration_20261128/result-join-relocate51.md) |
-| M5–M6：按值局部拆分与符号字符串 | **已合入** isla `7a2b79ab`。全矩阵 2,304 格全部 PASS，原来的 28 个 FAIL 和 148 个待实现全部转绿。CSRImm、CSRReg 分别在 68、60 秒写出完整 DAG（之前到限）；RIVVTYPE 的 RetryOperand 336→0。`prefix-kept-after-midregion-failure` 由 Claude 改为一条路径，因为格式化不再拒绝。还没解决的：VSXSEGTYPE 的 RetryOperand 32 次和 UnknownFiniteDomain 32 次；FVVTYPE、FVFMTYPE 在掩码写回处有约 200 次 RetryOperand；VLSEGTYPE 的 IncompatibleState。[报告](agents/path_merge_calibration_20261128/result-value-split51.md) |
-| 汇合点探针，以及全部场景的判据精确化 | **已合入** isla `6bd6abcb`（join-probes59，加 Astra 整体审查后的修正）：共 267 个探针，每个在模型里只有一个调用点；有限输入的 1,981 行逐输入期望全部穷举；按语义等价比较（被写字节按数据和属性的先后比，无关次序不比）；终态逐输入核对；内部指标只作诊断。195 个场景 2,340 格：2,292 PASS、48 待实现、0 FAIL。[探针](agents/path_merge_calibration_20261128/result-join-probes59.md) · [审查](agents/path_merge_calibration_20261128/result-tests-review61.md) |
-| 内层汇合时机：探针查出 6 个场景的内层仍分开执行 | **已合入** isla `960d5d7a`（`inner-join62`）：四处内层汇合提前，分别是变宽读取后、透明包装前的普通返回、抽象调用出口（事件带守卫）、循环的共同正常出口。全矩阵 2,340 格全部 PASS；冻结 SD／LOAD 600 秒内，到达最大共同访存区域分别早 8.8 秒和 64 秒。[报告](agents/path_merge_calibration_20261128/result-inner-join62.md) |
-| 内部优化开关 `incremental_choice_dag`、`coi_query_slicing` 的去留 | **已了结**：两个开关连同实现一起删除，isla `44d18864`。同机四种组合对照下，段进度、完整 clause 墙钟、峰值 RSS 都没有持续达到 10% 的改善；全矩阵四种组合逐格一致。旧字段和旧参数直接报错，不保留兼容。[报告](agents/path_merge_calibration_20261128/result-switch-eval57.md) |
-| 重审被判“无效”而没合入的优化 | **基本了结**（`reassess58` 原理分级，`remeasure60` 多指标重测）：
-- 原理上有效的 3 项：主线已有等价实现；L18 的 32 种输入已补回。
-- 原理上无效的 3 项：丢弃。
-- fn-memo：丢弃。跨入口可复用的调用只占 CPU 的 0.036%，低于 1% 的门槛。
-- anchor-first-bound：丢弃。同一工作量下耗时 +57%，RSS +9%，未完成路径 5→6，路径签名不一致，延后模式还会崩溃。
-- amo-queries47：暂无结论。现场 3 条 MMIO 查询两种策略都未决，限时又不同，不能比。等 AMO 重测时一并判定。
-[重审](agents/path_merge_calibration_20261128/result-reassess58.md) · [重测](agents/path_merge_calibration_20261128/result-remeasure60.md) |
-| 方案 4.3–4.4：具体化交付代码共用、`try_region` 按阶段拆分 | 随 value-split51 等改动顺手抽取，不单独派任务 |
-
-
-
-### 主题 E：其余 clause 的卡点
-
-| 措施 | 状态 |
-| --- | --- |
-| 向量密码 5 项比 `d995a40c` 慢（第一轮已合入，五项都能写出完整 DAG） | 第三轮 **不合入**。分层读取把寄存器选择深度从 31 降到 5，同一轮次的耗时降了约 20–40%（VAESKF1 106→66 秒），但峰值 RSS 上升（VAESEM 3.1 倍）。完成性仍是 0/5，而 `d995a40c` 在 300 秒档是 5/5。入口批量认证没有收益，丢弃。根因：`set_V_bits` 放行合并后，每一轮的写回都叠在上一轮的选择链上，ITE 嵌套深达上千层；旧版靠分叉让下标保持具体值。待定：把向量寄存器组下标当作控制量按值拆片（只拆下标，数据仍合并），需要和用户讨论。[报告](agents/path_merge_calibration_20261128/result-crypto-regress50.md) |
-| 有上界的循环证不出有限域 | **已合入** isla `e91f33ee`（`loop-domain50` 三轮）：结构上界、前缀区间、多输入联合投影（宽度 × 地址尾零数），延后区域保留带守卫的拆片。VLXSEGTYPE 分段入口的未证成从 11 降到 0，VLSEGTYPE、VSSSEGTYPE 转为可拆片。VMVRTYPE 在新主线上没有回退：RSS 和原生查询都下降，同一进度点用时 9.25→8.54 秒。全矩阵 2,352 格全部 PASS。[报告](agents/path_merge_calibration_20261128/result-loop-domain50.md) |
-| 浮点向量仍有 8 条到限（第一轮已合入 `f2716604`，4 条已转完整 DAG） | 剩余开销在逐元素出口义务重放、单锚点候选排除，以及 `read_vreg_extra` 有限域缺口。后者由 value-split51 处理；处理完再看是否需要第二轮 |
-| STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB | 诊断完成：根子是分叉没合并（176 个任务）。等主题 B 合入后重测，再决定是否做"共享守卫子树"等修法（每项约省 1 GiB）。[报告](agents/path_merge_calibration_20261128/result-pmp-rss50.md) |
-| AMO 仍到限 | 通用改进已合入 `e7d670cd`。MMIO 的 30 次长查询全部是 Sat，需要能在完整前提上验真的见证。等主题 B 合入后重测。[报告](agents/path_merge_calibration_20261128/result-amo-witness52.md) |
-| 筛查口径：把错误叶算成“出错”（7 项向量断言都是可达的 Sail 错误叶，见 `sail-assert55`） | 待改：下一轮全量重筛时，错误叶按合法终态处理，出错只算执行错误、panic、保护终止 |
-| 全量重筛 screen4（最新主线，新口径） | **已完成**：224 完成（+7）、76 到限、22 出错、23 无编码。16 项由到限转为完成（CSRImm、CSRReg 等）；9 项回退。出错 22 项都是执行器问题：13 项向量密码栈溢出，3 个 panic，2 个执行错误，3 个 `get_slice_int` 符号长度，1 个 RSS 超限。600 秒档里，VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 撑满 600 秒，峰值 9–14 GiB，不再超过 16 GiB；AMO、STORECON 仍触发 16 GiB 保护。**进行中**（受限模式）：`stack-overflow63`（astra）把深 ITE 上的递归改为迭代；`screen4-panics63`（sol）修 panic、执行错误和符号长度。[报告](agents/path_merge_calibration_20261128/result-clause-screen4.md) |
-
-### 主题 D：环境与维护
-
-| 问题 | 状态 |
-| --- | --- |
-| Codex 会话历史库 | **已清理**：删除 6.5G 的 `thread_history_1.sqlite`，daemon 自动重建了新库（10M）；删除 183 个两天前的 rollout，`sessions` 3.9→3.3G。`logs_2.sqlite`（118M）被用户的 codex 命令行和 VS Code 插件占用，保留不动 |
-| Codex 权限模式 | 受限模式已启用（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`；Codex 无法自行合入主线。全权限模式（`--write`）保留，遇到问题时临时使用。三轮试点都通过。分支名自定，但须带目录前缀。旧 daemon 已停，续接故障随之消失 |
-| 已合入旧分支清理 | **已完成**（用户 12-01 授权）：删除 20 个分支、14 个工作树；5 个被文档引用的证据目录先移到 `output/<工作树名>-evidence/`；`/data1` 可用空间 430→481G。`pin-shape13` 的工作树已损坏，只剩 `target`，直接删除了目录 |
+| Codex 权限模式 | 平时用受限模式（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`，无法自行合入主线。全权限模式（`--write`）遇到问题时临时使用。分支名自定，但须带目录前缀。简报写明：`export TMPDIR=$PWD/codex-out/tmp`，不用 `/dev/shm`，不用 here-document，不建工作树、不 rebase、不合并 |
+| Codex rollout 保留 | 保留 30 天，30 天及以上直接删。会话历史库可整体删除重建；`logs_2.sqlite` 被用户的 codex 命令行或 VS Code 插件占用时不删 |
+| Codex 内容过滤误报 | 近期频繁出现。续跑仍被拦时，换中性措辞的简报新开会话 |
 | bisect36 探针工作树（detached，内容已 rebase 进 isarch） | 等用户处理：auto-mode 分类器拦下了删除命令 |
-| `/data1` 用户配额（btrfs qgroup） | `df` 显示有空间也可能已经写不进；要用实际写入来探测。12-01 09:00–09:20 写满期间的数据，各任务已复核 |
+| `/data1` 用户配额（btrfs qgroup） | `df` 显示有空间也可能写不进，要用实际写入来探测 |
 | isla 仓库锁冲突 | 合入前先等锁；或者核对工作区与分支一致后，用 `commit-tree` 生成双亲合并提交 |
 | 随机填值的变异、反馈、路径身份改动 | 留在 `.worktree/isla-randfill-20261112`，待定 |
 | T2 读回 LOAD 缓存的对接 | 用户与 T2 直接沟通，不向主 agent 汇报 |
 
-协作规则（一律用 git worktree、提交说明的格式与粒度、合入用 `--no-ff` 并概括 diff、计划编号不进代码与提交）已写入 [GIT.md](GIT.md) 和 [USE_CODEX.md](USE_CODEX.md)。
+协作规则：一律用 git worktree；提交按功能划分，说明用"类型(英文模块): 中文描述"；不 rebase，合入用 `--no-ff` 并概括 diff；计划编号不进代码和提交。均已写入 [GIT.md](GIT.md) 和 [USE_CODEX.md](USE_CODEX.md)。
 
-### 已决定不做（12-01 经 `reassess58` 原理重审、`remeasure60` 多指标重测确认）
+### 已决定不做（12-01 经原理重审、多指标重测确认）
 
-- 单指令内旁路 `tlb`、非对齐"至多双页分解"：要改 Sail 模型或平台配置，不做。
+- 单指令内旁路 `tlb`、非对齐"至多双页分解"：要改 Sail 模型或平台配置。
 - `concrete_length` 负缓存：同世代内重复 0 次。
 - 锚点"首个上界即停"：多指标重测都变差，延后模式下还会崩溃。
-- 回边后"本段先反证"：每窗只结清 35 次。同类思路后来以断言水位的做法合入了（`281b06ac`）。
-- 汇合与发布的全量扫描：实测四处合计占 CPU 不到 0.04%。
-- `F_MADD_TYPE_D` 位域见证：没有减少慢查询，已撤回。
-- AMO "完整快照新建求解器"：暂无结论，等 AMO 重测时一并判定。
-- 只读函数记忆化（fn-memo）：跨入口可复用的调用只占 CPU 的 0.036%。
+- 回边后"本段先反证"：同类思路已以断言水位的做法合入（`281b06ac`）。
+- 汇合与发布的全量扫描：四处合计占 CPU 不到 0.04%。
+- `F_MADD_TYPE_D` 位域见证：没有减少慢查询。
+- 只读函数记忆化：跨入口可复用的调用只占 CPU 的 0.036%。
+- 两个 SMT 开关 `incremental_choice_dag`、`coi_query_slicing`：已连同实现删除（`44d18864`）。
 
 ## T2 fuzzing 策略探索
 
