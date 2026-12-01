@@ -20,7 +20,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
 - **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
 - **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：crypto-regress50（第三轮）。
+- **在跑的 Codex 会话**：crypto-regress50（第三轮）、clause-screen4。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -76,7 +76,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB | 诊断完成：根子是分叉没合并（176 个任务）。等主题 B 合入后重测，再决定是否做"共享守卫子树"等修法（每项约省 1 GiB）。[报告](agents/path_merge_calibration_20261128/result-pmp-rss50.md) |
 | AMO 仍到限 | 通用改进已合入 `e7d670cd`。MMIO 的 30 次长查询全部是 Sat，需要能在完整前提上验真的见证。等主题 B 合入后重测。[报告](agents/path_merge_calibration_20261128/result-amo-witness52.md) |
 | 筛查口径：把错误叶算成“出错”（7 项向量断言都是可达的 Sail 错误叶，见 `sail-assert55`） | 待改：下一轮全量重筛时，错误叶按合法终态处理，出错只算执行错误、panic、保护终止 |
-| 下一轮全量重筛 | 待派：主题 B 的实现合入后，在最新主线上用新口径跑 120 秒档，与 screen3 逐项对比 |
+| 下一轮全量重筛 | **进行中** `clause-screen4`（sol）：在最新主线上用 120 秒短档跑全部 345 项，采用新口径（错误叶不算出错），与 screen3 逐项对比，单独列出回退；600 秒复测 PMP 内存超限的 4 项、AMO 和浮点向量。[简报](agents/path_merge_calibration_20261128/brief-clause-screen4.md) |
 
 ### 主题 D：环境与维护
 
