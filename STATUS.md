@@ -20,7 +20,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
 - **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
 - **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：join-relocate51、value-split51、loop-domain50、crypto-regress50（以上四个是第二轮），以及 switch-eval57、reassess58、join-probes59。
+- **在跑的 Codex 会话**：join-relocate51、value-split51、loop-domain50、以上为第二轮；另有 crypto-regress50 第三轮、tests-review61。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -55,12 +55,13 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 汇合点探针，以及全部 190 个场景的判据精确化 | `join-probes59` 已交付（分支 `perf/join-probes59-20261201`）：190 个场景登记了 247 个探针，有限输入的 1,961 行逐输入期望全部穷举，补回了旧 L18 的 32 种输入；内部拒绝原因改为只作诊断；2,280 格中 2,124 PASS、128 待实现、28 已知 FAIL。**进行中** `tests-review61`（astra）：把文档和测试作为一个整体审查，查机制漏洞、语义次序、原则一致性和遗漏的覆盖，审出的问题在同一轮修复，修完再合入。[报告](agents/path_merge_calibration_20261128/result-join-probes59.md) · [审查简报](agents/path_merge_calibration_20261128/brief-tests-review61.md) |
 | `values/symbolic-bitwidth-abstract` 仍期望合并后有 4 组 | 已列入 `join-probes59` 的原则一致性检查：抽象调用事件也应带守卫合并成 1 组 |
 | 内部优化开关 `incremental_choice_dag`、`coi_query_slicing` 的去留 | **已了结**：两个开关连同实现一起删除，isla `44d18864`。同机四种组合对照下，段进度、完整 clause 墙钟、峰值 RSS 都没有持续达到 10% 的改善；全矩阵四种组合逐格一致。旧字段和旧参数直接报错，不保留兼容。[报告](agents/path_merge_calibration_20261128/result-switch-eval57.md) |
-| 重审被判“无效”而没合入的优化 | `reassess58` 的结论：
-- **肯定有效**的 3 项，主线已有等价实现，旧分支不再合入；旧 L18 场景 32 种输入的覆盖补回，交给 `join-probes59`。
-- **原理上无效**的 3 项丢弃。
-- **不确定**的 fn-memo、anchor-first-bound、amo-queries47，当初判据有偏差，**进行中** `remeasure60` 用五项指标重测：同工作量耗时、完成性、RSS、原生查询、语义一致。
-- 汇合与发布扫描：只补计数观察。
-[报告](agents/path_merge_calibration_20261128/result-reassess58.md) · [重测简报](agents/path_merge_calibration_20261128/brief-remeasure60.md) |
+| 重审被判“无效”而没合入的优化 | **基本了结**（`reassess58` 原理分级，`remeasure60` 多指标重测）：
+- 原理上有效的 3 项：主线已有等价实现；L18 的 32 种输入已补回。
+- 原理上无效的 3 项：丢弃。
+- fn-memo：丢弃。跨入口可复用的调用只占 CPU 的 0.036%，低于 1% 的门槛。
+- anchor-first-bound：丢弃。同一工作量下耗时 +57%，RSS +9%，未完成路径 5→6，路径签名不一致，延后模式还会崩溃。
+- amo-queries47：暂无结论。现场 3 条 MMIO 查询两种策略都未决，限时又不同，不能比。等 AMO 重测时一并判定。
+[重审](agents/path_merge_calibration_20261128/result-reassess58.md) · [重测](agents/path_merge_calibration_20261128/result-remeasure60.md) |
 | 方案 4.3–4.4：具体化交付代码共用、`try_region` 按阶段拆分 | 随 value-split51 等改动顺手抽取，不单独派任务 |
 
 合入顺序：join-relocate51 → value-split51 → join-probes59。每次合入前都 rebase，并重跑全矩阵。
@@ -91,16 +92,16 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 协作规则（一律用 git worktree、提交说明的格式与粒度、合入用 `--no-ff` 并概括 diff、计划编号不进代码与提交）已写入 [GIT.md](GIT.md) 和 [USE_CODEX.md](USE_CODEX.md)。
 
-### 已决定不做（12-01 经 `reassess58` 重审；fn-memo、anchor-first-bound、AMO 完整快照三项正由 `remeasure60` 重测）
+### 已决定不做（12-01 经 `reassess58` 原理重审、`remeasure60` 多指标重测确认）
 
 - 单指令内旁路 `tlb`、非对齐"至多双页分解"：要改 Sail 模型或平台配置，不做。
 - `concrete_length` 负缓存：同世代内重复 0 次。
-- 锚点"首个上界即停"：认证失败时白做，还会改变下游的拆分顺序。
+- 锚点"首个上界即停"：多指标重测都变差，延后模式下还会崩溃。
 - 回边后"本段先反证"：每窗只结清 35 次。同类思路后来以断言水位的做法合入了（`281b06ac`）。
 - 汇合与发布的全量扫描：实测四处合计占 CPU 不到 0.04%。
 - `F_MADD_TYPE_D` 位域见证：没有减少慢查询，已撤回。
-- AMO "完整快照新建求解器"：两处热点的单次查询仍要 850／714 秒。
-- 只读函数记忆化（fn-memo）：真实 LOAD 中查表 5,895 次只命中 14 次。
+- AMO "完整快照新建求解器"：暂无结论，等 AMO 重测时一并判定。
+- 只读函数记忆化（fn-memo）：跨入口可复用的调用只占 CPU 的 0.036%。
 
 ## T2 fuzzing 策略探索
 
