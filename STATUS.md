@@ -20,7 +20,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
 - **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
 - **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：loop-domain50（第二轮）、crypto-regress50（第三轮）、inner-join62；join-relocate51 第二轮在补写报告。
+- **在跑的 Codex 会话**：loop-domain50（第三轮，新会话）、crypto-regress50（第三轮）、inner-join62。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -71,7 +71,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 措施 | 状态 |
 | --- | --- |
 | 向量密码 5 项比 `d995a40c` 慢 1.8–4 倍（第一轮已合入，五项都能写出完整 DAG） | 第二轮 **未通过验收**，两个提交留在分支、不合入。入口查询降了 23–28 倍，但 120 秒档仍是 0/5 完成。根因已定位到 `c622a7df→f676ccf8`：`set_V_bits` 不再被拒后循环继续合并，`get_V_bits` 读寄存器向量时生成很大的选择式，Z3 化简变慢。这是合并后公式表示的问题，不是合并本身的问题。**进行中**第三轮（astra）：改变合并后向量寄存器读写的表示（数组理论、带守卫的覆盖写日志或逐寄存器的带守卫值），与同机主线基线做多指标对照，第二轮的两个提交也一并按多指标判定。[报告](agents/path_merge_calibration_20261128/result-crypto-regress50.md) · [简报](agents/path_merge_calibration_20261128/brief-crypto-r3.md) |
-| 有上界的循环证不出有限域（未证成站点 26→10） | **进行中** `loop-domain50` 第二轮：rebase 解决测试冲突；修 VMVRTYPE 回退（20→66 秒）；补剩余站点 |
+| 有上界的循环证不出有限域（未证成站点 26→2） | **进行中** `loop-domain50-r3`（新开会话，接替续接失败的第二轮）：rebase 到新主线；修 VMVRTYPE 回退（20→66 秒）；补剩余 2 个站点；按新运行器做验收。[简报](agents/path_merge_calibration_20261128/brief-loop-domain50-r3.md) |
 | 浮点向量仍有 8 条到限（第一轮已合入 `f2716604`，4 条已转完整 DAG） | 剩余开销在逐元素出口义务重放、单锚点候选排除，以及 `read_vreg_extra` 有限域缺口。后者由 value-split51 处理；处理完再看是否需要第二轮 |
 | STORECON、VLXSEGTYPE、VSXSEGTYPE、VLRETYPE 内存超过 16 GiB | 诊断完成：根子是分叉没合并（176 个任务）。等主题 B 合入后重测，再决定是否做"共享守卫子树"等修法（每项约省 1 GiB）。[报告](agents/path_merge_calibration_20261128/result-pmp-rss50.md) |
 | AMO 仍到限 | 通用改进已合入 `e7d670cd`。MMIO 的 30 次长查询全部是 Sat，需要能在完整前提上验真的见证。等主题 B 合入后重测。[报告](agents/path_merge_calibration_20261128/result-amo-witness52.md) |
@@ -82,7 +82,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 问题 | 状态 |
 | --- | --- |
-| Codex 会话历史库 `~/.codex/thread_history_1.sqlite`，6.5 GB | **进行中**：后台在线裁剪 3 天前无活动的 thread 投影；被删的 thread 打开时会从 rollout 重建。第一轮处理了 3,600/8,915 个 thread 后因写锁超时退出；已改为遇锁重试，正在续跑，最后用 `incremental_vacuum` 回收空间 |
+| Codex 会话历史库 `~/.codex/thread_history_1.sqlite`，6.5 GB | **暂停**：已删除约 3,600 个 3 天前不活跃的 thread 投影（39 万行），尚未回收空间。为排查续接故障先停了下来，核对后确认在跑会话的投影都还在、没有误删。等没有 Codex 任务在跑时，和 daemon 重启一起做完：先续删，再 `incremental_vacuum` |
+| Codex app-server 续接故障 | 12-01 起，续接 join-relocate51、loop-domain50 的会话时报 `no rollout found`，rollout 文件和投影其实都在，新开会话不受影响。已改为新开会话接手（loop-domain50-r3）。**待办**：没有 Codex 任务在跑时重启 daemon（pid 1885846，11-26 启动） |
 | 已合入旧分支清理 | **已完成**（用户 12-01 授权）：删除 20 个分支、14 个工作树；5 个被文档引用的证据目录先移到 `output/<工作树名>-evidence/`；`/data1` 可用空间 430→481G。`pin-shape13` 的工作树已损坏，只剩 `target`，直接删除了目录 |
 | bisect36 探针工作树（detached，内容已 rebase 进 isarch） | 等用户处理：auto-mode 分类器拦下了删除命令 |
 | `/data1` 用户配额（btrfs qgroup） | `df` 显示有空间也可能已经写不进；要用实际写入来探测。12-01 09:00–09:20 写满期间的数据，各任务已复核 |
