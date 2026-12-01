@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 9 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | **SD／LOAD 两小时验收已通过**（isla `d77c384c`）。现在推进其余 clause：重筛结果为 345 项中完成 217。在跑 8 个 Codex 会话，内容分三块：段增长、path merge 全部能合并、各类 clause 卡点 | Claude 调度，Codex 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -21,7 +21,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **其余 clause**：最新 120 秒短档在 `9a5aebd3` 加新 IR 上跑，345 项中完成 217、到限 98、出错 7、无编码 23；[报告](agents/path_merge_calibration_20261128/result-clause-screen3.md)。
 - **12-01 完成**的项见[归档](agents/status-history-20261201.md)：第二批完备化、错误臂局部反证、按轮数拆片、范围反例复用、零字节读写、失败原因场景等。
 
-**在跑**：9 个 Codex 会话，下文标"进行中"的各项。合入前逐个核对报告，并用 `--no-ff` 合入。
+**在跑**：8 个 Codex 会话，下文标"进行中"的各项。合入前逐个核对报告，并用 `--no-ff` 合入。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
@@ -47,7 +47,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 措施 | 状态 |
 | --- | --- |
-| 审查能力定义和 24 个 Sail 草稿，补进 `scenarios/merge-everything/`，`merge-failures/` 中的失败场景期望改为合并成功 | **进行中** `merge-tests53`（astra，可以派 sol 跑通）。[简报](agents/path_merge_calibration_20261128/brief-merge-tests53.md) |
+| 审查能力定义和 24 个 Sail 草稿，补进 `scenarios/merge-everything/`，`merge-failures/` 中的失败场景期望改为合并成功 | **已交付** `merge-tests53`（分支 `perf/merge-tests53-20261201`）：新增 28 个、修订 16 个场景，2,172 格中 1,944 PASS、188 待实现、40 FAIL，旧的 1,836 格不变。40 个 FAIL 来自 4 个真实缺陷，其中 3 个 off 模式也错：周期推进丢失（归 effects51）；臂内 `assert(y != 0)` 把正常输入判为失败（归 join-relocate51）；`bits_str` 输出 `#b` 而 Sail 是 `0b`（归 value-split51）；`MergeTerms::expression_sort` 崩溃（归 join-relocate51）。这个分支不单独合入，各实现任务把它并进自己的分支，以其作为验收。[报告](agents/path_merge_calibration_20261128/result-merge-tests53.md) |
 | M1–M3：汇合点后移与作用域（return、NoJoin、RegionEscaped、IncompatibleState、UnionPayload） | **进行中** `join-relocate51`（astra） |
 | M5–M6：按值局部拆分与符号字符串（UnknownDeferredMode、UnknownFiniteDomain、RetryOperand，`bits_str` 等） | **进行中** `value-split51`（astra），允许适度重构类型系统 |
 | M4：StateEffect 的十个子原因改为带守卫的状态更新 | **进行中** `effects51`（sol） |
