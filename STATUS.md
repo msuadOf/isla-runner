@@ -2,13 +2,13 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。这一条已于 12-01 通过：SD 用 3,628 秒，LOAD 用 1,967 秒。现在推进其余 clause，同时提升 path merge 能力。
 
-最后更新为 2026-12-01 夜间。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-12-02 凌晨。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | SD／LOAD 验收已通过；path merge 全部能合并第一批已合入，回归 2,352 格全部 PASS。最新重筛 345 项中 224 完成。当前优先修复 22 项执行器出错（栈溢出、panic），在跑 2 个会话 | Claude 调度，Codex 实施 |
+| T1 全 clause path merge 符号执行 | **当前只做 SD／LOAD**（用户 12-01 要求，其余暂停）：最新主线两小时复验在跑；已交付 DAG 的形状与完整性审计在跑（Opus、astra 并行） | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -21,14 +21,19 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **path merge**：全部能合并第一批（汇合点后移、作用域、按值局部拆分、符号字符串、断言分流）、内层汇合提前、循环有限域都已合入。回归 196 个场景、2,352 格全部 PASS，有限输入的逐输入期望全部穷举，汇合点用探针写死。
 - **最新全量重筛 screen4**：345 项中 224 完成、76 到限、22 出错、23 无编码。出错全部是执行器问题，有 9 项相对 screen3 回退。[报告](agents/path_merge_calibration_20261128/result-clause-screen4.md)
 - **已完成项**：12-01 完成的全部移入[归档](agents/status-history-20261201.md)。
-- **在跑**（受限模式）：deep-expr-iterative64、screen4-panics63。
+- **当前焦点**（用户 12-01 要求：其他先别管，只看 store、load）：
+  - `sdload-2h65`（sol，受限模式）：最新主线 `e91f33ee` 上 SD／LOAD 两小时正式复验，SD 在 4090、LOAD 在本机。[简报](agents/path_merge_calibration_20261128/brief-sdload-2h65.md)
+  - DAG 审计：对本机四份完整 DAG（`output/seg-growth54-20261201/` 的 baseformal／formal × SD／LOAD）核对形状、覆盖性（Z3 证全覆盖、Splr 判死叶复核）和具体前态抽样（关 path merge 的具体执行作独立参照）。Opus 与 Codex astra（`dag-audit66-astra`）各自独立做。[简报](agents/path_merge_calibration_20261128/brief-dag-audit66.md)
+  - 审计回来后：整理两边用的工具（怎么看、怎么比、怎么转 JSON／SMT-LIB2、新增代码），沉淀为固定的 DAG 调试工具，供后续检验复用。
+- **暂停**（可续接）：deep-expr-iterative64、screen4-panics63。
 
 ### 排期（按优先级）
 
 | # | 事项 | 状态 |
 | --- | --- | --- |
-| 1 | **崩溃类回退：向量密码 13 项栈溢出**。`Exp::map_var` 等递归遍历在深层嵌套表达式上耗尽线程栈；VSHA2MS_VV 的循环入口把 528 个守卫串成 527 层 `Or` | **进行中** `deep-expr-iterative64`（astra）：找全递归点、改为迭代，单测深度 ≥1 万。前一会话两次被内容过滤误报打断，已换中性措辞的简报重开。[简报](agents/path_merge_calibration_20261128/brief-deep-expr-iterative64.md) |
-| 2 | **崩溃类回退：3 个 panic、2 个执行错误、3 个 `get_slice_int` 符号长度**：MVVCOMPRESS（`merge_terms.rs:35` unreachable）、MASKTYPEI（缓存签名重复）、VXTYPE（`no_smt.rs:425`）、VIOTA_M、VFUNARY0、NITYPE／NVTYPE／NXTYPE | **进行中** `screen4-panics63`（sol）。[简报](agents/path_merge_calibration_20261128/brief-screen4-panics63.md) |
+| 0 | **SD／LOAD：最新主线复验 + 已交付 DAG 审计 + 审计工具沉淀** | **进行中**，见上方“当前焦点” |
+| 1 | **崩溃类回退：向量密码 13 项栈溢出**。`Exp::map_var` 等递归遍历在深层嵌套表达式上耗尽线程栈；VSHA2MS_VV 的循环入口把 528 个守卫串成 527 层 `Or` | **暂停** `deep-expr-iterative64`（astra）：找全递归点、改为迭代，单测深度 ≥1 万。前一会话两次被内容过滤误报打断，已换中性措辞的简报重开。[简报](agents/path_merge_calibration_20261128/brief-deep-expr-iterative64.md) |
+| 2 | **崩溃类回退：3 个 panic、2 个执行错误、3 个 `get_slice_int` 符号长度**：MVVCOMPRESS（`merge_terms.rs:35` unreachable）、MASKTYPEI（缓存签名重复）、VXTYPE（`no_smt.rs:425`）、VIOTA_M、VFUNARY0、NITYPE／NVTYPE／NXTYPE | **暂停** `screen4-panics63`（sol）。[简报](agents/path_merge_calibration_20261128/brief-screen4-panics63.md) |
 | 3 | **screen4 的 9 项回退**：MASKTYPEV、MVVTYPE、VCLMUL_VX、VMVRTYPE、VSM3C_VI、VSM3ME_VV（完成→到限），以及 MVVCOMPRESS、VAESZ_VS、VIOTA_M（完成→出错，与 1、2 重叠） | 待派：等 1、2 合入后重测；仍回退的逐项定位（报告已给出首个差异站点） |
 | 4 | **内存超过 16 GiB**：AMO、STORECON、FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE | 待定：VLXSEGTYPE 等三项已降到 9–14 GiB；剩下这几项等 1–3 之后重测，再决定是否做"共享守卫子树"、辅助求解器批量装入等改动（[诊断](agents/path_merge_calibration_20261128/result-pmp-rss50.md)） |
 | 5 | **向量密码比 `d995a40c` 慢**：合并后各轮写回叠加成上千层 ITE | 待和用户讨论：把向量寄存器组下标当作控制量按值拆片（只拆下标，数据仍合并）。分层读取（第三轮）因 RSS 上升未合入。[报告](agents/path_merge_calibration_20261128/result-crypto-regress50.md) |
