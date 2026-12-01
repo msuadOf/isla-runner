@@ -5,7 +5,7 @@
 - **结论**：通过。冻结 SD（STORE `0x0020b023`，4090）2,625.87 秒、LOAD（`0x0000b103`，本机）1,776.47 秒写出 `completeness=complete` 的 DAG；各 1 条正常路径、3 段，错误、panic、未完成路径均为 0；峰值 RSS 14.38／14.33 GiB。
 - **配置**：冻结 IR 与 TOML 同 formal-2h35；`-T 32 --path-merging --merge-diagnostics detail --path-cache-only`，程序限时 7,200 秒、外限 7,260 秒。
 - **对照**：相对 `d77c384c` 分别提前 1,002、190 秒；出口义务认证项数（SD 1,585、LOAD 1,554）三轮相同。共享节点负载可能带来波动。
-- 报告：`.worktree/isla-sdload-2h-20261201/codex-out/result-sdload-2h65.md`。
+- 报告：`output/sdload-2h65-20261202/result-sdload-2h65.md`。
 
 ## 2026-12-01 向量密码在循环入口有限域主线上的复验
 
