@@ -20,7 +20,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **SD／LOAD 两小时验收已通过**（isla `d77c384c`：SD 3,628 秒，LOAD 1,967 秒）。合入 `281b06ac` 之后，同机复跑 SD 1,853 秒、LOAD 2,163 秒，仍是完整 DAG。
 - **其余 clause**：最近一轮全量短档在 `9a5aebd3` 上跑，345 项中 217 项完成。其后合入了浮点向量、向量密码、VAESDM 等修复，待重筛。
 - **12-01 已完成的项**见[归档](agents/status-history-20261201.md)。
-- **在跑的 Codex 会话**：join-relocate51、value-split51、loop-domain50、以上为第二轮；另有 crypto-regress50 第三轮、tests-review61。
+- **在跑的 Codex 会话**：join-relocate51、value-split51、loop-domain50（第二轮），crypto-regress50（第三轮），tests-review61。
 
 ### 主题 A：后续 segment 越跑越慢（R10）
 
