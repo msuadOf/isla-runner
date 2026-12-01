@@ -26,7 +26,6 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
   - 分支清理（12-02）：isla 删 77 个分支、44 个工作树，根仓库删 7 个；漏合的栈深修复 `26383fd9` 已合入 isarch `dbd933e4`。在跑 `leftovers67`（移植漏合的 `8c73001f` 寄存器读计数写时复制、`c855e24e` 读下标测试）与 `panic-port68`（11-21 scheduler panic 判定补丁移植到 master）。保留：T2 的 fuzz/*、T3 的 rust-testcase*、原子分支、crypto-regress50（排期 5 待讨论）、amo-queries47（排期 7）、根仓库 float／memory（来源较早，待用户定）。
   - DAG 审计：对本机四份完整 DAG（`output/seg-growth54-20261201/` 的 baseformal／formal × SD／LOAD）核对形状、覆盖性（Z3 证全覆盖、Splr 判死叶复核）和具体前态抽样（关 path merge 的具体执行作独立参照）。Opus 与 Codex astra（`dag-audit66-astra`）各自独立做。[简报](agents/path_merge_calibration_20261128/brief-dag-audit66.md)
   - 审计回来后：整理两边用的工具（怎么看、怎么比、怎么转 JSON／SMT-LIB2、新增代码），沉淀为固定的 DAG 调试工具，供后续检验复用。
-- **暂停**（可续接）：deep-expr-iterative64、screen4-panics63。
 
 ### 排期（12-02 全部并行派出）
 
@@ -37,7 +36,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 0b | manifest 如实记录臂级过滤 | `filtered-arms77`（sol）在跑 |
 | 0c | 原子分支并入主线（sail-riscv + isla），新 IR 和冻结 TOML v2（含 satp 合法模式约束） | `atomic-merge69`（sol，全权限）在跑；合入后 SD／LOAD 在新 IR 上重跑两小时作新基线 |
 | 0d | scheduler panic 判定移植到 master | `panic-port68` 在跑 |
-| 1 | 向量密码 13 项栈溢出 | `deep-expr-iterative64-r2`（astra）在跑：先在含 `26383fd9` 的新主线复测 |
+| 1 | 向量密码 13 项栈溢出 | 已合入 isarch `d3b1ea71`：13 项在新主线均不再溢出；深层遍历全部改为显式工作栈。screen4 八项 panic 修复已合入 `25bc20c9`。剩余递归（路径缓存读回、派生 Debug、带守卫 Val）待后续 |
 | 2 | screen4 的 panic 和执行错误 8 项 | `screen4-panics63-r3`（sol）在跑 |
 | 3 | screen4 由完成退回到限的 6 项 | `screen4-regress72`（sol）在跑 |
 | 4 | 内存超过 16 GiB（FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE；AMO、STORECON 等原子合入后处理） | `rss-16g73`（sol）在跑 |
