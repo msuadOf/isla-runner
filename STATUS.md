@@ -34,7 +34,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 0 | SD／LOAD：最新主线两小时复验 | **通过**（`e91f33ee`：SD 2,626 秒、LOAD 1,776 秒） |
 | 0a | 已交付 DAG 审计 | Opus 已交付：形状正确，抽样 427/427 一致；Z3 全覆盖证明超时未出结论；发现 manifest 漏记被过滤的 225 个模型异常臂（satp 保留模式）。Astra `dag-audit66-astra` 在跑 |
 | 0b | manifest 如实记录臂级过滤 | `filtered-arms77`（sol）在跑 |
-| 0c | 原子分支并入主线（sail-riscv + isla），新 IR 和冻结 TOML v2（含 satp 合法模式约束） | 已合入：isla `9749c271`、sail-riscv `75a06ab1`。香山 DRAM 用 cas_q，reservation 粒度 64 字节，satp.MODE 限 0/8/9。新冻结输入在 `output/frozen-v3-atomic-20261202/`，旧 IR 已不兼容。新基线两小时验收通过：SD 2,350 秒、LOAD 1,130 秒，完整 DAG，RSS 10.8 GiB（`output/sdload-2h81-20261202/`）。177 条过滤臂查清：全来自 `vmem_pte.sail:151–153`，均为延迟检查下不可满足的推演臂（误计）；`filtered-certify85` 在改为认证后再计数。另：香山 MinimalConfig 支持 H 扩展（VU/VS），Sail 无虚拟化，属模型覆盖缺口，待用户定 |
+| 0c | 原子分支并入主线（sail-riscv + isla），新 IR 和冻结 TOML v2（含 satp 合法模式约束） | 已合入：isla `9749c271`、sail-riscv `75a06ab1`。香山 DRAM 用 cas_q，reservation 粒度 64 字节，satp.MODE 限 0/8/9。新冻结输入在 `output/frozen-v3-atomic-20261202/`，旧 IR 已不兼容。新基线两小时验收通过：SD 2,350 秒、LOAD 1,130 秒，完整 DAG，RSS 10.8 GiB（`output/sdload-2h81-20261202/`）。177 条过滤臂查清：全来自 `vmem_pte.sail:151–153`，均为延迟检查下不可满足的推演臂（误计）；`filtered-certify85` 在改为认证后再计数。另：香山 MinimalConfig 支持 H 扩展（VU/VS），Sail 无虚拟化，属模型覆盖缺口，用户 12-02 决定先不管 |
 | 0d | scheduler panic 判定移植到 master | `panic-port68` 在跑 |
 | 1 | 向量密码 13 项栈溢出 | 已合入 isarch `d3b1ea71`：13 项在新主线均不再溢出；深层遍历全部改为显式工作栈。screen4 八项 panic 修复已合入 `25bc20c9`。剩余递归（路径缓存读回、派生 Debug、带守卫 Val）待后续 |
 | 2 | screen4 的 panic 和执行错误 8 项 | `screen4-panics63-r3`（sol）在跑 |
