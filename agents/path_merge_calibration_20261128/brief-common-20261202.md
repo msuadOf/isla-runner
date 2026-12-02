@@ -20,7 +20,7 @@
   - **评判看多项指标**：同工作量下的耗时与 CPU、完成性、RSS、原生查询数、语义等价，不拿中间计数当成绩。追求数量级的提升，较小的提升也如实记录。
   - **数据有效性靠语义确认**：不用哈希当门槛。
 - **内存上限：每个任务 32 GiB**（用户 12-02 要求，防止内存打满导致任务被中断）：
-  - scheduler 已对所有节点设好 32 GiB：4090、preston 用 systemd scope；本机用 worker 的 RSS 轮询，超限即终止，因为沙箱里的 controller 连不上用户总线，建不了 systemd scope。
+  - scheduler 已对所有节点设好 32 GiB，三台都用 systemd scope（12-03 起本机也改回 systemd scope，因为共享 daemon 在沙箱外启动）。
   - 可能吃大内存的命令（isarch、长时间的 cargo test、自写的分析工具），一律交给 scheduler 执行，不要在沙箱里直接跑。沙箱里调用 `systemd-run --user` 会失败。
   - 被上限杀掉，说明做法本身的内存需求过大，要改成流式或分批处理，不要放宽上限。
   - 本机另有 earlyoom 兜底，会优先杀 isarch、z3、rustc 这类大进程。
@@ -32,9 +32,9 @@
 - **调度**：
   - 长任务交给 scheduler，节点优先 4090，不指定 preston，`-T 32`；
   - **共享 daemon（12-02 起）**：
-    - 常驻的共享 daemon home 是 `scheduler/runtime/shared-20261202`，由 Claude 在沙箱外启动，统一管理三台节点。
-    - 新任务一律用 `python3 scheduler/scripts/append_queue.py --home scheduler/runtime/shared-20261202 --session default --batch <批次.json>` 往这个队列追加。会话一律用 `default`，因为会话配置里只有它；条目 id 以任务名开头，保证全队列唯一。
-    - 进度看 `python3 scheduler/scripts/sched_ctl.py status --home scheduler/runtime/shared-20261202 --session default --json`，再按 id 前缀筛选。
+    - 常驻的共享 daemon home 是 `scheduler/runtime/shared-20261203`，由 Claude 在沙箱外启动，统一管理三台节点。
+    - 新任务一律用 `python3 scheduler/scripts/append_queue.py --home scheduler/runtime/shared-20261203 --session default --batch <批次.json>` 往这个队列追加。会话一律用 `default`，因为会话配置里只有它；条目 id 以任务名开头，保证全队列唯一。
+    - 进度看 `python3 scheduler/scripts/sched_ctl.py status --home scheduler/runtime/shared-20261203 --session default --json`，再按 id 前缀筛选。
     - 共享队列按先到先跑。批量任务（例如全量筛查）要滚动提交：同一任务排队中的项任何时刻不超过 8 个，跑完一批再补，免得堵住其他任务。
     - 不要再自己起 controller 或 daemon，也不要 stop 或 restart 这个 daemon；取消用队列项的 `cancel:true`。
     - 已经在跑的自有 controller 跑完当前批次即可，之后的批次改走共享队列。

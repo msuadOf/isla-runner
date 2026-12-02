@@ -33,7 +33,7 @@ description: 调用 Codex（gpt-6.2-sol）做实现、验证或调查时使用�
       - 用 `append_queue.py --home <共享 home> --session default --batch <json>` 追加，条目 id 带任务名前缀；
       - 用 `sched_ctl.py status --home <共享 home> --session default --json` 查进度；
       - 不自己起 controller，也不 stop/restart daemon。
-    - 共享 home 写在当期的公共简报里，12-02 起是 `scheduler/runtime/shared-20261202`。
+    - 共享 home 写在当期的公共简报里，12-03 起是 `scheduler/runtime/shared-20261203`（12-02 那个随机器重启停止）。
     - daemon 由 Claude 在沙箱外启动：`sched_ctl.py start --home <home> --backend systemd --durable --continue-on-error --continue-on-timeout --timeout 130m --startup-wait 240`。
     - 原因：每个任务各起一个 controller 时，它们会互相抢节点的 owner 锁，某个任务曾在 4090 上排队 15 分钟。
 
