@@ -45,7 +45,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 7 | 后续分段增长 R10 第三轮：SD 最慢 PMP 窗为首段 1.93 倍，余量在原生化简（常量绑定首次读取）与未归属的解释执行 | **在跑**（12-03 起）：Codex `seg-growth-r3`（astra high，上限 5 小时，`perf/seg-growth-r3-20261203`，[简报](agents/path_merge_calibration_20261128/brief-seg-growth-r3.md)） |
 | 8 | 剩余递归：路径缓存读回 `path_cache/expr.rs:478、899`、缓存镜像派生遍历、核心 `Exp` 派生 Debug、带守卫 Val | **在跑**（12-03 起）：Codex `recursion94`（sol high，上限 4 小时，`fix/recursion94-20261203`，[简报](agents/path_merge_calibration_20261128/brief-recursion94.md)） |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
-| 11 | 片间并行：四片交给多个 worker，先扩展区域事务的多前沿交付协议（B2），再接调度（B1） | **在跑**（12-03 起，Codex `slice-parallel88-r3`，astra high，上限 5 小时）：`perf/slice-parallel88-20261202` 上 B2/B1 四个里程碑已提交；第二轮有错误叶直接投影（四片到齐 SD 416→365 秒、LOAD 480→407 秒，RSS 仍约 2.1 倍）和延后原生化简（第 4 片导入 24 秒→1.08 秒）。本轮先收尾 wip `b6f95b18`，再做最终验收、并行收益和 RSS 分账；未合入 |
+| 11 | 片间并行：四片交给多个 worker，先扩展区域事务的多前沿交付协议（B2），再接调度（B1） | **在跑 R4**（Codex `slice-parallel88-r4`，astra high，上限 5 小时，[简报](agents/path_merge_calibration_20261128/brief-slice-parallel88-r4.md)）。R3 结论：`b75d9b99` 暂缓合入。完整 SD 四片到齐 685→422 秒（-38.5%），但整程 1,992→2,134 秒（+7.2%），因为 321 项出口义务的原生检查 42→569 秒；DAG `equiv` 不等价，候选多 52 个私有声明（`sys/callbacks.sail:24、27` 等）。R4 先做语义抽样确认，再消掉多出的声明、恢复出口义务耗时。[R3 报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
 ### 环境与维护
