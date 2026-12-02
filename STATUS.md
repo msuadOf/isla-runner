@@ -2,7 +2,7 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。这一条已于 12-01 通过：SD 用 3,628 秒，LOAD 用 1,967 秒。现在推进其余 clause，同时提升 path merge 能力。
 
-最后更新为 2026-12-02 晚（机器重启后收束全部后台任务，准备整体迁移到 /data2）。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-12-03（项目迁到 /data2/baiyifan/workplace/isla-runner；12-02 已完成的 4 项移入[12 月 2 日归档](agents/status-history-20261202.md)）。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
@@ -33,30 +33,31 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - **全量筛查**：最近一次是 screen5（旧主线 `1fcdba53`）。345 项中完成 218，到限 97，出错 7（其中 6 项已修），无编码 23。[报告](output/screen5-76-20261202/result-screen5-76.md)
 - **DAG 审计**：Opus 与 Astra 的结论一致。形状正确，两版等价，抽样一致。唯一缺口是 S/U 态 satp 保留模式，已用 satp 约束排除。
 
-### 排期（12-02 下午梳理）
+### 排期（12-03 迁移后）
+
+**续跑前置**（迁移后才有的，所有暂停任务开工前先做）：
+1. 冻结输入 `output/frozen-v3-atomic-20261202/`（新 IR 约 16 MB，另有 `sd.toml`、`load.toml`、全符号模板 `rmvvtype-fullsym.toml`、`prepare-solve.py`）这次没有带到 /data2，要从 /data1 旧目录取回，或者按 `generation.json` 重新生成。
+2. 共享 scheduler daemon 在重启时已经停止，需要在新目录重新启动，home 用 `scheduler/runtime/shared-<日期>`，并同步更新 `brief-common` 里写的 home。
 
 | # | 事项 | 状态 |
 | --- | --- | --- |
-| 1 | 过滤臂先认证再计数：SD/LOAD 的 177 条过滤是延迟检查下不可满足的推演臂，属误计。不修的话，完整运行会被标成 `filtered`，两小时验收会判失败 | 已合入 isarch `bfc19ed1`：177 条过滤义务一批认证均为 Unsat（约 42 秒）；完整运行 SD 1,888 秒、LOAD 1,802 秒，manifest complete，过滤 0，RSS 7.2 GiB（`output/filtered-certify85-20261202/`） |
-| 2 | 内存第二轮：VITYPE（仍撞 32 GiB）、FWFTYPE（15.6 GiB）、AMO/STORECON 在新基线上首测 | 第二轮已合入 isarch `a3c90cef`：VITYPE 不再撞 32 GiB（300 秒峰值 22.5 GiB），FWFTYPE 11.1、STORECON 11.0 GiB 达标；AMO 20.7 GiB 仍超，主项是 Z3 原生分配，并入 AMO 长查询（`amo-queries86`）一起看；VITYPE 剩余为公式载荷 |
 | 3 | AMO 长查询：`checked_mem_read`、`translateAddr` 两处原生查询单次最长 860 秒 | **暂停**（机器重启中断，12-02 晚收束）：分支 `perf/amo-queries86-20261202` 已跟进 `dff5b8c7`，提交“重复字段约束构造见证”“大型前缀组分批原生搜索”，另有 4 个未提交文件。结论：MMIO/RAM 前缀组认证仍是主热点；重复字段试值把两份慢 Sat 公式离线求解降到 1.4/2.6 秒；`translateAddr` 慢分支未复现，新长分支在 `zaamo_insts.sail:85`；长跑仍撞 32 GiB。待迁移后续跑 |
-| 4 | isarch crate 库测试 14 项基线失败：7 项缺 `rv64d.ir`，6 项期望符号读，1 项 panic 文本不符 | 已合入 isarch：全是测试过时（缺 IR 夹具、内存读值已具体化、panic 文本），实现无回退；isla 库单测 338 项、isla-lib 1,663 项全过 |
 | 5 | 全量重筛 screen6：新基线、frozen-v3 全符号 TOML | **暂停**：`check/screen6-20261202` 已分类 39/345（完成 6、到限 32、无编码 1、出错 0）；补 satp 约束后 ZICBOP 复跑为 complete；全符号 TOML 模板已补 satp 约束。剩 306 项待迁移后续筛 |
 | 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码 5 项 300 秒内仍 0 完成 | 等 5 的结果统一定方案，按问题拆主题 |
 | 7 | 后续分段增长 R10 第三轮：SD 最慢 PMP 窗为首段 1.93 倍，余量在原生化简与未归属的解释执行 | 待定。SD 已在两小时内，优先级低于 5、6 |
 | 8 | 剩余递归：路径缓存读回 `path_cache/expr.rs:478、899`、`Exp` 派生 Debug、带守卫 Val | 待做，目前没有负载触发 |
-| 9 | 本机内存上限改回 systemd scope | 等沙箱里起的旧 controller 全部退出后再改 |
-| 10 | 清理已合入的 worktree | 完成：删 71 个 worktree、20 个已合入分支，证据归档到 `output/worktree-archive-20261202/` 等；/data1 可用 451G→537G。保留未合并分支 isla `perf/join-relocate51-20261201`、sail-riscv `fix/sail-reserved-classify-20261117` |
+| 9 | 本机内存上限改回 systemd scope | 现在可以做：沙箱里起的旧 controller 已随重启全部退出，重启共享 daemon 时一并改 |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
-| 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 | 11 | 片间并行：四片交给多个 worker，先扩展区域事务的多前沿交付协议（B2），再接调度（B1） | **暂停**：`perf/slice-parallel88-20261202` 上 B2/B1 四个里程碑已提交，第二轮新增分片计时、远端错误叶直接投影、重放时延后原生化简（导入一条 128 项定义链从 127 次原生化简降为按需，SD 第 4 片主事件导入 24 秒→1.08 秒），另有 6 个未提交文件；最终验收与并行收益未完成，未合入。待迁移后续跑 |
+| 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
 ### 环境与维护
 
 | 事项 | 状态 |
 | --- | --- |
+| 迁移（12-03） | 先把三个仓库所有工作树的改动提交并 push 到 GitHub，再在 /data2 `git clone --recurse-submodules`。stash 改存为 isla 的 `wip/stash-*` 分支；游离 HEAD 上的改动存为 `wip/ablation-20261114`、`wip/seg-scope20-base-probe-20261129`。整棵树已按 /data1 补上 ACL（`user:wenhao:rwX` 加默认 ACL）。4 个暂停任务的工作树和 `codex-out` 已恢复。旧目录 `/data1/baiyifan/workplace/isla-runner` 保留待用户删，里面有未入库的 agents 证据、output、构建产物；rsync 半成品 `/data2/baiyifan/workplace/isla-runner.rsync-partial-20261203` 可删 |
 | Codex 权限模式 | 平时用受限模式（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`，无法自行合入主线。全权限模式（`--write`）遇到问题时临时使用。分支名自定，但须带目录前缀。简报写明：构建目录和 TMPDIR 放 `/var/tmp/codex-scratch/<工作树名>`，不用 `/dev/shm`，不用 here-document，不 rebase、不合并 |
-| scheduler | 12-02 起有共享 daemon（`scheduler/runtime/shared-20261202`，systemd 常驻，durable），各任务用 `append_queue.py` 提交，不再自起 controller。每任务内存上限 32 GiB：4090、preston 用 systemd scope，本机暂用 RSS 轮询；本机 earlyoom 兜底 |
+| scheduler | 12-02 起改用共享 daemon，systemd 常驻、durable。12-02 的 daemon 已随机器重启停止，迁移后要在新目录重新启动；各任务用 `append_queue.py` 提交，不再自起 controller。每任务内存上限 32 GiB：4090、preston 用 systemd scope，本机暂用 RSS 轮询；本机 earlyoom 兜底 |
 | Codex rollout 保留 | 保留 30 天，30 天及以上直接删。会话历史库可整体删除重建；`logs_2.sqlite` 被用户的 codex 命令行或 VS Code 插件占用时不删 |
 | Codex 内容过滤误报 | 近期频繁出现。续跑仍被拦时，换中性措辞的简报新开会话 |
 | `/data1` 用户配额（btrfs qgroup） | `df` 显示有空间也可能写不进，要用实际写入来探测 |
