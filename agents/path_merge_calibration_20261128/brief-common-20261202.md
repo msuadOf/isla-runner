@@ -35,6 +35,7 @@
     - 常驻的共享 daemon home 是 `scheduler/runtime/shared-20261202`，由 Claude 在沙箱外启动，统一管理三台节点。
     - 新任务一律用 `python3 scheduler/scripts/append_queue.py --home scheduler/runtime/shared-20261202 --session default --batch <批次.json>` 往这个队列追加。会话一律用 `default`，因为会话配置里只有它；条目 id 以任务名开头，保证全队列唯一。
     - 进度看 `python3 scheduler/scripts/sched_ctl.py status --home scheduler/runtime/shared-20261202 --session default --json`，再按 id 前缀筛选。
+    - 共享队列按先到先跑。批量任务（例如全量筛查）要滚动提交：同一任务排队中的项任何时刻不超过 8 个，跑完一批再补，免得堵住其他任务。
     - 不要再自己起 controller 或 daemon，也不要 stop 或 restart 这个 daemon；取消用队列项的 `cancel:true`。
     - 已经在跑的自有 controller 跑完当前批次即可，之后的批次改走共享队列。
   - 不留脱离会话的进程，结束前确认自己的队列项都已结束；
