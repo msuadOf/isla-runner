@@ -31,7 +31,13 @@
 - **SD/LOAD 不得变慢**：改了执行器的，用冻结 SD/LOAD 跑 600 秒，与 isarch 同机同时对照。输入见上方“基线”一条。
 - **调度**：
   - 长任务交给 scheduler，节点优先 4090，不指定 preston，`-T 32`；
-  - 不留脱离会话的进程，结束前确认 controller 都已退出；
+  - **共享 daemon（12-02 起）**：
+    - 常驻的共享 daemon home 是 `scheduler/runtime/shared-20261202`，由 Claude 在沙箱外启动，统一管理三台节点。
+    - 新任务一律用 `python3 scheduler/scripts/append_queue.py --home scheduler/runtime/shared-20261202 --session <任务名> --batch <批次.json>` 往这个队列追加，条目 id 要全队列唯一，建议带任务名前缀。
+    - 进度看 `python3 scheduler/scripts/sched_ctl.py status --home scheduler/runtime/shared-20261202 --session <任务名> --json`。
+    - 不要再自己起 controller 或 daemon，也不要 stop 或 restart 这个 daemon；取消用队列项的 `cancel:true`。
+    - 已经在跑的自有 controller 跑完当前批次即可，之后的批次改走共享队列。
+  - 不留脱离会话的进程，结束前确认自己的队列项都已结束；
   - 单步 30 分钟没有进展就停下汇报；
   - 探针类实验从 30 秒、1–2 分钟起步。
 - **提交**：
