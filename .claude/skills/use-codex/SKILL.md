@@ -42,7 +42,7 @@ description: 调用 Codex（gpt-6.2-sol）做实现、验证或调查时使用�
 **只读调查**：仍然在简报里约定行为（不改源码、不跑 cargo/isarch、不做 git 写操作），并配受限模式运行。
 
 ```bash
-repo=/data1/baiyifan/workplace/isla-runner
+repo=/data2/baiyifan/workplace/isla-runner
 entry="$repo/scripts/codex_supervisor.py"
 wt="$repo/.worktree/isla-demo-20261201"
 git -C "$repo/isla" worktree add "$wt" -b demo/run-20261201 isarch   # 分支名自选，须带目录前缀
@@ -74,7 +74,7 @@ python3 "$runner" wait /path/to/output/demo
 
 ## 直接运行 companion 的历史任务（2026-11-16）
 
-以下命令仅用于收尾仍直接运行 companion 的历史任务。Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `node /data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`。
+以下命令仅用于收尾仍直接运行 companion 的历史任务。Codex 工具是仓库自带的 `tools/codex-companion/`；下面的 `N` 指 `node /data2/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`。
 
 | 要做什么 | 命令 | 说明 |
 | --- | --- | --- |

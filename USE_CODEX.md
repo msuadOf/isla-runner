@@ -125,7 +125,7 @@ python3 -u scripts/codex_task_watch.py --thread <会话id> --msg-file <续跑指
 
 ## 续接会话用会话 id（2026-11-12 用户要求，已实现）
 
-`codex-companion.mjs task` 新增两个选项（改的是 `/data1/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`，原文件备份为同目录 `.orig2-20261112`；该工具 2026-11-16 起已纳入仓库自带的 `tools/codex-companion/`，不再被插件升级覆盖）：
+`codex-companion.mjs task` 新增两个选项（改的是 `/data2/baiyifan/workplace/isla-runner/tools/codex-companion/scripts/codex-companion.mjs`，原文件备份为同目录 `.orig2-20261112`；该工具 2026-11-16 起已纳入仓库自带的 `tools/codex-companion/`，不再被插件升级覆盖）：
 
 - `--resume-thread <Codex 会话 id>`：直接续指定会话。
 - `--resume-job <任务 id>`：从本工作区任务记录里查出该任务的会话 id 再续。
