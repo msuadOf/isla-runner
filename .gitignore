@@ -149,3 +149,7 @@ agents/**/.gitattributes
 
 # Isla 误落在仓库根的 SMT 缓存路径占位文件
 /sail_smt_cache
+
+# 本地实验产物与构建目录（体积大、不入库）
+/output/
+/target-*/
