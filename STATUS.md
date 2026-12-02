@@ -48,7 +48,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 9 | 本机内存上限改回 systemd scope | 等沙箱里起的旧 controller 全部退出后再改 |
 | 10 | 清理已合入的 worktree | 完成：删 71 个 worktree、20 个已合入分支，证据归档到 `output/worktree-archive-20261202/` 等；/data1 可用 451G→537G。保留未合并分支 isla `perf/join-relocate51-20261201`、sail-riscv `fix/sail-reserved-classify-20261117` |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
-| — | 根仓库 `float`、`memory` 分支 | 来源较早，待用户定 |
+| 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | `sail-float-fixes90`（sol，全权限）在补，放私有分支 `fix/float-semantics90-20261202`；**等用户 review，不合入**。完成后 `float`、`memory` 打归档 tag 再删 |
 | 11 | 片间并行：四片交给多个 worker，先扩展区域事务的多前沿交付协议（B2），再接调度（B1） | `slice-parallel88`（astra，上限 10 小时）在跑，按 11-29 方案实施；用户 12-02 要求现在做 |
 
 ### 环境与维护
