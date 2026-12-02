@@ -38,7 +38,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 0d | scheduler panic 判定移植到 master | `panic-port68` 在跑 |
 | 1 | 向量密码 13 项栈溢出 | 已合入 isarch `d3b1ea71`：13 项在新主线均不再溢出；深层遍历全部改为显式工作栈。screen4 八项 panic 修复已合入 `25bc20c9`。剩余递归（路径缓存读回、派生 Debug、带守卫 Val）待后续 |
 | 2 | screen4 的 panic 和执行错误 8 项 | `screen4-panics63-r3`（sol）在跑 |
-| 3 | screen4 由完成退回到限的 6 项 | `screen4-regress72`（sol）在跑 |
+| 3 | screen4 由完成退回到限的 6 项 | 定位完成，未提交代码：可复现回退 3 项（VCLMUL_VX 起于 `8df2f834` 共同正常出口按到达守卫合并分片；VMVRTYPE、VSM3ME_VV 起于 `41c59495` 向量布局按有效元素数合并）；另 3 项 screen3 同机重跑也到限，非回退。守卫共享、向量槽裁剪两试验语义通过但没提速，已归档。待 filtered-certify85 合入后在新基线上 screen6 统一复核，再攻超时（`output/screen4-regress72-20261202/`） |
 | 4 | 内存超过 16 GiB（FVFMTYPE、FVVTYPE、FWFTYPE、VITYPE；AMO、STORECON 等原子合入后处理） | 第一批已合入 isarch `e6ccc523`：FVFMTYPE 峰值 9.96→7.57 GiB，FWFTYPE 21.72→15.60 GiB；FVVTYPE 持平；VITYPE 仍撞 32 GiB，压力在活动事务事件和表达式。AMO/STORECON 待在新基线上测 |
 | 5 | 向量密码按寄存器组下标拆片（控制量按值拆、数据合并） | 已合入 isarch `0d327ebf`：循环内读 32 槽→1 槽，矩阵 2,364 全过；密码负载 300 秒内仍 0/5 完整，VAESKF RSS 约 3 倍，后续继续攻超时 |
 | 6 | 后续 segment 增长 R10 第二轮 | 第二轮已合入 isarch `b9814c1b`：译址历史声明读取每段约 1,000 万次→168 次，构图降 17%–20%，总墙钟持平。R10 未达标（候选 SD 最慢 PMP 窗为首段 1.93 倍），余量在原生化简与未归属的解释执行，现有探针拆不开；是否开第三轮待定 |
