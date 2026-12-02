@@ -40,7 +40,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 1 | 过滤臂先认证再计数：SD/LOAD 的 177 条过滤是延迟检查下不可满足的推演臂，属误计。不修的话，完整运行会被标成 `filtered`，两小时验收会判失败 | `filtered-certify85`（sol）在跑。验收含 SD/LOAD 完整两小时运行 |
 | 2 | 内存第二轮：VITYPE（仍撞 32 GiB）、FWFTYPE（15.6 GiB）、AMO/STORECON 在新基线上首测 | `rss-r3-84`（sol）在跑 |
 | 3 | AMO 长查询：`checked_mem_read`、`translateAddr` 两处原生查询单次最长 860 秒 | `amo-queries86`（astra，上限 6 小时）在跑，先在新基线上复测 |
-| 4 | isarch crate 库测试 14 项基线失败：7 项缺 `rv64d.ir`，6 项期望符号读，1 项 panic 文本不符 | `isarch-tests87`（sol）在跑 |
+| 4 | isarch crate 库测试 14 项基线失败：7 项缺 `rv64d.ir`，6 项期望符号读，1 项 panic 文本不符 | 已合入 isarch：全是测试过时（缺 IR 夹具、内存读值已具体化、panic 文本），实现无回退；isla 库单测 338 项、isla-lib 1,663 项全过 |
 | 5 | 全量重筛 screen6：新基线、frozen-v3 全符号 TOML | 等 1 合入后派 |
 | 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码 5 项 300 秒内仍 0 完成 | 等 5 的结果统一定方案，按问题拆主题 |
 | 7 | 后续分段增长 R10 第三轮：SD 最慢 PMP 窗为首段 1.93 倍，余量在原生化简与未归属的解释执行 | 待定。SD 已在两小时内，优先级低于 5、6 |
