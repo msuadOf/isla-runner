@@ -3,7 +3,7 @@
 - **受限写权限模式**：
   - 只写本任务的工作树、它的分支和 `scheduler/runtime/`；
   - 报告和产物写到工作树的 `codex-out/`；
-  - 构建或运行前，在同一条命令里先 `export CARGO_TARGET_DIR=/var/tmp/codex-scratch/<工作树目录名>/target TMPDIR=/var/tmp/codex-scratch/<工作树目录名>/tmp`。构建产物和临时文件放在 NVMe 上，避开 /data1 机械盘的 IO 阻塞。监督器会建好这个目录并放开写权限；
+  - 构建或运行前，在同一条命令里先 `export CARGO_TARGET_DIR=<工作树>/target TMPDIR=<工作树>/.tmp`（都用绝对路径）。**构建产物、临时文件和日志一律放在本工作树内，不用 `/tmp`、`/var/tmp` 等外部目录**（2026-12-03 用户要求，取代 12-02 的 `/var/tmp/codex-scratch` 方案）。监督器会建好 `.tmp/`，`target/`、`.tmp/` 已在 git exclude 里；
   - 报告、证据和结论仍写在工作树的 `codex-out/`；
   - 不用 `/dev/shm`，不用 here-document，不 rebase，不合并到 isarch，不 push。
 - **基线**：主线是 isarch `9749c271`（12-02 已合入原子功能、下标拆片、分段增长、screen4 修复、DAG 导出、深层表达式迭代化）。验证需要较新主线时，用 `git merge --no-ff isarch` 跟进。

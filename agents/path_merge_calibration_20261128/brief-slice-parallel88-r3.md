@@ -16,7 +16,7 @@
   - `f174bc9d` 直接投影远端错误叶（报告里已有同机对照：四片到齐 SD 416→365 秒，LOAD 480→407 秒；已过库单测与矩阵）；
   - `af951148` 重放片内定义时延后原生化简（SD 第 4 片主事件导入 24 秒→1.08 秒，**报告里还没写**，验收也没做完）；
   - `b6f95b18` **wip**：重启时还没提交的 6 个文件（`parallel_arms.rs`、`smt.rs`、`deferred_assertions.rs`、`logical_arm/transfer.rs`、`transaction.rs`、`transaction_tests.rs`），由 Claude 代为提交保存现场，没有验收。
-- release 构建在 `/var/tmp/codex-scratch/isla-slice-parallel88-20261202/target/`（12-02 15:59），源码已变，需要时重新构建。
+- 12-02 的构建在 `/var/tmp/codex-scratch/`，按 12-03 新规矩不再使用：在工作树内重新构建（`CARGO_TARGET_DIR=<工作树>/target`）。
 
 ## 迁移带来的变化
 

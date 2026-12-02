@@ -24,7 +24,7 @@ description: 调用 Codex（gpt-6.2-sol）做实现、验证或调查时使用�
 - **前置**：工作树和分支由 Claude 先建好（分支名自选，但须带目录前缀如 `fix/…`，不能是顶层分支），命令为 `git -C isla worktree add <绝对路径> -b <前缀>/<任务>-<日期> isarch`。路径必须写绝对路径，相对路径会建到 `isla/` 下面。
 - **报告和产物**：都写进工作树的 `codex-out/`（已加入 isla 的本地 exclude）。Claude 验收时把报告搬到 `agents/`。
 - **简报里必须写清以下几条**：
-  - 构建或运行前，在同一条命令里先执行 `export CARGO_TARGET_DIR=/var/tmp/codex-scratch/<工作树目录名>/target TMPDIR=/var/tmp/codex-scratch/<工作树目录名>/tmp`。不设 TMPDIR，rustc 会因为临时目录只读而失败。构建产物和临时文件放在 NVMe 上，避开 /data1 机械盘的 IO 阻塞；监督器会创建这个目录并放开写权限。删除工作树时，一并删除对应的 `/var/tmp/codex-scratch/<工作树目录名>`。
+  - 构建或运行前，在同一条命令里先执行 `export CARGO_TARGET_DIR=<工作树>/target TMPDIR=<工作树>/.tmp`（绝对路径）。不设 TMPDIR，rustc 会因为临时目录只读而失败。**构建产物、临时文件和日志一律放在工作树内，不用 `/tmp`、`/var/tmp` 等外部目录**（2026-12-03 用户要求，取代 12-02 的 `/var/tmp/codex-scratch`）；监督器会建好 `.tmp/`，`target/`、`.tmp/` 已在 git exclude 里，随工作树一起删除。
   - 不用 `/dev/shm`，沙箱里那是每条命令私有的，写入的内容随后就丢。
   - 不用 shell 的 here-document（`<<EOF`）：zsh 要在 `/tmp` 下建临时文件，受限模式里会失败。改用 `printf` 或直接编辑文件。
   - 不建工作树、不 rebase、不合并。

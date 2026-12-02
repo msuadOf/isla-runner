@@ -11,7 +11,7 @@
 ## 现状
 
 - 工作树 `/data2/baiyifan/workplace/isla-runner/.worktree/isla-screen6-20261202`，分支 `check/screen6-20261202`，`bfc19ed1`，干净。只读筛查，不改源码、不提交代码。
-- release 构建仍在 `/var/tmp/codex-scratch/isla-screen6-20261202/target/release/isarch`（12-02 13:44，`bfc19ed1`）。源码没变就直接用，**不要换主线版本**，保证 345 项同一版本。
+- 12-02 的 release 构建在 `/var/tmp/codex-scratch/`，按 12-03 新规矩不再使用：在工作树内重新构建（`CARGO_TARGET_DIR=<工作树>/target`），源码仍是 `bfc19ed1`，**不要换主线版本**，保证 345 项同一版本。
 - 已分类 39/345：完成 6、到限 32、无编码 1、出错 0；ZICBOP 已在补 satp 约束后复跑为完成。这 39 项结果有效，不重跑。
 - 重启时在途或排队的 screen6 条目（约 7 项）没有结果，视为未跑，和剩下的一起重排，总计约 306 项。
 

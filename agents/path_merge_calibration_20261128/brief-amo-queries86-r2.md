@@ -15,7 +15,7 @@
   - `2d940e7c` 跟进 isarch `dff5b8c7` 的合并；
   - `dbdcde1b` 大型前缀组分批原生搜索；
   - `d87a0279` **wip**：重启时还没提交的 4 个文件（`smt.rs`、`smt/query.rs`、`smt/query_tests.rs`、`smt/witness.rs`），由 Claude 代为提交保存现场，没有验收。按报告，这是“试探未命中后另建独立求解器”的试验，因主线已对大型前缀组使用可释放的独立求解器而停止。
-- release 构建仍在 `/var/tmp/codex-scratch/isla-amo-queries86-20261202/target/`（12-02 13:44），源码已变，需要时重新构建。
+- 12-02 的构建在 `/var/tmp/codex-scratch/`，按 12-03 新规矩不再使用：在工作树内重新构建（`CARGO_TARGET_DIR=<工作树>/target`）。
 
 ## 迁移带来的变化
 

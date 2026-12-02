@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `dff5b8c7`；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `dff5b8c7`；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -41,9 +41,9 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | --- | --- | --- |
 | 3 | AMO 长查询：`checked_mem_read`、`translateAddr` 两处原生查询单次最长 860 秒 | **在跑**（12-03 起，Codex `amo-queries86-r2`，astra high，上限 5 小时）：分支 `perf/amo-queries86-20261202`（已跟进 `dff5b8c7`）。先处理未验收的 wip `d87a0279`，再完成验收并继续攻 MMIO/RAM 前缀组认证、`zaamo_insts.sail:85` 前缀义务和 32 GiB 内存（含 Z3 原生内存）。已知：重复字段试值让两份慢 Sat 公式离线求解降到 1.4/2.6 秒；长跑仍撞 32 GiB |
 | 5 | 全量重筛 screen6：新基线、frozen-v3 全符号 TOML | **在跑**（12-03 起，Codex `screen6-89-r3`，sol high）：`check/screen6-20261202`（`bfc19ed1`）已分类 39/345（完成 6、到限 32、无编码 1、出错 0），剩约 306 项按 /data2 路径重排，滚动提交、同时排队不超过 8 项；历史对照数据只读引用 /data1 的 output |
-| 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码 5 项 300 秒内仍 0 完成 | 等 5 的结果统一定方案，按问题拆主题 |
-| 7 | 后续分段增长 R10 第三轮：SD 最慢 PMP 窗为首段 1.93 倍，余量在原生化简与未归属的解释执行 | 待定。SD 已在两小时内，优先级低于 5、6 |
-| 8 | 剩余递归：路径缓存读回 `path_cache/expr.rs:478、899`、`Exp` 派生 Debug、带守卫 Val | 待做，目前没有负载触发 |
+| 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码 5 项 300 秒内仍 0 完成 | **部分在跑**（12-03 起，用户要求并行推进）：最大一组“向量写回到达帧整理”（`write_single_element`／`write_velem_quad` 12 项及 VMVRTYPE、VSM3ME_VV、MASKTYPEX）先开 Codex `vec-writeback93`（astra high，上限 6 小时，`perf/vec-writeback93-20261203`，[简报](agents/path_merge_calibration_20261128/brief-vec-writeback93.md)）。其余分组（pt_walk／pmpCheck 类访存、AMO 等）等 screen6 全表后再拆主题 |
+| 7 | 后续分段增长 R10 第三轮：SD 最慢 PMP 窗为首段 1.93 倍，余量在原生化简（常量绑定首次读取）与未归属的解释执行 | **在跑**（12-03 起）：Codex `seg-growth-r3`（astra high，上限 5 小时，`perf/seg-growth-r3-20261203`，[简报](agents/path_merge_calibration_20261128/brief-seg-growth-r3.md)） |
+| 8 | 剩余递归：路径缓存读回 `path_cache/expr.rs:478、899`、缓存镜像派生遍历、核心 `Exp` 派生 Debug、带守卫 Val | **在跑**（12-03 起）：Codex `recursion94`（sol high，上限 4 小时，`fix/recursion94-20261203`，[简报](agents/path_merge_calibration_20261128/brief-recursion94.md)） |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
 | 11 | 片间并行：四片交给多个 worker，先扩展区域事务的多前沿交付协议（B2），再接调度（B1） | **在跑**（12-03 起，Codex `slice-parallel88-r3`，astra high，上限 5 小时）：`perf/slice-parallel88-20261202` 上 B2/B1 四个里程碑已提交；第二轮有错误叶直接投影（四片到齐 SD 416→365 秒、LOAD 480→407 秒，RSS 仍约 2.1 倍）和延后原生化简（第 4 片导入 24 秒→1.08 秒）。本轮先收尾 wip `b6f95b18`，再做最终验收、并行收益和 RSS 分账；未合入 |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
@@ -53,7 +53,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 事项 | 状态 |
 | --- | --- |
 | 迁移（12-03） | 先把三个仓库所有工作树的改动提交并 push 到 GitHub，再在 /data2 `git clone --recurse-submodules`。stash 改存为 isla 的 `wip/stash-*` 分支；游离 HEAD 上的改动存为 `wip/ablation-20261114`、`wip/seg-scope20-base-probe-20261129`。整棵树已按 /data1 补上 ACL（`user:wenhao:rwX` 加默认 ACL）。4 个暂停任务的工作树和 `codex-out` 已恢复。旧目录 `/data1/baiyifan/workplace/isla-runner` 保留待用户删，里面有未入库的 agents 证据、output、构建产物；rsync 半成品 `/data2/baiyifan/workplace/isla-runner.rsync-partial-20261203` 可删 |
-| Codex 权限模式 | 平时用受限模式（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`，无法自行合入主线。全权限模式（`--write`）遇到问题时临时使用。分支名自定，但须带目录前缀。简报写明：构建目录和 TMPDIR 放 `/var/tmp/codex-scratch/<工作树名>`，不用 `/dev/shm`，不用 here-document，不 rebase、不合并 |
+| Codex 权限模式 | 平时用受限模式（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`，无法自行合入主线。全权限模式（`--write`）遇到问题时临时使用。分支名自定，但须带目录前缀。简报写明：构建目录和 TMPDIR 放工作树内的 `target/`、`.tmp/`（12-03 起不用 `/tmp`、`/var/tmp`），不用 `/dev/shm`，不用 here-document，不 rebase、不合并 |
 | scheduler | 共享 daemon，systemd 常驻、durable；12-03 在新目录重新启动，home 为 `scheduler/runtime/shared-20261203`（12-02 的 home 随机器重启停止）。各任务用 `append_queue.py` 提交，不再自起 controller。每任务内存上限 32 GiB，三台节点都用 systemd scope；本机 earlyoom 兜底 |
 | Codex rollout 保留 | 保留 30 天，30 天及以上直接删。会话历史库可整体删除重建；`logs_2.sqlite` 被用户的 codex 命令行或 VS Code 插件占用时不删 |
 | Codex 内容过滤误报 | 近期频繁出现。续跑仍被拦时，换中性措辞的简报新开会话 |
