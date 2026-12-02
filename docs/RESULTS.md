@@ -1,5 +1,20 @@
 # RESULTS — 验证与历史证据索引
 
+## 2026-12-02 原子合入后 SD／LOAD 两小时正式验收（isarch `9749c271`，新冻结输入）
+
+- **结论**：通过，作为 frozen-v3 输入的新基线。
+  - 冻结 SD（4090）2,350.54 秒、LOAD（本机）1,130.05 秒写出 `completeness=complete` 的 DAG；
+  - 各 1 条正常路径、3 段，错误、panic、未完成路径均为 0；
+  - 峰值 RSS 10.82／10.79 GiB。
+- **输入**：`output/frozen-v3-atomic-20261202/`，与旧基线不同：
+  - 新 IR 带 `ISLA_RESERVATION`；PMA 改为 11 字段；
+  - reservation 粒度 64 字节；`satp.MODE` 限 0/8/9。
+- **对照**：上一行 `e91f33ee` 用的是旧输入（SD 2,625.87、LOAD 1,776.47 秒），输入不同，只作参考。
+- **注意**：
+  - SD 日志 `filtered_model_exception_arms=177`，summary 的过滤路径为 0；
+  - 当时 manifest 还不记录臂级过滤（`filtered-arms77` 尚未合入）。
+- 报告：`output/sdload-2h81-20261202/result-sdload-2h81.md`。
+
 ## 2026-12-02 最新主线 SD／LOAD 两小时正式复验（isarch `e91f33ee`）
 
 - **结论**：通过。冻结 SD（STORE `0x0020b023`，4090）2,625.87 秒、LOAD（`0x0000b103`，本机）1,776.47 秒写出 `completeness=complete` 的 DAG；各 1 条正常路径、3 段，错误、panic、未完成路径均为 0；峰值 RSS 14.38／14.33 GiB。
