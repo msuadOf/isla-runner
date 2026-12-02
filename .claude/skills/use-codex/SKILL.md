@@ -13,15 +13,41 @@ description: 调用 Codex（gpt-6.2-sol）做实现、验证或调查时使用�
 
 ## 登记 Codex 任务（2026-11-19）
 
-先进入任务的工作目录。**一律带 `--write`，给 Codex 完整权限（2026-11-24 用户确认），不开只读档，也不在启动参数上限制可写位置**（只读开法会让 `/data1` 变只读，报告落不了盘）。“只读调查”只作简报里的行为约定（写明不改源码、不跑 cargo/isarch、不做 git 写操作），不靠只读开关保证。写代码任务使用独立的 `.worktree/`。简报用绝对路径。
+先进入仓库根。简报用绝对路径。
+
+### 两种权限模式（2026-12-01 用户确认）
+
+**受限模式（平时一律用这个）：`--worktree <工作树>`**
+
+- **能写的**：只有该工作树、它在主仓库的 git 管理目录、对象库、该分支前缀目录（如 `refs/heads/fix/`）的 ref 及其日志，以及调度共享状态 `scheduler/runtime/`。
+- **只读的**：主仓库工作区、isla 主检出、`isarch` 等其他分支的 ref、`/tmp`。Codex 因此无法自己把代码合进主线，合入一律由 Claude 做。
+- **前置**：工作树和分支由 Claude 先建好（分支名自选，但须带目录前缀如 `fix/…`，不能是顶层分支），命令为 `git -C isla worktree add <绝对路径> -b <前缀>/<任务>-<日期> isarch`。路径必须写绝对路径，相对路径会建到 `isla/` 下面。
+- **报告和产物**：都写进工作树的 `codex-out/`（已加入 isla 的本地 exclude）。Claude 验收时把报告搬到 `agents/`。
+- **简报里必须写清以下几条**：
+  - 构建或运行前，在同一条命令里先执行 `export CARGO_TARGET_DIR=/var/tmp/codex-scratch/<工作树目录名>/target TMPDIR=/var/tmp/codex-scratch/<工作树目录名>/tmp`。不设 TMPDIR，rustc 会因为临时目录只读而失败。构建产物和临时文件放在 NVMe 上，避开 /data1 机械盘的 IO 阻塞；监督器会创建这个目录并放开写权限。删除工作树时，一并删除对应的 `/var/tmp/codex-scratch/<工作树目录名>`。
+  - 不用 `/dev/shm`，沙箱里那是每条命令私有的，写入的内容随后就丢。
+  - 不用 shell 的 here-document（`<<EOF`）：zsh 要在 `/tmp` 下建临时文件，受限模式里会失败。改用 `printf` 或直接编辑文件。
+  - 不建工作树、不 rebase、不合并。
+  - 需要多机或长任务时用 scheduler：它的 ssh 带 `-F /dev/null`，在沙箱里也能连 4090。
+    - **一律提交到共享 daemon 的队列**：
+      - 用 `append_queue.py --home <共享 home> --session default --batch <json>` 追加，条目 id 带任务名前缀；
+      - 用 `sched_ctl.py status --home <共享 home> --session default --json` 查进度；
+      - 不自己起 controller，也不 stop/restart daemon。
+    - 共享 home 写在当期的公共简报里，12-02 起是 `scheduler/runtime/shared-20261202`。
+    - daemon 由 Claude 在沙箱外启动：`sched_ctl.py start --home <home> --backend systemd --durable --continue-on-error --continue-on-timeout --timeout 130m --startup-wait 240`。
+    - 原因：每个任务各起一个 controller 时，它们会互相抢节点的 owner 锁，某个任务曾在 4090 上排队 15 分钟。
+
+**全权限模式（遇到问题时用）**：不传 `--worktree`，监督器沿用 `--write`（`danger-full-access`）。只在受限模式跑不通时临时使用，例如需要写工作树外的路径，或者排查沙箱本身的问题。简报里写明为什么要用全权限；合入仍由 Claude 做。
+
+**只读调查**：仍然在简报里约定行为（不改源码、不跑 cargo/isarch、不做 git 写操作），并配受限模式运行。
 
 ```bash
 repo=/data1/baiyifan/workplace/isla-runner
 entry="$repo/scripts/codex_supervisor.py"
-if [ ! -f "$entry" ]; then
-  entry="$repo/.worktree/codex-supervisor-20261119/scripts/codex_supervisor.py"
-fi
-python3 "$entry" start --name demo --brief /path/to/brief.md
+wt="$repo/.worktree/isla-demo-20261201"
+git -C "$repo/isla" worktree add "$wt" -b demo/run-20261201 isarch   # 分支名自选，须带目录前缀
+python3 "$entry" start --name demo --brief /path/to/brief.md --worktree "$wt"   # 受限模式（默认）
+python3 "$entry" start --name demo-full --brief /path/to/brief.md                 # 全权限模式（遇到问题时）
 python3 "$entry" status
 python3 "$entry" wait demo
 ```
