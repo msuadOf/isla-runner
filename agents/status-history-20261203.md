@@ -10,3 +10,4 @@
 | 11 | 片间并行 | **已合入 isarch `d49710d6`**（`8f64ef54`，完整 SD 1,448→1,268 秒，DAG 等价审计通过，峰值 RSS +23%）。[报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
 
 - 排期 14 内存读回调不合流的限制：已完成（12-03），删除 ImpureMemoryRead，Constrained 与带副作用的 Custom 读取都参与合并；合入 isarch，回归 a–d 覆盖续接读、两臂各读、读回调约束。
+- 排期 13 合入后主线复测与 LOAD 变慢定位：已结束（12-03，Codex `load-regress99`，[报告](../.worktree/isla-load-regress99-20261203/codex-out/result-load-regress99.md)）。没有找到稳定触发回退的提交：六组同机完整 LOAD 全过，同一二进制重复运行的波动（1,385–1,436 秒）大于各提交边界的增量。多出的约 900 秒主要在四个读切片到齐之后、整组交付之前：出口义务由一批 1,314 条改为 512／512／290 三批，另加 177 条异常义务认证（`e6ccc523`、`bfc19ed1`，都早于 12-03 五项合入），求解器重放 10→84 秒。未改生产源码。

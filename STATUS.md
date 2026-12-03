@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `c44c6ab0`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回两轮；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `5b389902`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回两轮；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -39,9 +39,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | # | 事项 | 状态 |
 | --- | --- | --- |
-| 3 | AMO 长查询 | **R3 已合入 isarch `d49710d6`**（到 `75be0144`：范围反证和共同低位整除反证，第 224、95 行慢 Unsat 组 4,098→4.69 线程秒；AMO 1,800 秒正常终态 0→51，仍未完成，RSS 峰值 31.6 GiB 贴近上限）。**R4 在跑**（Codex `amo-queries86-r4`，[简报](agents/path_merge_calibration_20261128/brief-amo-queries86-r4.md)）：第 222 行和物理访问第 91 行的 Sat 组检查（64 次、8,397 线程秒）与 RSS 分账。[报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
+| 3 | AMO 长查询 | **R4 已合入 isarch `5b389902`**（整组字段试值构造前缀组 Sat 见证、除数试值补全、释放大型验证器后归还堆页）：同机 1,800 秒正常终态 19→66，三处热点 Sat 整组耗时快 8–13 倍，峰值 28.6 GiB 无 OOM，矩阵 0 FAIL，冻结 SD／LOAD 在噪声内。仍有 158 条未完成：下一轮先分账这 158 条卡在哪类查询再定方向。[报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
 | 6 | 超时攻坚：按卡住位置分主题 | **向量写回已合入 isarch `6788d433`**（14 项向量 120 秒档完整跑完 1→8 项）。**R3 在跑**（Codex `vec-writeback93-r3`，[简报](agents/path_merge_calibration_20261128/brief-vec-writeback93-r3.md)）攻仍到限的：VAESDM、VAESDF、VAESEM、VGHSH_VV、MASKTYPEX、ZVKSHA2TYPE 及 `write_vreg_extra` 组。screen6 的 102 项到限等排期 16 在新主线重跑后再按问题分主题开任务 |
-| 13 | 合入后主线复测与 LOAD 变慢定位 | **复测完成，发现疑似回退，定位在跑**（Codex `load-regress99`，[简报](agents/path_merge_calibration_20261128/brief-load-regress99.md)）。`d49710d6` 两小时正式运行：SD 2,350→1,562 秒（-33.5%，4090），LOAD 1,130→2,027 秒（+79%，本机，多出约 900 秒在访存出口整组交付前），两项 0 错误 0 未完成，峰值 RSS 10.8→8.9 GiB；AMO 1,800 秒正常终态 5（R3 候选 51，节点不同），RSS 25.3 GiB 无 OOM。各项合入前只做过 600 秒窗口对照，没覆盖出口段；按第一父链逐项二分。[复测报告](.worktree/isla-merge-20261203/codex-out/result-recheck-merge95.md) |
 
 | 15 | 后续分段增长 | **R4 已合入 isarch `d2194726`**（[报告](.worktree/isla-seg-growth-r4-20261203/codex-out/result-seg-growth-r4.md)）：局部初值按调用作用域共享，SD 汇合复制槽 11–24 万/窗→0；矩阵 0 FAIL；`L18` 已补为 `loop-local-table-proof` 长跑形状与反证窗口检查。冻结 SD 1.5 倍门槛独立复测仍有一窗 1.544 倍（超 0.112 秒）；剩余增长 83% 在首次读取内原生化简，计时噪声量级内，暂不开下一轮 |
 | 16 | 新主线重跑 screen6 的 102 项到限 | **暂停，等队列空出再续**（Codex `screen7-97`，[报告](.worktree/isla-screen7-20261203/codex-out/result-screen7-97.md)）：在 `76efeff7` 上 120 秒档已分类 24/102，其余 78 项因共享队列被 AMO、向量写回、LOAD 二分占满，30 分钟无派发而停止。已分类的：3 项转完成（VAESZ_VS、VSHA2MS_VV、VSM3ME_VV），19 项仍到限分 11 组（AES 类 `execute` 6 项、`csr_name_map_backwards` 3 项、`write_vreg_extra` 2 项等），2 项在 32 GiB 下 OOM（FWVFMATYPE、VFUNARY1）。访存译址／PMP 组已分类部分 0 项到限。AMO R4、向量写回 R3、LOAD 二分结束后，用同一模板在当时主线续跑 78 项 |
