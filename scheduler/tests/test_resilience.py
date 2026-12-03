@@ -1,6 +1,8 @@
 """本轮网络故障恢复：有界预检、预约、attempt 重排和独立审计。"""
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -10,6 +12,7 @@ from unittest.mock import patch
 from scheduler.native.common import SCHEDULER, load_config
 from scheduler.native.controller import Controller
 from scheduler.native import transport
+from scheduler.native import worker
 
 
 class ResilienceTests(unittest.TestCase):
@@ -122,6 +125,75 @@ class ResilienceTests(unittest.TestCase):
         with patch.object(transport,'observe',return_value=dict(unknown=True)):
             self.assertFalse(self.c.reconcile_node('bad'))
         self.assertFalse(self.c.qos.nodes['bad']['online'])
+
+    def missing_retired(self):
+        self.c.resilience['rpc_timeout'] = 3
+        self.c.resilience['preflight_timeout'] = 3
+        job = self.job()
+        job['lease_seconds'] = self.c.resilience['grace_seconds']
+        self.c.requeue_lost(job, 'launch reply lost')
+        old = self.c.retired[0]
+        node = self.c.qos.nodes['bad']
+        base = Path(node['work_dir']) / 'native'
+        base.mkdir(parents=True)
+        owner = dict(session=self.c.session, generation=self.c.generation,
+                     grace_seconds=1, last=time.monotonic() - 2)
+        worker.save(base / 'owner-session.json', owner)
+        return job, old, node, base, owner
+
+    def test_missing_retired_attempt_allows_node_to_recover(self):
+        job, old, node, base, owner = self.missing_retired()
+        # 旧版留下的记录随热替换继承。新代次 owner 有效，旧代次已失效。
+        old.pop('retired_generation')
+        self.c.generation += 1
+        self.c.claim_generation()
+        worker.save(base / 'owner-session.json', dict(owner, generation=self.c.generation, last=time.monotonic()))
+        with patch.object(transport, 'command', return_value=[sys.executable, '-u', '-c', transport.SOURCE]):
+            self.assertFalse(self.c.reconcile_node('bad'))
+            time.sleep(old['lease_seconds'])
+            try:
+                _, report = self.c.preflight(node)
+                self.assertNotIn('error', report)
+                with self.assertRaisesRegex(RuntimeError, '已退役'):
+                    transport.rpc(node, dict(action='launch', session=self.c.session, job_id=old['job_id'],
+                                             attempt_id=old['attempt_id'],
+                                             controller_generation=self.c.generation), timeout=3)
+            finally:
+                transport.rpc(node, dict(action='release-owner', session=self.c.session,
+                                         controller_generation=self.c.generation), timeout=3)
+        self.assertTrue(node['online'])
+        self.assertFalse(node['execution_paused'])
+        self.assertFalse(node.get('dispatch_unreachable'))
+        self.assertEqual(self.c.retired, [])
+        self.assertEqual(job['state'], 'WAITING')
+        directory = self.run / 'jobs' / job['job_id'] / 'attempts' / old['attempt_id']
+        self.assertTrue((directory / 'cleanup.json').is_file())
+        self.assertFalse((directory / 'result.json').exists())
+        from scheduler.native.resilience import write_summary
+        write_summary(self.run, 0)
+        summary = json.loads((self.run / 'summary.json').read_text())
+        self.assertEqual(summary['infrastructure']['unresolved_attempts'], [])
+
+    def test_missing_retired_attempt_stays_isolated_with_live_lease_or_process(self):
+        job, old, node, base, owner = self.missing_retired()
+        with patch.object(transport, 'command', return_value=[sys.executable, '-u', '-c', transport.SOURCE]):
+            worker.save(base / 'owner-session.json', dict(owner, last=time.monotonic()))
+            self.assertFalse(self.c.reconcile_node('bad'))
+            self.assertEqual(self.c.retired, [old])
+            worker.save(base / 'owner-session.json', owner)
+            tmpdir = base / 'jobs' / job['job_id'] / ('attempt-' + old['attempt_id']) / 'work' / 'tmp'
+            with subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'],
+                                  env={'TMPDIR': str(tmpdir)}) as process:
+                try:
+                    self.assertFalse(self.c.reconcile_node('bad'))
+                    time.sleep(old['lease_seconds'])
+                    self.assertFalse(self.c.reconcile_node('bad'))
+                    self.assertEqual(self.c.retired, [old])
+                finally:
+                    process.terminate()
+            self.assertTrue(node['execution_paused'])
+            self.assertTrue(self.c.reconcile_node('bad'))
+            self.assertEqual(self.c.retired, [])
 
     def test_resource_and_solver_error_not_retried_as_infrastructure(self):
         for field in [dict(problem='RSS limit'), dict(error_count=1),

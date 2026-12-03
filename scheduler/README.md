@@ -69,6 +69,8 @@ rpc_timeout = 15
 
 远端监督器与 SSH 查询通道分离，任务仍由原监督器执行。每次查询更新 attempt 租约；断连不会立即杀任务，worker 在最后一次续租180秒后才转交 TERM 清理。主控保留原预约，在失联宽限内继续查询同一 attempt；恢复后沿用原结果。持续失联超过宽限后，把旧 attempt 留为 LOST，换 attempt_id 重排 job 到健康节点。旧节点确认其旧 attempt 清理完成前继续隔离；迟到结果只保存在旧 attempt 目录，不覆盖最终 clause 结果，迟到执行错误默认仍全停，开启 `--continue-on-error` 后只隔离已确认的任务错误。显式取消与磁盘保护保持；RSS／scope OOM 仅结束本任务，节点内存指标仅诊断。
 
+对目录已缺失的 LOST attempt，worker 在原 owner 租约失效或旧代次被替换后，锁定该 attempt ID，拒绝迟到的 launch。锁定后等满一段原 attempt 租约，再通过远端进程的工作目录、标准流和 `TMPDIR` 确认没有残留。证据不足时继续隔离。清理确认写入旧 attempt 的 `cleanup.json`，并记录 `late_attempt_cleanup_confirmed`。它只用于恢复节点派发，真实执行结果仍由原 attempt 的监督器确认。热替换继承待确认记录，节点预检会自动继续取证。
+
 后台执行已由现有 `launch` 路径提供：远端 worker fork 后执行 `setsid`、忽略 SIGHUP，并将标准输入输出重定向到 `/dev/null`；业务输出保存在 attempt 日志。它启动原监督器后通过控制文件接收续租与取消，不依赖持续 SSH 会话。首次 launch 请求发出后若确认响应丢失，controller 仍按原失联规则查询同一 attempt，不把它当作“未启动”立即重派。本轮补了此阶段的故障注入回归，没有另造后台监督器。后台任务仍受180秒租约保护，不代表无限期离线运行。
 
 失联期间若已显式取消该项，宽限结束仍无可信退出证据时记 UNKNOWN，保留预约并隔离节点，不走 LOST 重排。即使其余节点健康，run_remote 仍按 UNKNOWN 规则停止整批；daemon 随 run_remote 退出。这与已确认结束的逐项取消不同。

@@ -474,6 +474,94 @@ def check_generation(base, request):
     return session
 
 
+def retired_fence(base, request):
+    return safe(safe(base / 'retired', request['job_id']), 'attempt-' + request['attempt_id'] + '.json')
+
+
+def system_session_process(process, status, uid):
+    """识别 procfs 不允许读取 cwd／环境的 SSH 和 PAM 会话进程。"""
+    name = status[b'Name'].strip()
+    if name in (b'(sd-pam)', b'fusermount3'):
+        service = b'0::/user.slice/user-' + uid + b'.slice/user@' + uid + b'.service/'
+        groups = (process / 'cgroup').read_bytes().splitlines()
+        return (name == b'(sd-pam)' and service + b'init.scope' in groups
+                or name == b'fusermount3' and service + b'session.slice/xdg-document-portal.service' in groups)
+    if name in (b'sshd', b'sshd-session'):
+        parent = process.parent / status[b'PPid'].strip().decode()
+        return (parent.stat().st_uid == 0 and (parent / 'comm').read_bytes().strip() == name
+                and (process / 'cmdline').read_bytes().startswith(b'sshd: '))
+    return False
+
+
+def attempt_process_present(attempt):
+    prefix = os.fsencode(attempt)
+    uid = str(os.geteuid()).encode()
+
+    def inside(path):
+        path = path.removesuffix(b' (deleted)')
+        return path == prefix or path.startswith(prefix + b'/')
+
+    for process in Path('/proc').iterdir():
+        if not process.name.isdecimal():
+            continue
+        try:
+            status = dict(line.split(b':', 1) for line in (process / 'status').read_bytes().splitlines()
+                          if b':' in line)
+            if uid not in status[b'Uid'].split() or status[b'State'].split()[0] in (b'Z', b'X'):
+                continue
+            try:
+                for name in ('cwd', 'fd/0', 'fd/1', 'fd/2'):
+                    try:
+                        if inside(os.readlink(os.fsencode(process / name))):
+                            return True
+                    except FileNotFoundError:
+                        continue
+                for variable in (process / 'environ').read_bytes().split(b'\0'):
+                    if variable.startswith(b'TMPDIR=') and inside(variable.removeprefix(b'TMPDIR=')):
+                        return True
+            except PermissionError:
+                if not system_session_process(process, status, uid):
+                    raise
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def observe_retired_absence(base, request, attempt, session):
+    # 与 launch 共用 owner-session.lock。只有明确的 ENOENT 可以进入缺失确认。
+    try:
+        attempt.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        return dict(unknown=True)
+    if not session or session['session'] != request.get('session'):
+        return dict(unknown=True)
+    retired = request['retired']
+    now = time.monotonic()
+    if (session.get('generation', 0) <= retired['generation']
+            and now - session['last'] < session['grace_seconds']):
+        return dict(unknown=True)
+    lease = retired['lease_seconds']
+    if type(lease) not in (int, float) or not 0 < lease < float('inf'):
+        return dict(unknown=True)
+    fence_path = retired_fence(base, request)
+    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    try:
+        fence = json.loads(fence_path.read_text())
+    except FileNotFoundError:
+        fence = {}
+    if fence.get('boot_id') != boot:
+        # 旧 control.json 已不在。从禁止再接纳起等满一整段 attempt 租约。
+        fence = dict(boot_id=boot, fenced_at=now)
+        fence_path.parent.mkdir(parents=True, exist_ok=True)
+        save(fence_path, fence)
+    if now - fence['fenced_at'] < lease or attempt_process_present(attempt):
+        return dict(unknown=True)
+    return dict(cleanup=dict(status='absent', job_id=request['job_id'], attempt_id=request['attempt_id'],
+                             lease_seconds=lease, checked_at=now, **fence))
+
+
 @session_action
 def resilient_owner(base, request, session_lock):
     session_path = base / 'owner-session.json'
@@ -527,6 +615,12 @@ def launch(base, request, session_lock):
     if (session['session'] != request['session'] or
             time.monotonic() - session['last'] > session['grace_seconds']):
         raise RuntimeError('owner 租约失效，拒绝启动')
+    try:
+        retired_fence(base, request).lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise RuntimeError('attempt 已退役，拒绝启动')
     job = safe(base / 'jobs', request['job_id'])
     job.mkdir(parents=True, exist_ok=True)
     attempt = safe(job, 'attempt-' + request['attempt_id'])
@@ -540,6 +634,7 @@ def launch(base, request, session_lock):
             if not pid:
                 lock.close()
                 try:
+                    os.chdir(attempt)
                     execute(base, dict(request, detached=True))
                 except Exception as error:
                     # 不伪造监督器已结束；保留异常供主控隔离与重排。
@@ -574,6 +669,8 @@ def observe(base, request, session_lock=None):
         session = check_generation(base, request)
     attempt = safe(safe(base / 'jobs', request['job_id']), 'attempt-' + request['attempt_id'])
     if not attempt.is_dir():
+        if request.get('retired') is not None:
+            return observe_retired_absence(base, request, attempt, session)
         return dict(unknown=True)
     control = attempt / 'control.json'
     old = json.loads(control.read_text()) if control.exists() else {}

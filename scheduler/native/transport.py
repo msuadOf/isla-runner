@@ -242,10 +242,13 @@ def owner(node, session, grace_seconds, timeout=20, generation=0, *, require_exi
 
 
 def observe(node, job_id, attempt_id, cancelled=False, timeout=15, log_offset=None,
-            resource_policy=None, session=None, generation=0, *, require_lease=False):
-    return rpc(node, dict(action='observe', job_id=job_id, attempt_id=attempt_id,
-                         cancel=cancelled, log_offset=log_offset, resource_policy=resource_policy,
-                         session=session, controller_generation=generation, require_lease=require_lease), timeout)
+            resource_policy=None, session=None, generation=0, *, require_lease=False, retired=None):
+    request = dict(action='observe', job_id=job_id, attempt_id=attempt_id,
+                   cancel=cancelled, log_offset=log_offset, resource_policy=resource_policy,
+                   session=session, controller_generation=generation, require_lease=require_lease)
+    if retired is not None:
+        request['retired'] = retired
+    return rpc(node, request, timeout)
 
 
 def execute_resilient(node, request, cancelled, event, timeout=15, interval=2, policy=None):
