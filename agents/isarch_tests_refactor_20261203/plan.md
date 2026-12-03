@@ -99,7 +99,9 @@ fork prop:exit-branch  x
 
 ### 2. 目录按能力重新分类
 
-分组与逐个场景的去向见 [remap-v1.md](remap-v1.md)：共 9 组，即 branches、terminals、loops、values、strings、widths、references、registers、memory。第二稿里的 7 组草案已由该表取代。
+分组与逐个场景的去向见 [remap-v2.md](remap-v2.md)（生成脚本 `remap-v2.py`）：共 9 组，即 branches、terminals、loops、values、strings、widths、references、effects、memory，206 个场景，删 2 个重复。v1 及 Astra 审核意见见 [remap-v1.md](remap-v1.md)、[review-remap-v1.md](review-remap-v1.md)。
+
+**搬目录前必须先解耦运行器**（审核发现的阻塞项）：运行器现在按目录名判定能力——`finite_merge_capability` 认 `merge-everything`，`validate_loop_metadata` 只允许 `loops` 带循环字段，另有 3 个场景写死了 `group`/`id`。先把这些改成场景里的显式字段，再搬文件，否则 34 个 merge-everything 场景的行为会变。
 
 规则：
 - 目录只表示能力，不表示期望。合并与否看场景里的 `must_merge`、`must_not_merge`；真正不应合并的，必须写出语义理由。
@@ -133,4 +135,4 @@ fork prop:exit-branch  x
 
 - 已定（12-03）：形状节点带位置，用 Sail 函数名加标签；`join_probes` 与 `.shape` 分工如上，两者都保留。
 - 已定：成对场景用同一主干加区分后缀命名，例如 `read-address-symbolic`／`read-address-constant`。
-- 待定：目录重映射表见 [remap-v1.md](remap-v1.md)，Astra 审核后出修改版给用户。
+- 待用户确认：目录重映射表 [remap-v2.md](remap-v2.md)（已吸收 Astra 审核：registers 改名 effects、26 项改归属、8 对成对改名、20 项单独改名、删 2 个重复）。
