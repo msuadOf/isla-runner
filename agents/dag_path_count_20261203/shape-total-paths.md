@@ -1,25 +1,5 @@
-# `.shape.kdl` 总路径数字段（待重构交付后追加）
+# 总路径数回归
 
-用户要求（2026-12-03）：复用 path-merge 场景，在 `.shape.kdl` 里写期望的总路径数，即各合并块之间组合出来的全部可能路径。
+用户要求（2026-12-03）：在 `test/` 下做 isarch 功能回归，软链接复用 path-merge 的 Sail 场景，`.shape.kdl` 只写期望总路径数。
 
-现状：`.shape.kdl` 与对应运行器已提交在 `perf/pm-tests102-20261203`；本项从它的 `f001a84c` 另开工作树并行开发（[简报](brief-shapepaths105.md)），不动重构任务的工作树。
-
-## 写法
-
-```kdl
-mode merged {
-    paths 4
-    // 现有的 fork／join／leaf 节点
-}
-```
-
-- `paths N`：该模式下全部交付路径的守卫类数之和（枚举的 `counted_classes`）。不用 `counted_paths`，它还乘了被测位片组合。
-- 同一场景有 `mode off` 时，`N` 必须等于 off 模式的叶子数。
-- `N` 手写，是期望值；`--bless` 只生成初稿，须与 off 叶子数核对。
-- 运行器不一致即 FAIL。
-
-## 实施要点
-
-- property 导出端需要调用合并枚举（现在只有 `execute-function` 和 isarch 调用），要改 Rust。
-- 回归场景必须含至少 2 轮的循环，且每轮内部有分支并可提前返回（形状同 `pmpCheck`）。在修复前的 isarch 上应当 FAIL。
-- 依赖[记录保留修复](brief-reccompact104.md)。
+现行实现：分支 `test/isarchpaths106-20261203` 的 `test/isarch/path_count/`（说明见其 `README.md`）。本文件早先描述的 `property` 工具方案已放弃。

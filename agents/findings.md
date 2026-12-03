@@ -4002,3 +4002,7 @@ isarch `7a2b79ab` 的 `read_register_from_vector` 对 32 个等宽物理寄存�
 ## 路径合并守卫计数会少算（2026-12-03）
 
 isla `c44c6ab0`。`path_merge.enumeration` 的守卫类只来自 `RegionMergeRecord`。M 态对齐 Load、`sys_pmp_count=16` 且放开 2 个 PMP 表项时，第 2 项的匹配内部分支执行了分叉，却没有 `pmpMatchAddr`／`pmpRangeMatch` 记录，守卫类 661，不合并实跑 1,361 条。这 1,361 条代表样本在合并 DAG 上全部被唯一接纳、后态一致，不同守卫向量恰为 661，问题在守卫记录的区分粒度，未发现 DAG 丢路径。根因：`prefix_compact`（缺省开启）的 `compact_loop_suffix` 丢弃已完成轮次的记录；设为 false 后得 1,361。修复在 Codex `reccompact104`。另外，`--path-cache-read`／`--path-cache-write` 下 `mode="count"` 没有输出也不报错。 [数据与复现](dag_path_count_20261203/report.md)
+
+## 守卫计数在循环读写 RAM 的场景还有第二处偏差（2026-12-03）
+
+isarch `5a8dc9db`。`loops/loop-exit-ram-tail`（不合并 4，守卫类 2）、`loops/loop-split-shared-exit`（4 对 3）在 `prefix_compact=false` 下仍然少算，与循环记录压缩不是同一原因，尚未定位。两者与 `vmem_read_addr`／`vmem_write_addr` 的循环同形，所以只修记录压缩不能保证 LOAD／STORE 计数正确。另外 `references/register-index-rounds` 多算（2 对 5）：合并按寄存器组下标取值拆片并留下记录。 复现：`make -C isla test-isarch-path-count`（分支 `test/isarchpaths106-20261203`）。
