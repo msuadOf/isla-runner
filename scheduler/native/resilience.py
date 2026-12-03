@@ -38,6 +38,11 @@ def append_infrastructure_event(run, record):
         stream.write(json.dumps(record, ensure_ascii=False) + '\n')
 
 
+def cleanup_confirmed(cleanup, attempt):
+    return isinstance(cleanup, dict) and all(cleanup.get(key) == value for key, value in (
+        ('status', 'absent'), ('job_id', attempt['job_id']), ('attempt_id', attempt['attempt_id'])))
+
+
 def write_summary(run, return_code):
     """outcomes 只计最终 job；迟到真实错误按 job 去重，LOST 另记基础设施。"""
     from scheduler.native.common import atomic_json
@@ -70,7 +75,9 @@ def write_summary(run, return_code):
             continue
         result_path = path.parent / 'result.json'
         result = json.loads(result_path.read_text()) if result_path.exists() else {}
-        if not result.get('execution_confirmed'):
+        cleanup_path = path.parent / 'cleanup.json'
+        cleanup = json.loads(cleanup_path.read_text()) if cleanup_path.exists() else None
+        if not result.get('execution_confirmed') and not cleanup_confirmed(cleanup, old):
             unresolved.append(dict(job_id=old['job_id'], attempt_id=old['attempt_id'], node=old['node']))
         if result:
             account(old['job_id'], result, old.get('manifest', {}).get('direct', False))

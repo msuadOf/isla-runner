@@ -8,6 +8,7 @@ from scheduler.native.handover import read, alive, FINAL_STATES
 from scheduler.native.durable import StaleController
 from scheduler.native.controller_handover import RUNTIME_FIELDS
 from scheduler.native import transport
+from scheduler.native.resilience import cleanup_confirmed
 
 
 class ControllerRecovery:
@@ -102,6 +103,8 @@ class ControllerRecovery:
                         raise ValueError('原 attempt 已失去租约或缺少退出证据，拒绝无损恢复')
                     self.collect_result(job,result)
                 elif reply.get('unknown'):
+                    if state not in ('RESERVED', 'STAGING'):
+                        raise ValueError('原 attempt 缺失，无法确认从未接纳，拒绝重新派发')
                     self.qos.release(job['job_id'])
                     if not self.state(job, 'WAITING'):
                         self.finish(job, None)
@@ -113,7 +116,9 @@ class ControllerRecovery:
         self.retired=[]
         for record, in self.state_rows("SELECT record FROM attempts WHERE state='LOST'"):
             old=json.loads(record)
-            result=read(self.run/'jobs'/old['job_id']/'attempts'/old['attempt_id']/'result.json',{})
-            if not result.get('execution_confirmed'):
+            directory=self.run/'jobs'/old['job_id']/'attempts'/old['attempt_id']
+            result=read(directory/'result.json',{})
+            cleanup=read(directory/'cleanup.json',{})
+            if not result.get('execution_confirmed') and not cleanup_confirmed(cleanup, old):
                 self.retired.append(old);self.qos.nodes[old['node']].update(execution_paused=True,online=False)
         self.recovery_mode=True

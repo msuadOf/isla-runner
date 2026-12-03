@@ -33,7 +33,8 @@ from scheduler.native.live import LiveController
 from scheduler.native.worker import DEFAULT_STORAGE_THRESHOLD_ACTION, MIN_FREE_DISK_BYTES, rss_termination
 from scheduler.native.stop_policy import task_error, stop_on_progress
 from scheduler.native.queue import queue_outcome
-from scheduler.native.resilience import append_infrastructure_event, settings, resource_problem as infrastructure_resource_problem
+from scheduler.native.resilience import (append_infrastructure_event, cleanup_confirmed, settings,
+                                         resource_problem as infrastructure_resource_problem)
 from scheduler.native.sessions import DEFAULT_SESSION
 
 
@@ -225,7 +226,7 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
 
     def requeue_lost(self, job, error):
         with self.lock:
-            old = dict(job)
+            old = dict(job, retired_generation=self.generation)
             if old.get('state_db_error') or not self.state(old, 'LOST', infrastructure_error=str(error)):
                 job['state_db_error'] = old['state_db_error']
                 self.finish(job, None, release=False)
@@ -318,8 +319,12 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
         for old in retired:
             if old['node'] != name:
                 continue
+            # 旧版检查点里的 LOST 记录最迟由交接或崩溃前一代写入。
+            retirement = dict(generation=old.get('retired_generation', max(0, self.generation - 1)),
+                              lease_seconds=old.get('lease_seconds'))
             reply = transport.observe(self.qos.nodes[name], old['job_id'], old['attempt_id'], True,
-                                      timeout=self.resilience['rpc_timeout'],session=self.session,generation=self.generation)
+                                      timeout=self.resilience['rpc_timeout'], session=self.session,
+                                      generation=self.generation, retired=retirement)
             result = reply.get('result')
             directory = self.run / 'jobs' / old['job_id'] / 'attempts' / old['attempt_id']
             if reply.get('progress'):
@@ -329,25 +334,31 @@ class Controller(ControllerRecovery, ControllerHandover, LiveController):
                         attempt_id=old['attempt_id'], **reply['progress']))
                     (self.run / 'stop').touch()
             if result is None:
-                return False
-            result.setdefault('session', old.get('session', DEFAULT_SESSION))
-            result.setdefault('node', name)
-            if self.isolate_task_error(result):
-                result['task_error'] = True
-            atomic_json(directory / 'result.json', result)
-            self.infrastructure_event('late_attempt_result', node=name, job_id=old['job_id'],
-                                      attempt_id=old['attempt_id'], return_code=result['return_code'])
-            code = result['return_code']
-            uncertain_infrastructure = not result.get('execution_confirmed') and result.get('remote_state') == 'unknown'
-            late_error = self.execution_problem(result) or (not uncertain_infrastructure and code != 0 and not (
-                code == 143 and result.get('cancelled') or
-                code == 124 and self.config.get('native', {}).get('direct_continue_on_timeout')))
-            if late_error and not self.isolate_task_error(result) and not rss_termination(result) and not (result.get('infrastructure_lost') and not self.execution_problem(result)):
-                atomic_json(self.run / 'problem.json', dict(job_id=old['job_id'],
-                            attempt_id=old['attempt_id'], problem='迟到 attempt 存在执行错误', result=result))
-                (self.run / 'stop').touch()
-            if not result.get('execution_confirmed'):
-                return False
+                cleanup = reply.get('cleanup')
+                if not cleanup_confirmed(cleanup, old):
+                    return False
+                atomic_json(directory / 'cleanup.json', cleanup)
+                self.infrastructure_event('late_attempt_cleanup_confirmed', node=name, job_id=old['job_id'],
+                                          attempt_id=old['attempt_id'])
+            else:
+                result.setdefault('session', old.get('session', DEFAULT_SESSION))
+                result.setdefault('node', name)
+                if self.isolate_task_error(result):
+                    result['task_error'] = True
+                atomic_json(directory / 'result.json', result)
+                self.infrastructure_event('late_attempt_result', node=name, job_id=old['job_id'],
+                                          attempt_id=old['attempt_id'], return_code=result['return_code'])
+                code = result['return_code']
+                uncertain_infrastructure = not result.get('execution_confirmed') and result.get('remote_state') == 'unknown'
+                late_error = self.execution_problem(result) or (not uncertain_infrastructure and code != 0 and not (
+                    code == 143 and result.get('cancelled') or
+                    code == 124 and self.config.get('native', {}).get('direct_continue_on_timeout')))
+                if late_error and not self.isolate_task_error(result) and not rss_termination(result) and not (result.get('infrastructure_lost') and not self.execution_problem(result)):
+                    atomic_json(self.run / 'problem.json', dict(job_id=old['job_id'],
+                                attempt_id=old['attempt_id'], problem='迟到 attempt 存在执行错误', result=result))
+                    (self.run / 'stop').touch()
+                if not result.get('execution_confirmed'):
+                    return False
             with self.lock:
                 self.retired.remove(old)
         with self.lock:
