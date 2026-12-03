@@ -60,6 +60,53 @@ leaf normal "done" at="prop:12" {
 }
 ```
 
+JSON 写法（标准库 `json` 直接解析，结构和 S 表达式一一对应，约束放进字符串）：
+
+```json
+{
+  "shape": "diamond-two-values",
+  "inputs": {"x": "(_ BitVec 1)"},
+  "observe": ["out_value"],
+  "modes": {
+    "off": [
+      {"fork": "x-branch", "at": "prop:8", "arms": [
+        {"cond": "(= x #b0)", "then": [
+          {"leaf": "done", "kind": "normal", "at": "prop:12",
+           "guard": "(= x #b0)", "return": "true", "regs": {"out_value": "#b10"}}
+        ]},
+        {"cond": "(= x #b1)", "then": [
+          {"leaf": "done", "kind": "normal", "at": "prop:12",
+           "guard": "(= x #b1)", "return": "true", "regs": {"out_value": "#b11"}}
+        ]}
+      ]}
+    ],
+    "merged": [
+      {"fork": "x-branch", "at": "prop:8", "arms": [
+        {"cond": "(= x #b0)", "then": []},
+        {"cond": "(= x #b1)", "then": []}
+      ]},
+      {"join": "x-join", "at": "prop:11"},
+      {"leaf": "done", "kind": "normal", "at": "prop:12",
+       "guard": "true", "return": "true",
+       "regs": {"out_value": "(ite (= x #b0) #b10 #b11)"}}
+    ]
+  }
+}
+```
+
+JSONL 写法（每行一个节点，标准库逐行 `json.loads`）。JSONL 是平铺的，树结构要靠 `id`／`parent` 引用表达：
+
+```jsonl
+{"mode":"merged","id":"F1","node":"fork","label":"x-branch","at":"prop:8","parent":null}
+{"mode":"merged","id":"F1.0","node":"arm","cond":"(= x #b0)","parent":"F1"}
+{"mode":"merged","id":"F1.1","node":"arm","cond":"(= x #b1)","parent":"F1"}
+{"mode":"merged","id":"J1","node":"join","label":"x-join","at":"prop:11","from":["F1.0","F1.1"]}
+{"mode":"merged","id":"L1","node":"leaf","kind":"normal","label":"done","at":"prop:12","parent":"J1","guard":"true","return":"true","regs":{"out_value":"(ite (= x #b0) #b10 #b11)"}}
+```
+
+- JSON：零依赖；但不能写注释，引号和逗号多，手写容易漏逗号。
+- JSONL：适合机器逐行追加或流式输出（例如 property 导出实际结果），但嵌套只能靠 `id` 引用，正是第一稿说不清的平铺写法，人读不直观。适合作“实际结果”的导出格式，不适合作人写的期望文件。
+
 下文第 1–6 节仍用块写法说明语义；选定格式后，例子统一改写成选定的格式。
 
 ## 1. 思路
