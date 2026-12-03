@@ -123,9 +123,10 @@ leaf   L2  ...（其余三片同理）
 
 ## 三、步骤
 
-1. **定 `.shape` 格式**：用户确认 [shape-example.md](shape-example.md)。
+1. **定 `.shape` 格式**：已定 KDL，见 [shape-example.md](shape-example.md)。
 2. **property 导出分叉、汇合位置**：Rust 改动，先写红测，不改执行行为。
-3. **一次性重构**：运行器支持新 `.shape` 并参与判定；按能力解耦目录名判定；按 [remap-v2.md](remap-v2.md) 搬目录、改名、删重复；生成全部新 `.shape`（自动生成后人工抽查）；非对齐访问改 Sail 场景并删旧 runner；删 bash 端到端测试，更新 README。全部改完统一跑全矩阵。
+3. **一次性重构**：运行器支持新 `.shape` 并参与判定；按能力解耦目录名判定；按 [remap-v2.md](remap-v2.md) 搬目录、改名、删重复；生成全部新 `.shape`（自动生成后人工抽查）；删 bash 端到端测试，更新 README。全部改完统一跑全矩阵。
+4. **非对齐访问改 Sail 场景**，删旧 runner：另开任务，不在第 3 步的批次里。
 
 实施交给 Codex（sol high），单独工作树。
 
@@ -135,5 +136,5 @@ leaf   L2  ...（其余三片同理）
 - 已定：成对场景同一主干加区分后缀，两个名字互不为前缀；一次性全改再测，不分阶段。
 - 已定：读回调（含有副作用的）不阻止合并，见排期 14。
 - 已定：`.shape` 位置比较时行号也参与。
-- 待用户确认：[shape-example.md](shape-example.md) 的格式与比对规则。
-- 待用户确认：目录重映射表 [remap-v2.md](remap-v2.md)。
+- 已定（12-03）：`.shape` 用 KDL 2.0（`场景名.shape.kdl`，`ckdl` 解析），语义与比对规则见 [shape-example.md](shape-example.md)。
+- 执行中（12-03）：按 [remap-v2.md](remap-v2.md)（机读版 `remap-v2.json`）一次性重构，Codex `pm-tests102`，[简报](brief-pm-tests102.md)。非对齐访问改 Sail 场景另开任务：它跑的是 RISC-V 模型加页表，不属于 path-merge 场景。
