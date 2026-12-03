@@ -27,7 +27,7 @@
 - **测试**：
   - 先写红测，再改实现。
   - Sail 场景要写死逐输入结果和 `join_probes`，只比较语义上必要的顺序。
-  - 涉及 path merge 的改动，合入前要跑 `make -C <工作树> test-path-merge` 全矩阵（6–8 片并行，只构建一次），不得新增 FAIL；isla-lib 库单测也要通过。
+  - 涉及 path merge 的改动，合入前要跑 `make -C <工作树> test-path-merge` 全矩阵（6–8 片并行，只构建一次），不得新增 FAIL；isla-lib 库单测和 isla crate 全部测试（`cargo test -p isla --release`，含 `tests/` 集成测试）也要通过，不得新增失败（12-03 起：isla crate 测试此前不在门槛里，旧失败曾积到 14 项无人发现）。
 - **SD/LOAD 不得变慢**：改了执行器的，用冻结 SD/LOAD 跑 600 秒，与 isarch 同机同时对照。输入见上方“基线”一条。
 - **调度**：
   - 长任务交给 scheduler，节点优先 4090，不指定 preston，`-T 32`；
