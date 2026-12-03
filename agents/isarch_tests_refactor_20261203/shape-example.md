@@ -1,15 +1,24 @@
-# `.shape` 最简例子（草案，2026-12-03）
+# `.shape` 格式草案（第二稿，2026-12-03）
 
-用一个单菱形说明新 `.shape` 写什么、什么意思、比对器怎么比。
+第一稿把节点平铺成一行一个，再靠 `via`、`<-` 互相引用，规则说不清。第二稿改成**块结构、命令式**的写法：`.shape` 读起来像一段执行记录，嵌套就是先后和分支关系，不用编号互相引用。
 
-## 1. Sail 源码 `branches/diamond-two-values.sail`
+## 1. 思路
+
+符号执行的结果是一个 DAG，由三种事件组成：
+- **分叉**：在某一行按条件分成几臂；
+- **汇合**：几臂在某一行合成一条，继续往下执行；
+- **结束**：一条路径在某一行结束，交付出去，即叶子。
+
+path merge 只在结构化的位置汇合（`if`／`match` 结束处、函数返回处），所以这个 DAG 总能写成“分叉块里套臂、臂后面跟汇合”的嵌套结构，和写 `if-else` 的程序一样。`.shape` 就按这个结构写：
+- 语句从上往下是一条路径上的先后次序；
+- `fork { arm {…} arm {…} }` 是分叉，每个 `arm` 块是一臂里发生的事；
+- 臂没有在块内结束，就“落出”分叉块，接着执行块后面的语句；落出的臂有两条以上时，紧跟着必须是一个 `join`。
+
+## 2. 例子 1：单菱形 `branches/diamond-two-values`
+
+### Sail 源码
 
 ```sail
- 1  default Order dec
- 2  $include <prelude.sail>
- 3
- 4  register out_value : bits(2)
- 5
  6  function prop(x : bits(1)) -> bool = {
  7    let v : bits(2) =
  8      if x == 0b0              // @fork x-branch
@@ -20,95 +29,156 @@
 13  }
 ```
 
-（TOML 元数据头省略，下面行号以去掉头之后的源码为准；实际文件按含头的真实行号写。）
+`x=0` 时 `out_value=10`，`x=1` 时 `out_value=11`。
 
-**行为**：`x` 是符号输入，只有 0、1 两个值。
-- `x = 0`：走第 9 行，`v = 01`，`out_value = 10`，返回 true。
-- `x = 1`：走第 10 行，`v = 10`，`out_value = 11`，返回 true。
+标签 `// @fork`、`// @join`、`// @leaf` 是普通 Sail 注释。`@join` 标在汇合后执行的第一条语句上，因为汇合本身没有语句。
 
-关闭 path merge 时，第 8 行分成两条路径，各自执行第 11、12 行，最后交付 **2 条路径**。
-打开 path merge 时，两臂在 `if` 结束后汇合，`v` 合成 `ite(x == 0, 01, 10)`，第 11、12 行只执行一次，最后交付 **1 条路径**。
-
-**标签**：`// @fork 名字`、`// @join 名字`、`// @leaf 名字` 是普通 Sail 注释，标在对应语句所在行，给人读、也让比对器核对行号。
-- `@fork` 标在分支条件那一行。
-- `@join` 标在汇合后执行的第一条语句（续接的开头）。汇合本身没有语句，只能用“汇合后从哪一行继续”来定位。
-- `@leaf` 标在路径结束的语句：这里是函数返回；如果是 `exit`、抛异常、断言失败，就标在那条语句上。
-
-## 2. `.shape` 文件
-
-一个场景一个 `.shape`，里面分模式写，每种模式一段。
+### `.shape`
 
 ```text
-# diamond-two-values.shape
-input  x : (_ BitVec 1)              # prop 的参数 x
-observe out_value                     # 叶子要核对的寄存器
+shape diamond-two-values
+input   x : (_ BitVec 1)
+observe out_value
 
-== mode off
-entry  E1  prop                        @6
-fork   F1  prop#x-branch               @8   on x
-  arm  F1.0  (= x #b0)
-  arm  F1.1  (= x #b1)
-leaf   L1  normal  prop#done           @12  via E1 F1.0
-  guard      (= x #b0)
-  return     true
-  out_value  #b10
-leaf   L2  normal  prop#done           @12  via E1 F1.1
-  guard      (= x #b1)
-  return     true
-  out_value  #b11
+mode off {
+  fork x-branch @prop:8 {
+    arm (= x #b0) {
+      leaf normal done @prop:12 {
+        guard     (= x #b0)
+        return    true
+        out_value #b10
+      }
+    }
+    arm (= x #b1) {
+      leaf normal done @prop:12 {
+        guard     (= x #b1)
+        return    true
+        out_value #b11
+      }
+    }
+  }
+}
 
-== mode merged
-entry  E1  prop                        @6
-fork   F1  prop#x-branch               @8   on x
-  arm  F1.0  (= x #b0)
-  arm  F1.1  (= x #b1)
-join   J1  prop#x-join                 @11  <- F1.0 F1.1
-leaf   L1  normal  prop#done           @12  via E1 F1 J1
-  guard      true
-  return     true
-  out_value  (ite (= x #b0) #b10 #b11)
+mode merged {
+  fork x-branch @prop:8 {
+    arm (= x #b0) {}
+    arm (= x #b1) {}
+  }
+  join x-join @prop:11
+  leaf normal done @prop:12 {
+    guard     true
+    return    true
+    out_value (ite (= x #b0) #b10 #b11)
+  }
+}
 ```
 
-## 3. 每一项的语义
+**怎么读**：
+- **off**：第 8 行分两臂，每臂各自一路执行到第 12 行结束，得到两片叶子，各有自己的 guard 和值。
+- **merged**：第 8 行分两臂，两臂里都没有结束（空块），一起落出分叉块；在第 11 行汇合成一条，第 12 行结束，只有一片叶子，值是合并后的 `ite`。
 
-| 项 | 含义 |
-| --- | --- |
-| `input x : 类型` | 符号输入的名字和 SMT 类型。名字就是 `prop` 的参数名，比对器把 Isla 里对应参数的符号（如 `v17`）换成 `x`，后面所有 SMT 表达式都用这个名字。 |
-| `observe 寄存器…` | 每片叶子要核对的寄存器后态。 |
-| `== mode off／merged` | 结果随模式不同，分段写。`merged` 段对 recursive、flat 两种合并模式都适用；两者结果不同时再分写 `== mode recursive`、`== mode flat`。 |
-| `entry E1 函数 @行` | 执行入口。 |
-| `fork F1 函数#标签 @行 on 输入` | 一个分叉点：在这一行按条件分成几臂。`on x` 是阅读提示，说明按哪个输入分。 |
-| `arm F1.0 条件` | 分叉的一臂及其条件（SMT-LIB，只用 `input` 声明的名字）。 |
-| `join J1 函数#标签 @行 <- 臂…` | 一个汇合点：列出的几臂在这里合成一条，从这一行继续执行。off 模式没有 `join`。 |
-| `leaf L1 终态 函数#标签 @行 via 节点…` | 一条交付路径。终态是 normal、exit、exception、assert 之一；`@行` 是路径结束的语句；`via` 是从入口到这里经过的节点。 |
-| `guard 表达式` | 这条路径的路径约束：哪些输入走到这片叶子。 |
-| `return 表达式` | `prop` 的返回值（终态是 normal 时）。 |
-| `寄存器名 表达式` | 该寄存器在这片叶子上的值，可以是合并后的 `ite`。 |
+## 3. 例子 2：一臂提前结束 `terminals/direct-arm-exit`
 
-`E1`、`F1`、`L1` 这些编号只是文件内引用用的名字，不参与比对。
+```sail
+ 6  function prop(x : bits(1)) -> bool = {
+ 7    if x == 0b1 then {         // @fork exit-branch
+ 8      exit()                   // @leaf early-exit
+ 9    };
+10    out_value = 0b01;
+11    true                       // @leaf done
+12  }
+```
 
-## 4. 比对器怎么比
+```text
+mode merged {
+  fork exit-branch @prop:7 {
+    arm (= x #b1) {
+      leaf exit early-exit @prop:8 {
+        guard (= x #b1)
+      }
+    }
+    arm (= x #b0) {}
+  }
+  leaf normal done @prop:11 {
+    guard     (= x #b0)
+    return    true
+    out_value #b01
+  }
+}
+```
 
-1. **跑出实际结果**：对每种模式运行 property，导出每条交付路径的：经过的分叉点和汇合点（函数和源码行）、终态和结束位置、路径守卫、返回值、`observe` 列出的寄存器值。分叉、汇合的位置需要 property 新增导出，这是唯一要改 Rust 的地方。
-2. **换名**：把实际结果里的输入符号换成 `input` 声明的名字。
-3. **核对标签**：读 Sail 源码，检查 `.shape` 里每个 `函数#标签 @行` 与源码一致，即该行确实有这个标签注释。不一致说明源码改过行号或 `.shape` 写错，直接 FAIL 并提示正确行号。
-4. **比结构**：
-   - 分叉点、汇合点按（种类，函数，行号）一一对应：期望有而实际没有，或实际多出来的，都 FAIL。
-   - 每个分叉的臂数必须相等，臂条件按第 5 步判等价；每个汇合点汇合的臂必须相同。
-   - 叶子数量必须相等。
-5. **比约束和值**：用 Z3 判等价，不比文本。
-   - 两个表达式 A、B 等价，指 `(distinct A B)` 在全部输入上不可满足。所以写 `(= x #b1)` 和 `(not (= x #b0))` 都算对。
-   - 叶子配对：先按（终态，函数，行号，`via`）配；同一位置有多片叶子时，再按 guard 等价配对。配不上就 FAIL。
-   - 配上的叶子逐项比 `guard`、`return` 和各 `observe` 寄存器。
-6. **整体检查**：同一模式下，所有叶子的 guard 两两不相交，且合起来覆盖全部可达输入。否则说明路径丢了或重复了。
-7. **输出**：PASS 只打一行。FAIL 时打印期望和实际两棵树并排对照，标出第一处不同：哪个节点、哪一项、Z3 给出的反例输入，例如 `x = 1 时期望 out_value = #b11，实际 #b10`。
+只有一臂落出分叉块，不需要 `join`，它直接接着执行后面的语句。
 
-用这个例子演示几种 FAIL：
-- 合并没发生（实际交付 2 条）：merged 段期望 `join J1 @11`，实际没有汇合点，第 4 步 FAIL，报“缺少汇合点 prop#x-join @11”。
-- 合并后值算错：`out_value` 实际是 `(ite (= x #b0) #b11 #b10)`，第 5 步 FAIL，反例 `x = 0`。
-- 源码第 8 行上面插了一行：标签 `x-branch` 移到第 9 行，第 3 步 FAIL，提示把 `.shape` 里的 `@8` 改成 `@9`。
+## 4. 例子 3：分组汇合 `strings/three-distinct-live-label-groups` 的写法片段
 
-## 5. 生成与维护
+三臂里有两臂的字符串相同，可以合；第三臂不同，单独走。`join` 后面带 `group` 块，每组各自往下执行：
 
-- 新场景的 `.shape` 可以用 `run_scenarios.py --bless 场景名` 从实际结果生成初稿，由人逐项核对后提交。比对时不会自动改写 `.shape`。
-- 旧的 `.shape`、`.off.shape`、`.long.shape` 只有守卫，重构时由新格式取代。`expected_outcomes` 里逐输入的值仍保留，作为另一种写法的交叉核对。
+```text
+fork label-branch @prop:9 {
+  arm (= x #b00) {}
+  arm (= x #b01) {}
+  arm (= x #b10) {}
+}
+join label-join @prop:14 {
+  group (= x #b00) (= x #b10) {
+    leaf normal done @prop:16 { guard (or (= x #b00) (= x #b10)) ... }
+  }
+  group (= x #b01) {
+    leaf normal done @prop:16 { guard (= x #b01) ... }
+  }
+}
+```
+
+`group` 用臂条件指明合进来的是哪几臂，不用编号。所有臂合成一组时省略 `group`，写成例子 1 那样的单行 `join`。
+
+## 5. 语法
+
+```ebnf
+file      = header mode+ ;
+header    = "shape" NAME
+            ( "input" NAME ":" SORT )+
+            ( "observe" NAME+ )? ;
+mode      = "mode" MODE "{" stmt* "}" ;          (* MODE = off | merged | recursive | flat *)
+
+stmt      = fork | join | leaf ;
+fork      = "fork" LABEL POS "{" arm+ "}" ;
+arm       = "arm" SMT "{" stmt* "}" ;            (* SMT：该臂的条件 *)
+join      = "join" LABEL POS ( "{" group+ "}" )? ;
+group     = "group" SMT+ "{" stmt* "}" ;          (* 列出合进这一组的臂条件 *)
+leaf      = "leaf" KIND LABEL POS "{" fact* "}" ;  (* KIND = normal | exit | exception | assert *)
+fact      = ( "guard" | "return" | NAME ) SMT ;   (* NAME 必须在 observe 里 *)
+
+POS       = "@" FUNCTION ":" LINE ;
+SMT       = 一个 SMT-LIB 表达式，只用 input 声明的名字 ;
+```
+
+**结构规则**（比对器在读入 `.shape` 时检查，违反就报格式错）：
+1. 一个块里，`leaf` 只能是最后一条语句。
+2. `fork` 之后，没在臂块里结束的臂叫“落出臂”。落出臂有 2 条及以上时，下一条语句必须是 `join`；只有 1 条时不能写 `join`；0 条时 `fork` 必须是块里最后一条。
+3. `join` 不带 `group` 时，表示所有落出臂合成一条，后续语句接着写在同一个块里；带 `group` 时，`join` 是块里最后一条，每组的后续写在 `group` 块里。各组列出的臂条件合起来必须正好是全部落出臂。
+4. `mode merged` 同时适用于 recursive 和 flat；两者结果不同时改写成 `mode recursive`、`mode flat` 两段。
+
+**位置**：`@函数:行号` 与标签同时写。标签必须出现在该函数该行的注释里（行号参与比对）。
+
+## 6. 比对器怎么比
+
+1. **读 `.shape`**：按上面语法解析，检查结构规则，再核对每个 `LABEL @函数:行` 在 Sail 源码里确实存在；不一致报“标签 x-branch 现在在 prop:9，`.shape` 写的是 prop:8”。
+2. **跑出实际结果**：运行 property，导出每条交付路径依次经过的分叉、汇合（函数和行号）、结束位置与终态、guard、返回值、`observe` 寄存器值。分叉、汇合位置需要 property 新增导出，是唯一要改 Rust 的地方。输入符号换成 `input` 里的名字。
+3. **把实际结果写成同样的块结构**：按经过的分叉、汇合把所有路径归并成一棵嵌套结构，得到“实际 `.shape`”。
+4. **逐块比对**，从每个 `mode` 的块开始递归：
+   - 语句一条一条对应：种类、标签、位置必须相同；
+   - `fork` 的臂**不按书写顺序**，按条件配对：两个条件用 Z3 判等价，即 `(distinct A B)` 不可满足；配不上的臂报“多了／少了一臂”；
+   - `join` 的 `group` 同样按臂条件集合配对；
+   - `leaf` 的每个 `fact` 用 Z3 判等价，所以 `(= x #b1)` 与 `(not (= x #b0))` 都算对；`.shape` 没写的 `observe` 寄存器不比。
+5. **整体检查**：同一模式下所有叶子的 guard 两两不相交，合起来覆盖全部输入。
+6. **报错**：PASS 只打一行。FAIL 打印出错语句所在的块路径（例如 `mode merged > fork x-branch > arm (= x #b0)`）、期望与实际，以及 Z3 给的反例，例如“x=1 时期望 out_value=#b11，实际 #b10”。
+
+**三种典型失败（以例子 1 为例）**：
+- 没合并：实际 merged 结果是两臂各自结束，没有 `join x-join @prop:11`，报“期望 join，实际 fork 后两臂各自 leaf”。
+- 合并后值算错：`out_value` 实际是 `(ite (= x #b0) #b11 #b10)`，报反例 `x=0`。
+- 源码第 8 行上方插入一行：第 1 步就报标签行号不符。
+
+## 7. 生成与维护
+
+- `run_scenarios.py --bless 场景名` 按第 3 步把实际结果写成 `.shape` 初稿，人工核对后提交；比对时不改写文件。
+- 旧的 `.shape`／`.off.shape`／`.long.shape` 由新格式取代；`expected_outcomes` 的逐输入值保留，作交叉核对。
