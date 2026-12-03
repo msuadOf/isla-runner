@@ -9,7 +9,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
 | T1 全 clause path merge 符号执行 | 主线 `394bbf5d`（12-04 合入 path-merge 判据字段精确判定；12-03 合入 ite-depth 层数判定与下标拆片三场景、访存第二轮义务切片重放；codex-out 证据移出版本库；合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构、非对齐访问 Sail 场景；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：访存译址／PMP 第二轮、下标拆片回归与 `pt_walk` 拆片（计划已写）、DAG 路径数修正与 `.shape` 总路径数回归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
-| T2 fuzzing 策略探索 | 12-04 起由主会话接手：跑通 Rust fuzz loop 并取时间预算数据（Codex `fuzzrun116`）、调研协作者并行设计与踩坑（Codex `fuzzsurvey115`）；旧进度见下 | Claude 设计，Codex Terra 实施 |
+| T2 fuzzing 策略探索 | 12-04 起由主会话接手（T3 后续并入）：受限前态 corpus 的 4 例冒烟已走到 emu；完整 LOAD 缓存 2 分钟导出 0 条，10 分钟档在跑（Codex `fuzzrun118`）。排期见下 | Claude 设计，Codex Terra 实施 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
@@ -83,16 +83,41 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T2 fuzzing 策略探索
 
-- **12-04 进展**：[协作者设计与并行对照](agents/fuzz_loop_20261204/survey.md)、[踩坑清单](agents/fuzz_loop_20261204/pitfalls.md)已完成。[首轮跑通尝试](agents/fuzz_loop_20261204/result-fuzzrun116.md)未跑通（旧 corpus 与 11 字段 PMA 不兼容），续跑 [fuzzrun117](agents/fuzz_loop_20261204/brief-fuzzrun117.md) 进行中，并按[用户追加要求](agents/fuzz_loop_20261204/steer-fuzzrun117-1.md)改用现成 LOAD／STORE DAG 缓存、主循环改为完成即处理（不要求复现）。
-- **12-04 首轮任务**：[跑通与时间预算简报](agents/fuzz_loop_20261204/brief-fuzzrun116.md)、[协作者设计调研简报](agents/fuzz_loop_20261204/brief-survey115.md)。已知风险：迁移后 emu／NEMU 只在旧 `/data1` 目录；Rust fuzz 默认资产路径写死旧工作区；完整 LOAD 的 `class_cap=1` 初始 corpus 导不出、缓存重放很慢。
-- 变异在 Rust isarch 的符号执行解空间取点，初始 corpus 使用 `class_cap=1`。E2 主批次进度记录为 96 例完成，待汇总结论并结合消融选反馈信号；多指令序列暂缓。 [议题状态][t2-status] · [E2](agents/fuzz_strategy_20261112/exp/e2/status.md)
-- v3 消融原定 32000 例的长跑已改为短档逐级加长。r5 四项在 30 分钟仅跑到 B0，四臂比较仍缺数据。 [消融状态][ablation] · [r5 观察][ablation-r5]
-- 11 月 19 日四臂短测已备 16 份单臂模板，scheduler 在三小时截止后恢复，本轮 0 项派发。观察器候选定向单测 14 项通过，release 构建和四臂实测待完成。 [四臂报告](agents/fuzz_strategy_20261112/exp/fuzz-loop/result.md)
-- **迁移遗留的消融代码待落地**：tag `archive/migration-20261203/ablation-20261114`（原 `.worktree` 消融工作区未提交改动，42 个文件、约 4,600 行）里的 `src/isarch/fuzz/ablation/` 整个模块（含 NEMU 观察器、输入域、可复现性）、`isla-lib/src/executor/sample_random.rs` 随机取样、`src/isarch/fuzz/value_features.rs` 等**不在 isarch**。需要：基于当前 isarch 重新整理成正式提交，补测试，与四臂消融实验一起验收后合入；是否保留由 T2 决定。
-- 变异字段权重候选交付待审，改动未提交，位于 `.worktree/isla-ablation-judge`；六组短测未显示替换默认权重的覆盖优势。 [候选报告][mutweights]
-- 通用合并 3e 抽检已收尾，`mip` 缺失归为记录差异，双向抽检未完成。X2 动态哨兵检查待决定是否重跑。 [3e 报告][3e] · [T2 状态][t2-status]
-- 缺失前态修复的 31 项样本相关测试和 release 构建通过。long11 配对回放已验证省略 `mip` 可被接纳，期望后态的 `mip` 仍需由其余输入与路径约束确定。v2 调用点探针的 `other` 占互斥时间 99.8445%，缺少结构相等命中证据。 [配对回放](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md) · [探针](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)
-- 物理地址分布调查已交付。PMA 第 1、2 步已合入 Isla `1205968e`，CLINT 禁区和 testcase 的 MMIO／空洞地址处理等全符号化完成后再安排。 [物理地址调查][physmap] · [PMA 状态][pma]
+**目标**：拿现成的 Store／Load DAG 把 Rust `isarch fuzz` 跑起来，在固定时间预算（先 30 分钟，再 2–3 小时）下取得产出数据，并把并发做上去。
+
+**已定原则**（12-04 用户）：fuzz loop 不要求按种子复现，禁止为复现性牺牲并发或随机性；fuzz 改动的分支一律用 `fuzz/` 前缀。
+
+**背景材料**：[协作者设计与并行对照](agents/fuzz_loop_20261204/survey.md) · [踩坑清单](agents/fuzz_loop_20261204/pitfalls.md) · [首轮跑通尝试](agents/fuzz_loop_20261204/result-fuzzrun116.md)
+
+### 排期（12-04，按要解决的问题分组）
+
+| # | 事项 | 状态 |
+| --- | --- | --- |
+| **一** | **loop 跑不起来、没有时间预算数据** | |
+| F1 | corpus 从现成 DAG 缓存导出并认证 | **在做**（Codex `fuzzrun118`，分支 `fuzz/fuzzrun117-20261204`；[简报](agents/fuzz_loop_20261204/brief-fuzzrun117.md)、[追加要求](agents/fuzz_loop_20261204/steer-fuzzrun117-1.md)）。旧 corpus 与当前 11 字段 PMA 不兼容。受限前态 corpus 的 4 例冒烟已完成认证与硬件阶段（全程 8.66 秒）。完整 LOAD 缓存读回正常，2 分钟导出 0 条，卡在 `Solver::from_checkpoint`／守卫类枚举，10 分钟档在跑 |
+| F2 | 改造前基线：LOAD 30 分钟、4 并发，取各阶段耗时与判定分布 | 排队（同任务），依赖 F1 |
+| **二** | **并发上不去** | |
+| F3 | 主循环改为完成即处理，求解与仿真重叠，删批次屏障 | 排队（同任务），F2 之后 |
+| F4 | 本机 emu 并发上限按核数放开，对比 4／8／16 | 上限改动已提交 `2ea90942`，**待 review**；对比排在 F3 之后 |
+| F5 | STORE：4 例冒烟加 10 分钟 | 排队（同任务） |
+| F6 | 2–3 小时长档与并行策略定案 | 等 F2–F5 的数据，与用户定 |
+| **三** | **结果可能判错或算力耗在假差异上** | |
+| F7 | 按协作者踩过的坑核对 Rust loop：日志读完再分类、保存退出码与终止标记、超时清整个进程组、记录停止原因、重复或已知 mismatch 不记分、访存地址限定两侧共同 RAM | 未开始；等 `fuzzrun118` 结束后派，避免两处同改 `fuzz/` |
+| F8 | 阳性对照：未修复 emu 上复现 R-XS-001 | 未开始，F6 之前做 |
+| **四** | **corpus 覆盖与可用性缺口** | |
+| F9 | 循环记录压缩丢守卫类，导出的 corpus 偏少（现成 STORE 缓存受影响） | 修复归 T1 第 18 行（`pathcount120`）；合入后重导 corpus |
+| F10 | Rust fuzz 默认资产路径仍写死旧工作区；旧 corpus 结构不兼容时在线程里断言 | 未开始，可随 F7 一起做；当前用显式 `--difftest-*` 绕过 |
+| **五** | **治理** | |
+| F11 | T3 并入本话题 | F6 之后 |
+
+### 搁置的旧项（12-04 接手前遗留，未重新安排）
+
+- E2 主批次记录为 96 例完成，结论未汇总；v3 消融长跑改短档后四臂比较仍缺数据；11-19 四臂短测的 release 构建与实测未完成。多指令序列暂缓。[议题状态][t2-status] · [E2](agents/fuzz_strategy_20261112/exp/e2/status.md) · [消融状态][ablation] · [r5 观察][ablation-r5] · [四臂报告](agents/fuzz_strategy_20261112/exp/fuzz-loop/result.md)
+- 消融代码（`src/isarch/fuzz/ablation/`、`sample_random.rs`、`value_features.rs` 等约 4,600 行）只在 tag `archive/migration-20261203/ablation-20261114`，不在 isarch；是否整理合入未定。
+- 变异字段权重候选待审，改动未提交（`.worktree/isla-ablation-judge`）。[候选报告][mutweights]
+- 通用合并 3e 抽检的双向部分未完成，X2 动态哨兵是否重跑未定。[3e 报告][3e]
+- 缺失前态修复已过 31 项样本测试；调用点探针未见结构相等命中。[配对回放](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md) · [探针](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)
+- PMA 第 1、2 步已合入 `1205968e`；CLINT 禁区与 testcase 的 MMIO／空洞地址处理等全符号化后再安排。[物理地址调查][physmap] · [PMA 状态][pma]
 
 ## T3 testcase 生成与差分执行迁到 Rust
 
