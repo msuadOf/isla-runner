@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `5a8dc9db`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `5a8dc9db`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen7 续跑 78 项、AMO 第五轮（先分账 158 条未完成）、非对齐访问改 Sail 场景、DAG 路径数修正与 `.shape` 总路径数回归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -16,7 +16,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 **目标**：前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。该目标已达成，现在推进其余 345 个 clause。
 
-**现状**（isla 主线 `7e47230e`，12-02）：
+**现状**（下列为 12-02 快照；当前主线 `5a8dc9db`，12-03 合入项见总览表与[12 月 3 日归档](agents/status-history-20261203.md)）：
 - **SD／LOAD 新基线**：原子合入后，在新冻结输入 `output/frozen-v3-atomic-20261202/` 上通过两小时验收。SD 2,350 秒，LOAD 1,130 秒，峰值 RSS 10.8 GiB（`output/sdload-2h81-20261202/`）。旧 IR 已不兼容。
 - **12-02 合入 isarch 的 11 项**：
   - 栈深修复 `26383fd9`、寄存器读计数写时复制；
@@ -39,12 +39,11 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | # | 事项 | 状态 |
 | --- | --- | --- |
-| 3 | AMO 长查询 | **R4 已合入 isarch `5b389902`**（整组字段试值构造前缀组 Sat 见证、除数试值补全、释放大型验证器后归还堆页）：同机 1,800 秒正常终态 19→66，三处热点 Sat 整组耗时快 8–13 倍，峰值 28.6 GiB 无 OOM，矩阵 0 FAIL，冻结 SD／LOAD 在噪声内。仍有 158 条未完成：下一轮先分账这 158 条卡在哪类查询再定方向。[报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
+| 3 | AMO 长查询 | **第五轮在跑**（Codex `amo-queries106`，astra high，[简报](agents/path_merge_calibration_20261128/brief-amo-queries106.md)，工作树 `.worktree/isla-amo-queries106-20261203`）：先在 `5a8dc9db` 上把 R4 剩下的 158 条未完成按“卡住位置 × 查询用途”分账，再攻最大的一类。R4（`5b389902` 已合入）：同机 1,800 秒正常终态 19→66，热点已移到 `prefix_obligations`（第 85、95、81 行）、第 222 行 `arm_close_or_general`、第 231 行 `branch_feasibility`。[R4 报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
 | 6 | 超时攻坚：按卡住位置分主题 | **向量写回 R3 已合入 isarch `9b5e1ea2`**（分片错误叶完整前提首查、证伪退出义务不下发、守卫排除时省断言翻译、投影判定复用）：120 秒目标集 0/11→3/11（VAESDM、VAESDF、VAESEM），VFNUNARY0 断言翻译 −98.63%，矩阵 2,496 PASS，冻结 SD／LOAD 在 1% 内。仍到限：VGHSH_VV、MASKTYPEX、ZVKSHA2TYPE、FVFTYPE、`write_vreg_extra` 组；等排期 16 在新主线重跑后按问题分主题开下一轮。[报告](.worktree/isla-vec-writeback93-r3-20261203/codex-out/result-vec-writeback93-r3.md) |
-
-| 15 | 后续分段增长 | **R4 已合入 isarch `d2194726`**（[报告](.worktree/isla-seg-growth-r4-20261203/codex-out/result-seg-growth-r4.md)）：局部初值按调用作用域共享，SD 汇合复制槽 11–24 万/窗→0；矩阵 0 FAIL；`L18` 已补为 `loop-local-table-proof` 长跑形状与反证窗口检查。冻结 SD 1.5 倍门槛独立复测仍有一窗 1.544 倍（超 0.112 秒）；剩余增长 83% 在首次读取内原生化简，计时噪声量级内，暂不开下一轮 |
 | 16 | 新主线重跑 screen6 的 102 项到限 | **续跑中**（Codex `screen7-97-r1` 跑剩余 78 项；首轮 `screen7-97`，[报告](.worktree/isla-screen7-20261203/codex-out/result-screen7-97.md)）：在 `76efeff7` 上 120 秒档已分类 24/102，其余 78 项因共享队列被 AMO、向量写回、LOAD 二分占满，30 分钟无派发而停止。已分类的：3 项转完成（VAESZ_VS、VSHA2MS_VV、VSM3ME_VV），19 项仍到限分 11 组（AES 类 `execute` 6 项、`csr_name_map_backwards` 3 项、`write_vreg_extra` 2 项等），2 项在 32 GiB 下 OOM（FWVFMATYPE、VFUNARY1）。访存译址／PMP 组已分类部分 0 项到限。AMO R4、向量写回 R3、LOAD 二分结束后，用同一模板在当时主线续跑 78 项 |
-| 17 | 非对齐访问改写成 Sail 场景（测试重构的遗留项） | **待开始**：测试重构已合入 isarch `5a8dc9db`；非对齐访问从 Rust／CLI 测试改成 `test/path-merge/memory/` 下的 Sail 场景，配 `.shape.kdl` |
+| 17 | 非对齐访问改写成 Sail 场景（测试重构的遗留项） | **在跑**（Codex `misaligned107`，sol high，[简报](agents/isarch_tests_refactor_20261203/brief-misaligned107.md)，工作树 `.worktree/isla-misaligned107-20261203`）：把 `test/isarch/misaligned_access/` 的 8 个场景改成 `test/path-merge/scenarios/memory/` 下的最小 Sail 模型场景，带 `.shape.kdl`，然后删旧 runner。合入在排期 18 的 `.shape` 总路径数之后，届时重新生成新场景的形状 |
+| 18 | DAG 路径数核对的后续：计数丢守卫记录、`.shape` 总路径数回归 | **在跑（另一会话负责）**：Codex `reccompact104` 修 `compact_loop_suffix` 丢已完成轮次守卫记录导致的少算（M 态对齐 Load、PMP 放开 2 项应为 1,361，现为 661；DAG 本身不丢路径）；Codex `shapepaths105` 给 `.shape.kdl` 加总路径数。合入顺序：测试重构（已合入）→ 计数修复 → 总路径数。另有待办：缓存读回支持 `count`、大规模场景改乘加或估计计数。[议题状态](agents/dag_path_count_20261203/status.md) |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
@@ -53,7 +52,8 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 事项 | 状态 |
 | --- | --- |
 | 迁移（12-03） | 先把三个仓库所有工作树的改动提交并 push 到 GitHub，再在 /data2 `git clone --recurse-submodules`。stash 改存为 isla 的 `wip/stash-*` 分支；游离 HEAD 上的改动存为 `wip/ablation-20261114`、`wip/seg-scope20-base-probe-20261129`。整棵树已按 /data1 补上 ACL（`user:wenhao:rwX` 加默认 ACL）。4 个暂停任务的工作树和 `codex-out` 已恢复。旧目录 `/data1/baiyifan/workplace/isla-runner` 保留待用户删，里面有未入库的 agents 证据、output、构建产物；rsync 半成品 `/data2/baiyifan/workplace/isla-runner.rsync-partial-20261203` 可删 |
-| 迁移遗留的 isla `wip/*` 分支（7 个） | **已删除（12-03）**，内容保留在 tag `archive/migration-20261203/<原名去掉 wip/>`（已推到 GitHub），需要时从 tag 恢复。其中 `ablation-20261114` 是 T2 消融实验的未提交改动；`seg-scope20-base-probe-20261129` 带主线没有的场景 `L18-round-private-table`，R10 收尾时决定要不要补进回归 |
+| 迁移遗留的 isla `wip/*` 分支（7 个） | **已删除（12-03）**，内容保留在 tag `archive/migration-20261203/<原名去掉 wip/>`（已推到 GitHub），需要时从 tag 恢复。其中 `ablation-20261114` 是 T2 消融实验的未提交改动；`seg-scope20-base-probe-20261129` 带的场景 `L18-round-private-table` 已在排期 15 R4 补为 `loop-local-table-proof` 长跑场景（12-03 核销） |
+| 已合入工作树清理 | **待用户确认**：12 个已合入的 isla 工作树（constrained-pure101、isarch-tests98、load-regress99、merge-20261203、recursion94、screen6、seg-growth-r3/r4、seq-diamond96、slice-parallel88、vec-writeback93、vec-writeback93-r3）可删源码和 `target/`、保留 `codex-out/`、`output/`；12-03 自动清理被权限分类器拦下。`/data2` 剩 6.8T，不急 |
 | Codex 权限模式 | 平时用受限模式（`--worktree`）：只能写私有工作树、它的分支、`scheduler/runtime/`，无法自行合入主线。全权限模式（`--write`）遇到问题时临时使用。分支名自定，但须带目录前缀。简报写明：构建目录和 TMPDIR 放工作树内的 `target/`、`.tmp/`（12-03 起不用 `/tmp`、`/var/tmp`），不用 `/dev/shm`，不用 here-document，不 rebase、不合并 |
 | scheduler | 共享 daemon，systemd 常驻、durable；12-03 在新目录重新启动，home 为 `scheduler/runtime/shared-20261203`（12-02 的 home 随机器重启停止）。各任务用 `append_queue.py` 提交，不再自起 controller。每任务内存上限 32 GiB，三台节点都用 systemd scope；本机 earlyoom 兜底 |
 | Codex rollout 保留 | 保留 30 天，30 天及以上直接删。会话历史库可整体删除重建；`logs_2.sqlite` 被用户的 codex 命令行或 VS Code 插件占用时不删 |
