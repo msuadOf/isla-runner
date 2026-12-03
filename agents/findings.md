@@ -3998,3 +3998,7 @@ isarch `7a2b79ab` 的 `read_register_from_vector` 对 32 个等宽物理寄存�
 ## 循环入口同轮守卫的深度（2026-12-01）
 
 在 `e91f33ee` 的 VSHA2MS_VV 实测中，`group_entry_iterations` 把 528 个同轮组合的守卫用左结合方式相连，最深有 527 层 Or。线程在映射表达式变量的 `Exp::map_var` 内栈溢出。保留每个叶子及其顺序，按区间对半构造析取后，连接这 528 个守卫只需至多 10 层 Or，五项真实负载均推进到 120 秒，2,352 个矩阵格的路径数及汇合探针分组均与主线一致。 [调用栈、红绿测试与实测](path_merge_calibration_20261128/result-crypto-regress50.md#单独修复循环入口守卫)
+
+## 路径合并守卫计数会少算（2026-12-03）
+
+isla `c44c6ab0`。`path_merge.enumeration` 的守卫类只来自 `RegionMergeRecord`。M 态对齐 Load、`sys_pmp_count=16` 且放开 2 个 PMP 表项时，第 2 项的匹配内部分支执行了分叉，却没有 `pmpMatchAddr`／`pmpRangeMatch` 记录，守卫类 661，不合并实跑 1,361 条。丢失位置未定位。另外，`--path-cache-read`／`--path-cache-write` 下 `mode="count"` 没有输出也不报错。 [数据与复现](dag_path_count_20261203/report.md)
