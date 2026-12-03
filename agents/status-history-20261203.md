@@ -17,3 +17,5 @@
 - 排期 15 后续分段增长：R4 已合入 isarch `d2194726`，剩余增长在计时噪声量级内，暂不开下一轮（12-03 核销）。原行：**R4 已合入 isarch `d2194726`**（[报告](.worktree/isla-seg-growth-r4-20261203/codex-out/result-seg-growth-r4.md)）：局部初值按调用作用域共享，SD 汇合复制槽 11–24 万/窗→0；矩阵 0 FAIL；`L18` 已补为 `loop-local-table-proof` 长跑形状与反证窗口检查。冻结 SD 1.5 倍门槛独立复测仍有一窗 1.544 倍（超 0.112 秒）；剩余增长 83% 在首次读取内原生化简，计时噪声量级内，暂不开下一轮 |
 
 - 排期 17 非对齐访问改写成 Sail 场景 **已合入 isarch**（12-03，Codex `misaligned107`）：原 9 个场景对应 `test/path-merge/scenarios/memory/misaligned-access-{split,regions,boundary,policy}`，删除旧 Cargo example；新场景 48 格、全矩阵 2,520 格 PASS。排期 18 的 `.shape` 总路径数合入时，要连同这 4 个场景的形状一起重新生成。[报告](../.worktree/isla-misaligned107-20261203/codex-out/result-misaligned107.md)
+
+- 4090 被调度器永久隔离：**已修复（12-03）**。根因：一次 LOST attempt 在 4090 上从未被接纳，调度器只能靠执行结果确认清理，于是一直隔离。修复合入父仓库 `167d8c3`（远端在租约过期、无残留进程、禁止旧 attempt 再启动后返回清理确认），热替换 daemon 后 13:27 UTC 4090 恢复上线，在途作业保留。[报告](../.worktree/scheduler-lost110-20261203/codex-out/result-scheduler-lost110.md)
