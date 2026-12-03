@@ -50,7 +50,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
 ### 环境与维护
-- 12-04 分支清理：`perf/vec-timeout109`（提交与回退相抵）、`perf/seg-growth-r3`（仅文档）、`perf/witness-cost113`（方向取消，未提交改动存 `codex-out/abandoned-uncommitted.diff`）及 18 个已合入分支的工作树待删除（保留 `codex-out/`）；批量强制删除被自动权限拦截，等用户确认。T2 的 `fuzz/*`、`docs/fuzzsurvey115` 不动。AMO 第六轮等 `filter-kill116` 合入后再开（AMO 最大猜错站点 `phys_mem_interface.sail:91` 正是 `internal_error` 行）。
+- 12-04 分支清理完成（用户确认）：删除 21 个已合入或无用的工作树和分支（含 `vec-timeout109`、`seg-growth-r3`、`witness-cost113`），`codex-out/` 证据保留。T2 的 `fuzz/*`、`docs/fuzzsurvey115` 不动。机器协调：T2 fuzz 会话在本机最多约 80 核，T1 计时对照尽量放 4090；`pathcount120` 合入后通知 DAG 会话，T2 重导 corpus。AMO 第六轮等 `filter-kill116` 合入后再开。
 - 12-04：共享 scheduler daemon 于 12-03 23:45 以退出码 0 自行停止（队列为空，原因未查明），导致 witness-cost113 候选 30 分钟未获派发；Claude 已重新启动。再次出现时查 `run_remote.py` 的退出条件。
 
 | 事项 | 状态 |
