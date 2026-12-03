@@ -1,4 +1,4 @@
-# `.shape` 格式（第五稿，2026-12-03）
+# `.shape` 格式（第六稿，2026-12-03）
 
 **格式已定：KDL 2.0**（用户 12-03 选定，理由是可读性好）。文件名 `场景名.shape.kdl`，用 `ckdl`（PyPI，C 实现，支持 KDL 2.0）解析，运行器不自写语法解析器。下面两个例子已用 `ckdl` 实际解析通过。
 
@@ -51,7 +51,7 @@ path merge 只在结构化位置汇合（`if`／`match` 结束处、函数返回
 **标签**：`// @fork 名字`、`// @join 名字`、`// @leaf 名字` 是普通 Sail 注释，标在对应语句所在行。
 - `@fork` 标在分支条件那一行。
 - `@join` 标在汇合后执行的第一条语句上。汇合本身没有语句，只能用“汇合后从哪一行继续”来定位。
-- `@leaf` 标在 `exit`、抛异常、断言失败所在行。
+- `@leaf` 标在 `exit`、未捕获异常、断言失败所在行；`@ret`／`@throw` 标在提前返回、抛出被捕获异常的那一行（见例子 5）。
 - **函数返回处不用标签**：正常返回和“在函数返回处汇合”都发生在 IR 的函数出口 `end`，它没有 Sail 行号，位置写成 `函数:end`，例如正常结束的叶子写 `at="prop:end"`，汇合在被调函数 `count_for` 返回处写 `at="count_for:end"`。一行有多个分叉时，在同一条注释里写多个标签，如 `// @fork is-00 @fork is-01`。
 
 ### `diamond-two-values.shape.kdl`
@@ -186,6 +186,46 @@ join hit-return at="count_for:end"
 
 两臂在返回前已分别写好返回值，汇合发生在 `count_for` 的出口 `end`，位置写 `count_for:end`，不需要源码标签。
 
+## 5b. 例子 5：提前返回（跳出流）
+
+```sail
+39  function pick(x : bits(2), y : bits(1)) -> bits(8) = {
+40    if x[1] == bitone then {               // @fork high
+41      if x[0] == bitone then {             // @fork low
+42        return 0x33                        // @ret early
+43      }
+44    };
+45    probe_join_fallthrough();
+46    helper(y)                              // @join fallthrough
+47  }
+```
+
+```kdl
+mode merged {
+    fork high at="pick:40" {
+        arm "(= ((_ extract 1 1) path_x) #b0)"
+        arm "(= ((_ extract 1 1) path_x) #b1)" {
+            fork low at="pick:41" {
+                arm "(= path_x #b10)"
+                arm "(= path_x #b11)" {
+                    ret early at="pick:42"
+                }
+            }
+        }
+    }
+    join fallthrough at="pick:46"
+    join pick-return at="pick:end"
+    leaf done kind=normal at="prop:end" {
+        guard "true"
+    }
+}
+```
+
+- `ret` 表示这股输入在该行提前返回，**跳过**本函数后面的节点，直接到本函数出口 `pick:end`，不属于落出股。
+- 所以 `pick:46` 的 `join` 只合 `00`、`01`、`10`；`#b11` 挂起，直到 `join pick-return at="pick:end"` 把它和继续执行的那一股合并。
+- off 模式里没有汇合，`ret` 带子节点，写这股输入返回后的后续，例如 `ret early at="pick:42" { leaf done kind=normal at="prop:end" { … } }`。
+- `throw` 同理：异常抛出后跳到捕获它的 `catch`。无子节点时挂起，由捕获处的 `join` 合并；有子节点时写处理器及之后的执行。
+
 ## 6. 节点一览
 
 | 节点 | 参数 | 属性 | 子节点 | 含义 |
@@ -197,6 +237,8 @@ join hit-return at="count_for:end"
 | `arm` | 条件（SMT） | | 节点序列 | 一臂；其中没走到 `leaf` 的输入落出 |
 | `join` | 标签 | `at`：`函数:行`、`函数:end` 或 `函数:#n` | 可选 `group`… | 汇合点，`at` 是汇合后继续执行的那一行；在函数出口汇合写 `函数:end` |
 | `group` | 臂条件（SMT）… | | 节点序列 | 部分臂合成的一组及其后续 |
+| `ret` | 标签 | `at`：`函数:行` 或 `函数:#n` | 可选节点序列 | 跳出流：在此提前返回，跳到本函数出口。无子节点时挂起，由本函数 `函数:end` 的 `join` 合并；有子节点时写返回后的后续 |
+| `throw` | 标签 | `at`：`函数:行` 或 `函数:#n` | 可选节点序列 | 跳出流：抛出异常，跳到捕获处。无子节点时挂起，由捕获处的 `join` 合并；有子节点时写处理器及之后 |
 | `leaf` | 标签 | `kind`：normal／exit／exception／assert；`at`：`函数:行` 或 `函数:end` | 事实 | 一条交付路径；正常返回写 `prop:end` |
 | `guard` | SMT | | | 叶子的路径约束：哪些输入走到这里 |
 | `return` | SMT | | | `prop` 的返回值（`kind=normal` 时） |
@@ -209,7 +251,8 @@ join hit-return at="count_for:end"
 2. **落出的计算**：一个节点序列的“落出股”是执行到序列末尾仍未结束的输入。`fork` 的落出股是各臂落出股的总和（一臂可能只落出一部分输入）。
 3. `fork` 后面紧跟 `join` 时，`join` 合并这个 `fork` 当前全部落出股，合成后的一股接着执行后面的节点。
 4. `fork` 后面不是 `join` 时：落出股只有 1 股，就接着执行后面的节点；有 2 股及以上，`fork` 必须是序列里最后一个，这些股原样落出到外层，由外层的 `join` 合并；0 股，`fork` 必须是最后一个。
-5. `join` 有 `group` 子节点时，`join` 必须是序列里最后一个；各组列出的臂条件合起来正好是全部落出股。
+5. **跳出流**：`ret`／`throw` 无子节点时，这股输入挂起，跳过所在函数（或 `try` 块）后面的节点，不计入任何 `fork` 的落出股。它必须被后面某个位置等于其目标（`函数:end` 或捕获处）的 `join` 合并，`join` 合并“当前落出股 + 目标为此处的挂起股”；没有任何 `join` 接收则报格式错。`ret`／`throw` 与 `leaf` 一样，只能是所在序列的最后一个。
+5a. `join` 有 `group` 子节点时，`join` 必须是序列里最后一个；各组列出的臂条件合起来正好是全部落出股。
 6. 位置有三种写法：
    - `at="函数:行"`：该指令在 IR 里有 Sail 位置。该函数该行的注释里必须有同名标签，行号参与比对。一行可以有多个标签。
    - `at="函数:end"`：该函数在 IR 里的出口 `end`，不需要标签。`end` 前只隔着没有 Sail 位置的拷贝指令（如返回槽拷贝）时，也算出口。
