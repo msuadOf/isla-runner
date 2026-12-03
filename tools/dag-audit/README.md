@@ -69,6 +69,10 @@ python3 audit.py native-leaves native-single.jsonl --query leaf-17.smt2
 
 输入为局部判死时保留的 SMT 快照，并带一个 `check-sat`。归档混有其他记录时，按局部判死日志选取成员。工具直接调用原生 Z3，保存各叶的结果、标准输出、标准错误、退出码和耗时。全部选中项为 Unsat 时退出 0。若使用投影快照，复核前提是原失败点的模型可以扩展为投影的模型。
 
+## 按出口原因核对
+
+`exits.py` 从返回值倒推终态值及其引入位置。`load_exit_cases.py` 按 sail-riscv 中 LOAD 的出口原因构造限定前态做参照实跑并抽样；`pte_classes.py` 按页表项字节独立判定页表分支后分层抽样。抽出的样本交给 `audit.py evaluate`。用法与一次完整结果见 `agents/dag_path_count_20261203/exits.md`。
+
 ## 自测
 
 ```sh
