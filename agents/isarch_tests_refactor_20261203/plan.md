@@ -51,57 +51,57 @@
 
 ## 二、方案
 
-### 1. `.shape` 改为描述符号执行结果的路径树，并参与判定
+### 1. `.shape` 描述符号执行结果：DAG 形状 + 每片叶子的约束 + 代码位置，并参与判定
 
-（第二稿把“形状”误写成执行过程中的分叉／汇合记录。按用户纠正：`.shape` 描述的是**符号执行的结果**。）
+用户 12-03 的要求：
+1. **篇幅短**：一个场景一两百行以内写完。
+2. **形状**：写清结果 DAG 在哪里分叉、在哪里汇合。
+3. **叶子能对回代码**：每片叶子是哪个入口、走哪个出口、落在哪个函数哪一行，一眼能认出来。
+4. **每片叶子积累的约束**：路径守卫、返回值等写成 SMT-LIB，用来核对“这里对不对”；也可以辅以函数名等。具体怎么核对待讨论（见下）。
 
-**符号执行结果长什么样**：交付出来的若干条路径，路径之间共享前缀，构成一棵树。
-- 根到叶的每条边是一段执行；分叉点是树的内部节点，标明按什么条件把输入分开；每片叶子是一条交付路径，带终态。
-- isarch 的路径缓存本来就按这个结构存：`segments-<签名>.json` 里每段记录父段。
-- path merge 改变的正是这棵树：合并越多，分叉点越少、越晚，叶子越少。
-
-**现在的 `.shape` 只写了叶子**：每行是一片叶子的 SMT 守卫，看不出分叉点在哪、谁嵌套在谁下面，也不参与判定。
-
-**新写法**：把整棵结果树写出来，输入用元组，不用 SMT。仍以 `nested-diamond`（输入 x、y）为例：
+**草案**，以 `nested-diamond`（输入 x、y）为例：
 
 ```text
-# off：先按 x 分，再按 y 分，四片叶子
-fork prop:x-branch  x
-  [0,_] fork prop:inner-branch  y
-    [0,0] leaf normal
-    [0,1] leaf normal
-  [1,_] fork prop:inner-branch  y
-    [1,0] leaf normal
-    [1,1] leaf normal
-
-# merged：没有分叉，一片叶子
-leaf normal  *
+# nested-diamond  mode=merged
+entry  E   main                          nested-diamond.sail:8
+fork   F1  main#x-branch   x            nested-diamond.sail:11
+fork   F2  main#y-branch   y   (F1 两臂内各一次)   nested-diamond.sail:13
+join   J1  main#inner-join  <- F2 两臂  nested-diamond.sail:17
+join   J2  main#outer-join  <- F1 两臂  nested-diamond.sail:19
+leaf   L1  normal  return main          nested-diamond.sail:22
+  path:   E F1 F2 J1 J2
+  guard:  true
+  return: (ite (= x #b1) (ite (= y #b1) #x3 #x2) (ite (= y #b1) #x1 #x0))
 ```
 
-再如 `direct-exit-branch`（x=1 时 exit），合并后：
+同一场景 off 模式没有汇合，四片叶子：
 
 ```text
-fork prop:exit-branch  x
-  [0] leaf normal
-  [1] leaf exit
+# nested-diamond  mode=off
+entry  E   main                          nested-diamond.sail:8
+fork   F1  main#x-branch   x            nested-diamond.sail:11
+fork   F2  main#y-branch   y            nested-diamond.sail:13
+leaf   L1  normal  return main          nested-diamond.sail:22
+  path:   E F1[1] F2[1]
+  guard:  (and (= x #b1) (= y #b1))
+  return: #x3
+leaf   L2  ...（其余三片同理）
 ```
 
-- 分叉节点写位置：Sail 函数名加标签。标签用 Sail 注释标在分支语句上，改代码不会因行号漂移失配（用户 12-03 同意带位置）。还要写按哪个输入分开。
-- 叶子写终态和覆盖的输入，`*` 表示全部可达输入。
-- SMT 版本保留作辅助视图，由运行器从同一棵树生成，不再手写。
+- 节点：`entry`／`fork`／`join`／`leaf`；位置写 `函数名#标签`，标签用 Sail 注释标在分支或汇合语句上，后面附文件行号方便阅读。
+- 叶子：终态（normal／exit／exception／assert）、出口所在函数、经过的节点序列、`guard` 和 `return`（以及场景关心的寄存器后态）。
+- **判定**：运行器从 `--dump-paths` 重建 DAG，逐节点比较种类、位置、父子关系；`guard`、`return` 用 Z3 判等价，不比文本。property 需补导出分叉和汇合的位置（参照 isarch 路径缓存的段结构），这是唯一需要改 Rust 的地方。
+- **待讨论**：①位置按标签比较，行号只作阅读提示由运行器自动刷新，还是行号也参与比较；②`return`／寄存器后态是否都写进 `.shape`，还是只写 `guard`、值仍留在 `expected_outcomes`。
 
-**怎么判定**：运行器从 `--dump-paths` 的交付路径重建结果树：用共享前缀找分叉点，用守卫枚举出输入分组。然后和 `.shape` 逐节点比较，不一致就 FAIL。property 目前只导出每条路径的守卫，还要补导出分叉点的位置，参照 isarch 路径缓存的段结构。这是唯一需要改 Rust 的地方。
-
-**`join_probes` 与 `.shape` 的分工**：
-- `.shape` 看**结果**：最后交付成几条路径、在哪分开。
-- `join_probes` 看**过程**：在 Sail 里插一个空函数作为探针，运行器统计每次调用探针时有哪些输入同时经过。例如 `nested-diamond` 的 `write_result_value` 探针，off 模式被调用 4 次、每次一个输入，合并后只调用 1 次、覆盖全部输入，说明公共续接只执行了一次。这正是 path merge 要省掉的重复执行。
-- 两者都保留。即使结果只有一条路径，过程中也可能先分开执行了一段才合并，这一点只有 `join_probes` 能看出来。
+**`join_probes` 与 `.shape` 的分工**：`.shape` 有了 `join` 节点后，大多数探针可由 `.shape` 取代；只在需要看“续接实际执行了几次”的场景保留探针（off 下探针调用 4 次、合并后 1 次）。
 
 ### 2. 目录按能力重新分类
 
 分组与逐个场景的去向见 [remap-v2.md](remap-v2.md)（生成脚本 `remap-v2.py`）：共 9 组，即 branches、terminals、loops、values、strings、widths、references、effects、memory，206 个场景，删 2 个重复。v1 及 Astra 审核意见见 [remap-v1.md](remap-v1.md)、[review-remap-v1.md](review-remap-v1.md)。
 
-**搬目录前必须先解耦运行器**（审核发现的阻塞项）：运行器现在按目录名判定能力——`finite_merge_capability` 认 `merge-everything`，`validate_loop_metadata` 只允许 `loops` 带循环字段，另有 3 个场景写死了 `group`/`id`。先把这些改成场景里的显式字段，再搬文件，否则 34 个 merge-everything 场景的行为会变。
+运行器现在按目录名判定能力（`finite_merge_capability` 认 `merge-everything`，`validate_loop_metadata` 只允许 `loops` 带循环字段，3 个场景写死 `group`/`id`）。重构时一并改成场景里的显式字段，和搬目录、改名在同一批完成，最后统一跑全矩阵（用户 12-03：一次性全改再测）。
+
+命名规则补充：成对场景两个名字都不能是另一个的前缀（不要 `arm-exit`／`arm-exit-removed`），v2 已全部满足。
 
 规则：
 - 目录只表示能力，不表示期望。合并与否看场景里的 `must_merge`、`must_not_merge`；真正不应合并的，必须写出语义理由。
@@ -122,17 +122,16 @@ fork prop:exit-branch  x
 
 ## 三、步骤
 
-1. **盘点**（只读）：208 个场景逐个标出能力归属、当前是否 PASS、是否有探针、形状文件是否与实测一致，交一张表。
-2. **property 导出结果树的分叉位置**：Rust 改动，先写红测，不改执行行为。
-3. **运行器支持新 `.shape` 格式并参与判定**：先在 10 个左右代表场景上试，覆盖分支、循环、终态、值合并，用户确认格式后再全量迁移。
-4. **全量迁移**：把旧 `.shape` 和可替换的 `join_probes` 转成新格式，按新目录搬移；每个能力组一个提交，前后 PASS 格数逐项对应。
-5. **非对齐访问 Sail 场景**，删除旧 runner。
-6. **删除 bash 端到端测试**，更新 README 和 AGENTS 里的命令。
+1. **定 `.shape` 格式**：上面两个待讨论点和用户定下来。
+2. **property 导出分叉、汇合位置**：Rust 改动，先写红测，不改执行行为。
+3. **一次性重构**：运行器支持新 `.shape` 并参与判定；按能力解耦目录名判定；按 [remap-v2.md](remap-v2.md) 搬目录、改名、删重复；生成全部新 `.shape`（自动生成后人工抽查）；非对齐访问改 Sail 场景并删旧 runner；删 bash 端到端测试，更新 README。全部改完统一跑全矩阵。
 
-实施交给 Codex（sol high），单独工作树。第 3 步的格式样例先给用户看。
+实施交给 Codex（sol high），单独工作树。
 
 ## 四、已定与待定
 
-- 已定（12-03）：形状节点带位置，用 Sail 函数名加标签；`join_probes` 与 `.shape` 分工如上，两者都保留。
-- 已定：成对场景用同一主干加区分后缀命名，例如 `read-address-symbolic`／`read-address-constant`。
-- 待用户确认：目录重映射表 [remap-v2.md](remap-v2.md)（已吸收 Astra 审核：registers 改名 effects、26 项改归属、8 对成对改名、20 项单独改名、删 2 个重复）。
+- 已定（12-03）：`.shape` 写 DAG 形状（分叉、汇合）、每片叶子的约束和代码位置；节点位置用 Sail 函数名加标签。
+- 已定：成对场景同一主干加区分后缀，两个名字互不为前缀；一次性全改再测，不分阶段。
+- 已定：读回调（含有副作用的）不阻止合并，见排期 14。
+- 待定：`.shape` 位置比较方式、是否写值（见二.1“待讨论”）。
+- 待用户确认：目录重映射表 [remap-v2.md](remap-v2.md)。

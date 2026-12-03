@@ -47,25 +47,25 @@
 | `merge-failures/exit-after-inner-join-merges` | `terminals/after-inner-join-fallthrough`（改名） | 汇合内层分支后退出的合并对照 |
 | `merge-failures/symbolic-assertion-in-arm-merges` | `terminals/arm-assertion-literal-true`（改名） | 分支内断言仍依赖符号输入的合并对照 |
 | `merge-failures/symbolic-assertion-in-arm` | `terminals/arm-assertion-symbolic-false`（改名） | 分支内断言仍依赖符号输入 |
+| `merge-failures/nonreturning-call` | `terminals/arm-call-nonreturning`（改名） | 分支调用无正常返回的函数 |
+| `merge-failures/nonreturning-call-merges` | `terminals/arm-call-returning`（改名） | 分支调用无正常返回的函数的合并对照 |
+| `control/early-return` | `terminals/arm-early-return`（改名） | 臂内提前返回 |
 | `control/assert-leaf` | `terminals/assert-leaf` | 失败断言是独立错误出口 |
 | `merge-everything/assertion-with-normal-join` | `terminals/assertion-with-normal-join` | 臂内符号断言失败与正常路径汇合 |
+| `control/caught-exception` | `terminals/callee-arm-exception-caught`（改名） | 调用方捕获臂内异常 |
 | `merge-failures/exception-check-after-call-merges` | `terminals/callee-branch-returns-unit`（改名） | 调用后的异常检查的合并对照 |
 | `merge-failures/exception-check-after-call` | `terminals/callee-branch-throws-uncaught`（改名） | 调用后的异常检查 |
-| `control/caught-exception` | `terminals/caught-exception` | 调用方捕获臂内异常 |
 | `merge-everything/caught-exception-at-caller` | `terminals/caught-exception-at-caller` | 调用方捕获异常后汇合 |
 | `merge-failures/arbitrary-exception-return-merges` | `terminals/conditional-arm-call-returns-unit`（改名） | 异常占位返回的合并对照 |
 | `merge-failures/arbitrary-exception-return` | `terminals/conditional-arm-call-throws-uncaught`（改名） | 异常占位返回 |
 | `merge-failures/direct-exit-branch` | `terminals/direct-arm-exit`（改名） | 一臂直接退出 |
 | `merge-failures/direct-exit-branch-merges` | `terminals/direct-arm-fallthrough`（改名） | 一臂直接退出的合并对照 |
-| `control/early-return` | `terminals/early-return` | 臂内提前返回 |
 | `merge-everything/early-return-or-call` | `terminals/early-return-or-call` | 提前返回与调用后返回 |
 | `merge-everything/early-return-with-state` | `terminals/early-return-with-state` | 显式分支中提前返回并写寄存器 |
 | `merge-everything/exit-with-normal-join` | `terminals/exit-with-normal-join` | 显式退出与三个正常臂共享分支 |
 | `merge-everything/guarded-assertion-with-normal-join` | `terminals/guarded-assertion-with-normal-join` | 分支将断言失败输入隔离成叶子 |
 | `merge-everything/mixed-terminal-guards` | `terminals/mixed-terminal-guards` | 三类错误终态与两个正常分支共用入口 |
 | `merge-everything/nested-early-return` | `terminals/nested-early-return` | 嵌套分支从内层提前返回 |
-| `merge-failures/nonreturning-call` | `terminals/nonreturning-call` | 分支调用无正常返回的函数 |
-| `merge-failures/nonreturning-call-merges` | `terminals/nonreturning-call-merges` | 分支调用无正常返回的函数的合并对照 |
 | `merge-everything/nonreturning-call-with-normal-join` | `terminals/nonreturning-call-with-normal-join` | 不返回的调用与三个正常臂共享分支 |
 | `control/transparent-exception-wrapper` | `terminals/transparent-exception-wrapper` | 透明包装转发异常，祖先只捕获 E |
 
@@ -121,22 +121,22 @@
 | `width/match-width` | `values/integer-return-from-match`（改名）（v2 调整归属） | 直接返回 match 选出的整数 |
 | `state-events/let-scope` | `values/let-scope`（v2 调整归属） | 分支内同名 let |
 | `values/list` | `values/list` | 读取等长列表的首项 |
-| `merge-failures/live-undefined-value` | `values/live-undefined-value` | 汇合后仍读未指定值 |
-| `merge-failures/live-undefined-value-merges` | `values/live-undefined-value-merges` | 汇合后仍读未指定值的合并对照 |
+| `merge-failures/live-undefined-value` | `values/live-value-undefined`（改名） | 汇合后仍读未指定值 |
+| `merge-failures/live-undefined-value-merges` | `values/live-value-zero`（改名） | 汇合后仍读未指定值的合并对照 |
 | `state-events/local-reassign` | `values/local-reassign`（v2 调整归属） | 覆盖局部变量 |
 | `values/mixed-bits` | `values/mixed-bits`（v2 调整归属） | 区分常量位和符号位 |
 | `values/mixed-int` | `values/mixed-int` | 读回具体与符号整数 |
 | `values/option-tag` | `values/option-tag` | 辨别 Some 和 None |
 | `incompatible/overlay-vector` | `values/overlay-vector` | 符号下标向量跨分支读写和寄存器出口 |
 | `values/struct` | `values/struct` | 读取结构体的两个字段 |
-| `merge-failures/symbolic-vector-index` | `values/symbolic-vector-index` | 向量原语消费符号下标 |
-| `merge-failures/symbolic-vector-index-merges` | `values/symbolic-vector-index-merges` | 向量原语消费符号下标的合并对照 |
 | `values/two-symbols` | `values/two-symbols` | 区分两个符号表达式 |
 | `values/union-equal` | `values/union-equal` | 区分 union 的相同标签与相同负载 |
-| `values/union-payload` | `values/union-payload` | 区分 union 的相同标签与不同负载 |
+| `values/union-payload` | `values/union-same-tag-distinct-payload`（改名） | 区分 union 的相同标签与不同负载 |
 | `values/union-tag` | `values/union-tag` | 区分 union 的不同标签与单位负载 |
 | `values/value-concrete-diff-bits` | `values/value-concrete-diff-bits` | 合并两个不同的等宽位向量 |
-| `values/vector` | `values/vector` | 读取定长向量的元素 |
+| `values/vector` | `values/vector-element-read`（改名） | 读取定长向量的元素 |
+| `merge-failures/symbolic-vector-index-merges` | `values/vector-index-constant`（改名） | 向量原语消费符号下标的合并对照 |
+| `merge-failures/symbolic-vector-index` | `values/vector-index-symbolic`（改名） | 向量原语消费符号下标 |
 
 ### `strings/`（26）
 
@@ -146,13 +146,13 @@
 | `merge-everything/early-return-reference-width-format` | `strings/early-return-reference-width-format`（v2 调整归属） | 提前返回与按输入位宽格式化引用读值 |
 | `values/equal-string` | `strings/equal-string` | 比较相同具体字符串 |
 | `merge-everything/format-merged-symbolic-bits` | `strings/format-merged-symbolic-bits` | 格式化合并后的符号位向量 |
+| `merge-failures/incomplete-format-domain-merges` | `strings/format-width-constant`（改名） | 格式化需要完整的具体值候选的合并对照 |
+| `merge-failures/incomplete-format-domain` | `strings/format-width-symbolic`（改名） | 格式化需要完整的具体值候选 |
 | `merge-everything/formatted-string-predicate` | `strings/formatted-string-predicate` | 按格式化字符串的相等条件分组 |
 | `join-grouping/four-fragments` | `strings/four-fragments`（v2 调整归属） | 四个片段按兼容性汇合 |
 | `incompatible/four-level-middle-incompatible` | `strings/four-level-middle-incompatible`（v2 调整归属） | 四层嵌套，中间层失败，内外两侧都有已合并内容 |
 | `incompatible/fewest-paths-equivalent-fragments` | `strings/group-live-labels-before-last-use`（改名） | 字符串最后一次使用后合并结果 |
 | `incompatible/prefix-kept-after-midregion-failure` | `strings/guarded-zero-format-preserves-prefix-write`（改名） | 内层汇合后格式化已约束的符号位，整体合并为一条路径 |
-| `merge-failures/incomplete-format-domain` | `strings/incomplete-format-domain` | 格式化需要完整的具体值候选 |
-| `merge-failures/incomplete-format-domain-merges` | `strings/incomplete-format-domain-merges` | 格式化需要完整的具体值候选的合并对照 |
 | `merge-failures/deferred-symbolic-format` | `strings/inner-join-format-guarded-zero`（改名） | 内层汇合后格式化符号位 |
 | `merge-failures/deferred-symbolic-format-merges` | `strings/inner-join-format-literal-zero`（改名） | 内层汇合后格式化符号位的合并对照 |
 | `merge-everything/inner-live-string-labels` | `strings/inner-live-string-labels` | 内外分支的字符串汇合后共用续接 |
@@ -166,7 +166,7 @@
 | `incompatible/no-over-merge-distinct-labels` | `strings/three-distinct-live-label-groups`（改名） | 标签两两不同的片段不得过度合并 |
 | `merge-everything/three-live-string-labels` | `strings/three-live-string-labels` | 三种字符串标签汇合后共用续接 |
 | `incompatible/two-level-inner-incompatible` | `strings/two-level-inner-incompatible`（v2 调整归属） | 内层不能合并，外层仍合并 |
-| `values/union-string` | `strings/union-string` | 比较同一标签的不同字符串 |
+| `values/union-string` | `strings/union-same-tag-distinct-string`（改名） | 比较同一标签的不同字符串 |
 | `merge-failures/incompatible-union-payload` | `strings/union-string-payload-strict`（改名）（v2 调整归属） | 同一联合标签的不可合并字符串载荷 |
 
 ### `widths/`（17）
@@ -185,8 +185,8 @@
 | `width/two-consumers` | `widths/two-consumers` | 同一个宽度同时用于切片和整数比较 |
 | `merge-everything/union-guarded-payload-width` | `widths/union-payload-length-and-data`（改名） | 同一 union 构造子汇合后保留载荷位宽 |
 | `values/union-width` | `widths/union-payload-length-test`（改名） | 读取同一构造子的负载宽度 |
-| `merge-failures/union-payload-width` | `widths/union-payload-width` | 同一 union 构造子的不同载荷位宽 |
-| `merge-failures/union-payload-width-merges` | `widths/union-payload-width-merges` | 同一 union 构造子的不同载荷位宽的合并对照 |
+| `merge-failures/union-payload-width` | `widths/union-payload-width-distinct`（改名） | 同一 union 构造子的不同载荷位宽 |
+| `merge-failures/union-payload-width-merges` | `widths/union-payload-width-same`（改名） | 同一 union 构造子的不同载荷位宽的合并对照 |
 | `width/union-width-append` | `widths/union-width-append` | 检查负载长度，再拼接和扩展 |
 | `width/union-width-tag` | `widths/union-width-tag` | 调用者只检查 Ok 标签 |
 | `width/vpn-index` | `widths/vpn-index` | 按模式选择 VPN 每级位数后切片 |
@@ -196,22 +196,22 @@
 | 原路径 | 新路径 | 标题 |
 | --- | --- | --- |
 | `merge-everything/guarded-register-reference-read` | `references/arm-reference-distinct`（改名） | 活跃寄存器引用汇合后读取 |
+| `merge-failures/distinct-register-references-merges` | `references/arm-reference-same`（改名） | 两臂在汇合点保留不同的寄存器引用的合并对照 |
 | `global-state/callee-indirect-register-write` | `references/callee-indirect-register-write` | 经调用写入寄存器引用 |
-| `merge-failures/distinct-register-references-merges` | `references/distinct-register-references-merges` | 两臂在汇合点保留不同的寄存器引用的合并对照 |
 | `merge-everything/early-return-guarded-reference-format` | `references/early-return-guarded-reference-format` | 提前返回、寄存器引用和符号字符串组合 |
 | `merge-everything/guarded-register-reference-write` | `references/guarded-register-reference-write` | 活跃寄存器引用汇合后写入 |
 | `values/indexed-reference-caller` | `references/indexed-reference-caller` | 按下标选择引用后只进入一次读者 |
-| `merge-failures/indirect-register-write` | `references/indirect-register-write` | 经寄存器引用间接写 |
-| `merge-failures/indirect-register-write-merges` | `references/indirect-register-write-merges` | 经寄存器引用间接写的合并对照 |
 | `merge-everything/indirect-write-in-callee` | `references/indirect-write-in-callee` | 分支内调用经引用写寄存器的函数 |
+| `merge-failures/symbolic-register-reference-index-merges` | `references/reference-index-constant`（改名） | 符号下标选择不同的寄存器引用的合并对照 |
+| `merge-failures/symbolic-register-reference-index` | `references/reference-index-symbolic`（改名） | 符号下标选择不同的寄存器引用 |
 | `loops/register-index-rounds` | `references/register-index-rounds`（v2 调整归属） | 按寄存器组下标拆片，三轮读写共用一个选择 |
+| `merge-failures/indirect-register-write-merges` | `references/register-write-direct`（改名） | 经寄存器引用间接写的合并对照 |
+| `merge-failures/indirect-register-write` | `references/register-write-indirect`（改名） | 经寄存器引用间接写 |
 | `values/scoped-register-reference-read` | `references/scoped-register-reference-read` | 内层局部引用解引用后汇合 |
 | `merge-everything/scoped-register-reference-write` | `references/scoped-register-reference-write` | 分支内引用失活后汇合 |
-| `merge-failures/symbolic-register-reference-index` | `references/symbolic-register-reference-index` | 符号下标选择不同的寄存器引用 |
-| `merge-failures/symbolic-register-reference-index-merges` | `references/symbolic-register-reference-index-merges` | 符号下标选择不同的寄存器引用的合并对照 |
 | `merge-everything/union-guarded-register-reference` | `references/union-guarded-register-reference` | union 汇合同时保留标签和引用载荷 |
-| `merge-failures/union-register-reference` | `references/union-register-reference` | 同一 union 构造子的不同寄存器引用 |
-| `merge-failures/union-register-reference-merges` | `references/union-register-reference-merges` | 同一 union 构造子的不同寄存器引用的合并对照 |
+| `merge-failures/union-register-reference` | `references/union-reference-distinct`（改名） | 同一 union 构造子的不同寄存器引用 |
+| `merge-failures/union-register-reference-merges` | `references/union-reference-same`（改名） | 同一 union 构造子的不同寄存器引用的合并对照 |
 
 ### `effects/`（17）
 
@@ -251,21 +251,21 @@
 | `merge-everything/overlapping-writes-readback` | `memory/overlapping-writes-readback` | 重叠写按字节保序后共用读回 |
 | `symbolic-width/positive-width-common-tail` | `memory/positive-width-common-tail` | 按正字节宽度读取后回到公共尾段 |
 | `loops/decided-merge-condition` | `memory/ram-read-after-decided-guard`（改名）（v2 调整归属） | 按结果标签分支后，已定的成功／失败合并条件不再留在 RAM 里 |
+| `merge-failures/symbolic-read-address-merges` | `memory/read-address-constant`（改名） | 活臂按符号地址访存的合并对照 |
+| `merge-failures/symbolic-read-address` | `memory/read-address-symbolic`（改名） | 活臂按符号地址访存 |
+| `merge-failures/symbolic-read-width-merges` | `memory/read-width-constant`（改名） | 活臂读取一或两字节的合并对照 |
+| `merge-failures/symbolic-read-width` | `memory/read-width-symbolic`（改名） | 活臂读取一或两字节 |
 | `state-events/register-ram-order` | `memory/register-ram-order` | 两臂读回同一 RAM 初值并写入各自地址 |
 | `state-events/shared-fault` | `memory/shared-fault` | 物理检查失败与设备拒绝返回同一错误 |
 | `state-events/store-address` | `memory/store-address` | 不同地址写相同字节 |
 | `state-events/store-same` | `memory/store-same` | 同地址写不同字节 |
 | `state-events/symbolic-memory-read` | `memory/symbolic-memory-read` | 保留符号访存读值 |
-| `merge-failures/symbolic-read-address` | `memory/symbolic-read-address` | 活臂按符号地址访存 |
-| `merge-failures/symbolic-read-address-merges` | `memory/symbolic-read-address-merges` | 活臂按符号地址访存的合并对照 |
-| `merge-failures/symbolic-read-width` | `memory/symbolic-read-width` | 活臂读取一或两字节 |
 | `merge-everything/symbolic-read-width-high-byte` | `memory/symbolic-read-width-high-byte` | 读取不同位宽的高字节 |
-| `merge-failures/symbolic-read-width-merges` | `memory/symbolic-read-width-merges` | 活臂读取一或两字节的合并对照 |
 | `symbolic-width/symbolic-store-or-device` | `memory/symbolic-store-or-device` | 区域内按符号写宽写 RAM，另一臂写寄存器 |
-| `merge-failures/symbolic-write-width` | `memory/symbolic-write-width` | 活臂写入一或两字节 |
-| `merge-failures/symbolic-write-width-merges` | `memory/symbolic-write-width-merges` | 活臂写入一或两字节的合并对照 |
 | `symbolic-width/translate-store-exit` | `memory/translation-error-skips-store`（改名） | 译址 Err 提前返回，Ok 臂按符号写宽写内存 |
 | `symbolic-width/symbolic-read-size` | `memory/unconditional-variable-width-read`（改名） | 读取一或两字节 |
 | `symbolic-width/symbolic-write-size` | `memory/unconditional-variable-width-write`（改名） | 写入一或两字节 |
+| `merge-failures/symbolic-write-width-merges` | `memory/write-width-constant`（改名） | 活臂写入一或两字节的合并对照 |
+| `merge-failures/symbolic-write-width` | `memory/write-width-symbolic`（改名） | 活臂写入一或两字节 |
 | `merge-everything/zero-byte-store-preserves-ram` | `memory/zero-byte-store-preserves-ram` | 零字节写保留 RAM 旧值 |
 
