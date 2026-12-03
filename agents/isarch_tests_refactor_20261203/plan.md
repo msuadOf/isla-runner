@@ -99,17 +99,7 @@ fork prop:exit-branch  x
 
 ### 2. 目录按能力重新分类
 
-方向（具体归属在盘点后定）：
-
-| 新目录 | 测什么能力 | 主要来源 |
-| --- | --- | --- |
-| `branches` | if/match、嵌套菱形、多臂、汇合分组与顺序 | control、join-grouping |
-| `terminals` | 提前返回、exit、异常、断言失败、无返回调用与正常汇合的混合 | merge-failures、merge-everything、control 中相关的 |
-| `loops` | 有界循环、回边、循环内终止 | loops，加两批中循环相关的 |
-| `values` | 值合并、位宽、符号位宽、union 载荷、字符串和格式化 | values、width、symbolic-width，加两批中相关的 |
-| `references` | 寄存器引用的读写和下标 | 两批中 register-reference 相关的 |
-| `effects` | 寄存器／内存读写事件、周期、打印、全局状态、零字节访存 | state-events、global-state，加两批中相关的 |
-| `memory-access` | 新增：非对齐访问、区域策略 | 由非对齐访问回归改写 |
+分组与逐个场景的去向见 [remap-v1.md](remap-v1.md)：共 9 组，即 branches、terminals、loops、values、strings、widths、references、registers、memory。第二稿里的 7 组草案已由该表取代。
 
 规则：
 - 目录只表示能力，不表示期望。合并与否看场景里的 `must_merge`、`must_not_merge`；真正不应合并的，必须写出语义理由。
