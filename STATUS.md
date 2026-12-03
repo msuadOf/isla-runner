@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `fdf66c50`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构、非对齐访问 Sail 场景；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：超时攻坚两条线（访存译址／PMP、向量）、AMO 第五轮（先分账 158 条未完成）、DAG 路径数修正与 `.shape` 总路径数回归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `fdf66c50`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构、非对齐访问 Sail 场景；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：超时攻坚（访存译址／PMP，向量相关按用户决定全部跳过）、AMO 第五轮（先分账 158 条未完成）、DAG 路径数修正与 `.shape` 总路径数回归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -40,7 +40,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | # | 事项 | 状态 |
 | --- | --- | --- |
 | 3 | AMO 长查询 | **第五轮在跑**（Codex `amo-queries106`，astra high，[简报](agents/path_merge_calibration_20261128/brief-amo-queries106.md)，工作树 `.worktree/isla-amo-queries106-20261203`）：先在 `5a8dc9db` 上把 R4 剩下的 158 条未完成按“卡住位置 × 查询用途”分账，再攻最大的一类。R4（`5b389902` 已合入）：同机 1,800 秒正常终态 19→66，热点已移到 `prefix_obligations`（第 85、95、81 行）、第 222 行 `arm_close_or_general`、第 231 行 `branch_feasibility`。[R4 报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
-| 6 | 超时攻坚：按卡住位置分主题 | **两条线在跑**（依据 screen7 的分类，见排期 16）：① 访存译址和 PMP 组 28 项，Codex `vmem-pmp108`（astra high，[简报](agents/path_merge_calibration_20261128/brief-vmem-pmp108.md)），先按 600 秒复测，再查清压缩访存只差 1 条路径、而 LOAD/SD 能跑完的原因；② 向量组（crypto、算术／浮点 `execute`、`csr_name_map_backwards` 8 项、写回 5 项、OOM 3 项），Codex `vec-timeout109`（astra high，[简报](agents/path_merge_calibration_20261128/brief-vec-timeout109.md)，续跑 r2；入口初值共享 `d2351097` 使 LOAD 峰值 5.4→8.6 GiB 且无加速，已回退），先在含向量写回 R3 的新主线上复测，再按根因聚类后攻最大的一类。向量写回 R3 已合入 isarch `9b5e1ea2`（120 秒目标集 0/11→3/11） |
+| 6 | 超时攻坚：按卡住位置分主题 | **用户 12-03 决定：向量相关的全部跳过**（向量写回、向量 crypto、向量算术／浮点、向量访存、向量相关 OOM 都不再推进；`vec-timeout109` 已停止，调度器里的向量作业已撤回，入口初值共享 `d2351097` 已回退，不合入）。**在跑**：访存译址和 PMP 组的标量／压缩访存部分，Codex `vmem-pmp108`（astra high，[简报](agents/path_merge_calibration_20261128/brief-vmem-pmp108.md)），先按 600 秒复测，再查清压缩访存只差 1 条路径、而 LOAD/SD 能跑完的原因。之前已合入的向量写回三轮保留 |
 | 16 | 新主线重跑 screen6 的 102 项到限 | **已完成（12-03）**：在 `76efeff7` 上 102/102 项已分类。15 项转为完成，83 项仍到限（37 组：访存译址和 PMP 28 项、一般执行 36 项、其他 15 项、向量写回 4 项），3 项 OOM（FWVFMATYPE、FWVVMATYPE、VFUNARY1），1 项为模型异常过滤，无 panic。后续已在排期 6 分两条线开工，本行在下次核销时移入归档。[报告](.worktree/isla-screen7-20261203/codex-out/result-screen7-97.md) · [超时分组](.worktree/isla-screen7-20261203/codex-out/screen7/timeouts-by-function.tsv) |
 | 18 | DAG 路径数核对的后续：计数丢守卫记录、`.shape` 总路径数回归 | **在跑（另一会话负责）**：Codex `reccompact104` 修 `compact_loop_suffix` 丢已完成轮次守卫记录导致的少算（M 态对齐 Load、PMP 放开 2 项应为 1,361，现为 661；DAG 本身不丢路径）；Codex `shapepaths105` 给 `.shape.kdl` 加总路径数。合入顺序：测试重构（已合入）→ 计数修复 → 总路径数；非对齐访问的 4 个新场景已合入主线，总路径数合入时要一起重新生成形状。另有待办：缓存读回支持 `count`、大规模场景改乘加或估计计数。[议题状态](agents/dag_path_count_20261203/status.md) |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
