@@ -46,7 +46,7 @@ class ClaimDeadlineTests(unittest.TestCase):
         with patch('scheduler.native.controller_handover.time.monotonic',side_effect=lambda:self.now), \
              patch('scheduler.native.controller_handover.transport.owner',return_value={}), \
              patch('scheduler.native.controller_handover.transport.observe',side_effect=observe), \
-             patch('scheduler.native.controller_handover.export_finals',side_effect=export):
+             patch.object(self.controller, 'export_completions', side_effect=export):
             self.controller.restore_handover('token')
 
     def test_renewed_attempt_can_finish_claim_after_old_deadline(self):
