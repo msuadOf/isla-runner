@@ -200,7 +200,8 @@ class Supervisor:
         job.update(status="running", detail="启动 Codex 回合")
         self.save()
         args = ["--resume-thread", thread] if thread else ["--fresh"]
-        args.extend(["--model", job["model"], "--effort", job["effort"]])
+        # 本项目调用一律关 fast；用 flag 只作用于本次线程，不改全局配置。
+        args.extend(["--no-fast", "--model", job["model"], "--effort", job["effort"]])
         if job.get("write_roots"):
             args.extend(["--write-roots", ",".join(job["write_roots"])])
         elif not job["read_only"]:

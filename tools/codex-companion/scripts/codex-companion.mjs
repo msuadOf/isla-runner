@@ -80,7 +80,7 @@ function printUsage() {
       "  node scripts/codex-companion.mjs setup [--enable-review-gate|--disable-review-gate] [--json]",
       "  node scripts/codex-companion.mjs review [--wait|--background] [--base <ref>] [--scope <auto|working-tree|branch>]",
       "  node scripts/codex-companion.mjs adversarial-review [--wait|--background] [--base <ref>] [--scope <auto|working-tree|branch>] [focus text]",
-      "  node scripts/codex-companion.mjs task [--background] [--write] [--resume-thread <session id>|--resume-job <job id>|--fresh]  (--resume-last/--resume 仍可用但不推荐：它会续整个工作区里最近的一条线程，并行任务时容易续错) [--model <model|spark>] [--effort <none|minimal|low|medium|high|xhigh>] [prompt]",
+      "  node scripts/codex-companion.mjs task [--background] [--write] [--resume-thread <session id>|--resume-job <job id>|--fresh]  (--resume-last/--resume 仍可用但不推荐：它会续整个工作区里最近的一条线程，并行任务时容易续错) [--no-fast] [--model <model|spark>] [--effort <none|minimal|low|medium|high|xhigh>] [prompt]",
       "  node scripts/codex-companion.mjs transfer [--source <claude-jsonl>] [--json]",
       "  node scripts/codex-companion.mjs status [job-id] [--all] [--json]",
       "  node scripts/codex-companion.mjs result [job-id] [--json]",
@@ -490,6 +490,7 @@ async function executeTaskRun(request) {
     defaultPrompt: resumeThreadId ? DEFAULT_CONTINUE_PROMPT : "",
     model: request.model,
     effort: request.effort,
+    noFast: Boolean(request.noFast),
     sandbox: request.writeRoots ? "workspace-write" : request.write ? "danger-full-access" : "read-only",
     turnCwd: request.writeRoots ? request.writeRoots[0] : null,
     sandboxPolicy: request.writeRoots
@@ -613,9 +614,10 @@ function buildTaskJob(workspaceRoot, taskMetadata, write) {
   });
 }
 
-function buildTaskRequest({ cwd, model, effort, prompt, write, writeRoots = null, resumeLast, resumeThreadId = null, jobId }) {
+function buildTaskRequest({ cwd, model, effort, prompt, write, writeRoots = null, resumeLast, resumeThreadId = null, noFast = false, jobId }) {
   return {
     cwd,
+    noFast,
     model,
     effort,
     prompt,
@@ -776,7 +778,7 @@ async function handleReview(argv) {
 async function handleTask(argv) {
   const { options, positionals } = parseCommandInput(argv, {
     valueOptions: ["model", "effort", "cwd", "prompt-file", "resume-thread", "resume-job", "write-roots"],
-    booleanOptions: ["json", "write", "resume-last", "resume", "fresh", "background"],
+    booleanOptions: ["json", "write", "resume-last", "resume", "fresh", "background", "no-fast"],
     aliasMap: {
       m: "model"
     }
@@ -852,6 +854,7 @@ async function handleTask(argv) {
       writeRoots,
       resumeLast,
       resumeThreadId,
+      noFast: Boolean(options["no-fast"]),
       jobId: job.id
     });
     const { payload } = enqueueBackgroundTask(cwd, job, request);
@@ -872,6 +875,7 @@ async function handleTask(argv) {
         writeRoots,
         resumeLast,
         resumeThreadId,
+        noFast: Boolean(options["no-fast"]),
         jobId: job.id,
         onProgress: progress
       }),

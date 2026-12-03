@@ -65,6 +65,14 @@ const NO_ASK_INSTRUCTIONS = process.env.CODEX_ALLOW_ASK === "1" ? null :
   "【无人值守】本任务无人实时回答。不要向用户提问或等待确认；遇到选择时按简报里的推荐或最保守、可回退的方案自行决定，把选择与理由写进报告，然后继续做完。确实无法继续时，在报告里写明阻塞点与选项后结束，不要用问句收尾。";
 const NO_INTERACTION_CONFIG = { features: { auth_elicitation: false, tool_call_mcp_elicitation: false } };
 
+// --no-fast：只对本次调用的线程关闭 fast，不改 ~/.codex/config.toml，不影响其他会话。
+function threadConfig(options) {
+  if (!options.noFast) {
+    return NO_INTERACTION_CONFIG;
+  }
+  return { features: { ...NO_INTERACTION_CONFIG.features, fast_mode: false, ultrafast_mode: false } };
+}
+
 /** @returns {ThreadStartParams} */
 function buildThreadParams(cwd, options = {}) {
   return {
@@ -73,7 +81,7 @@ function buildThreadParams(cwd, options = {}) {
     approvalPolicy: options.approvalPolicy ?? "never",
     sandbox: options.sandbox ?? "read-only",
     developerInstructions: NO_ASK_INSTRUCTIONS,
-    config: NO_INTERACTION_CONFIG,
+    config: threadConfig(options),
     serviceName: SERVICE_NAME,
     ephemeral: options.ephemeral ?? true
   };
@@ -88,7 +96,7 @@ function buildResumeParams(threadId, cwd, options = {}) {
     approvalPolicy: options.approvalPolicy ?? "never",
     sandbox: options.sandbox ?? "read-only",
     developerInstructions: NO_ASK_INSTRUCTIONS,
-    config: NO_INTERACTION_CONFIG
+    config: threadConfig(options)
   };
 }
 
@@ -1153,7 +1161,8 @@ export async function runAppServerTurn(cwd, options = {}) {
       const response = await resumeThread(client, options.resumeThreadId, cwd, {
         model: options.model,
         sandbox: options.sandbox,
-        ephemeral: false
+        ephemeral: false,
+        noFast: options.noFast
       });
       threadId = response.thread.id;
     } else {
@@ -1162,7 +1171,8 @@ export async function runAppServerTurn(cwd, options = {}) {
         model: options.model,
         sandbox: options.sandbox,
         ephemeral: options.persistThread ? false : true,
-        threadName: options.persistThread ? options.threadName : options.threadName ?? null
+        threadName: options.persistThread ? options.threadName : options.threadName ?? null,
+        noFast: options.noFast
       });
       threadId = response.thread.id;
     }

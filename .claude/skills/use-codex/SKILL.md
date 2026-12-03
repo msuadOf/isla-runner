@@ -54,6 +54,7 @@ python3 "$entry" wait demo
 
 - 默认模型 `gpt-6.2-sol`，推理强度 `high`。已有会话用 `start --resume-thread ID` 登记，使用明确的 Codex 线程 ID；不写 `--model`／`--effort` 时沿用该会话记录里的原模型和强度。
 - **模型一律显式确定，不受 `~/.codex/config.toml` 缺省影响**（2026-11-28 用户要求）：监督器和 `codex_guard.py` 每次调用都传 `--model`／`--effort`，续跑从 `~/.codex/sessions` 里该会话的记录读原模型；找不到记录就报错要求显式传。`gpt-6.1-sol`／`gpt-6.1-astra` 已停用，会被拒绝。
+- **一律不用 fast**（2026-12-03 用户要求）：靠调用时的 flag 关闭，只作用于本次线程，不改 `~/.codex/config.toml`，不影响其他会话。监督器每次都给 companion 传 `--no-fast`（线程启动和续接时覆盖 `features.fast_mode`／`features.ultrafast_mode` 为 false）；直接跑 companion 也要加 `--no-fast`；直接跑 `codex exec` 时加 `-c features.fast_mode=false -c features.ultrafast_mode=false`。
 - Bash 的 `run_in_background` 只挂 `wait`。Claude 断开后服务接着运行，重连可用同一名称再次 `wait`。监督服务退出时用 `start --name demo` 接管原登记。
 - `steer demo "追加指令"` 会转发给首次回合。对于已续过的任务，监督器取消当前回合，并在原线程带上追加指令续跑。`stop demo` 停监督和 Codex 回合。
 - 将 `python3 -u "$entry" watch` 交给 Monitor，可收到完成、失败和无进展事件。持久记录在 `~/.codex-supervisor/events.log`。需要启动补报时，由 Claude 将同目录的 `codex_supervisor_hook.sh` 注册为 `SessionStart` 的 command hook。脚本会打印自上次运行以来的终态和无进展事件。
