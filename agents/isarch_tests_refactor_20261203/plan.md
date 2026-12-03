@@ -1,96 +1,138 @@
-# isarch 相关测试重构方案（草案，待用户过目，2026-12-03）
+# 测试重构方案（第二稿，2026-12-03）
 
-## 一句话
+第一稿的重心放错了：放在 Rust 单测和 bash 端到端测试上。按用户 12-03 的意见改为：
+- **Rust 单测不重构**：`src/isarch/` 内嵌单测和 `isla/tests/` 集成测试保持现有写法，以后照现有思路继续加。
+- **bash 端到端测试删掉**：`test/isarch/cli/` 下的脚本已经失效，没有保留的必要。
+- **非对齐访问回归改成 Sail 场景**：用现成的 Sail→IR 工具编译，自动运行，不再靠手工准备 IR。
+- **重点重构 `test/path-merge/`**：重新划分分类，重新设计“形状”怎么描述、怎么判定。
 
-isarch 的测试分在三处、三套写法，没有统一入口，也不在合入门槛里，所以坏了没人发现。打算：
-- 端到端测试从 bash 改成 Rust，并删掉已经失效的部分；
-- 大文件里的内嵌测试按主题拆开，重复的搭建代码抽成共享夹具；
-- 最后用一个 `make test-isarch` 入口把全部 isarch 测试纳入合入门槛。
+## 一、path-merge 现状（已核实）
 
-## 范围
+### 1. 一个场景现在靠什么判定
 
-**包含**（都与 isarch 有关）：
+每个场景是一个 `.sail` 文件，开头的注释里写 TOML 元数据，同名的 `.off.shape`、`.shape`、`.long.shape` 是形状文件。运行器 `run_scenarios.py` 对每个场景跑 off、recursive、flat 三种模式，各在 default 和 long 两套配置、B64 和 B129 两种位宽下运行。
 
-| 位置 | 规模 | 内容 |
+| 检查 | 写在哪 | 检查什么 | 决定 PASS/FAIL 吗 |
+| --- | --- | --- | --- |
+| `expected_outcomes` | TOML | 每个输入的终态、返回值、寄存器后态、读写事件 | **决定** |
+| `join_probes` | TOML | 在每个探针函数处，哪些输入一起到达（汇合分组） | **决定** |
+| `.shape` / `.off.shape` | 单独文件 | 每行是一条交付路径的 SMT-LIB 守卫，即最终有几条路径、每条覆盖哪些输入 | **不决定**：`run_scenarios.py:1269` 用 `record_diagnostic` 调用，结果只写进诊断 |
+| `expect_paths_*`、`expect_merge_records` 等 | TOML | 路径数、合并记录数 | 不决定，只是参考 |
+
+例子 `scenarios/control/nested-diamond`：
+- `.off.shape` 有 4 行，每个输入组合 `(x,y)` 一条路径。
+- `.shape` 只有 1 行 `true`，即合并后只剩一条路径。
+
+所以用户的感觉是对的：
+- `.shape` 只描述了**最后的叶子怎么划分输入**，没描述**中间在哪里分叉、在哪里汇合、谁和谁先合**，而后者才是 path merge 最关心的形状。
+- 中间结构目前只能从 `join_probes` 间接看出来，但探针得靠手工在 Sail 里插函数调用，只覆盖插了探针的位置。
+- `.shape` 本身也不参与判定，写错了不会 FAIL。
+
+### 2. 目录按“提出要求的时期”堆，定位不清
+
+`scenarios/` 有 11 个子目录、208 个场景：
+
+| 目录 | 场景数 | 实际内容 |
+| --- | ---: | --- |
+| `control` | 16 | 分支、嵌套菱形 |
+| `loops` | 25 | 循环 |
+| `values` | 27 | 值合并、字符串、掩码 |
+| `width`、`symbolic-width` | 13、7 | 位宽 |
+| `state-events`、`global-state` | 18、3 | 寄存器／内存读写事件、全局状态 |
+| `join-grouping` | 9 | 多臂汇合分组 |
+| `incompatible` | 9 | 不兼容状态（3 个 `must_not_merge`） |
+| `merge-failures` | 47 | 11-28 “合并失败原因”一批：多为 `X` 与 `X-merges` 成对（同一段代码，后者去掉阻碍合并的那一句作对照），12-01 起期望已改为都能合并 |
+| `merge-everything` | 34 | 12-01 “全部能合并”一批：提前返回、退出、异常、断言、字符串、寄存器引用等 |
+
+问题：
+- `merge-failures` 和 `merge-everything` 现在都期望合并成功，目录名表达的是“当时为什么加”，不是“测什么能力”。
+- 同一能力散在多个目录。例如提前返回和退出，在 `merge-failures`（`direct-exit-branch`）、`merge-everything`（`early-return-*`、`exit-with-normal-join`）、`control` 里都有。
+- 该不该合并已经有逐场景的字段 `must_merge`、`must_not_merge`，不需要再用目录表达。
+
+## 二、方案
+
+### 1. 形状改为描述合并 DAG 的结构，并参与判定
+
+**描述什么**：一次执行在每种模式下的分叉／汇合结构，即一张小 DAG。
+- **分叉**：在哪（Sail 函数加源码行），把哪些输入分成哪几组。
+- **汇合**：在哪，哪几组输入合成一组。
+- **叶子**：终态（正常、exit、断言失败、异常构造子），以及覆盖的输入。
+
+**怎么写**：输入用元组写，不用 SMT。例如 `nested-diamond` 的合并模式（示意，具体语法待定）：
+
+```text
+# nested-diamond · merged（recursive 与 flat 相同时只写一份）
+split  prop:L18  x        [0,*] | [1,*]
+split  prop:L19  y        [0,0] | [0,1]
+join   prop:L21           [0,0] [0,1]    -> left
+split  prop:L24  y        [1,0] | [1,1]
+join   prop:L26           [1,0] [1,1]    -> right
+join   prop:L28           left right     -> all
+leaf   normal             all
+```
+
+off 模式只有四个 `split` 和四个 `leaf`，没有 `join`。
+
+**怎么判定**：运行器从执行结果重建这张 DAG：
+- 把守卫枚举成输入集合；运行器现在已经这样枚举探针守卫。
+- 和期望逐节点比较：位置、输入分组、汇合对象、叶子终态。
+- 比较的是结构，不比较内部符号编号和事件次数。**不一致就 FAIL。**
+
+**数据从哪来**：
+- 叶子：沿用现有 `--dump-paths` 的路径和守卫。
+- 分叉、汇合：需要 property 导出区域合并记录，即每次 fork 和 join 的源位置及各臂守卫。现在只导出合并记录次数（`merge_records`），要补上位置和守卫。这是唯一需要改 Rust 的地方。
+
+**SMT 版本**：保留，作为辅助视图，由运行器按上面的结构自动生成或核对，不再手写。现有 `.shape` 文件迁移成新格式后删除。
+
+**和 `join_probes` 的关系**：结构形状覆盖所有汇合点，不必插探针。
+- `join_probes` 保留给“同一位置多轮经过”这类需要按轮次核对的循环场景。
+- 其余场景的探针在迁移时改写进形状，Sail 里的探针函数可以去掉。
+
+### 2. 目录按能力重新分类
+
+方向（具体归属在盘点后定）：
+
+| 新目录 | 测什么能力 | 主要来源 |
 | --- | --- | --- |
-| `test/isarch/cli/test_isarch_cli.sh` | 13 项，bash | 命令行参数、`list-instructions` 与期望文件对比、`debug-*` 子命令 |
-| `test/isarch/cli/solve-state/test_isarch_cli_solve-state.sh` | 17 项，bash | `solve-state` 端到端：LOAD/STORE 是否路径爆炸、内存区域配置、PMA 区域、`executeas` 的 C_MUL/C_LD/C_SD、符号断言 |
-| `test/isarch/misaligned_access/` | 1 个 example 程序 | 非对齐访问定向回归，需要手工准备专用 IR 和配置，再手工运行 |
-| `test/isarch/fixtures/encdec_guard.{ir,toml}` | 小 IR 夹具 | 被 `exec.rs` 的单测用 `include_str!` 引用 |
-| `isla/tests/*.rs` | 6 个文件、38 项 | 用 isla-lib 执行器加 isarch 顺序内存模型，手搭 IR 测执行语义（宽位、写读一致、菱形合流、数组遮蔽等） |
-| `src/isarch/` 内嵌单测（除 fuzz） | 约 300 项 | `exec.rs` 88 项（第 3,319 行起约 2,900 行）、`target.rs` 46、`memory_model.rs` 34、`memory_builder.rs` 20、`pma/tests.rs` 19、`region_options.rs` 17 等 |
+| `branches` | if/match、嵌套菱形、多臂、汇合分组与顺序 | control、join-grouping |
+| `terminals` | 提前返回、exit、异常、断言失败、无返回调用与正常汇合的混合 | merge-failures、merge-everything、control 中相关的 |
+| `loops` | 有界循环、回边、循环内终止 | loops，加两批中循环相关的 |
+| `values` | 值合并、位宽、符号位宽、union 载荷、字符串和格式化 | values、width、symbolic-width，加两批中相关的 |
+| `references` | 寄存器引用的读写和下标 | 两批中 register-reference 相关的 |
+| `effects` | 寄存器／内存读写事件、周期、打印、全局状态、零字节访存 | state-events、global-state，加两批中相关的 |
+| `memory-access` | 新增：非对齐访问、区域策略 | 由非对齐访问回归改写 |
 
-**不包含**：
-- `src/isarch/fuzz/`（含 testcase、difftest，约 46 项）：属于 T2/T3，现在只关注 T1。
-- `test/path-merge/`：路径合并矩阵，有自己的维护流程。
-- `test/property/` 等 isla-property、upstream 的测试：与 isarch 无关。
+规则：
+- 目录只表示能力，不表示期望。合并与否看场景里的 `must_merge`、`must_not_merge`；真正不应合并的，必须写出语义理由。
+- 成对的 `X`／`X-merges` 合成一个场景文件的两个变体（或者同目录相邻，命名改成 `X` 和 `X-control`），名字说清差别。
+- 场景名按功能命名，不带批次和计划编号。
+- `incompatible` 撤销，里面的场景按能力并入上面各组。
+- README 自动生成一张索引表：场景、能力、合并与否、一句话说明。
 
-## 现状的问题（已核实）
+### 3. 非对齐访问回归改成 Sail 场景
 
-1. **`solve-state` 脚本已经失效**。
-   - 它靠 27 个 `ISLA_RISCV_*` 环境变量开关内置检查（例如 `ISLA_RISCV_BUILTIN_PMP_CHECK`），但现在 Rust 代码里已经没有任何地方读这些变量。
-   - 有几项的预期本身也过时了。例如 `t_load_no_gates_timeout` 断言“关掉检查后 LOAD 在 30 秒内必定超时，否则算失败”；现在路径合并已能处理这类情形，这个预期不再成立。
-2. **找不到 IR**。两个脚本默认读 `rv64d.ir`，一个在仓库根，一个在 isla 上一级目录，两处现在都没有。不手工指定路径就跑不起来，所以平时没人跑。
-3. **集成测试此前不在合入门槛里**。12-02 积了 14 项旧失败才被发现，`seq_constrained_diamond_must_preserve_values` 也是这样坏的（修复任务 `seq-diamond96` 在跑）。12-03 已把 `cargo test -p isla --release` 加进公共规则的门槛。
-4. **大文件内嵌测试**：
-   - `exec.rs` 是一个 306 KB 的单文件，测试占一半，在一个扁平的 `mod tests` 里，主题混杂：执行、重放内存、encdec 守卫、阶梯写、样本多样化、收集器、clause 跟踪等。
-   - 拆分写法不统一：有的拆成 `xxx_tests.rs`，有的放在 `xxx/tests.rs`，有的仍内嵌。
-5. **搭建代码重复**：新建 `Symtab`、`SharedState`、求解器上下文、内存的样板，在 `exec.rs`（32 处）、`target.rs`（28 处）和集成测试里反复出现。
-6. **非对齐访问回归没有自动化**：需要手工准备带 `test_misaligned_access_policy` 的严格 IR，再手工运行，实际上没人跑。
+- 用 Sail 写一个最小模型：带区域策略（DRAM、设备、NC、IO）和非对齐拆分规则的读写函数。照原 runner 的场景写（`dram`、`device`、`nc`、`io`、`reverse-boundary` 等），用 `isla-sail` 编译成 IR，走同一个运行器，按输入核对访存事件和异常。
+- 原 runner 里依赖分页 PBMT 的场景（`pma-page`、`nc-hit`、`io-hit`），在小模型里用简化的页表项表达；简化不了的，单独说明。
+- 删除 `test/isarch/misaligned_access/` 和 `Cargo.toml` 里的 example 登记。
 
-## 方案
+### 4. 删除 bash 端到端测试
 
-### 分三层，各有固定位置
+删除 `test/isarch/test_isarch.sh` 和 `test/isarch/cli/` 整个目录，包括 `list-instructions` 的期望文件与生成脚本。`test/isarch/fixtures/` 仍被 `exec.rs` 的单测引用，保留。
 
-| 层 | 测什么 | 位置 | 输入 | 进不进默认门槛 |
-| --- | --- | --- | --- | --- |
-| 单元 | isarch 内部函数（配置解析、内存模型、收集器、样本…） | `src/isarch/<模块>/tests/<主题>.rs` | 手搭数据或仓库内小夹具 | 进 |
-| 执行语义 | isla-lib 执行器加 isarch 内存模型的组合行为 | `isla/tests/<主题>.rs`（保留，按主题重命名、合并） | 手搭 IR | 进 |
-| 端到端 | `isarch` 命令行：参数、`list-instructions`、`solve-state` 输出、配置报错 | `isla/tests/cli_*.rs`，用 Rust 调用编译好的 `isarch` | 小夹具 IR 进默认门槛；需要完整 rv64d 的放长测试目标 | 小夹具的进；长的不进 |
+## 三、步骤
 
-### 逐项处理
+1. **盘点**（只读）：208 个场景逐个标出能力归属、当前是否 PASS、是否有探针、形状文件是否与实测一致，交一张表。
+2. **property 导出分叉／汇合记录**：Rust 改动，先写红测，不改执行行为。
+3. **运行器支持新形状格式并参与判定**：先在 10 个左右代表场景上试，覆盖分支、循环、终态、值合并，用户确认格式后再全量迁移。
+4. **全量迁移**：把旧 `.shape` 和可替换的 `join_probes` 转成新格式，按新目录搬移；每个能力组一个提交，前后 PASS 格数逐项对应。
+5. **非对齐访问 Sail 场景**，删除旧 runner。
+6. **删除 bash 端到端测试**，更新 README 和 AGENTS 里的命令。
 
-1. **`test_isarch_cli.sh`（13 项）**：改写成 Rust 端到端测试。
-   - 命令行参数、未知子命令、缺参数报错：用小夹具 IR。
-   - `list-instructions` 与期望文件对比：需要完整 IR，放进长测试；期望文件和生成脚本保留。
-2. **`test_isarch_cli_solve-state.sh`（17 项）**：
-   - **删除**：基于环境变量开关、断言“路径爆炸必定超时”的 4 项（`t_load/store_no_gates_timeout`、`t_load/store_with_gates`）。前提已不成立，SD/LOAD 的完成性已由两小时正式验收覆盖。
-   - **改写为 Rust 端到端测试**：配置报错必须硬失败（内存区域、PMA 区域）、符号内存区域、默认区域兼容、`executeas` 三项、真实 LOAD/STORE 前后态、PMA 区域内 RAM 写入、符号断言值域。能用小夹具的放默认门槛，必须用完整 IR 的放长测试。
-   - 改写时逐项写明对应关系，删除的写明理由。
-3. **非对齐访问 example**：改成长测试目标里的一项，用参数显式传入 IR 和配置，缺输入就报错退出；保留它原有的 judge 校验。
-4. **`isla/tests/` 的 6 个文件**：
-   - 内容保留，按主题重组：宽位与算术、顺序内存的宽度与写读一致、合流与菱形、数组和切片边界。
-   - 搭建代码抽到 `isla/tests/common/`。
-   - 与路径合并矩阵逐项对照，确认重复的只留一处，删除时写明覆盖它的场景名。
-5. **`src/isarch/` 内嵌单测**：
-   - `exec.rs`、`target.rs`、`memory_model.rs` 的测试拆到 `<模块>/tests/<主题>.rs`，统一成一种写法。
-   - 共享夹具（建 Symtab、SharedState、求解器、内存）放 `src/isarch/test_support.rs`，只在 `#[cfg(test)]` 下编译。
-   - 只搬移和去重，不改被测代码，断言不减弱。
-6. **统一入口**：
-   - `make test-isarch`：跑 isla crate 的全部默认测试，预计几分钟，进合入门槛。
-   - `make test-isarch-long IR=… CONFIG=…`：需要完整 rv64d IR 的端到端测试和非对齐访问回归，缺输入报错。合入门槛里只在改动涉及命令行或内存配置时要求跑。
-   - 原 `test/isarch/test_isarch.sh` 及两个 bash 脚本在改写完成后删除。
+实施交给 Codex（sol high），单独工作树。第 3 步的格式样例先给用户看。
 
-### 步骤与提交
+## 四、需要用户定的
 
-1. 盘点：每项实际跑一遍，记下结果，并与路径合并矩阵、isla-lib 单测逐项对照。只读，交一张表。
-2. 加测试夹具和 `test_support`，不动任何测试。
-3. 逐模块拆分内嵌单测，一个模块一个提交，前后测试数逐项对得上。
-4. 改写端到端测试，先改写、再删 bash 脚本，各一个提交。
-5. 加 `make test-isarch`、`make test-isarch-long`，更新公共规则的门槛和 README。
-
-实施交给 Codex（sol high），单独工作树，合入前由我核对测试数对应表。
-
-## 风险
-
-- **合并冲突**：拆分 `exec.rs` 等大文件时，在跑的分支（AMO、向量写回、分段增长）如果新增了这些文件里的测试，合并时会冲突。冲突只发生在测试代码里，由我合入时解决。也可以等这几个分支合入后再拆 `exec.rs`。
-- **`seq_constrained_diamond`**：由 `seq-diamond96` 处理，重构时原样搬移。
-
-## 需要你定的
-
-1. bash 端到端测试是否全部改成 Rust？
-   - 建议改：这样 `cargo test` 一条命令就能跑全，不用再维护两套框架。
-   - 不改：bash 脚本继续保留，只修复失效的部分。
-2. “路径爆炸必定超时”的 4 项直接删除，同意吗？
-3. 需要完整 rv64d IR 的长测试，默认不进门槛，只在相关改动时要求跑，可以吗？
-4. 拆 `exec.rs` 是现在就做，还是等在跑的几个分支合入后再做？建议先做其余部分，`exec.rs` 最后拆。
+1. **形状的描述单位**：方案用“源码行加输入分组”。另一个选择是只描述分叉、汇合之间的拓扑，不带源码位置：更稳，改代码时不用跟着改行号，但定位不到具体在哪汇合。建议带位置，用 Sail 函数名加相对行号或标签，减少行号漂移。
+2. **`join_probes` 是否只保留给循环多轮场景**，其余并入形状？
+3. **目录方案**按上表的 7 组可以吗？
+4. **成对场景**：合成一个文件的两个变体，还是保留两个文件放在一起？
