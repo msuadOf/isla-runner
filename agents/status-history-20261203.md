@@ -8,3 +8,5 @@
 | 7 | 后续分段增长 R10 第三轮 | **已合入 isarch `d49710d6`**（到 `af0e6cf9`，完整 SD 1,420→1,240 秒）。R10 仍未达标：SD 最慢窗为首段 2.21 倍，超额在状态汇合、写时复制、解释执行；下一轮等主线复测后再定。[报告](.worktree/isla-seg-growth-r3-20261203/codex-out/result-seg-growth-r3.md) |
 | 8 | 剩余递归 | **已合入 isarch `d49710d6`**（`c2a1032a`，表达式遍历、缓存编解码、带守卫值改显式工作栈，旧缓存可读回）。留着没改：缓存 `Ty`、`Loc`、`Val` 自身遍历。[报告](.worktree/isla-recursion94-20261203/codex-out/result-recursion94.md) |
 | 11 | 片间并行 | **已合入 isarch `d49710d6`**（`8f64ef54`，完整 SD 1,448→1,268 秒，DAG 等价审计通过，峰值 RSS +23%）。[报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
+
+- 排期 14 内存读回调不合流的限制：已完成（12-03），删除 ImpureMemoryRead，Constrained 与带副作用的 Custom 读取都参与合并；合入 isarch，回归 a–d 覆盖续接读、两臂各读、读回调约束。
