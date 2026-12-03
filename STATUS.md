@@ -46,6 +46,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 8 | 剩余递归 | **已合入 isarch `d49710d6`**（`c2a1032a`，表达式遍历、缓存编解码、带守卫值改显式工作栈，旧缓存可读回）。留着没改：缓存 `Ty`、`Loc`、`Val` 自身遍历。[报告](.worktree/isla-recursion94-20261203/codex-out/result-recursion94.md) |
 | 13 | 合入后主线复测 | **在跑**（Codex `recheck-merge95`，[简报](agents/path_merge_calibration_20261128/brief-recheck-merge95.md)）：isarch `d49710d6` 上冻结 SD/LOAD 两小时正式运行，加 AMO 1,800 秒看片间并行叠加后是否超 32 GiB。合入前库测试 1,781 项、全矩阵 2,496 格通过 |
 | 14 | 集成测试 `seq_constrained_diamond_must_preserve_values` 失败（开合流后合流数为 0） | **在跑**（Codex `seq-diamond96`，[简报](agents/path_merge_calibration_20261128/brief-seq-diamond96.md)）：前主线 `dff5b8c7` 上已失败，不是本次合入引入；先 bisect 起点，再判定是合流回退还是测试过时 |
+| 15 | 补回归场景 `L18-round-private-table`（迁移遗留，tag `archive/migration-20261203/seg-scope20-base-probe-20261129`） | **待办**：该 tag 里有主线没有的路径合并场景 `test/path-merge/scenarios/L18-round-private-table.{sail,off.shape}` 及 `run_scenarios.py` 的配套改动（同 tag 里的 `proof_observations` 等是计时探针，不带）。取出场景，在当前 isarch 上补齐 on/long 期望、跑通后合入；随 R10 下一轮一起做 |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
 | 11 | 片间并行 | **已合入 isarch `d49710d6`**（`8f64ef54`，完整 SD 1,448→1,268 秒，DAG 等价审计通过，峰值 RSS +23%）。[报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
@@ -83,6 +84,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 - 变异在 Rust isarch 的符号执行解空间取点，初始 corpus 使用 `class_cap=1`。E2 主批次进度记录为 96 例完成，待汇总结论并结合消融选反馈信号；多指令序列暂缓。 [议题状态][t2-status] · [E2](agents/fuzz_strategy_20261112/exp/e2/status.md)
 - v3 消融原定 32000 例的长跑已改为短档逐级加长。r5 四项在 30 分钟仅跑到 B0，四臂比较仍缺数据。 [消融状态][ablation] · [r5 观察][ablation-r5]
 - 11 月 19 日四臂短测已备 16 份单臂模板，scheduler 在三小时截止后恢复，本轮 0 项派发。观察器候选定向单测 14 项通过，release 构建和四臂实测待完成。 [四臂报告](agents/fuzz_strategy_20261112/exp/fuzz-loop/result.md)
+- **迁移遗留的消融代码待落地**：tag `archive/migration-20261203/ablation-20261114`（原 `.worktree` 消融工作区未提交改动，42 个文件、约 4,600 行）里的 `src/isarch/fuzz/ablation/` 整个模块（含 NEMU 观察器、输入域、可复现性）、`isla-lib/src/executor/sample_random.rs` 随机取样、`src/isarch/fuzz/value_features.rs` 等**不在 isarch**。需要：基于当前 isarch 重新整理成正式提交，补测试，与四臂消融实验一起验收后合入；是否保留由 T2 决定。
 - 变异字段权重候选交付待审，改动未提交，位于 `.worktree/isla-ablation-judge`；六组短测未显示替换默认权重的覆盖优势。 [候选报告][mutweights]
 - 通用合并 3e 抽检已收尾，`mip` 缺失归为记录差异，双向抽检未完成。X2 动态哨兵检查待决定是否重跑。 [3e 报告][3e] · [T2 状态][t2-status]
 - 缺失前态修复的 31 项样本相关测试和 release 构建通过。long11 配对回放已验证省略 `mip` 可被接纳，期望后态的 `mip` 仍需由其余输入与路径约束确定。v2 调用点探针的 `other` 占互斥时间 99.8445%，缺少结构相等命中证据。 [配对回放](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-mip-verify.md) · [探针](agents/fuzz_strategy_20261112/exp/fullsym-timeout/iter/result-translate-cache.md)
