@@ -2,9 +2,9 @@
 
 用户要求（2026-12-03）：复用 path-merge 场景，在 `.shape.kdl` 里写期望的总路径数，即各合并块之间组合出来的全部可能路径。
 
-现状：`.shape.kdl` 与对应运行器只在 `perf/pm-tests102-20261203`（Codex `pm-tests102-r4` 实施中）。该任务交付前不改它的工作树和[格式规格](../isarch_tests_refactor_20261203/shape-example.md)。
+现状：`.shape.kdl` 与对应运行器已提交在 `perf/pm-tests102-20261203`；本项从它的 `f001a84c` 另开工作树并行开发（[简报](brief-shapepaths105.md)），不动重构任务的工作树。
 
-## 拟定写法
+## 写法
 
 ```kdl
 mode merged {
