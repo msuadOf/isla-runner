@@ -1,4 +1,4 @@
-# `.shape` 格式（第三稿，2026-12-03）
+# `.shape` 格式（第四稿，2026-12-03）
 
 **格式已定：KDL 2.0**（用户 12-03 选定，理由是可读性好）。文件名 `场景名.shape.kdl`，用 `ckdl`（PyPI，C 实现，支持 KDL 2.0）解析，运行器不自写语法解析器。下面两个例子已用 `ckdl` 实际解析通过。
 
@@ -14,7 +14,7 @@
 path merge 只在结构化位置汇合（`if`／`match` 结束处、函数返回处），所以这个 DAG 总能写成“分叉块里套臂、臂后面接汇合”的嵌套结构，和写 `if-else` 程序一样。`.shape` 就按这个结构写：
 - 同一个块里，节点从上往下是一条路径上的先后次序；
 - `fork` 的子节点是若干 `arm`，每个 `arm` 的子节点是这一臂里发生的事；
-- 一臂里没有 `leaf`，就叫“落出臂”：它离开 `fork`，接着执行 `fork` 后面的节点。落出臂有两条及以上时，`fork` 后面必须紧跟 `join`。
+- 一臂里有输入没有走到 `leaf`，这部分输入就“落出”：离开 `fork`，接着执行 `fork` 后面的节点。一臂可以只落出一部分，例如臂内嵌套的分叉里一个子臂 `exit`、其他子臂继续往下（见例子 3）。
 
 ## 2. 例子 1：单菱形 `branches/diamond-two-values`
 
@@ -38,7 +38,7 @@ path merge 只在结构化位置汇合（`if`／`match` 结束处、函数返回
 15      then 0b01
 16      else 0b10;
 17    out_value = v + 0b01;      // @join x-join
-18    true                       // @leaf done
+18    true
 19  }
 ```
 
@@ -51,7 +51,8 @@ path merge 只在结构化位置汇合（`if`／`match` 结束处、函数返回
 **标签**：`// @fork 名字`、`// @join 名字`、`// @leaf 名字` 是普通 Sail 注释，标在对应语句所在行。
 - `@fork` 标在分支条件那一行。
 - `@join` 标在汇合后执行的第一条语句上。汇合本身没有语句，只能用“汇合后从哪一行继续”来定位。
-- `@leaf` 标在路径结束的语句上：函数返回、`exit`、抛异常、断言失败所在行。
+- `@leaf` 标在 `exit`、抛异常、断言失败所在行。
+- **函数返回处不用标签**：正常返回和“在函数返回处汇合”都发生在 IR 的函数出口 `end`，它没有 Sail 行号，位置写成 `函数:end`，例如正常结束的叶子写 `at="prop:end"`，汇合在被调函数 `count_for` 返回处写 `at="count_for:end"`。一行有多个分叉时，在同一条注释里写多个标签，如 `// @fork is-00 @fork is-01`。
 
 ### `diamond-two-values.shape.kdl`
 
@@ -62,14 +63,14 @@ observe out_value
 mode off {
     fork x-branch at="prop:14" {
         arm "(= path_x #b0)" {
-            leaf done kind=normal at="prop:18" {
+            leaf done kind=normal at="prop:end" {
                 guard "(= path_x #b0)"
                 return "true"
                 reg out_value "#b10"
             }
         }
         arm "(= path_x #b1)" {
-            leaf done kind=normal at="prop:18" {
+            leaf done kind=normal at="prop:end" {
                 guard "(= path_x #b1)"
                 return "true"
                 reg out_value "#b11"
@@ -84,7 +85,7 @@ mode merged {
         arm "(= path_x #b1)"
     }
     join x-join at="prop:17"
-    leaf done kind=normal at="prop:18" {
+    leaf done kind=normal at="prop:end" {
         guard "true"
         return "true"
         reg out_value "(ite (= path_x #b0) #b10 #b11)"
@@ -93,8 +94,8 @@ mode merged {
 ```
 
 **怎么读**：
-- **off**：第 14 行分两臂，每臂各自执行到第 18 行结束，得到两片叶子，各有自己的 guard 和值。
-- **merged**：第 14 行分两臂，两臂都没有子节点，也就是都落出；在第 17 行汇合成一条，第 18 行结束，只有一片叶子，值是合并后的 `ite`。
+- **off**：第 14 行分两臂，每臂各自执行到 `prop` 返回处结束，得到两片叶子，各有自己的 guard 和值。
+- **merged**：第 14 行分两臂，两臂都没有子节点，也就是都落出；在第 17 行汇合成一条，在 `prop` 返回处结束，只有一片叶子，值是合并后的 `ite`。
 
 ## 3. 例子 2：分组汇合
 
@@ -126,7 +127,66 @@ mode merged {
 
 一臂提前结束、只有一臂落出时（例如一臂 `exit`），不写 `join`，落出的那一臂直接接着执行 `fork` 后面的节点。
 
-## 4. 节点一览
+## 4. 例子 3：一臂部分结束
+
+```sail
+20  if path_x == 0b00 then r = 0x1        // @fork is-00
+21  else if path_x == 0b01 then r = 0x2   // @fork is-01
+22  else if path_x == 0b10 then r = 0x3   // @fork is-10
+23  else exit();                          // @leaf early-exit
+24  finish(r);                            // @join after-select
+```
+
+```kdl
+mode merged {
+    fork is-00 at="prop:20" {
+        arm "(= path_x #b00)"
+        arm "(not (= path_x #b00))" {
+            fork is-01 at="prop:21" {
+                arm "(= path_x #b01)"
+                arm "(not (= path_x #b01))" {
+                    fork is-10 at="prop:22" {
+                        arm "(= path_x #b10)"
+                        arm "(= path_x #b11)" {
+                            leaf early-exit kind=exit at="prop:23" {
+                                guard "(= path_x #b11)"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    join after-select at="prop:24"
+    leaf done kind=normal at="prop:end" {
+        guard "(not (= path_x #b11))"
+    }
+}
+```
+
+- `fork is-10` 的两臂里，`#b10` 落出、`#b11` 结束；落出的只有一股，所以后面不写 `join`，它继续落出到外层。
+- 外层 `fork is-00` 收到三股落出（`#b00`、`#b01`、`#b10`），后面的 `join` 把它们合成一条。
+- 如果引擎实际是先在里层把 `#b01`、`#b10` 合并，再和 `#b00` 合并，就在 `fork is-01` 后面也写一个 `join`。`.shape` 照实际的合并记录写，比对器按实际导出的汇合检查。
+
+## 5. 例子 4：在被调函数返回处汇合
+
+```sail
+30  function count_for(i : bits(2)) -> bits(8) = {
+31    if table_hit(i) then 0x01 else 0x00   // @fork hit
+32  }
+```
+
+```kdl
+fork hit at="count_for:31" {
+    arm "(= path_x #b00)"
+    arm "(not (= path_x #b00))"
+}
+join hit-return at="count_for:end"
+```
+
+两臂在返回前已分别写好返回值，汇合发生在 `count_for` 的出口 `end`，位置写 `count_for:end`，不需要源码标签。
+
+## 6. 节点一览
 
 | 节点 | 参数 | 属性 | 子节点 | 含义 |
 | --- | --- | --- | --- | --- |
@@ -134,10 +194,10 @@ mode merged {
 | `observe` | 寄存器名… | | | 叶子要核对的寄存器 |
 | `mode` | `off`／`merged`／`recursive`／`flat` | | 节点序列 | 一种模式下的结果。`merged` 同时适用于 recursive 和 flat；两者结果不同时分写 |
 | `fork` | 标签 | `at`：`函数:行` | `arm`… | 分叉点 |
-| `arm` | 条件（SMT） | | 节点序列 | 一臂；没有子节点或子节点里没有 `leaf` 即为落出臂 |
-| `join` | 标签 | `at`：`函数:行` | 可选 `group`… | 汇合点，`at` 是汇合后继续执行的那一行 |
+| `arm` | 条件（SMT） | | 节点序列 | 一臂；其中没走到 `leaf` 的输入落出 |
+| `join` | 标签 | `at`：`函数:行` 或 `函数:end` | 可选 `group`… | 汇合点，`at` 是汇合后继续执行的那一行；在函数出口汇合写 `函数:end` |
 | `group` | 臂条件（SMT）… | | 节点序列 | 部分臂合成的一组及其后续 |
-| `leaf` | 标签 | `kind`：normal／exit／exception／assert；`at`：`函数:行` | 事实 | 一条交付路径 |
+| `leaf` | 标签 | `kind`：normal／exit／exception／assert；`at`：`函数:行` 或 `函数:end` | 事实 | 一条交付路径；正常返回写 `prop:end` |
 | `guard` | SMT | | | 叶子的路径约束：哪些输入走到这里 |
 | `return` | SMT | | | `prop` 的返回值（`kind=normal` 时） |
 | `reg` | 寄存器名、SMT | | | 该寄存器在叶子上的值，寄存器必须在 `observe` 里 |
@@ -146,13 +206,15 @@ mode merged {
 
 **结构规则**（读入 `.shape` 后检查，违反就报格式错）：
 1. 一个节点序列里，`leaf` 只能是最后一个。
-2. `fork` 之后，落出臂有 2 条及以上，下一个节点必须是 `join`；只有 1 条，不能写 `join`；0 条，`fork` 必须是序列里最后一个。
-3. `join` 没有 `group` 子节点时，所有落出臂合成一条，后续节点接着写在同一序列里；有 `group` 时，`join` 必须是序列里最后一个，各组列出的臂条件合起来正好是全部落出臂。
-4. 位置 `at="函数:行"` 与标签同时写，二者都参与比对：该函数该行的注释里必须有这个标签。
+2. **落出的计算**：一个节点序列的“落出股”是执行到序列末尾仍未结束的输入。`fork` 的落出股是各臂落出股的总和（一臂可能只落出一部分输入）。
+3. `fork` 后面紧跟 `join` 时，`join` 合并这个 `fork` 当前全部落出股，合成后的一股接着执行后面的节点。
+4. `fork` 后面不是 `join` 时：落出股只有 1 股，就接着执行后面的节点；有 2 股及以上，`fork` 必须是序列里最后一个，这些股原样落出到外层，由外层的 `join` 合并；0 股，`fork` 必须是最后一个。
+5. `join` 有 `group` 子节点时，`join` 必须是序列里最后一个；各组列出的臂条件合起来正好是全部落出股。
+6. 位置：`at="函数:行"` 时该函数该行的注释里必须有同名标签，行号参与比对；`at="函数:end"` 表示该函数在 IR 里的出口 `end`，不需要标签。一行可以有多个标签。
 
-## 5. 比对器怎么比
+## 7. 比对器怎么比
 
-1. **读 `.shape.kdl`**：`ckdl.parse` 得到节点树，检查第 4 节的结构规则，再核对每个“标签 + `at`”在 Sail 源码里确实存在。不一致时报错，例如“标签 x-branch 现在在 prop:15，`.shape` 写的是 prop:14”。
+1. **读 `.shape.kdl`**：`ckdl.parse` 得到节点树，检查第 6 节的结构规则，再核对每个“标签 + `at`”在 Sail 源码里确实存在。不一致时报错，例如“标签 x-branch 现在在 prop:15，`.shape` 写的是 prop:14”。
 2. **跑出实际结果**：运行 property，按 JSONL 每行导出一条交付路径：依次经过的分叉、汇合（函数和行号）、结束位置与终态、guard、返回值、`observe` 寄存器值。分叉、汇合位置需要 property 新增导出，是唯一要改 Rust 的地方。输入符号换成 TOML `inputs` 里的名字。
 3. **把实际结果拼成同样的树**：按经过的分叉、汇合把所有路径归并成同样的嵌套结构。
 4. **逐层比对**，从每个 `mode` 开始递归：
@@ -168,8 +230,8 @@ mode merged {
 - 合并后值算错：`out_value` 实际是 `(ite (= path_x #b0) #b11 #b10)`，报反例 `path_x=0`。
 - 源码第 14 行上方插入一行：第 1 步就报标签行号不符。
 
-## 6. 生成与维护
+## 8. 生成与维护
 
-- `run_scenarios.py --bless 场景名` 按第 5 节第 3 步把实际结果写成 `.shape.kdl` 初稿，人工核对后提交；比对时不改写文件。
+- `run_scenarios.py --bless 场景名` 按第 7 节第 3 步把实际结果写成 `.shape.kdl` 初稿，人工核对后提交；比对时不改写文件。
 - 旧的 `.shape`／`.off.shape`／`.long.shape` 只有守卫，由新格式取代；`expected_outcomes` 的逐输入值保留，作交叉核对。
 - 运行器新增依赖 `ckdl`，在 `test/path-merge/README.md` 写明安装方式。
