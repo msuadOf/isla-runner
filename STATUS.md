@@ -2,13 +2,13 @@
 
 T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic、无未完成路径地生成完整 DAG。这一条已于 12-01 通过：SD 用 3,628 秒，LOAD 用 1,967 秒。现在推进其余 clause，同时提升 path merge 能力。
 
-最后更新为 2026-12-03（续跑前置已完成，排期 3、5、11 已续跑；项目迁到 /data2/baiyifan/workplace/isla-runner；12-02 已完成的 4 项移入[12 月 2 日归档](agents/status-history-20261202.md)）。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
+最后更新为 2026-12-03（续跑前置已完成，排期 3、5、11 已续跑；项目迁到 /data2/baiyifan/workplace/isla-runner；12-03 已完成的 4 项移入[12 月 3 日归档](agents/status-history-20261203.md)，12-02 的见[12 月 2 日归档](agents/status-history-20261202.md)）。T1 已通过验收，12-01 当天合入的 9 项和已结束的任务移入[12 月 1 日归档](agents/status-history-20261201.md)。更早的核销见[11 月 30 日归档](agents/status-history-20261130.md)、[11 月 29 日归档](agents/status-history-20261129.md)、[11 月 28 日归档](agents/status-history-20261128.md)、[11 月 24 日归档](agents/status-history-20261124.md)和[11 月 18 日归档](agents/status-history-20261118.md)，验收口径和详细证据见 [GOAL](specs/GOAL.md)、[TODOs](specs/TODOs.md)及[验证结果](docs/RESULTS.md)。
 
 ## 话题总览
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `d49710d6`（12-03 合入 R10 第三轮、剩余递归、片间并行、向量写回一行修复、AMO 反证）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `76efeff7`（12-03 合入后续分段共享、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回两轮；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -40,15 +40,12 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | # | 事项 | 状态 |
 | --- | --- | --- |
 | 3 | AMO 长查询 | **R3 已合入 isarch `d49710d6`**（到 `75be0144`：范围反证和共同低位整除反证，第 224、95 行慢 Unsat 组 4,098→4.69 线程秒；AMO 1,800 秒正常终态 0→51，仍未完成，RSS 峰值 31.6 GiB 贴近上限）。**R4 在跑**（Codex `amo-queries86-r4`，[简报](agents/path_merge_calibration_20261128/brief-amo-queries86-r4.md)）：第 222 行和物理访问第 91 行的 Sat 组检查（64 次、8,397 线程秒）与 RSS 分账。[报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
-| 5 | 全量重筛 screen6：新基线、frozen-v3 全符号 TOML | **在跑，接近完成**（Codex `screen6-89-r3`，sol high，基于旧主线 `bfc19ed1`）：345 项已分类 329（完成 207、到限 102、无编码 20），剩 16 项待实跑 |
-| 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码组到限 | **部分在跑**。向量写回组 R1 已拣选合入 isarch `d49710d6`（`10bbbb05`（具体槽写回保留元素位宽，`sym_bits.rs` 一行）让 VMVRTYPE 120.7 秒到限→21.7 秒完成、CPU 453→38 秒；全矩阵、库测试通过；冻结 SD/LOAD +2.6%／+0.6% 在波动内）。R2 在跑（Codex `vec-writeback93-r2`，[简报](agents/path_merge_calibration_20261128/brief-vec-writeback93-r2.md)）：VSM3ME_VV 与向量密码组，热点是控制量拆片的候选投影和回边原生化简。其余分组等 screen6 全表 |
-| 7 | 后续分段增长 R10 第三轮 | **已合入 isarch `d49710d6`**（到 `af0e6cf9`，完整 SD 1,420→1,240 秒）。R10 仍未达标：SD 最慢窗为首段 2.21 倍，超额在状态汇合、写时复制、解释执行；下一轮等主线复测后再定。[报告](.worktree/isla-seg-growth-r3-20261203/codex-out/result-seg-growth-r3.md) |
-| 8 | 剩余递归 | **已合入 isarch `d49710d6`**（`c2a1032a`，表达式遍历、缓存编解码、带守卫值改显式工作栈，旧缓存可读回）。留着没改：缓存 `Ty`、`Loc`、`Val` 自身遍历。[报告](.worktree/isla-recursion94-20261203/codex-out/result-recursion94.md) |
-| 13 | 合入后主线复测 | **在跑**（Codex `recheck-merge95`，[简报](agents/path_merge_calibration_20261128/brief-recheck-merge95.md)）：isarch `d49710d6` 上冻结 SD/LOAD 两小时正式运行，加 AMO 1,800 秒看片间并行叠加后是否超 32 GiB。合入前库测试 1,781 项、全矩阵 2,496 格通过 |
+| 6 | 超时攻坚：按卡住位置分主题 | **向量写回已合入 isarch `76efeff7`**（14 项向量 120 秒档完整跑完 1→8 项）。仍到限：VAESDM、VAESDF、VAESEM、VGHSH_VV、MASKTYPEX、ZVKSHA2TYPE 及 `write_vreg_extra` 组。screen6 的 102 项到限等排期 16 在新主线重跑后再按问题分主题开任务 |
+| 13 | 合入后主线复测 | **在跑**（Codex `recheck-merge95`，[简报](agents/path_merge_calibration_20261128/brief-recheck-merge95.md)）：五项合入后的代码（树与现 isarch 去掉向量写回第二轮相同）上冻结 SD/LOAD 两小时正式运行，加 AMO 1,800 秒看片间并行叠加后是否超 32 GiB。合入前库测试 1,781 项、全矩阵 2,496 格通过 |
 | 14 | 集成测试 `seq_constrained_diamond_must_preserve_values` 失败（开合流后合流数为 0） | **在跑**（Codex `seq-diamond96`，[简报](agents/path_merge_calibration_20261128/brief-seq-diamond96.md)）：前主线 `dff5b8c7` 上已失败，不是本次合入引入；先 bisect 起点，再判定是合流回退还是测试过时 |
-| 15 | 补回归场景 `L18-round-private-table`（迁移遗留，tag `archive/migration-20261203/seg-scope20-base-probe-20261129`） | **待办**：该 tag 里有主线没有的路径合并场景 `test/path-merge/scenarios/L18-round-private-table.{sail,off.shape}` 及 `run_scenarios.py` 的配套改动（同 tag 里的 `proof_observations` 等是计时探针，不带）。取出场景，在当前 isarch 上补齐 on/long 期望、跑通后合入；随 R10 下一轮一起做 |
+| 15 | 后续分段增长下一轮，顺带补回归场景 `L18-round-private-table` | **待办**：上一轮已合入（完整 SD −12.7%），但 SD 最慢窗仍为首段 2.21 倍，超额在状态汇合、写时复制、解释执行。场景取自 tag `archive/migration-20261203/seg-scope20-base-probe-20261129` 的 `test/path-merge/scenarios/L18-round-private-table.{sail,off.shape}` 与 `run_scenarios.py` 配套改动，补齐 on/long 期望后合入；同 tag 的计时探针不带 |
+| 16 | 新主线重跑 screen6 的 102 项到限 | **待启动**：screen6（旧主线 `bfc19ed1`）345 项结论为完成 220、到限 102、无编码 23、出错 0；6 项由完成退成到限（4 项定位到循环入口拆片）。在 isarch `76efeff7` 上用同一模板与 120 秒档重跑 102 项，再按卡住的函数分主题：向量写回、访存地址翻译／PMP（多为压缩访存，完整 LOAD 本身要约 1,100 秒，需长档验证）、一般执行（`execute` 37 项、`csr_name_map_backwards` 10 项）。[screen6 报告](.worktree/isla-screen6-20261202/codex-out/result-screen6-89.md) |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
-| 11 | 片间并行 | **已合入 isarch `d49710d6`**（`8f64ef54`，完整 SD 1,448→1,268 秒，DAG 等价审计通过，峰值 RSS +23%）。[报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
 ### 环境与维护
