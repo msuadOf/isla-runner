@@ -2,6 +2,66 @@
 
 第一稿把节点平铺成一行一个，再靠 `via`、`<-` 互相引用，规则说不清。第二稿改成**块结构、命令式**的写法：`.shape` 读起来像一段执行记录，嵌套就是先后和分支关系，不用编号互相引用。
 
+## 0. 用现成格式承载（12-03 选型）
+
+第 1–6 节定义的是**语义**（分叉、臂、落出、汇合、分组、叶子）。表层写法不必自创语法，换成现成格式即可直接用现成库解析。运行器 `run_scenarios.py` 目前只用 Python 标准库（含 `tomllib`）。
+
+| 格式 | 解析库 | 嵌套树 | SMT 表达式要不要加引号 | 问题 |
+| --- | --- | --- | --- | --- |
+| **S 表达式（SMT-LIB 风格）** | `sexpdata`（PyPI，BSD） | 天然 | **不用**，本来就是 S 表达式 | 括号多 |
+| KDL（节点＋子块） | `ckdl`（支持 KDL 2.0）、`kdlquery` | 天然，和第 5 节块结构几乎一样 | 要，SMT 写成字符串 | 小众，Rust 侧另需 `kdl` crate |
+| YAML | PyYAML | 靠缩进 | **必须**：`#b0` 前有空格时 `#` 起注释，不加引号会被静默截断 | 易踩坑 |
+| TOML | 标准库 `tomllib` | 深层嵌套要写 `[[a.b.c]]` 或很长的行内表 | 要 | 树一深就难读 |
+| JSON | 标准库 | 天然 | 要 | 不能写注释，啰嗦 |
+| Graphviz DOT | `pydot` | 只有点和边，没有嵌套 | 要 | 要比对图同构；好处是能直接画图 |
+
+**推荐 S 表达式**：约束本来就用 SMT-LIB 写，整份文件用同一种语法，约束部分不用加引号、不用转义，解析出来的子表达式可以原样交给 Z3。例子 1 写成：
+
+```lisp
+; diamond-two-values.shape
+(shape diamond-two-values
+  (input x (_ BitVec 1))
+  (observe out_value)
+
+  (mode off
+    (fork x-branch (at prop 8)
+      (arm (= x #b0)
+        (leaf normal done (at prop 12)
+          (guard (= x #b0)) (return true) (out_value #b10)))
+      (arm (= x #b1)
+        (leaf normal done (at prop 12)
+          (guard (= x #b1)) (return true) (out_value #b11)))))
+
+  (mode merged
+    (fork x-branch (at prop 8)
+      (arm (= x #b0))
+      (arm (= x #b1)))
+    (join x-join (at prop 11))
+    (leaf normal done (at prop 12)
+      (guard true) (return true)
+      (out_value (ite (= x #b0) #b10 #b11)))))
+```
+
+- 每个括号表是一个节点，第一个词是种类：`shape`、`input`、`observe`、`mode`、`fork`、`arm`、`join`、`group`、`leaf`，以及叶子里的 `guard`、`return`、寄存器名。
+- 和第 2 节的块写法一一对应：`{…}` 换成括号，`@prop:8` 换成 `(at prop 8)`，语义和结构规则不变。
+- 解析：`sexpdata.loads` 得到嵌套列表，运行器按种类分派、检查结构规则即可；约束子表达式用 `sexpdata.dumps` 还原成文本交给 Z3。
+
+对照：同一段用 KDL 写，约束要放进字符串：
+
+```kdl
+fork "x-branch" at="prop:8" {
+    arm "(= x #b0)"
+    arm "(= x #b1)"
+}
+join "x-join" at="prop:11"
+leaf normal "done" at="prop:12" {
+    guard "true"
+    out_value "(ite (= x #b0) #b10 #b11)"
+}
+```
+
+下文第 1–6 节仍用块写法说明语义；选定格式后，例子统一改写成选定的格式。
+
 ## 1. 思路
 
 符号执行的结果是一个 DAG，由三种事件组成：
