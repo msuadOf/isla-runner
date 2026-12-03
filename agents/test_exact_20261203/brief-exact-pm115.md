@@ -1,6 +1,6 @@
 # path-merge 运行器：参考字段全部接入判定 exact-pm115（sol high，2026-12-03）
 
-工作树 `/data2/baiyifan/workplace/isla-runner/.worktree/isla-exact-pm115-20261203`，分支 `test/exact-pm115-20261203`，基于 isarch（含 ite-depth112 合入后的版本，以工作树 HEAD 为准）。
+工作树 `/data2/baiyifan/workplace/isla-runner/.worktree/isla-exact-pm115-20261203`，分支 `test/exact-pm115-20261203`，基于合并分支 `merge/batch2-20261203`（`3ca9ae07`，含 ite-depth112 与 vmem 第二轮，即将快进到 isarch）。
 
 规则（必读）：`/data2/baiyifan/workplace/isla-runner/AGENTS.md` 的“回归测试期望一律写死”一节。盘点清单：`/data2/baiyifan/workplace/isla-runner/agents/test_exact_20261203/audit-haiku.md` 第一节（行号是盘点时的，先按源码核对）。
 
