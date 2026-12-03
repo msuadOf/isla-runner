@@ -82,7 +82,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T2 fuzzing 策略探索
 
-- **12-04 进展**：[协作者设计与并行对照](agents/fuzz_loop_20261204/survey.md)、[踩坑清单](agents/fuzz_loop_20261204/pitfalls.md)已完成。[首轮跑通尝试](agents/fuzz_loop_20261204/result-fuzzrun116.md)未跑通（旧 corpus 与 11 字段 PMA 不兼容），续跑 [fuzzrun117](agents/fuzz_loop_20261204/brief-fuzzrun117.md) 进行中。
+- **12-04 进展**：[协作者设计与并行对照](agents/fuzz_loop_20261204/survey.md)、[踩坑清单](agents/fuzz_loop_20261204/pitfalls.md)已完成。[首轮跑通尝试](agents/fuzz_loop_20261204/result-fuzzrun116.md)未跑通（旧 corpus 与 11 字段 PMA 不兼容），续跑 [fuzzrun117](agents/fuzz_loop_20261204/brief-fuzzrun117.md) 进行中，并按[用户追加要求](agents/fuzz_loop_20261204/steer-fuzzrun117-1.md)改用现成 LOAD／STORE DAG 缓存、主循环改为完成即处理（不要求复现）。
 - **12-04 首轮任务**：[跑通与时间预算简报](agents/fuzz_loop_20261204/brief-fuzzrun116.md)、[协作者设计调研简报](agents/fuzz_loop_20261204/brief-survey115.md)。已知风险：迁移后 emu／NEMU 只在旧 `/data1` 目录；Rust fuzz 默认资产路径写死旧工作区；完整 LOAD 的 `class_cap=1` 初始 corpus 导不出、缓存重放很慢。
 - 变异在 Rust isarch 的符号执行解空间取点，初始 corpus 使用 `class_cap=1`。E2 主批次进度记录为 96 例完成，待汇总结论并结合消融选反馈信号；多指令序列暂缓。 [议题状态][t2-status] · [E2](agents/fuzz_strategy_20261112/exp/e2/status.md)
 - v3 消融原定 32000 例的长跑已改为短档逐级加长。r5 四项在 30 分钟仅跑到 B0，四臂比较仍缺数据。 [消融状态][ablation] · [r5 观察][ablation-r5]
