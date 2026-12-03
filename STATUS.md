@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `dff5b8c7`；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `d49710d6`（12-03 合入 R10 第三轮、剩余递归、片间并行、向量写回一行修复、AMO 反证）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -39,13 +39,15 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | # | 事项 | 状态 |
 | --- | --- | --- |
-| 3 | AMO 长查询 | **R3 交付，待确认合入；R4 在跑**（Codex `amo-queries86-r4`，astra high，上限 5 小时，[简报](agents/path_merge_calibration_20261128/brief-amo-queries86-r4.md)）。R3 分支头 `75be0144`（相对 `dff5b8c7` 净改 7 个文件，无 codex-out）：用范围反证和共同低位整除反证提前证伪大型前缀组，第 224、95 行慢 Unsat 组 4,098→4.69 线程秒；AMO 1,800 秒正常终态 isarch 0 → 候选 51（未完成 164→160），CPU 56.7k→42.6k 秒，RSS 峰值 31.6 GiB 贴近上限；冻结 SD/LOAD +0.6%/+1.1% 属波动；全库、全矩阵、MRET 通过。AMO 仍未完成。R4 攻第 222 行和物理访问第 91 行的 Sat 组检查（64 次、8,397 线程秒），并给 RSS 分账。[报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
-| 5 | 全量重筛 screen6：新基线、frozen-v3 全符号 TOML | **在跑**（12-03 起，Codex `screen6-89-r3`，sol high）：`check/screen6-20261202`（`bfc19ed1`）已分类 39/345（完成 6、到限 32、无编码 1、出错 0），剩约 306 项按 /data2 路径重排，滚动提交、同时排队不超过 8 项；历史对照数据只读引用 /data1 的 output |
-| 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码组到限 | **部分在跑**。向量写回组 R1 交付待确认合入：`10bbbb05`（具体槽写回保留元素位宽，`sym_bits.rs` 一行）让 VMVRTYPE 120.7 秒到限→21.7 秒完成、CPU 453→38 秒；全矩阵、库测试通过；冻结 SD/LOAD +2.6%／+0.6% 在波动内。R2 在跑（Codex `vec-writeback93-r2`，[简报](agents/path_merge_calibration_20261128/brief-vec-writeback93-r2.md)）：VSM3ME_VV 与向量密码组，热点是控制量拆片的候选投影和回边原生化简。其余分组等 screen6 全表 |
-| 7 | 后续分段增长 R10 第三轮 | **交付，待用户确认合入**：`perf/seg-growth-r3-20261203` 的两项优化 `8f95828d`（共享分叉调用栈中暂停的局部绑定，复制的绑定槽少 11.65–37.04 倍）、`af0e6cf9`（共享推演区域继承的读取足迹和守卫，首段复制 106 毫秒→0.2 毫秒）。完整 SD 1,420→1,240 秒（−12.7%），完整 LOAD 1,493→1,524 秒（+2.1%，原生查询多 77 秒，在计时波动内）；两种输入完整路径规范化后一致；库测试、全矩阵 2,496 格、MRET 通过。R10 仍未达标：SD 最慢窗 2.21 倍，超额在状态汇合、写时复制、解释执行。合入只取到 `af0e6cf9`，`8a8c2488` 把 `codex-out/` 提交进了分支，不合。[报告](.worktree/isla-seg-growth-r3-20261203/codex-out/result-seg-growth-r3.md) |
-| 8 | 剩余递归 | **交付，待用户确认合入**：`fix/recursion94-20261203` 头 `c2a1032a`。核心 `Exp` Debug、缓存表达式转换／遍历／编解码／校验、带守卫值和符号重映射都改为显式工作栈；30 项深层回归、isla-lib 1,753 项、isla 338 项、全矩阵 2,496 格通过；旧 JSON/bincode 缓存可读回，golden 逐字节一致。600 秒对照：第八片段记录 SD 提前 20.5 秒、LOAD 提前 14.5 秒，峰值 RSS 多约 7–8%。留着没改：缓存 `Ty`、`Loc`、`Val` 自身遍历（不在表达式范围）；展开 Debug 与自定义填充组合时用默认填充。`serde_json` 加 `raw_value`（JSON 编解码在进 Serde 递归前接管）。[报告](.worktree/isla-recursion94-20261203/codex-out/result-recursion94.md) |
+| 3 | AMO 长查询 | **R3 已合入 isarch `d49710d6`**（到 `75be0144`：范围反证和共同低位整除反证，第 224、95 行慢 Unsat 组 4,098→4.69 线程秒；AMO 1,800 秒正常终态 0→51，仍未完成，RSS 峰值 31.6 GiB 贴近上限）。**R4 在跑**（Codex `amo-queries86-r4`，[简报](agents/path_merge_calibration_20261128/brief-amo-queries86-r4.md)）：第 222 行和物理访问第 91 行的 Sat 组检查（64 次、8,397 线程秒）与 RSS 分账。[报告](.worktree/isla-amo-queries86-20261202/codex-out/result-amo-queries86.md) |
+| 5 | 全量重筛 screen6：新基线、frozen-v3 全符号 TOML | **在跑，接近完成**（Codex `screen6-89-r3`，sol high，基于旧主线 `bfc19ed1`）：345 项已分类 329（完成 207、到限 102、无编码 20），剩 16 项待实跑 |
+| 6 | 超时攻坚：3 项可复现回退（VCLMUL_VX 起于 `8df2f834`；VMVRTYPE、VSM3ME_VV 起于 `41c59495`）；screen5 有 6 项从完成退成到限；向量密码组到限 | **部分在跑**。向量写回组 R1 已拣选合入 isarch `d49710d6`（`10bbbb05`（具体槽写回保留元素位宽，`sym_bits.rs` 一行）让 VMVRTYPE 120.7 秒到限→21.7 秒完成、CPU 453→38 秒；全矩阵、库测试通过；冻结 SD/LOAD +2.6%／+0.6% 在波动内）。R2 在跑（Codex `vec-writeback93-r2`，[简报](agents/path_merge_calibration_20261128/brief-vec-writeback93-r2.md)）：VSM3ME_VV 与向量密码组，热点是控制量拆片的候选投影和回边原生化简。其余分组等 screen6 全表 |
+| 7 | 后续分段增长 R10 第三轮 | **已合入 isarch `d49710d6`**（到 `af0e6cf9`，完整 SD 1,420→1,240 秒）。R10 仍未达标：SD 最慢窗为首段 2.21 倍，超额在状态汇合、写时复制、解释执行；下一轮等主线复测后再定。[报告](.worktree/isla-seg-growth-r3-20261203/codex-out/result-seg-growth-r3.md) |
+| 8 | 剩余递归 | **已合入 isarch `d49710d6`**（`c2a1032a`，表达式遍历、缓存编解码、带守卫值改显式工作栈，旧缓存可读回）。留着没改：缓存 `Ty`、`Loc`、`Val` 自身遍历。[报告](.worktree/isla-recursion94-20261203/codex-out/result-recursion94.md) |
+| 13 | 合入后主线复测 | **在跑**（Codex `recheck-merge95`，[简报](agents/path_merge_calibration_20261128/brief-recheck-merge95.md)）：isarch `d49710d6` 上冻结 SD/LOAD 两小时正式运行，加 AMO 1,800 秒看片间并行叠加后是否超 32 GiB。合入前库测试 1,781 项、全矩阵 2,496 格通过 |
+| 14 | 集成测试 `seq_constrained_diamond_must_preserve_values` 失败（开合流后合流数为 0） | **在跑**（Codex `seq-diamond96`，[简报](agents/path_merge_calibration_20261128/brief-seq-diamond96.md)）：前主线 `dff5b8c7` 上已失败，不是本次合入引入；先 bisect 起点，再判定是合流回退还是测试过时 |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
-| 11 | 片间并行：四片交给多个 worker（B2 多前沿交付 + B1 调度） | **交付，待用户确认合入**：`perf/slice-parallel88-20261202` 头 `8f64ef54`。R4 修掉 R3 多出的 52 个私有声明（4 个修复提交），完整 SD 和 LOAD 的原始 DAG 通过 `audit.py equiv`，SD 两版都匹配 32 条独立参照样本。完整 SD 墙钟 1,448→1,268 秒（−12.4%），出口 321 项原生检查 32.6→23.3 秒，累计 CPU 持平，峰值 RSS +23.2%；LOAD 600 秒档四片到齐快 29.6%，完整两次为 −1.8%／+9.7%（不稳定）。isla-lib 1,678 项、isla 338 项、全矩阵 2,496 项通过。[报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
+| 11 | 片间并行 | **已合入 isarch `d49710d6`**（`8f64ef54`，完整 SD 1,448→1,268 秒，DAG 等价审计通过，峰值 RSS +23%）。[报告](.worktree/isla-slice-parallel88-20261202/codex-out/result-slice-parallel88.md) |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
 ### 环境与维护
