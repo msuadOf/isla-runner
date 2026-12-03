@@ -11,3 +11,5 @@
 
 - 排期 14 内存读回调不合流的限制：已完成（12-03），删除 ImpureMemoryRead，Constrained 与带副作用的 Custom 读取都参与合并；合入 isarch，回归 a–d 覆盖续接读、两臂各读、读回调约束。
 - 排期 13 合入后主线复测与 LOAD 变慢定位：已结束（12-03，Codex `load-regress99`，[报告](../.worktree/isla-load-regress99-20261203/codex-out/result-load-regress99.md)）。没有找到稳定触发回退的提交：六组同机完整 LOAD 全过，同一二进制重复运行的波动（1,385–1,436 秒）大于各提交边界的增量。多出的约 900 秒主要在四个读切片到齐之后、整组交付之前：出口义务由一批 1,314 条改为 512／512／290 三批，另加 177 条异常义务认证（`e6ccc523`、`bfc19ed1`，都早于 12-03 五项合入），求解器重放 10→84 秒。未改生产源码。
+
+- 排期 17 测试重构 **已合入 isarch `5a8dc9db`**（12-03）：206 场景分 9 组，`.shape.kdl` 完全等价判定（observe 相等、叶子事实全等、守卫双向、原始 SMT 证明、无结论即 FAIL）；矩阵 2,472 格 PASS，路径数与基线逐格一致。[报告](../.worktree/isla-pm-tests102-20261203/codex-out/result-pm-tests102.md)

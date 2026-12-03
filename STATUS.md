@@ -8,7 +8,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
-| T1 全 clause path merge 符号执行 | 主线 `9b5e1ea2`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
+| T1 全 clause path merge 符号执行 | 主线 `5a8dc9db`（12-03 合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：screen6 全量重筛、AMO 长查询、片间并行、向量写回超时、R10 第三轮、剩余递归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
 | T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
@@ -44,7 +44,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 | 15 | 后续分段增长 | **R4 已合入 isarch `d2194726`**（[报告](.worktree/isla-seg-growth-r4-20261203/codex-out/result-seg-growth-r4.md)）：局部初值按调用作用域共享，SD 汇合复制槽 11–24 万/窗→0；矩阵 0 FAIL；`L18` 已补为 `loop-local-table-proof` 长跑形状与反证窗口检查。冻结 SD 1.5 倍门槛独立复测仍有一窗 1.544 倍（超 0.112 秒）；剩余增长 83% 在首次读取内原生化简，计时噪声量级内，暂不开下一轮 |
 | 16 | 新主线重跑 screen6 的 102 项到限 | **续跑中**（Codex `screen7-97-r1` 跑剩余 78 项；首轮 `screen7-97`，[报告](.worktree/isla-screen7-20261203/codex-out/result-screen7-97.md)）：在 `76efeff7` 上 120 秒档已分类 24/102，其余 78 项因共享队列被 AMO、向量写回、LOAD 二分占满，30 分钟无派发而停止。已分类的：3 项转完成（VAESZ_VS、VSHA2MS_VV、VSM3ME_VV），19 项仍到限分 11 组（AES 类 `execute` 6 项、`csr_name_map_backwards` 3 项、`write_vreg_extra` 2 项等），2 项在 32 GiB 下 OOM（FWVFMATYPE、VFUNARY1）。访存译址／PMP 组已分类部分 0 项到限。AMO R4、向量写回 R3、LOAD 二分结束后，用同一模板在当时主线续跑 78 项 |
-| 17 | 测试重构：重点是 `test/path-merge/`（按能力分 9 组；`.shape.kdl` 用 KDL 写 DAG 形状、叶子约束和代码位置并参与判定；运行器不再按目录名判定），删除失效的 `test/isarch/cli/` bash 脚本；非对齐访问改 Sail 场景另开任务；Rust 单测不动 | **实施中**（Codex `pm-tests102-r4`，[简报](agents/isarch_tests_refactor_20261203/brief-pm-tests102.md)，[格式规格第七稿](agents/isarch_tests_refactor_20261203/shape-example.md)，[重映射 v2](agents/isarch_tests_refactor_20261203/remap-v2.md)）：全量扫描 624 格中 622 格按第六稿可重建，余下一类（分组汇合后再汇合）已由第七稿覆盖；开始 A 导出及 B–G |
+| 17 | 非对齐访问改写成 Sail 场景（测试重构的遗留项） | **待开始**：测试重构已合入 isarch `5a8dc9db`；非对齐访问从 Rust／CLI 测试改成 `test/path-merge/memory/` 下的 Sail 场景，配 `.shape.kdl` |
 | — | H 扩展（香山支持 VU/VS，Sail 没有虚拟化） | 用户 12-02 决定先不管 |
 | 12 | 旧 `float` 分支里 Sail 的正确性修复：其中最要紧的是 `__isla_vector_fpr/vpr` 快速路径写寄存器时不置 `mstatus.FS/VS` Dirty，主线冻结配置开着这两个开关；另有 BF16 无活动元素仍累计 fflags、FLI/BF16 汇编文本 | **暂停，等用户 review**：sail-riscv `fix/float-semantics90-20261202` 已提交 6 项修复（快速写回补 FS/VS 置 Dirty 与回调；向量浮点按合法元素宽度与寄存器组执行；BF16 无活动元素不改异常；Zfa/BF16/精确转换汇编文本 3 项）；分类全表、新 IR 与验证报告未完成。不合入；之后 `float`、`memory` 打归档 tag 再删 |
 
