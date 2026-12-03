@@ -44,7 +44,7 @@
 
 ### 问题一：第二个 PMP 表项起少算
 
-第 1 个表项的匹配内部分支有守卫记录，从第 2 个起没有。导出两个小场景的 DAG 对比。放开第 2 项后，`pmp_control.sail:50–73` 与 `pmp_regs.sail:75` 的分叉事件翻倍，说明第 2 项的内部分支执行了。守卫记录里 `pmpMatchAddr` 仍为 3 条、`pmpRangeMatch` 仍为 6 条，只有外层 `pmpCheck` 记录从 6 增到 11。枚举只看守卫记录，因此第 2 项内部的 OFF／TOR／NAPOT 区分没有计入。记录在哪一步丢失还没有定位。
+第 1 个表项的匹配内部分支有守卫记录，从第 2 个起没有。导出两个小场景的 DAG 对比。放开第 2 项后，`pmp_control.sail:50–73` 与 `pmp_regs.sail:75` 的分叉事件翻倍，说明第 2 项的内部分支执行了。守卫记录里 `pmpMatchAddr` 仍为 3 条、`pmpRangeMatch` 仍为 6 条，只有外层 `pmpCheck` 记录从 6 增到 11。枚举只看守卫记录，因此第 2 项内部的 OFF／TOR／NAPOT 区分没有计入。根因已定位（同日补查）：`path_merge.prefix_compact`（缺省开启）在循环迭代边界调用 `compact_loop_suffix`（`merge_history.rs:265`），把已完成轮次的记录并成一条根记录。设 `prefix_compact=false` 后，放开 1 项为 254，放开 2 项为 1,361，与不合并实跑一致。受影响的还有 DAG 导出守卫、judge 守卫向量和按记录分类的导出（例如 `class_cap=1` 的初始 corpus）。第 5 节的结构计数是在少算状态下得到的。
 
 完整 Load DAG 呈现同一形状：主迹里 `pmpCheck` 的循环执行了 75 次（4,800 次分叉 ÷ 64 项），守卫记录只覆盖 11 个实例，每个实例的 `pmpMatchAddr` 记录只有一个表项的量。
 
