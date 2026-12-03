@@ -9,7 +9,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 | 话题 | 当前状态 | 负责人 |
 | --- | --- | --- |
 | T1 全 clause path merge 符号执行 | 主线 `394bbf5d`（12-04 合入 path-merge 判据字段精确判定；12-03 合入 ite-depth 层数判定与下标拆片三场景、访存第二轮义务切片重放；codex-out 证据移出版本库；合入后续分段共享、局部初值按作用域共享、读回调不阻止合并、AMO 前缀组整组字段试值、遍历改工作栈、循环分片并行、AMO 前缀组反证、向量写回三轮、path-merge 测试重构、非对齐访问 Sail 场景；旧头 `d49710d6` 存 tag `archive/isarch-pre-rewrite-20261203`）；原子合入后新基线两小时通过（SD 2,350 秒、LOAD 1,130 秒）；12-03 在跑：访存译址／PMP 第二轮、下标拆片回归与 `pt_walk` 拆片（计划已写）、DAG 路径数修正与 `.shape` 总路径数回归；Sail 浮点修复等用户 review | Claude 调度，Codex／Opus 实施 |
-| T2 fuzzing 策略探索 | 初始观察长窗复测部分完成：314159 四臂完成，42 仅 B0；scheduler 125 后不重启 | Claude 设计，Codex 协助 |
+| T2 fuzzing 策略探索 | 12-04 起由主会话接手：跑通 Rust fuzz loop 并取时间预算数据（Codex `fuzzrun116`）、调研协作者并行设计与踩坑（Codex `fuzzsurvey115`）；旧进度见下 | Claude 设计，Codex Terra 实施 |
 | T3 testcase 生成与差分执行迁到 Rust | 已审查并合入 isarch `be425348`（本机、4090 各 5 份实机对照全部 agree；[报告](agents/rust_testcase_20261112/report-review-port.md)）；随机填值已合入 `5a800d56` | Claude 审查，Codex 实施 |
 
 ## T1 全 clause path merge 符号执行
@@ -82,6 +82,7 @@ T1 要让前态全符号的 LOAD、STORE 各在 2 小时内无错误、无 panic
 
 ## T2 fuzzing 策略探索
 
+- **12-04 当前任务**：[跑通与时间预算简报](agents/fuzz_loop_20261204/brief-fuzzrun116.md)、[协作者设计调研简报](agents/fuzz_loop_20261204/brief-survey115.md)。已知风险：迁移后 emu／NEMU 只在旧 `/data1` 目录；Rust fuzz 默认资产路径写死旧工作区；完整 LOAD 的 `class_cap=1` 初始 corpus 导不出、缓存重放很慢。
 - 变异在 Rust isarch 的符号执行解空间取点，初始 corpus 使用 `class_cap=1`。E2 主批次进度记录为 96 例完成，待汇总结论并结合消融选反馈信号；多指令序列暂缓。 [议题状态][t2-status] · [E2](agents/fuzz_strategy_20261112/exp/e2/status.md)
 - v3 消融原定 32000 例的长跑已改为短档逐级加长。r5 四项在 30 分钟仅跑到 B0，四臂比较仍缺数据。 [消融状态][ablation] · [r5 观察][ablation-r5]
 - 11 月 19 日四臂短测已备 16 份单臂模板，scheduler 在三小时截止后恢复，本轮 0 项派发。观察器候选定向单测 14 项通过，release 构建和四臂实测待完成。 [四臂报告](agents/fuzz_strategy_20261112/exp/fuzz-loop/result.md)
